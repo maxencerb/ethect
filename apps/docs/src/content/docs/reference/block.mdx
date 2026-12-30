@@ -265,8 +265,8 @@ interrupted. A run that hangs holds the next one: give it an `Effect.timeout`.
 - **`run` may see the same block twice after a failure.** That is right for a price. For what must
   happen once per block, such as a send, compare `head.hash` with the one of the last run.
 - **It keeps nothing.** The last value, and whether one is there yet, belong to your app.
-- **It is for state, not for a history.** A block is skipped when a run is slow. To read every
-  block use [`Block.watch`](#watch), and [`Ev.pages`](/reference/ev/pages/) for events.
+- **It is for state, not for a history.** A block is skipped when a run is slow, and when several come
+  between two polls. To read every block use [`Block.watch`](#watch), and [`Ev.pages`](/reference/ev/pages/) for events.
 
 ### What it is made of
 
@@ -287,7 +287,16 @@ const refresh = <A, E>(
   );
 ```
 
-It asks the node what [`Block.watch`](#under-the-hood) asks, and what `run` asks.
+It asks the node less than [`Block.watch`](#under-the-hood) does. A transport that cannot push is asked
+for its latest block at every interval, and never for the blocks in between. On a chain with several
+blocks in a second, that is most of the requests: on Base, over a minute in December 2026,
+
+| [`Block.Interval`](#interval) | `Block.refresh` asked | `Block.watch` asked |
+| --- | --- | --- |
+| `"auto"` | 157 times | 297 times |
+| `"1 second"` | 55 times | 298 times |
+
+A program that has both polls once for the two, and reads every block for `Block.watch`.
 
 ## at
 
