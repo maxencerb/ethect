@@ -46,6 +46,7 @@
     "./Erc20": "./dist/standards/Erc20.mjs",
     "./Erc721": "./dist/standards/Erc721.mjs",
     "./Erc1155": "./dist/standards/Erc1155.mjs",
+    "./Erc6909": "./dist/standards/Erc6909.mjs",
     "./Erc4626": "./dist/standards/Erc4626.mjs",
     "./Erc165": "./dist/standards/Erc165.mjs",
     "./Call": "./dist/call/Call.mjs",

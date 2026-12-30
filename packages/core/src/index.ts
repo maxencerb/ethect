@@ -24,6 +24,7 @@ export * as Deploy from "./deploy/Deploy.ts";
 export { Erc20 } from "./standards/Erc20.ts";
 export { Erc721 } from "./standards/Erc721.ts";
 export { Erc1155 } from "./standards/Erc1155.ts";
+export { Erc6909 } from "./standards/Erc6909.ts";
 export { Erc4626 } from "./standards/Erc4626.ts";
 export * as Erc165 from "./standards/Erc165.ts";
 export * as Call from "./call/Call.ts";

@@ -93,6 +93,7 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `erc20Abi` | [`Erc20`](/reference/standards/erc20/)<br />A contract, with the same items |
 | `erc721Abi` | [`Erc721`](/reference/standards/erc721/)<br />`safeTransferFrom` with `data` is payable, and `Approval` has `approved`: both as the EIP declares them |
 | `erc1155Abi` | [`Erc1155`](/reference/standards/erc1155/)<br />No error, where viem's has seven: [`Contract.extend`](/reference/contract/extend/) adds those of a token. `ApprovalForAll` has `owner` |
+| `erc6909Abi` | [`Erc6909`](/reference/standards/erc6909/)<br />The same items |
 | `erc4626Abi` | [`Erc4626`](/reference/standards/erc4626/)<br />The same items. `Deposit` has `owner`, as the EIP names it |
 | `erc165Abi` | [`Erc165.supports(address, id)`](/reference/standards/erc165/)<br />The whole check of the standard, and no ABI |
 | `getContract` | a [contract](/reference/contract/) called with an address: `Vault(address)`<br />It holds no client: the node comes from the layer |

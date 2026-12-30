@@ -1316,6 +1316,63 @@ export const network = {
       },
     ],
   },
+  "reference/standards/erc6909": {
+    question: "How does one contract hold many tokens?",
+    paths: [
+      {
+        label: "Read a claim",
+        summary: "Ask the pool manager of Uniswap v4 what an account can claim of USDC.",
+        demo: {
+          api: "Erc6909(POOL_MANAGER).balanceOf",
+          moves: [
+            ["pack", ["owner", "USDC as id"], "Data", "0x00fd…eb48"],
+            ["Node", "0x00fd…eb48", "Bytes", "0x…0f4240"],
+            ["decode", "0x…0f4240", "Claim", "1000000n"],
+          ],
+        },
+        names: ["Encode", "Call", "Decode"],
+        steps: [
+          [
+            "Program",
+            "Encode the owner, and the address of USDC as a number: that is the id.",
+            "balanceOf(owner, id)",
+          ],
+          ["Node", "Run one `eth_call` on `POOL_MANAGER`.", "eth_call: POOL_MANAGER"],
+          ["Program", "Decode the balance of that id, in units of USDC.", "1000000n"],
+        ],
+      },
+      {
+        label: "Allow one id",
+        summary: "Let an account move some of one token, and nothing of the others.",
+        demo: {
+          api: "Erc6909(TOKENS).approve(Bob, 7n, 30n)",
+          moves: [
+            ["pack", ["Bob", "id 7", "30"], "Approval", "30 of id 7"],
+            ["Node", "30 of id 7", "Allowance", "30"],
+            ["test", ["id 8", "id 7"], "Move id 8", "Reverts", true],
+          ],
+        },
+        names: ["Encode", "Send", "Limit"],
+        steps: [
+          [
+            "Program",
+            "Encode who may move the tokens, the id, then the amount.",
+            "approve(Bob, 7n, 30n)",
+          ],
+          [
+            "Node",
+            "Mine the transaction. The contract keeps one allowance for each id.",
+            "Approval",
+          ],
+          [
+            "Chain",
+            "The contract refuses a transfer of another id by the same account.",
+            "Reverts",
+          ],
+        ],
+      },
+    ],
+  },
   "reference/standards/erc165": {
     question: "Why is one yes not enough?",
     paths: [
