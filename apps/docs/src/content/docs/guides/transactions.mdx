@@ -163,8 +163,7 @@ have left. An `Effect.timeout` around it says only that the time is over, and th
 
 ## What each signer can do
 
-The program is the same for all of them. A "no" is a [`TxUnsupported`](/reference/tx/failures/#txunsupported) with the
-reason in the cell, and nothing was sent:
+A "no" is a [`TxUnsupported`](/reference/tx/failures/#txunsupported) with this reason, and nothing was sent:
 
 | | A key | A key with [`Delegation.batching`](/guides/batch-from-a-key/) | A wallet | A [Safe](/guides/send-from-a-safe/) | A [smart account](/guides/smart-accounts/) |
 | --- | --- | --- | --- | --- | --- |
@@ -177,9 +176,7 @@ reason in the cell, and nothing was sent:
 | Somebody else pays the gas | no: `Capability` | no: `Capability` | asks the wallet for a [`paymasterService`](/guides/no-eth/) | whoever executes pays | yes, [`SmartAccount.sponsored`](/reference/erc4337/smart-account/signer/) |
 | [`Signer.signTransaction`](/reference/signer/sign-transaction/) | yes | yes | asks the wallet. Most say no: `Signing` | no: `Signing` | no: `Signing` |
 
-- **`limit` holds over the rule and over `fields`.** A fee above it fails with `SignerError`, reason `FeeTooHigh`.
-- **A Safe takes one field, `nonce`.** A smart account takes `gas`, `maxFeePerGas` and `maxPriorityFeePerGas`.
-- **The first batch of a key delegates its account**, which takes two nonces. An empty transaction cannot take both.
+`limit` holds over the rule and over `fields`: a fee above it is a `SignerError`, reason `FeeTooHigh`.
 
 ## When it fails
 
