@@ -9,6 +9,7 @@ import { nameOf, walletOf } from "../internal/look/wallets.ts";
 import { avatarPart, orSays, press, ROOTS } from "../internal/parts.ts";
 import { isKnown, isRequest } from "../internal/reading.ts";
 import type { Told } from "../internal/service.ts";
+import { Still } from "../internal/still.ts";
 import type { Texts } from "../internal/text/language.ts";
 import { nameText, textsOf } from "../internal/text/say.ts";
 import {
@@ -108,6 +109,7 @@ export const walletButtonParts = (p: P, model: typeof WalletButtonModel.Type) =>
             : node.attr("aria-label", texts[titles[shown]]),
         ),
       );
+      const still = p.part("div", (b) => b.onMount(Still()));
       return {
         /** The account that is shown. None: the button connects. */
         account,
@@ -134,7 +136,9 @@ export const walletButtonParts = (p: P, model: typeof WalletButtonModel.Type) =>
         ),
         /** What a screen reader is told, once it happened: "Connected with MetaMask". */
         status: p.part(["span", "div", "p"], (b) => b.attr("role", "status").children(status)),
-        portal,
+        portal: View.wrapPart(portal, <B extends View.PartTarget<"div">>(element: B) =>
+          portal(still(element)),
+        ),
         backdrop,
         viewport,
         /** The dialog. It is called as its panel is, until it is given another name. */

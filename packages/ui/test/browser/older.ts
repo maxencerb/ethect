@@ -9,12 +9,38 @@ export const asRead = (file: string): string =>
     .replaceAll(/@supports \(color: ?light-dark\(/g, "@supports (color:of-2024(")
     .replaceAll(":popover-open", ":of-2023");
 
+/** What the browsers of 2023 do not have, and what one of them alone has not. */
+export type Old = "Chrome" | "Safari";
+
 /** Runs in a page before its scripts, and takes what came later. */
-export const older = (): void => {
+export const older = (browser: Old): void => {
   const drop = (from: object | undefined, ...names: ReadonlyArray<string>) => {
     for (const name of names) if (from !== undefined) Reflect.deleteProperty(from, name);
   };
-  drop(Element.prototype, "checkVisibility", "getHTML", "moveBefore", "setHTMLUnsafe");
+  if (browser === "Safari") {
+    drop(Element.prototype, "checkVisibility");
+    // it has `scrollbar-gutter` since 18.2: a style that is not known is not there, not even empty
+    CSS.supports = new Proxy(CSS.supports, {
+      apply: (supports, css, asked: [string, string?]) =>
+        asked[0] !== "scrollbar-gutter" && Reflect.apply(supports, css, asked),
+    });
+    const styleOf = window.getComputedStyle.bind(window);
+    window.getComputedStyle = (...of) =>
+      new Proxy(styleOf(...of), {
+        get: (style, name) => {
+          const value: unknown = name === "scrollbarGutter" ? undefined : Reflect.get(style, name);
+          return typeof value === "function" ? value.bind(style) : value;
+        },
+      });
+  } else {
+    // two of the names it is asked with came in Chrome 121, and one that is not known is passed over
+    const isVisible = Reflect.get(Element.prototype, "checkVisibility");
+    Element.prototype.checkVisibility = function (asked = {}) {
+      const { opacityProperty: _opacity, visibilityProperty: _visibility, ...known } = asked;
+      return Reflect.apply(isVisible, this, [known]);
+    };
+  }
+  drop(Element.prototype, "getHTML", "moveBefore", "setHTMLUnsafe");
   drop(HTMLElement.prototype, "hidePopover", "popover", "showPopover", "togglePopover");
   drop(HTMLDialogElement.prototype, "closedBy", "requestClose");
   drop(Document.prototype, "startViewTransition");

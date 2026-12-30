@@ -12,19 +12,17 @@ import { NAME } from "./tag.ts";
 
 /**
  * Draws the button of an element in its shadow root until the scope closes, as its attributes and the
- * page say. Gives what reads them again. The elements of one layer have one style sheet, and one cache: what
- * several of them show is read once.
+ * page say. Gives what reads them again. The elements of one layer have one cache: what several of them
+ * show is read once.
  */
 export const inShadow = (options: ElementOptions<any>, cache: Query.Cache["Service"]) => {
   const Button = WalletButton.pipe(Component.provide(Layer.succeed(Query.Cache)(cache)));
-  let styles: CSSStyleSheet | undefined;
   /** The attributes that did not read: each is told once, whichever tags have it. */
   const told = new Set<string>();
   return Effect.fnUntraced(function* (element: Element, root: ShadowRoot) {
-    if (styles === undefined) {
-      styles = new CSSStyleSheet();
-      styles.replaceSync(sheet);
-    }
+    // One for each element: a page of Safari 17.0 crashes when two of them share one that has `:has()`.
+    const styles = new CSSStyleSheet();
+    styles.replaceSync(sheet);
     root.adoptedStyleSheets = [styles];
     const log = Effect.runForkWith(yield* Effect.context());
     const props = () =>

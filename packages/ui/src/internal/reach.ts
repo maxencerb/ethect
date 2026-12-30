@@ -25,11 +25,12 @@ export const around = (element: Element): Element | null => {
 
 /**
  * Whether an element is drawn, and with `isSeen` whether it is visible too. Safari says so since 17.4.
- * Before that its box and its style do: a page that threw here had no button.
+ * Before that its box and its style do: a page that threw here had no button. Chrome knows the names
+ * `opacityProperty` and `visibilityProperty` since 121 only, and passes over a name that it does not know.
  */
 const isDrawn = (element: Element, isSeen = false): boolean =>
   "checkVisibility" in element
-    ? element.checkVisibility({ opacityProperty: isSeen, visibilityProperty: isSeen })
+    ? element.checkVisibility({ checkOpacity: isSeen, checkVisibilityCSS: isSeen })
     : (element as Element).getClientRects().length > 0 &&
       (!isSeen || getComputedStyle(element).visibility === "visible");
 
