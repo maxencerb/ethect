@@ -13,8 +13,7 @@ import { Data, type Duration } from "effect";
  *   socket knows that it has no connection.
  * - `HttpStatus`: the server answered with a non-2xx status. `retryAfter` is how long it asks to
  *   wait, when it says so. A redirect is one: it has no `body`, and `status` is 0 in a page.
- * - `ConnectionLost`: the socket closed while the call was in flight. For a subscription: its reader
- *   was too far behind what the node pushes, and what came after is not there.
+ * - `ConnectionLost`: the socket closed while the call was in flight.
  * - `Timeout`: the node did not answer in its time. It may still run the request.
  * - `WrongChain`: the node is on chain `actual`, and the transport was given for `expected`. No
  *   answer of it is given, and nothing that sends or signs was sent to it.

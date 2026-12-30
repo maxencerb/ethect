@@ -128,11 +128,11 @@ describe("withdrawals", () => {
     expectTypeOf(Withdrawal.finalize(withdrawal, { submitter: to })).toEqualTypeOf<
       Call.Write<void, FinalizeError>
     >();
-    expectTypeOf(Withdrawal.fromJson(null)).toEqualTypeOf<
+    expectTypeOf(Withdrawal.fromJson(base, null)).toEqualTypeOf<
       Effect.Effect<Option.Option<Withdrawal.Withdrawal>, Withdrawal.Unsupported>
     >();
     // a program that goes on with a stored one fails with what it failed with already
-    const resume = Effect.flatMap(Withdrawal.fromJson(null), (kept) =>
+    const resume = Effect.flatMap(Withdrawal.fromJson(base, null), (kept) =>
       Option.isSome(kept) ? Withdrawal.status(kept.value) : Effect.succeed(undefined),
     );
     expectTypeOf<Effect.Error<typeof resume>>().toEqualTypeOf<

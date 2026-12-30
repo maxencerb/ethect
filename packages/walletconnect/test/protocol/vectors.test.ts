@@ -3,7 +3,9 @@
  * they give here is what every other implementation gives.
  */
 import { assert, describe, it } from "@effect/vitest";
+import { createCipheriv } from "node:crypto";
 import { Redacted } from "effect";
+import * as Cipher from "../../src/protocol/cipher.ts";
 import * as Envelope from "../../src/protocol/envelope.ts";
 import { bytes32, keyOf } from "../../src/protocol/hex.ts";
 import * as Keys from "../../src/protocol/keys.ts";
@@ -59,6 +61,18 @@ describe("envelope", () => {
   it("seals as the specification does, and opens what it seals", () => {
     assert.strictEqual(Envelope.sealWith(key, iv, text), sealed);
     assert.strictEqual(Envelope.open(key, sealed), text);
+  });
+
+  it("seals a text of any length as another implementation does", () => {
+    const secret = Redacted.value(key);
+    // around the blocks of the cipher (64 bytes) and of its tag (16), and the longest request
+    for (const length of [0, 1, 15, 16, 17, 63, 64, 65, 255, 257, 399_000]) {
+      const plain = new Uint8Array(length).map((_, place) => place * 7);
+      const cipher = createCipheriv("chacha20-poly1305", secret, iv, { authTagLength: Cipher.TAG });
+      const theirs = Buffer.concat([cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
+      assert.isTrue(theirs.equals(Cipher.seal(secret, iv, plain)), String(length));
+      assert.isTrue(Buffer.from(plain).equals(Cipher.open(secret, iv, theirs)!), String(length));
+    }
   });
 
   it("opens base64 of either alphabet, with its padding or not", () => {

@@ -8,16 +8,29 @@ export class WithdrawalUnsupported extends Data.TaggedError("WithdrawalUnsupport
   /**
    * - `OldPortal`: the portal is older than the dispute games this module reads: it has no
    *   AnchorStateRegistry, which came with version 4
+   * - `OtherPortal`: a text was stored, and its withdrawal comes out of another portal than the one
+   *   of the chain it is read with: it is of another chain, or was changed
    * - `Unreadable`: a text was stored, and it is no withdrawal: it was cut or edited, or is of
    *   something else
    */
   readonly reason:
     | { readonly _tag: "OldPortal"; readonly portal: Address.Address }
+    | {
+        readonly _tag: "OtherPortal";
+        /** The portal that was read. */
+        readonly portal: Address.Address;
+        /** The portal of the chain. */
+        readonly expected: Address.Address;
+      }
     | { readonly _tag: "Unreadable" };
 }> {
   override get message(): string {
-    return this.reason._tag === "OldPortal"
-      ? `The portal at ${this.reason.portal} has no AnchorStateRegistry: it is older than version 4, and its withdrawals are not read here`
+    const { reason } = this;
+    if (reason._tag === "OldPortal") {
+      return `The portal at ${reason.portal} has no AnchorStateRegistry: it is older than version 4, and its withdrawals are not read here`;
+    }
+    return reason._tag === "OtherPortal"
+      ? `The withdrawal that was stored comes out of the portal ${reason.portal}, and the one of this chain is ${reason.expected}. Read it with the chain it left. If it says that it left this one, somebody changed it: send nothing for it`
       : "The text that was stored is no withdrawal: it was cut or edited, or is of something else. Keep it. Withdrawal.of finds the withdrawal again, from the receipt of the transaction that started it";
   }
 }

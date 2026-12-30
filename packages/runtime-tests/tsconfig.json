@@ -1,0 +1,10 @@
+{
+  "extends": "../core/tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@ethect/core": ["../core/src/index.ts"],
+      "@ethect/core/*": ["../core/src/*.ts"]
+    }
+  },
+  "include": ["app", "test", "*.config.ts"]
+}

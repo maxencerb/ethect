@@ -7,9 +7,7 @@ import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import * as Refusing from "../harness/refusing.ts";
-
-/** The first two accounts of the node. */
-const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
+import { users } from "./kit.ts";
 
 /** The hashes of the blocks at the given numbers. */
 const hashes = (...numbers: ReadonlyArray<bigint>) =>

@@ -131,7 +131,7 @@ export const over = (
       const node = { name, clean: (answer: unknown) => cleaning(url, secretOf(last))(answer) };
       const most = options.maxAnswerBytes ?? MOST;
       const read = (response: HttpClientResponse) =>
-        Effect.flatMap(textWithin(response, most), (text) =>
+        Effect.flatMap(textWithin(response, { left: most }), (text) =>
           text === undefined ? tooLong(name, most) : Effect.succeed(text),
         );
       // the key of a secret URL may be in the host it leads to

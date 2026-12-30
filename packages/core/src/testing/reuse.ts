@@ -18,17 +18,7 @@
  * that is not known to be put back is stopped. So is one whose test ended with a request that had no
  * answer: it is not in the log yet, and would be of the next test.
  */
-import {
-  Clock,
-  Context,
-  Duration,
-  Effect,
-  Exit,
-  type FileSystem,
-  Option,
-  Schedule,
-  Scope,
-} from "effect";
+import { Duration, Effect, Exit, type FileSystem, Option, Schedule, Scope } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { anvil } from "../chains/anvil.ts";
@@ -43,6 +33,7 @@ import { isRead } from "../transport/methods.ts";
 import * as Transport from "../transport/Transport.ts";
 import { wrap } from "../transport/wrap.ts";
 import type { AnvilError } from "./anvilError.ts";
+import { onRealClock } from "./realClock.ts";
 import type { AnvilNode, Options } from "./AnvilNode.ts";
 
 type Node = AnvilNode["Service"];
@@ -145,19 +136,16 @@ const METHOD = /^[a-z]+\d*_\w+$/;
 /**
  * Asks a node on the clock and with the `fetch` of the platform: those of a test may stand still.
  */
-const on = (node: Node) => {
-  const real = Context.empty().pipe(
-    Context.add(Clock.Clock, Context.get(Context.empty(), Clock.Clock)),
-    Context.add(FetchHttpClient.Fetch, globalThis.fetch),
-  );
-  return <A, E>(asking: Effect.Effect<A, E, Transport.Transport>) =>
+const on =
+  (node: Node) =>
+  <A, E>(asking: Effect.Effect<A, E, Transport.Transport>) =>
     asking.pipe(
       Effect.provide(Transport.http(node.httpUrl)(anvil).transport),
       Effect.provide(FetchHttpClient.layer),
-      Effect.provide(real),
+      Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
+      onRealClock,
       Effect.withTracerEnabled(false),
     );
-};
 
 /** Asks again, a thousand times a second, until it is so. */
 const until =
