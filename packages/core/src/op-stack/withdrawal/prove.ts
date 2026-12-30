@@ -38,9 +38,6 @@ import { MESSAGE_PASSER } from "../predeploys.ts";
 import type { Game, Withdrawal } from "../Withdrawal.ts";
 import { WithdrawalNoGame, WithdrawalUndone } from "./errors.ts";
 
-/** 32 zero bytes: the version of an output root, and the place of the mapping of withdrawals. */
-const ZERO: Hex.Hex = `0x${"00".repeat(32)}`;
-
 /** The hash of 32-byte words, one after the other. */
 const hashOf = (...words: ReadonlyArray<Hex.Hex>): Hash.Hash =>
   Hash.keccak256(Bytes.concat(words.map((word) => Bytes.fromDigits(word, 2))));
@@ -48,7 +45,7 @@ const hashOf = (...words: ReadonlyArray<Hex.Hex>): Hash.Hash =>
 /**
  * The place the message passer keeps a withdrawal at: `mapping(bytes32 => bool)`, its first slot.
  */
-const slotOf = ({ hash }: Withdrawal) => hashOf(hash, ZERO);
+const slotOf = ({ hash }: Withdrawal) => hashOf(hash, Hash.zero);
 
 /**
  * The number of the last block of the L2 made at `time` or before it, for a withdrawal. None when
@@ -84,7 +81,7 @@ const attempt = Effect.fnUntraced(function* (withdrawal: Withdrawal, { at, index
   );
   if (block === null || block.hash === null) return undefined;
   const state = {
-    version: ZERO,
+    version: Hash.zero,
     stateRoot: block.stateRoot,
     messagePasserStorageRoot: proof.storageHash,
     latestBlockhash: block.hash,

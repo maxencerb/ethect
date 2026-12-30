@@ -490,10 +490,10 @@ const DEPLOYER = "0x4e59b44847b379578588920ca78fbf26c0b4956c" as Address.Address
 
 /** What the authors of each entry point deployed it with. */
 const SALT: Record<Version, Hash.Hash> = {
-  "0.6": `0x${"00".repeat(32)}`,
+  "0.6": Hash.zero,
   "0.7": "0x90d8084deab30c2a37c45e8d47f49f2f7965183cb6990a98943ef94940681de3",
   "0.8": "0x0a59dbff790c23c976a548690c27297883cc66b4c67024f9117b0238995e35e9",
-  "0.9": `0x${"00".repeat(32)}`,
+  "0.9": Hash.zero,
 } as Record<Version, Hash.Hash>;
 
 /**
