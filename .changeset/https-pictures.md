@@ -2,4 +2,4 @@
 "@ethect/ui": patch
 ---
 
-`WalletUi.ens` gives a picture that is in the record of the name, or at an `https:` address. A record that has an `http:` address has no picture: the button draws the landscape of the account.
+`WalletUi.ens` gives the picture that `Ens.avatar` has. A record at the `http:` address of somebody has none: the button draws the landscape of the account.

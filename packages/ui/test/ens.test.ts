@@ -1,65 +1,64 @@
 /** The name and the picture that ENS has for an account. */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, type Option } from "effect";
-import { type Transport, TransportError } from "@ethect/core";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Abi, Address, Eip1193, Fn } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";
+import { MockProvider, TestEns } from "@ethect/core/testing";
 import * as WalletUi from "../src/WalletUi.ts";
 import { alice } from "./app.ts";
 
-type Lookup = Effect.Effect<Option.Option<string>, Transport.Error>;
-
-/** What is found of alice, whose name and whose record of a picture are these. */
-const found = (name: Lookup, avatar: Lookup = Effect.succeedNone) =>
+/** What is found of alice, whose name has this text at `avatar`. */
+const withRecord = (avatar?: string) =>
   WalletUi.ens(alice).pipe(
-    Effect.provide(Layer.mock(Ens.Ens, { name: () => name, avatar: () => avatar })),
+    Effect.provide(
+      TestEns.layer({
+        "alice.eth": { address: alice, ...(avatar !== undefined && { text: { avatar } }) },
+      }),
+    ),
   );
-const named = Effect.succeedSome("alice.eth");
-const offline = Effect.fail(
-  new TransportError.TransportError({
-    reason: { _tag: "Unreachable" },
-    message: "The node cannot be reached",
-  }),
-);
+
+const reverse = Fn.view("reverseWithGateways", {
+  inputs: [Abi.bytes, Abi.uint256, Abi.array(Abi.string)],
+  outputs: [Abi.string, Abi.address, Abi.address],
+});
+
+/** What is found of alice at a node that answers these calls and refuses the others. */
+const atNode = (...answers: ReadonlyArray<MockProvider.Handler>) =>
+  WalletUi.ens(alice).pipe(
+    Effect.provide(
+      Ens.layer().pipe(
+        Layer.provide(Eip1193.layer(MockProvider.make(answers))),
+        Layer.provide(FetchHttpClient.layer),
+      ),
+    ),
+  );
 
 describe("the profile of an account", () => {
   it.effect("is its name, and the picture of that name", () =>
     Effect.gen(function* () {
       const picture = "https://alice.example/me.png";
-      assert.deepStrictEqual(yield* found(named, Effect.succeedSome(picture)), {
-        name: "alice.eth",
-        picture,
-      });
-      assert.deepStrictEqual(yield* found(named), { name: "alice.eth" });
-      assert.deepStrictEqual(yield* found(Effect.succeedNone), {});
+      assert.deepStrictEqual(yield* withRecord(picture), { name: "alice.eth", picture });
+      assert.deepStrictEqual(yield* withRecord(), { name: "alice.eth" });
+      const nobody = WalletUi.ens(alice).pipe(Effect.provide(TestEns.layer({})));
+      assert.deepStrictEqual(yield* nobody, {});
     }),
   );
 
   it.effect("is the name alone when the picture cannot be read, and fails when nothing can", () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* found(named, offline), { name: "alice.eth" });
-      assert.strictEqual((yield* Effect.flip(found(offline)))._tag, "TransportError");
+      const named = MockProvider.read(reverse, () =>
+        Effect.succeed(["alice.eth", Address.zero, Address.zero]),
+      );
+      assert.deepStrictEqual(yield* atNode(named), { name: "alice.eth" });
+      assert.strictEqual((yield* Effect.flip(atNode()))._tag, "RpcError");
     }),
   );
 
-  it.effect("has a picture that is in the record, or at an https address, and no other", () =>
+  it.effect("has no picture when the record is at an http address of somebody", () =>
     Effect.gen(function* () {
-      const drawn = "data:image/svg+xml;base64,PHN2Zy8+";
-      const upper = "HTTPS://alice.example/me.png";
-      for (const picture of [drawn, upper]) {
-        const { picture: given } = yield* found(named, Effect.succeedSome(picture));
-        assert.strictEqual(given, picture);
-      }
-      for (const picture of [
-        "http://alice.example/me.png",
-        "http://192.168.1.1/reboot",
-        "HTTP://alice.example/me.png",
-        " http://alice.example/me.png",
-        "ftp://alice.example/me.png",
-        "me.png",
-      ]) {
-        const profile = yield* found(named, Effect.succeedSome(picture));
-        assert.deepStrictEqual(profile, { name: "alice.eth" }, picture);
-      }
+      const profile = yield* withRecord("http://alice.example/me.png");
+      assert.deepStrictEqual(profile, { name: "alice.eth" });
     }),
   );
 });
