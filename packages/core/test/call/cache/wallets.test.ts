@@ -3,17 +3,14 @@ import { Cache, Effect, Fiber, Layer, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { type Address, Call, Eip1193, Erc20, Transport } from "../../../src/index.ts";
 import { TestWallet } from "../../../src/testing.ts";
-import { callsOf } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
 import { chain, multicall3 } from "../../harness/chains.ts";
 import { TOKEN } from "../reads.ts";
+import { ran, twice } from "./machines.ts";
 
 type Node = ReturnType<typeof FakeNode.make>;
 
 const account = "0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed" as Address.Address;
-
-/** How many calls a node ran, in all: an aggregate counts each call in it. */
-const ran = (node: Node) => callsOf(node).reduce((sum, { calls }) => sum + (calls?.length ?? 1), 0);
 
 /** A node whose every contract answers `value`, after a yield: reads issued together overlap. */
 const answering = (value: number) =>
@@ -40,9 +37,6 @@ const decimals = Erc20(TOKEN).decimals();
 /** A function with a rule of a minute. */
 const minute = Call.rule(Erc20.balanceOf, { timeToLive: "1 minute" });
 const balance = Erc20(TOKEN).balanceOf(account);
-
-const twice = <A, E, R>(read: Effect.Effect<A, E, R>) =>
-  Effect.all([read, read], { concurrency: 1 });
 
 const together = <A, E, R>(read: Effect.Effect<A, E, R>) =>
   Effect.all([read, read], { concurrency: "unbounded" });

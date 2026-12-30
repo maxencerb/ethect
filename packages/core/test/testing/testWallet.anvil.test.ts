@@ -27,6 +27,7 @@ import * as Probe from "../fixtures/contracts/Probe.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { deploy } from "../harness/deploy.ts";
+import { user } from "../harness/user.ts";
 import { fail, pay, set, through, users, valueOf } from "./kit.ts";
 
 const ANVIL = 31337;
@@ -34,19 +35,6 @@ const ANVIL = 31337;
 /** The code a wallet refuses a request with. */
 const refusal = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.map(Effect.flip(effect), (error) => ("code" in error ? error.code : error._tag));
-
-/** A user who says no to the methods given, and yes to the rest. Every prompt is kept. */
-const user = (...refused: ReadonlyArray<string>) => {
-  const prompts: Array<string> = [];
-  return {
-    prompts,
-    approve: ({ method }: { readonly method: string }) =>
-      Effect.sync(() => {
-        prompts.push(method);
-        return !refused.includes(method);
-      }),
-  };
-};
 
 /** A batch for the wallet to send as one: version 2.0.0, on anvil's chain, all or nothing. */
 const batch = (

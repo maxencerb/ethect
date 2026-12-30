@@ -11,6 +11,7 @@ import { WalletConnect } from "../../src/index.ts";
 import { Relay } from "../../src/relay.ts";
 import { chains, metadata, optimism, store } from "../harness/app.ts";
 import { memory, type Rejection, requested } from "../harness/ask.ts";
+import { state } from "../harness/picker.ts";
 import { alice, approving, bob, scan } from "../harness/wallet.ts";
 
 /** A page with a connection, and WalletConnect as its only wallet. */
@@ -47,9 +48,6 @@ const code = WalletConnect.code.pipe(
   Stream.runHead,
   Effect.map((shown) => Option.getOrThrow(shown).value),
 );
-
-const state = (wanted: (state: Connection.State) => boolean) =>
-  Connection.changes.pipe(Stream.filter(wanted), Stream.runHead, Effect.map(Option.getOrThrow));
 
 describe("WalletConnect as a wallet of the list", () => {
   it.effect("shows its code while it connects, and is a wallet like the others", () =>

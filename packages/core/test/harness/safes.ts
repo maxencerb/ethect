@@ -13,6 +13,7 @@ import { Effect } from "effect";
 import { createRequire } from "node:module";
 import { concat, encodeFunctionData, getContractAddress, pad, parseAbi } from "viem";
 import type { Address, Hex } from "../../src/index.ts";
+import { Safe } from "../../src/safe.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { accounts } from "../crypto/keys.ts";
@@ -183,3 +184,12 @@ export const signOnChain = (
     }),
   });
 };
+
+/** A transaction with other fields, under the hash they have. */
+export const having = Effect.fnUntraced(function* (
+  transaction: Safe.Transaction,
+  fields: Partial<Safe.Fields>,
+) {
+  const changed = { ...transaction, fields: { ...transaction.fields, ...fields } };
+  return { ...changed, safeTxHash: yield* Safe.hash(changed) };
+});

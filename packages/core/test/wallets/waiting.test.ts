@@ -3,6 +3,7 @@ import { Deferred, Effect, Fiber, Logger, Option, Stream, SubscriptionRef } from
 import { TestClock } from "effect/testing";
 import { type Address, Connection, type Hex, Signer, type Wallets } from "../../src/index.ts";
 import { Siwe } from "../../src/siwe.ts";
+import { turn } from "../harness/waits.ts";
 import {
   alice,
   asked,
@@ -16,11 +17,6 @@ import {
   wire,
 } from "../signer/wallet/scripted.ts";
 import { app, followed, listed } from "./app.ts";
-
-/** Lets what was asked reach the wallet, and what is said of it reach the page. */
-const turn = Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve))).pipe(
-  Effect.repeat({ times: 20 }),
-);
 
 /** What each value was asked for, in order. */
 const kinds = (seen: ReadonlyArray<Connection.Waiting | undefined>) =>

@@ -6,13 +6,16 @@
 import { BigDecimal, Effect, Layer } from "effect";
 import { encodeAbiParameters, toFunctionSelector } from "viem";
 import {
+  Abi,
   type Address,
   Call,
   Contract,
   Erc20,
+  Fn,
   type Hex,
   type Transport,
 } from "../../../src/index.ts";
+import { Caching } from "../../../src/call/cache/configuration.ts";
 import { register } from "../../../src/internal/chain.ts";
 import { callsOf } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
@@ -100,3 +103,35 @@ export const card = (token: Address.Address, spender: Address.Address, me: Addre
     const show = (units: bigint) => BigDecimal.format(BigDecimal.make(units, decimals));
     return `<p>${show(balance)} ${symbol}, ${show(allowance)} approved</p>`;
   });
+
+/** A function that returns its argument, under the rule given: a definition of its own each time. */
+export const echo = (cache?: Fn.Cache<bigint, Fn.Failure<never>>) =>
+  Fn.view<[value: bigint]>()("echo", {
+    inputs: [Abi.uint256],
+    outputs: Abi.uint256,
+    ...(cache !== undefined && { cache }),
+  });
+
+/** A read, and the same again once it is answered. */
+export const twice = <A, E, R>(read: Effect.Effect<A, E, R>) =>
+  Effect.all([read, read], { concurrency: 1 });
+
+/** A store in memory that says what it was asked and given. */
+export const recording = () => {
+  const asked: Array<string> = [];
+  const written: Array<string> = [];
+  const store: Call.Store = {
+    get: (key) => Effect.sync(() => void asked.push(key)),
+    set: (key) => Effect.sync(() => void written.push(key)),
+  };
+  return { asked, written, store };
+};
+
+/** The registry of a `Call.caching` layer. */
+export const registryOf = (layer: Layer.Layer<never>) =>
+  Effect.provide(
+    Effect.gen(function* () {
+      return (yield* Caching).registry;
+    }),
+    layer,
+  );

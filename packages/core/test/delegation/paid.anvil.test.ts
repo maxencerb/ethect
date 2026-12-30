@@ -5,13 +5,13 @@
  */
 import { assert } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber } from "effect";
-import { Address, Delegation, type Hex, RpcError, Signer, Transport, Tx } from "../../src/index.ts";
+import { Address, Delegation, type Hex, RpcError, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { hurriedAnvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { Alice, alice, keyOf } from "../signer/local/kit.ts";
 import { fees, more, quickly } from "../tx/kit.ts";
-import { Basic, Batching, delegateOf, deployed } from "./kit.ts";
+import { answering, Basic, Batching, delegateOf, deployed } from "./kit.ts";
 
 const Pipelined = Signer.privateKey(keyOf(alice), {
   nonces: Signer.Nonces.pipelined({ inFlight: 8, gap: "fill" }),
@@ -39,13 +39,6 @@ const takes = (delegate: Address.Address, fields: Tx.Fields = fees) =>
   Tx.submit({ to: Address.zero }, { fields: { ...fields, gas: 100_000n } }).pipe(
     Tx.delegate(delegate),
     Effect.map((pending) => pending as Tx.Transactions),
-  );
-
-type Ask = Transport.Transport["Service"]["request"];
-/** Changes what the node answers. */
-const answering = (change: (ask: Ask) => (method: string, params: any) => any) =>
-  Effect.updateService(Transport.Transport, (inner) =>
-    Transport.Transport.of({ request: change(inner.request) as Ask }),
   );
 
 hurriedAnvil("a batch, and a revoke by another layer of the same key", (it) => {

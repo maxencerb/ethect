@@ -2,17 +2,11 @@
 import { Effect, Logger } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
-import { type Hex, RpcError, Transport, TransportError, type Tx } from "../../../src/index.ts";
+import { type Hex, RpcError, Transport, type Tx } from "../../../src/index.ts";
 import { simple7702 } from "../../fixtures/delegates.ts";
 import * as MockChain from "../../harness/mockChain.ts";
+import { refusal, unreachable } from "../../harness/mockPool.ts";
 import { alice, bob, pay, sent } from "./kit.ts";
-
-const unreachable = new TransportError.TransportError({
-  reason: { _tag: "Unreachable" },
-  message: "The node could not be reached",
-});
-
-const refusal = (message: string) => RpcError.fromWire({ code: -32000, message });
 
 /** Every field set but the nonce: a send has nothing to ask of the node. */
 export const set = { gas: 21_000n, maxFeePerGas: 2n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };

@@ -4,15 +4,10 @@ import { TestClock } from "effect/testing";
 import { Block, Transport, TransportError } from "../../src/index.ts";
 import * as MockChain from "../harness/mockChain.ts";
 import { it } from "../events/unit.ts";
-
-const until = (condition: () => boolean) =>
-  Effect.repeat(Effect.yieldNow, { until: () => condition() });
+import { settled, until } from "../harness/waits.ts";
 
 /** One second, and what follows from it. */
-const second = Effect.andThen(
-  TestClock.adjust("1 second"),
-  Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { discard: true }),
-);
+const second = Effect.andThen(TestClock.adjust("1 second"), settled);
 
 const over = (transport: Transport.Transport["Service"]) =>
   Effect.provide(

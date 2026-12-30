@@ -13,7 +13,19 @@ import { Token } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
 import { building } from "../harness/building.ts";
 import { onceReplaced } from "../tx/kit.ts";
-import { arrived, bob, bundled, funded, giving, key, Mine, Owned, recorded, setup } from "./kit.ts";
+import {
+  arrived,
+  bob,
+  bundled,
+  funded,
+  giving,
+  key,
+  lookAt,
+  Mine,
+  Owned,
+  recorded,
+  setup,
+} from "./kit.ts";
 
 const Manual = TestBundler.layer({ manual: true });
 
@@ -34,12 +46,6 @@ const signed = Effect.fnUntraced(
   },
   Effect.provide(Signer.privateKey(key(0))),
 );
-
-const lookAt = Effect.fnUntraced(function* (pending: Tx.Pending) {
-  assert(pending._tag === "Handle");
-  const { status } = yield* Signer.Sender;
-  return yield* status(pending);
-});
 
 anvil("An operation that was stored", (it) => {
   it.effect("before it was sent: each page sends the same one, and it runs once", () =>
