@@ -26,7 +26,7 @@ const transfers = (token: Address.Address) =>
 | --- | --- | --- |
 | [`Ev.Source`](#source) | reference | the source `Ev.watch` reads. Default: `Ev.subscription`. |
 | [`Ev.subscription`](#subscription) | source | `eth_subscribe("logs")`: pushed by the node |
-| [`Ev.filter`](#filter) | source | `eth_newFilter`, then `eth_getFilterChanges` at every interval |
+| [`Ev.filter`](#filter) | source | `eth_newFilter`, then `eth_getFilterChanges` with each new block |
 | [`Ev.polling`](#polling) | source | `eth_getLogs` for each new block, by its hash |
 
 ## Which one is used
@@ -172,13 +172,13 @@ proves nothing: most are rare. So a node that pushed none for a minute is asked 
 
 - **Type:** `Ev.Source`
 
-The node collects the logs in a filter, and is asked for them at every interval:
+The node collects the logs in a filter, and is asked for them with each new block:
 `eth_newFilter`, then `eth_getFilterChanges`.
 
 - **The filter is installed first, then the past is read.** The node answers with the filter
   once it has it, so no block falls between the two.
-- **It is asked with each new block**, or as often as [`Block.Interval`](/reference/block/#interval)
-  says when one is set. The `interval` of `Ev.watch` sets it.
+- **With an interval, it is asked at each one instead**: that of
+  [`Block.Interval`](/reference/block/#interval), which the `interval` of `Ev.watch` sets.
 - **A log can come one block late.** A node may show a block before its filters hold the logs of it.
   They come with the next block. If none follows, they do not come.
 - **A filter the node forgot is replaced.** A node drops a filter that is not asked for a few
