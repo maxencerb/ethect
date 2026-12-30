@@ -10,6 +10,7 @@
 import { Effect } from "effect";
 import type * as Block from "../../chain/Block.ts";
 import { ask } from "../../internal/ask.ts";
+import { unserved } from "../../internal/unserved.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { getBlockReceipts } from "../../rpc/namespaces/eth/blocks.ts";
 import { getTransactionReceipt } from "../../rpc/namespaces/eth/transactions.ts";
@@ -26,20 +27,23 @@ export const of = (hash: Hash.Hash): Effect.Effect<Receipt.Receipt | undefined, 
 
 /**
  * `eth_getBlockReceipts`, asked once for every wait. None from a node that does not have the
- * block yet. A node that refuses is not asked again: each receipt is then asked for on its own.
+ * block yet, and at a head where the request failed: each receipt is then asked for on its own. A
+ * node without the method is not asked for it again.
  */
 const ofBlock = Effect.fnUntraced(function* (head: Block.Head) {
   const state = yield* shared;
   if (!state.blockReceipts) return undefined;
-  return yield* once(head, "receipts", ask(getBlockReceipts({ blockHash: head.hash }))).pipe(
+  const receipts = ask(getBlockReceipts({ blockHash: head.hash })).pipe(
     Effect.map((receipts) => receipts ?? undefined),
-    Effect.catchTag("RpcError", () =>
+    // an answer for this head: the other waits do not ask it again
+    Effect.catchTag("RpcError", (error) =>
       Effect.sync(() => {
-        state.blockReceipts = false;
+        if (unserved(error)) state.blockReceipts = false;
         return undefined;
       }),
     ),
   );
+  return yield* once(head, "receipts", receipts);
 });
 
 /**

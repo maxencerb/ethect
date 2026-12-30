@@ -79,6 +79,8 @@ const scriptedNode = (blockTime = 12) => {
     refusal: undefined as Transport.Error | undefined,
     /** What `eth_getBlockReceipts` answers. */
     blockReceipts: (_block: unknown): unknown => null,
+    /** What it is refused with. */
+    blockReceiptsRefusal: undefined as Transport.Error | undefined,
     /** The blocks of "safe" and "finalized", or what the node refuses the tag with. */
     tags: new Map<string, unknown>(),
     /** The height of the final block. By default the node has none. */
@@ -131,7 +133,9 @@ const scriptedNode = (blockTime = 12) => {
       case "eth_call":
         return Effect.succeed("0x");
       case "eth_getBlockReceipts":
-        return Effect.succeed(state.blockReceipts(first));
+        return state.blockReceiptsRefusal === undefined
+          ? Effect.succeed(state.blockReceipts(first))
+          : Effect.fail(state.blockReceiptsRefusal);
       case "eth_getBlockByNumber": {
         if (state.tags.has(String(first))) {
           const tagged = state.tags.get(String(first));
@@ -1533,6 +1537,34 @@ describe("Tx.wait: the receipts of a block", { concurrent: true }, () => {
         // no receipt was asked for by its hash after the first look
         assert.strictEqual(node.count("eth_getTransactionReceipt"), 9);
         assert.strictEqual(node.count("eth_getBlockReceipts"), 2);
+      }).pipe(node.provide);
+    }),
+  );
+
+  it.effect("refused at one head, by a node that is asked too much: asked again at the next", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      node.state.blockReceiptsRefusal = RpcError.fromWire({
+        code: -32005,
+        message: "Too many requests",
+      });
+      yield* Effect.gen(function* () {
+        const waiting = yield* Effect.forkChild(Tx.wait(pending));
+        yield* until(() => node.atHead.count === 1);
+        node.chain.mine();
+        yield* TestClock.adjust("1 second");
+        yield* until(() => node.count("eth_getTransactionReceipt") === 18);
+        assert.strictEqual(node.count("eth_getBlockReceipts"), 1);
+        node.state.blockReceiptsRefusal = undefined;
+        yield* until(() => node.count("eth_getTransactionCount") >= 2);
+        node.chain.mine();
+        const held = node.chain.wireAt();
+        node.state.blockReceipts = () => nine.map((hash) => receipt(hash, held));
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual((yield* Fiber.join(waiting)).length, 9);
+        // one request for the nine, and none by their hashes
+        assert.strictEqual(node.count("eth_getBlockReceipts"), 2);
+        assert.strictEqual(node.count("eth_getTransactionReceipt"), 18);
       }).pipe(node.provide);
     }),
   );
