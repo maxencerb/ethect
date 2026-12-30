@@ -1286,7 +1286,8 @@ for (const file of await contentFiles(contentDir)) {
   for (const slip of slips(source)) fail(`${rel} ${slip}`);
   if (rel !== "index.mdx" && !inSidebar.has(file)) fail(`${rel} is not in the sidebar`);
   if (source.includes("STUB-PAGE")) fail(`${rel} is a placeholder`);
-  for (const [path] of source.matchAll(importPath)) {
+  // `node_modules/@ethect/core/AGENTS.md` is a file to read, which `check:packages` finds in the tarball
+  for (const [path] of source.replace(/node_modules\/@ethect\/\S+/g, "").matchAll(importPath)) {
     if (path.endsWith("/package.json")) continue;
     // A page may name a path to say that it does not exist, on a line that says so.
     const line = source.split("\n").find((candidate) => candidate.includes(path)) ?? "";

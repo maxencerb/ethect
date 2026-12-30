@@ -110,7 +110,7 @@ the reason where the platform tells it, as Bun and the `ws` package do. A `Redac
 | a connection has lasted 5 seconds after that | a line of information, with how long the outage was |
 | the `reconnect` schedule ends | a warning: `It is not tried again` |
 | a connection that lasted drops, and the next one opens at once | a line at the level of debug |
-| 10,000 items of a subscription wait to be read, and one more comes | a warning, with the kind of the subscription |
+| a subscription is taken again for a reader that was more than 10,000 items behind | a warning, with the kind of the subscription |
 | the layer is released | nothing |
 
 ## What the node sends

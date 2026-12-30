@@ -1,6 +1,7 @@
 import { Clock, Duration, Effect, Exit, Layer, Redacted } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import type { HttpClientResponse } from "effect/http/HttpClientResponse";
 import * as HttpTraceContext from "effect/http/HttpTraceContext";
 import type { Http } from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
@@ -13,10 +14,12 @@ import {
   type Sent,
   type Told,
 } from "../internal/client.ts";
+import { textWithin } from "../internal/within.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import { type Batching, batched } from "./batched.ts";
 import { type Connector, located } from "./connector.ts";
 import { isHeld, isRead } from "./methods.ts";
+import { MOST, tooLong } from "./most.ts";
 import { type Error, Transport } from "./service.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
 import { limited } from "./timeout.ts";
@@ -109,6 +112,11 @@ export const over = (
       const ask = yield* asking(told);
       const seal = sealing(url, options.headers);
       const name = named(url);
+      const most = options.maxAnswerBytes ?? MOST;
+      const read = (response: HttpClientResponse) =>
+        Effect.flatMap(textWithin(response, most), (text) =>
+          text === undefined ? tooLong(name, most) : Effect.succeed(text),
+        );
       // the key of a secret URL may be in the host it leads to
       let nextId = 0;
 
@@ -120,7 +128,8 @@ export const over = (
         answered: Answered,
         sent: Sent,
       ): Effect.fn.Return<Answer, Error> {
-        const answer = yield* Effect.mapError(ask(request, undefined, sent), (cause) => {
+        const answer = yield* Effect.mapError(ask(request, read, sent), (cause) => {
+          if (cause instanceof TransportError) return cause;
           const why = whyOf(cause);
           return seal(
             new TransportError({

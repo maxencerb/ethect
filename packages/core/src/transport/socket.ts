@@ -1,14 +1,4 @@
-import {
-  Context,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Layer,
-  PubSub,
-  Stream,
-  SubscriptionRef,
-} from "effect";
+import { Context, Deferred, Duration, Effect, Exit, Layer, Stream, SubscriptionRef } from "effect";
 import { identity } from "effect/Function";
 import * as Socket from "effect/socket/Socket";
 import { TransportError } from "../errors/TransportError.ts";
@@ -16,6 +6,7 @@ import { growing } from "../internal/growing.ts";
 import * as Now from "../internal/now.ts";
 import { plainly } from "../internal/quoted.ts";
 import { closed } from "./closed.ts";
+import { MOST, tooLong } from "./most.ts";
 import type { Framing } from "./framing.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import * as Liveness from "./liveness.ts";
@@ -137,7 +128,8 @@ export const layer = (
 
       const state = yield* SubscriptionRef.make<State>({ _tag: "Connecting" });
       const pending = new Map<string, Deferred.Deferred<unknown, Error>>();
-      const items = yield* PubSub.unbounded<SubscriptionsOver.Item>();
+      const most = options.maxAnswerBytes ?? MOST;
+      const { push, listen } = SubscriptionsOver.listeners();
       let nextId = 0;
       let connections = 0;
       /** Since when there is no connection that lasts, and whether the log says so. */
@@ -162,29 +154,29 @@ export const layer = (
           for (const call of calls) Deferred.doneUnsafe(call, Exit.fail(error));
         });
 
-      const complete = (id: unknown, outcome: JsonRpc.Outcome) =>
+      const complete = (id: unknown, outcome: () => JsonRpc.Outcome) =>
         Effect.suspend(() => {
           const key = JsonRpc.keyOf(id);
           const call = pending.get(key);
           if (call === undefined) return Effect.void;
           pending.delete(key);
-          return Deferred.done(call, outcome);
+          return Deferred.done(call, outcome());
         });
 
       const dispatch = (raw: unknown) => {
         const message = JsonRpc.read(raw);
         switch (message._tag) {
           case "Notification":
-            return PubSub.publish(items, message);
+            return Effect.sync(() => push(message));
           case "Unreadable":
-            return complete(message.id, Exit.fail(JsonRpc.malformed(raw)));
+            return complete(message.id, () => Exit.fail(JsonRpc.malformed(raw)));
           case "Answer": {
             // The error for a request the node could not read names no
             // request: with one call waiting, that call is the one.
             const unnamed = Exit.isFailure(message.outcome) && pending.size === 1;
             return complete(
               message.id ?? (unnamed ? pending.keys().next().value : undefined),
-              message.outcome,
+              () => message.outcome,
             );
           }
         }
@@ -245,13 +237,16 @@ export const layer = (
         const since = yield* Now.now;
         yield* SubscriptionRef.set(state, { _tag: "Connected", connection: ++connections, since });
         if (outage !== undefined) yield* Effect.forkScoped(lasted(since));
-        const split = framing.splitter();
+        const split = framing.splitter(most);
         const read = Effect.gen(function* () {
           while (true) {
             for (const chunk of yield* Effect.mapError(reader.pull, connectionLost)) {
-              for (const text of split(chunk)) {
-                const messages = yield* JsonRpc.parse(text);
-                for (const message of Array.isArray(messages) ? messages : [messages]) {
+              const texts = split(chunk);
+              if (texts === undefined) return yield* Effect.fail(tooLong(name, most));
+              for (const text of texts) {
+                const parsed = yield* JsonRpc.parse(text);
+                const messages: ReadonlyArray<unknown> = Array.isArray(parsed) ? parsed : [parsed];
+                for (const message of messages) {
                   yield* dispatch(message);
                 }
               }
@@ -338,9 +333,9 @@ export const layer = (
         Context.add(
           Subscriptions,
           Liveness.mark(
-            SubscriptionsOver.make({
+            SubscriptionsOver.over({
               request: inTime,
-              items,
+              listen,
               scope,
               isLive: (connection) => {
                 const current = SubscriptionRef.getUnsafe(state);

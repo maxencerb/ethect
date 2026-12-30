@@ -202,7 +202,7 @@ it answers the `eth_subscribe` this sends through `request`, on each connection 
 | Field | Type | Description |
 | --- | --- | --- |
 | `request` | `(method, params) => Effect<unknown, Transport.Error>` | Sends a call over the connection. `eth_subscribe` and `eth_unsubscribe` go through it. |
-| `items` | `PubSub<Transport.PushedItem>` | Every item the connection receives, whatever its subscription. |
+| `items` | `PubSub<Transport.PushedItem>` | Every item the connection receives, whatever its subscription. What waits for a slow reader waits in it. |
 | `scope` | `Scope` | Where the calls that outlive a stream run: its late `eth_unsubscribe`. |
 | `connections` (optional) | `Stream<number, Transport.Error>` | For a connection that is replaced when it drops: an identifier each time one is established. Left out, there is one connection. |
 | `isLive` (optional) | `(connection: number) => boolean` | Whether the connection with this identifier is still the live one. Left out, it is. |

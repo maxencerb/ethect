@@ -13,7 +13,7 @@
  */
 import { Exit } from "effect";
 import { selectorOf } from "../../contract/internal/signature.ts";
-import { word } from "../../internal/integer.ts";
+import { word, wordOf } from "../../internal/integer.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type { Request } from "../Reader.ts";
@@ -60,10 +60,7 @@ const numberOf = ({ block, blockOverride }: Request): bigint | undefined => {
 
 /** A hash a contract gave: one word, and not the zero it gives for a block it does not hold. */
 const hashIn = (outcome: Outcome | undefined): Outcome | undefined =>
-  outcome !== undefined &&
-  Exit.isSuccess(outcome) &&
-  outcome.value.length === 66 &&
-  BigInt(outcome.value) !== 0n
+  outcome !== undefined && Exit.isSuccess(outcome) && (wordOf(outcome.value) ?? 0n) !== 0n
     ? outcome
     : undefined;
 

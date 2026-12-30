@@ -138,6 +138,12 @@ export interface HttpOptions {
    * `"Infinity"` for no limit. The reference `Transport.Timeout` comes before it, for one call.
    */
   readonly timeout?: Duration.Input;
+  /**
+   * The most bytes that are read of one answer, once decompressed: a longer one fails with the
+   * reason `MalformedResponse`. 256 MiB by default, which is above what the nodes themselves send at
+   * most, and `Infinity` for no limit. A server that asks nodes it does not know can say less.
+   */
+  readonly maxAnswerBytes?: number;
 }
 
 /** How a socket transport behaves over the life of its connection. */
@@ -161,6 +167,11 @@ export interface SocketOptions {
    * for one call.
    */
   readonly timeout?: Duration.Input;
+  /**
+   * The most characters that are read of one message of the node. A longer one ends the connection.
+   * 256 MiB by default, and `Infinity` for no limit.
+   */
+  readonly maxAnswerBytes?: number;
 }
 
 /** An item a node pushed, under the id of the subscription it is for. */

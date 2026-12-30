@@ -10,6 +10,8 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+# The pages a package ships, written by its build: `apps/docs/scripts/package-docs.ts`
+packages/*/docs
 *.local
 
 # dotenv environment variable files

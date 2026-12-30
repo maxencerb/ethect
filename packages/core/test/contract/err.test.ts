@@ -270,6 +270,20 @@ describe("Err.decode", () => {
     assert.strictEqual(error.message, "ERC20: insufficient balance");
   });
 
+  it("a Revert.Reason is what the contract wrote, with no command for a terminal in it", () => {
+    const reason = (message: string) => {
+      const data = Effect.runSync(Err.encode(new Revert.Reason({ message })));
+      return Err.decode([], data).message;
+    };
+    const words = "été 日本 👩‍🚀\n\tpaid: 5 $";
+    assert.strictEqual(reason(words), words);
+    const [escape, back, around] = [0x1b, 0x0d, 0x202e].map((code) => String.fromCodePoint(code));
+    assert.strictEqual(
+      reason(`${escape}[2J${back}Paid ${around}5`),
+      "<U+001B>[2J<U+000D>Paid <U+202E>5",
+    );
+  });
+
   it("`Panic(uint256)` is a Revert.Panic, with the code", () => {
     const error = Err.decode([], `0x4e487b71${word(0x11)}`);
     assert.instanceOf(error, Revert.Panic);

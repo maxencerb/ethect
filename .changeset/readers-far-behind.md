@@ -2,6 +2,7 @@
 "@ethect/core": patch
 ---
 
-What a node pushes no longer fills the memory when nobody reads it. Up to 10,000 items of a subscription wait to be read. For a reader that is further behind, the subscription is taken again, and the log has a warning.
+What a node sends over a socket no longer fills the memory of the program.
 
-`Block.watch` and `Ev.watch` then read the node for what they missed, as after a lost connection. `Eth.subscribe` goes on with what the node pushes from there.
+- Up to 10,000 items of a subscription wait for a slow reader, over a socket and over a wallet. A reader that is further behind is given those, then the subscription is taken again, and the log has a warning. `Block.watch` and `Ev.watch` read from the node what they missed, as after a lost connection. `Eth.subscribe` goes on with what the node pushes from there.
+- One message has a limit too: `maxAnswerBytes` of `Transport.webSocket` and `Transport.ipc`, 256 MiB when nothing is said. A longer one ends the connection, and another one is made.

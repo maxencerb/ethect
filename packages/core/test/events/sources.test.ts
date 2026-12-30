@@ -1,5 +1,5 @@
 import { assert, describe } from "@effect/vitest";
-import { Effect, Fiber, Layer, Stream } from "effect";
+import { Effect, Fiber, Latch, Layer, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Block, Ev, RpcError, Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
@@ -495,13 +495,15 @@ const pushing = (
     answer: () =>
       socket.push({ jsonrpc: "2.0", id: held.shift()!.id, result: `0xsub${++subscriptions}` }),
     /** Pushes what the node mined, and took back, since the last push: to the subscription of the moment. */
-    push: () => {
+    push: (times = 1) => {
       for (const result of node.news()) {
-        socket.push({
-          jsonrpc: "2.0",
-          method: "eth_subscription",
-          params: { subscription: `0xsub${subscriptions}`, result },
-        });
+        for (let said = 0; said < times; said++) {
+          socket.push({
+            jsonrpc: "2.0",
+            method: "eth_subscription",
+            params: { subscription: `0xsub${subscriptions}`, result },
+          });
+        }
       }
     },
     /** Pushes the block at the head. */
@@ -652,6 +654,47 @@ describe("Ev.subscription", () => {
       }),
   );
 
+  it.effect(
+    "a reader too slow for what the node pushes is given every event, from the blocks",
+    () =>
+      Effect.gen(function* () {
+        const node = MockNode.make({ length: 100 });
+        const { socket, push, sent, run } = pushing(node);
+        yield* Effect.gen(function* () {
+          const slow = Latch.makeUnsafe(false);
+          const { seen, has } = yield* noting(
+            Ev.watch(Transfer, { address: MockNode.token, fromBlock: 0n }).pipe(
+              Stream.map(told),
+              Stream.provideService(Ev.Source, Ev.subscription),
+              Stream.tap(() => slow.await),
+            ),
+          );
+          yield* until(() => sent("eth_subscribe").length === 1);
+          yield* until(() => node.called("eth_getLogs").length === 17);
+          // the node says each one 700 times: more than what waits for a reader
+          for (let block = 0; block < 30; block++) {
+            node.emit();
+            push(700);
+          }
+          slow.openUnsafe();
+          yield* has(30);
+          // it is subscribed again, on the same connection, and what follows is pushed
+          yield* until(() => sent("eth_subscribe").length === 2);
+          node.emit();
+          push();
+          yield* has(31);
+          const asked = socket.sent.length;
+          yield* TestClock.adjust("1 minute");
+          assert.strictEqual(socket.sent.length, asked);
+          assert.deepStrictEqual(
+            seen,
+            Array.from({ length: 31 }, (_, index) => `+${index + 1}@${100 + index}`),
+          );
+          assert.strictEqual(socket.connections(), 1);
+        }).pipe(run);
+      }),
+  );
+
   it.effect("reads what it missed once the node has the subscription, and not before", () =>
     Effect.gen(function* () {
       const node = MockNode.make({ length: 100 });
@@ -791,6 +834,31 @@ describe("Ev.subscription", () => {
         assert.strictEqual(sent("eth_subscribe").length, 1);
         assert.strictEqual(sent("eth_newFilter").length, 1);
       }).pipe(run, Effect.provideService(Block.Interval, "1 second"));
+    }),
+  );
+
+  it.effect("leaves out a log that is pushed and was not asked for", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      const { push, socket, sent, run } = pushing(node);
+      yield* Effect.gen(function* () {
+        const { seen, has } = yield* watching(Ev.subscription);
+        yield* until(() => sent("eth_getLogs").length === 3);
+        node.emit();
+        const [log] = node.news() as ReadonlyArray<object>;
+        socket.push({
+          jsonrpc: "2.0",
+          method: "eth_subscription",
+          params: {
+            subscription: "0xsub1",
+            result: { ...log, address: `0x${"66".repeat(20)}` },
+          },
+        });
+        node.emit();
+        push();
+        yield* has(1);
+        assert.deepStrictEqual(seen, ["+2@4"]);
+      }).pipe(run);
     }),
   );
 

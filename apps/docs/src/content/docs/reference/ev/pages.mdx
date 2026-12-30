@@ -307,6 +307,9 @@ not. A range that a node had no time for is asked for in halves.
 - **The blocks that wait are in the next page.** Those that come while a page is read, or while
   you save it, are read together. An indexer that is late reads wider pages.
 - **A log that the node gives twice is one event.**
+- **A log that was not asked for is left out**: one of another contract, with other `args`, or of a
+  block outside of the page. When a block that is asked for by its hash gives the logs of another one,
+  it is read again.
 - **A list of no value matches nothing.** The pages come, with no event, and no log is asked for.
 
 ### After a reorg

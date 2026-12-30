@@ -125,3 +125,4 @@ pays has it read again with `invalidates: () => [WalletUi.GetBalance]`.
 - [Sign and pay](https://ethect.dev/ui/guides/sign/)
 - [Switch network](https://ethect.dev/ui/guides/networks/)
 - [Change the look](https://ethect.dev/ui/guides/look/)
+- For a coding agent, [`AGENTS.md`](https://ethect.dev/getting-started/work-with-an-agent/) and `docs/`, in the package

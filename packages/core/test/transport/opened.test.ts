@@ -277,11 +277,13 @@ describe("the subscriptions a node took", () => {
     }),
   );
 
-  it.effect("are what subscribe gives the items of, one connection after the other", () =>
+  it.effect("are read one after the other, over the connections", () =>
     Effect.gen(function* () {
       const { socket, sent, answer, push } = node();
       yield* Effect.gen(function* () {
+        let read = 0;
         const items = yield* pushed(["newHeads"]).pipe(
+          Stream.tap(() => Effect.sync(() => read++)),
           Stream.take(2),
           Stream.runCollect,
           Effect.forkChild,
@@ -289,6 +291,7 @@ describe("the subscriptions a node took", () => {
         yield* until(() => sent("eth_subscribe").length === 1);
         answer();
         push("a");
+        yield* until(() => read === 1);
         yield* TestClock.adjust("5 seconds");
         socket.drop();
         yield* until(() => sent("eth_subscribe").length === 2);
@@ -308,9 +311,12 @@ describe("the subscriptions a node took", () => {
     yield* opened(["newHeads"]).pipe(
       Stream.switchMap((subscription) => {
         ids.push(subscription.id);
-        return subscription.items;
+        // the next one interrupts this: what is in hand has to be done with by then
+        return Stream.mapEffect(subscription.items, (item) =>
+          goesOn.whenOpen(Effect.sync(() => items.push(item))),
+        );
       }),
-      Stream.runForEach((item) => goesOn.whenOpen(Effect.sync(() => items.push(item)))),
+      Stream.runDrain,
       Effect.forkChild,
     );
     return { ids, items, goesOn };
@@ -326,20 +332,21 @@ describe("the subscriptions a node took", () => {
         answer();
         yield* until(() => reader.ids.length === 1);
         for (let block = 0; block < 25_000; block++) push(block);
-        yield* until(() => logged.length > 0);
-        assert.deepStrictEqual(logged, [
-          [
-            "10000 items of the subscription to newHeads wait to be read. What comes after them is missed, and the subscription is taken again",
-          ],
-        ]);
+        // answered after what was pushed before it
+        yield* (yield* Transport.Transport).request("eth_gasPrice", []);
         // nobody read yet: the node is asked for nothing more
-        yield* settled;
-        assert.deepStrictEqual(sent("eth_subscribe").length, 1);
+        assert.lengthOf(sent("eth_subscribe"), 1);
+        assert.deepStrictEqual(logged, []);
 
         reader.goesOn.openUnsafe();
         yield* until(() => sent("eth_subscribe").length === 2);
         yield* until(() => sent("eth_unsubscribe").length === 1);
         assert.deepStrictEqual(sent("eth_unsubscribe")[0].params, ["0xsub1"]);
+        assert.deepStrictEqual(logged, [
+          [
+            "The reader of a subscription to newHeads was more than 10000 items behind. What came after them is missed, and the subscription is taken again",
+          ],
+        ]);
 
         // it is told, as after a lost connection: it reads what it missed
         answer();

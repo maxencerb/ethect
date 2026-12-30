@@ -14,7 +14,10 @@
     "directory": "packages/core"
   },
   "files": [
-    "dist"
+    "dist",
+    "docs",
+    "AGENTS.md",
+    "CLAUDE.md"
   ],
   "type": "module",
   "sideEffects": false,
@@ -164,7 +167,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "vp pack --no-report",
+    "build": "vp pack --no-report && node ../../apps/docs/scripts/package-docs.ts core",
     "dev": "vp pack --watch",
     "test": "vp test",
     "test:night": "NIGHT=1 vp test run",
