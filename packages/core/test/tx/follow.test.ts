@@ -1541,6 +1541,34 @@ describe("Tx.wait: the receipts of a block", { concurrent: true }, () => {
     }),
   );
 
+  it.effect(
+    "of a pending that names a thousand: 256 are asked for at once, and all are given",
+    () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        const hashes = Array.from(
+          { length: 1_000 },
+          (_, index) => `0x${(index + 1).toString(16).padStart(64, "0")}` as Hash.Hash,
+        );
+        for (const hash of hashes)
+          node.state.receipts.set(hash, receipt(hash, node.chain.wireAt()));
+        let [asking, most] = [0, 0];
+        node.state.gate = Effect.suspend(() => {
+          most = Math.max(most, (asking += 1));
+          return Effect.yieldNow;
+        });
+        node.state.answered = Effect.sync(() => void (asking -= 1));
+        const receipts = yield* Tx.wait({ ...pending, hashes }).pipe(node.provide);
+        assert.deepStrictEqual(
+          receipts.map(({ transactionHash }) => transactionHash),
+          hashes,
+        );
+        assert.strictEqual(most, 256);
+        // they are in one block, which is asked for once
+        assert.strictEqual(node.count("eth_getBlockByNumber"), 1);
+      }),
+  );
+
   it.effect("refused at one head, by a node that is asked too much: asked again at the next", () =>
     Effect.gen(function* () {
       const node = scriptedNode();

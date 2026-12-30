@@ -30,6 +30,7 @@
  * ```
  */
 import { Effect, Stream } from "effect";
+import { AT_ONCE } from "../../internal/atOnce.ts";
 import { mined } from "../../internal/limit.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import * as Now from "../../internal/now.ts";
@@ -138,9 +139,7 @@ const atHead = Effect.fnUntraced(function* (
 ) {
   const waited = (yield* Now.now) - began;
   const look = { head, moved: now !== breaks, waited };
-  const next = yield* Effect.forEach(txs, (tx) => advance(tx, look, deep), {
-    concurrency: "unbounded",
-  });
+  const next = yield* Effect.forEach(txs, (tx) => advance(tx, look, deep), AT_ONCE);
   yield* seen(next);
   if (!isOver(next)) return [{ txs: next, breaks: now }, []] as const;
   const over = yield* proven(next, waited);
@@ -192,7 +191,7 @@ const followed = Effect.fnUntraced(function* (
         Effect.map((receipt): Followed => ({ ...tx, receipt, fresh: true })),
       ),
     // one alone needs no fiber of its own
-    { concurrency: transactions.length === 1 ? 1 : "unbounded" },
+    transactions.length === 1 ? undefined : AT_ONCE,
   );
   const isThere = asked.every((tx) => tx.receipt !== undefined);
   const [txs, reach] = yield* Effect.all(

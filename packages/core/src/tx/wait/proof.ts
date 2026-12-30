@@ -34,6 +34,7 @@
  */
 import { Effect, Schedule } from "effect";
 import { TransportError } from "../../errors/TransportError.ts";
+import { AT_ONCE } from "../../internal/atOnce.ts";
 import { hashAt } from "../../internal/inChain.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -88,7 +89,7 @@ export const inBlocks: (
     yield* Effect.forEach(
       numbers,
       (number) => Effect.map(hashAt(number), (hash) => hashes.set(number, hash)),
-      { concurrency: "unbounded", discard: true },
+      { ...AT_ONCE, discard: true },
     );
     const holds = ({ receipt }: Followed) =>
       receipt === undefined || hashes.get(receipt.blockNumber) === receipt.blockHash;
@@ -124,9 +125,7 @@ export const proven: (
 ) => Effect.Effect<ReadonlyArray<Followed>, Error, Transport> = Effect.fnUntraced(
   function* (txs, waited) {
     if (txs.some(({ lost }) => lost !== undefined)) {
-      const looked = yield* Effect.forEach(txs, (tx) => again(tx, waited), {
-        concurrency: "unbounded",
-      });
+      const looked = yield* Effect.forEach(txs, (tx) => again(tx, waited), AT_ONCE);
       return looked.every((tx, index) => tx === txs[index]) ? txs : looked;
     }
     return isFailure(txs) ? yield* inBlocks(txs, waited) : txs;

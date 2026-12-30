@@ -13,6 +13,7 @@
  */
 import { Duration, Effect, Option, Schedule } from "effect";
 import { ask } from "../internal/ask.ts";
+import { AT_ONCE } from "../internal/atOnce.ts";
 import { onChain } from "../internal/onChain.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import { getTransactionReceipt } from "../rpc/namespaces/eth/transactions.ts";
@@ -56,7 +57,7 @@ const each = (hashes: ReadonlyArray<Hash.Hash>, pause: Duration.Duration, said?:
       until(Effect.map(ask(getTransactionReceipt(hash)), Option.fromNullishOr), pause).pipe(
         Effect.map((found) => early(found, said)),
       ),
-    { concurrency: "unbounded" },
+    AT_ONCE,
   );
 
 /** The transactions of a handle, as its signer names them. */
