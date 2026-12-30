@@ -209,7 +209,9 @@ describe("a signature that does not parse", () => {
       const first = yield* Effect.flip(Fn.encodeCall(functionAt(contract, "first")()));
       assert.include(first.message, "The struct A holds itself");
       const last = yield* Effect.flip(Fn.encodeCall(functionAt(contract, "last")()));
-      assert.include(last.message, "The struct C holds itself");
+      // A was read for the first function, and its reason is kept
+      assert.include(last.message, 'Cannot parse "struct C { A a; }"');
+      assert.include(last.message, "The struct A holds itself");
     }),
   );
 
