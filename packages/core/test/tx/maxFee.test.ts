@@ -5,7 +5,7 @@ import { parseTransaction } from "viem";
 import * as Mark from "../../src/internal/mark.ts";
 import { Blob, type Hex, Signer, Transaction, Transport, Tx } from "../../src/index.ts";
 import { TestSigner } from "../../src/testing.ts";
-import { first as blob, sidecarOf } from "../fixtures/blobs.ts";
+import { first as blob, second, sidecarOf } from "../fixtures/blobs.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
 import * as Ledger from "../signer/local/ledger.ts";
 import { Alice, alice, bob, keyOf, pay } from "../signer/local/kit.ts";
@@ -217,6 +217,27 @@ describe("several calls from a key, under a `maxFee`", { concurrent: true }, () 
     }).pipe(Effect.provide(Alice), node.provide);
   });
 
+  it.effect("one by one, the blobs of a receipt were paid too", () => {
+    const node = market();
+    const { raws, onSigned } = signing();
+    return Effect.gen(function* () {
+      const maxFee = GAS * 12n * gwei;
+      const sending = Tx.send([payment, payment], { batch: "never", maxFee, onSigned }).pipe(
+        Effect.updateService(Transport.Transport, (transport) => ({
+          ...transport,
+          request: (method, params) =>
+            Effect.map(transport.request(method, params), (answer) =>
+              method === "eth_getTransactionReceipt" && answer !== null
+                ? { ...(answer as object), blobGasUsed: "0x20000", blobGasPrice: "0x64" }
+                : answer,
+            ),
+        })),
+      );
+      assert.isTrue(Result.isSuccess(yield* mining(node, sending)));
+      assert.strictEqual(mostOf(raws[1]!) / GAS, (maxFee - GAS - 131_072n * 100n) / GAS);
+    }).pipe(Effect.provide(Alice), node.provide);
+  });
+
   it.effect("one by one, each has what the receipts before it left", () => {
     const node = market();
     const { raws, onSigned } = signing();
@@ -295,6 +316,9 @@ describe("what a transaction carries is in its `maxFee`", { concurrent: true }, 
       tooHigh(error, less + 1n, less);
       const cost = yield* Tx.estimate(payment, { fields: { sidecar }, maxFee });
       assert.strictEqual(cost.maxFee, maxFee);
+      const two = yield* sidecarOf(blob, second);
+      const both = yield* Effect.flip(Tx.submit(payment, { fields: { sidecar: two }, maxFee }));
+      tooHigh(both, 2n * blobs + GAS * 10n * gwei, maxFee);
       // set, and too much by themselves: nobody is asked
       const dear = { sidecar, maxFeePerBlobGas: 9n * gwei };
       const early = yield* Effect.flip(Tx.submit(payment, { fields: dear, maxFee }));
@@ -366,38 +390,120 @@ describe("the empty transaction that takes a nonce nobody uses", { concurrent: t
     }),
   );
 
-  it.effect("beside those of the send that went out, has what they leave", () =>
-    Effect.gen(function* () {
-      const filled = (maxFee: bigint) => {
-        const node = market();
-        const { raws, onSigned } = signing();
-        const nonces = Signer.Nonces.pipelined({ inFlight: 2, gap: "fill" });
-        const slow: Ledger.Fate = { ...node.state, answersIn: 1_000 };
-        const refuses: Ledger.Fate = { ...node.state, refuses: true };
-        return Effect.gen(function* () {
-          const many = yield* Tx.submit([payment, payment], {
-            maxFee,
-            fields: { gas: GAS, maxFeePerGas: 12n * gwei },
-            onSigned,
-          }).pipe(Effect.provideService(Ledger.OwnFate, slow), Effect.forkChild);
-          yield* TestClock.adjust("100 millis");
-          // takes the nonce after the first of the two, and gives it back
-          yield* Effect.exit(
-            Tx.submit(payment).pipe(Effect.provideService(Ledger.OwnFate, refuses)),
-          );
-          yield* TestClock.adjust("5 seconds");
-          yield* Fiber.join(many);
-          return { raws, taken: node.taken.filter(({ value }) => value === 0n) };
-        }).pipe(Effect.provide(Signer.privateKey(keyOf(alice), { nonces })), node.provide);
-      };
-      const own = 2n * GAS * 12n * gwei;
-      for (const maxFee of [own, own + GAS * 11n * gwei]) {
-        const { raws, taken } = yield* filled(maxFee);
-        const empty = taken.reduce((sum, { cap }) => sum + GAS * cap, 0n);
-        assert.isTrue(total(raws) + empty <= maxFee);
+  /** A node, signers of one account that send at once, and what each signature and each hole took. */
+  const crowded = () => {
+    const node = market();
+    const { raws, onSigned } = signing();
+    const nonces = Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" });
+    const fate = (own: Partial<Ledger.Fate>): Ledger.Fate => ({ ...node.state, ...own });
+    const as = (own: Ledger.Fate) => Effect.provideService(Ledger.OwnFate, own);
+    const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(Effect.provide(Signer.privateKey(keyOf(alice), { nonces })), node.provide);
+    const empties = () => node.taken.filter(({ value }) => value === 0n).map(({ cap }) => cap);
+    const all = () => empties().reduce((sum, cap) => sum + GAS * cap, total(raws));
+    return { node, onSigned, fate, as, run, empties, all };
+  };
+  const refuses = { refuses: true, answersIn: 100 };
+  const fields = { gas: GAS, maxFeePerGas: 12n * gwei };
+
+  it.effect.each([
+    ["nothing is left", 12n, []],
+    ["less than the base fee is left", 21n, []],
+    ["what is left", 23n, [11n]],
+    ["one of two, which takes it all", 12n + 23n, [21n], 2],
+    ["both", 12n + 42n, [21n, 21n], 2],
+  ] as const)("beside the one that went out: %s", ([, most, caps, holes = 1]) => {
+    const { onSigned, fate, as, run, empties, all } = crowded();
+    return Effect.gen(function* () {
+      const maxFee = most * GAS * gwei;
+      for (let hole = 0; hole < holes; hole++) {
+        yield* Effect.forkChild(Effect.exit(Tx.submit(payment).pipe(as(fate(refuses)))));
       }
-    }),
-  );
+      yield* TestClock.adjust("50 millis");
+      const last = yield* Effect.forkChild(
+        Tx.submit(payment, { maxFee, fields, onSigned }).pipe(as(fate({ answersIn: 1_000 }))),
+      );
+      yield* TestClock.adjust("5 seconds");
+      yield* Fiber.join(last);
+      assert.deepStrictEqual(
+        empties(),
+        caps.map((cap) => cap * gwei),
+      );
+      assert.isTrue(all() <= maxFee);
+    }).pipe(run);
+  });
+
+  it.effect("in the place of the second of a list, beside the first", () => {
+    const { onSigned, fate, as, run, empties } = crowded();
+    return Effect.gen(function* () {
+      const own = fate({ answersIn: 500 });
+      const maxFee = 24n * GAS * gwei;
+      const list = yield* Effect.forkChild(
+        Effect.exit(Tx.submit([payment, payment], { maxFee, fields, onSigned }).pipe(as(own))),
+      );
+      yield* TestClock.adjust("100 millis");
+      own.refuses = true;
+      yield* TestClock.adjust("500 millis");
+      // it takes the nonce above the one that is refused
+      yield* Tx.submit(payment);
+      own.refuses = false;
+      yield* TestClock.adjust("5 seconds");
+      yield* Fiber.join(list);
+      assert.deepStrictEqual(empties(), [12n * gwei]);
+    }).pipe(run);
+  });
+
+  it.effect("the next part of a list has that much less", () => {
+    const { node, onSigned, fate, as, run, empties, all } = crowded();
+    return Effect.gen(function* () {
+      yield* Effect.forkChild(Effect.exit(Tx.submit(payment).pipe(as(fate(refuses)))));
+      yield* TestClock.adjust("50 millis");
+      const maxFee = 24n * GAS * gwei;
+      const maxGasPrice = 12n * gwei;
+      const sending = Tx.send([payment, payment], {
+        batch: "never",
+        maxFee,
+        maxGasPrice,
+        onSigned,
+      }).pipe(as(fate({ answersIn: 1_000 })));
+      assert.isTrue(Result.isSuccess(yield* mining(node, sending)));
+      assert.deepStrictEqual(empties(), [12n * gwei]);
+      // the first took 1 wei for a unit of gas in the end, and not 12 gwei
+      const spare = GAS * 12n * gwei - GAS;
+      assert.isTrue(all() - spare <= maxFee);
+    }).pipe(run);
+  });
+
+  it.effect("one that comes once the next part is signed is not sent", () => {
+    const { node, onSigned, fate, as, run, all } = crowded();
+    return Effect.gen(function* () {
+      const maxFee = 34n * GAS * gwei;
+      const sending = yield* Effect.forkChild(
+        Effect.result(
+          Tx.send([payment, payment], {
+            batch: "never",
+            maxFee,
+            fields: { gas: GAS, maxFeePerGas: 13n * gwei },
+            onSigned,
+          }).pipe(as(fate({ answersIn: 1_500 }))),
+        ),
+      );
+      yield* TestClock.adjust("100 millis");
+      // cut on its way: whether it arrives is seen later, and its nonce is a hole then
+      yield* Effect.forkChild(
+        Effect.exit(Tx.submit(payment, { timeout: "1 second" }).pipe(as(fate({ loses: true })))),
+      );
+      yield* TestClock.adjust("100 millis");
+      yield* Tx.submit(payment);
+      for (let round = 0; round < 40; round++) {
+        yield* TestClock.adjust("500 millis");
+        if (round % 4 === 3) node.mine();
+      }
+      const spare = GAS * 13n * gwei - GAS;
+      assert.isTrue(all() - spare <= maxFee, `${(all() - spare) / GAS / gwei}`);
+      yield* Fiber.interrupt(sending);
+    }).pipe(run);
+  });
 });
 
 describe("Tx.speedUp and Tx.cancel, under a `maxFee`", { concurrent: true }, () => {
@@ -447,6 +553,45 @@ describe("Tx.speedUp and Tx.cancel, under a `maxFee`", { concurrent: true }, () 
       assert.isTrue(GAS * first!.cap + 2n * GAS * second!.cap <= maxFee);
       assert.isTrue(first!.cap >= 11n * gwei && second!.cap >= 22n * gwei);
     }).pipe(Effect.provide(Alice), node.provide);
+  });
+
+  it.effect("a maximum for a unit of gas still holds, once the sum is made", () => {
+    const node = market();
+    return Effect.gen(function* () {
+      const fields = [10n, 15n].map((cap) => ({ gas: GAS, maxFeePerGas: cap * gwei }));
+      const sent = yield* Tx.submit([payment, payment], { fields });
+      yield* Tx.speedUp(sent, { maxGasPrice: 17n * gwei, maxFee: 32n * GAS * gwei });
+      assert.deepStrictEqual(
+        node.taken.slice(2).map(({ cap }) => cap),
+        [13_250_000_000n, 17n * gwei],
+      );
+    }).pipe(Effect.provide(Alice), node.provide);
+  });
+
+  it.effect.each([
+    ["none has room to pay the base fee twice", 23_200n],
+    ["the first one alone has", 24_040n],
+    ["both have", 24_300n],
+  ] as const)("raised once more for Besu, a list is still under it: %s", ([, milli]) => {
+    const node = market();
+    node.state.client = "besu";
+    return Effect.gen(function* () {
+      const old = { gas: GAS, maxFeePerGas: 10_500_000_000n, maxPriorityFeePerGas: gwei };
+      const sent = yield* Tx.submit([payment, payment], { fields: old });
+      const maxFee = (milli * GAS * gwei) / 1_000n;
+      yield* Effect.exit(Tx.speedUp(sent, { maxFee }));
+      const caps = [0, 1].map((nonce) => node.at(nonce)!.cap);
+      assert.isTrue((caps[0]! + caps[1]!) * GAS <= maxFee);
+      if (milli > 24_000n) assert.isAbove(node.taken.length, 2);
+    }).pipe(
+      // what pays the base fee of now, and no more
+      Effect.provideService(Tx.Fees, ({ base, tip }) => ({
+        maxFeePerGas: base + tip,
+        maxPriorityFeePerGas: tip,
+      })),
+      Effect.provide(Alice),
+      node.provide,
+    );
   });
 
   it.effect("raised once more for Besu, it is still under it", () =>

@@ -338,11 +338,9 @@ export const fitted = Effect.fnUntraced(function* <A extends Priced, E, R>(
   return all.map((transaction, index) => {
     const own = set[index]!;
     const { maxFeePerGas: cap } = transaction;
-    if (isFixed || transaction.gasPrice !== undefined || own.maxFeePerGas !== undefined || !cap) {
-      return transaction;
-    }
     const most = caps[index]!;
-    if (cap <= most) return transaction;
+    // one that does not move has its own cap there
+    if (!cap || cap <= most) return transaction;
     const fits = lowered(transaction, cap, most);
     return marksOf(own, cap, mark)?.(fits, most) ?? fits;
   });
