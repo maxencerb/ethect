@@ -358,7 +358,7 @@ export const reading = (
 
       /**
        * Some blocks, each by its hash. None unless they are one chain, which follows the page
-       * before.
+       * before. An answer with the logs of another block is about that one: it is asked for again.
        */
       const each = Effect.fnUntraced(function* (from: bigint, to: bigint) {
         const numbers = Array.from({ length: Number(to - from) + 1 }, (_, i) => from + BigInt(i));
@@ -372,12 +372,15 @@ export const reading = (
           (block) => onChain(block, logsIn(criteria, { blockHash: block.hash })),
           { concurrency: "unbounded" },
         );
+        const isOne = logs.every((of, index) =>
+          of?.every(({ blockHash }) => (blockHash ?? blocks[index]!.hash) === blocks[index]!.hash),
+        );
         const read: Read = {
           logs: logs.flatMap((of) => of ?? []),
           hash: blocks.at(-1)!.hash,
           first: blocks[0],
         };
-        return logs.includes(undefined) ? undefined : read;
+        return isOne ? read : undefined;
       });
 
       /**
