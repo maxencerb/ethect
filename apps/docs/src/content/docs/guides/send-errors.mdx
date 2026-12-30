@@ -255,6 +255,10 @@ asks to refuse the first. With [a key for each payment](/guides/send-once/), it 
 [`Connection.switchChain(mainnet)`](/reference/connection/switch-chain/). It offers to add the network to a wallet that
 does not have it.
 
+**Several calls.** `pay` takes one. A list may go one call at a time: the first one is paid, and the second
+reverts. Sent again, the list pays the first one twice. Give `batch: "atomic"` to a list, so that all its calls run or none
+does. Or keep [what is left of it](/reference/tx/failures/#what-is-left-of-a-list).
+
 **A key in place of a wallet.** A lost payment can be [sent again at its
 nonce](/reference/tx/failures/#sent-again-at-its-nonce), and is never paid twice. Nobody has to look.
 
@@ -265,7 +269,7 @@ nonce](/reference/tx/failures/#sent-again-at-its-nonce), and is never paid twice
 | `SignerRejected`, `SignerError` | no | sends |
 | `RpcError`, `TransportError`, `AbiError` | no | sends |
 | `TxUnsupported`, `TxNoContract` | no. Log `message`: it says what to correct | sends |
-| `TxReverted`, `TxDropped` | if it was, it is over, and nothing was paid but a fee | sends |
+| `TxReverted`, `TxDropped` | if it was, it is over, and nothing was paid but a fee. For [several calls](#variations), `receipts` has those that are paid | sends |
 | `TxLost` with a `pending`, reason `TimedOut` or `Unanswered` | yes, and it may be in a block | waits for `pending` |
 | any other `TxLost` | nobody knows | asks the person to look |
 | `TxPartial` | the calls before `failedAt` were | asks the person to look |

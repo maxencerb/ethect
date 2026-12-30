@@ -42,7 +42,8 @@ below leave the transport out.
 :::caution[It does not price a smart account]
 The number is that of a transaction signed by a key. The operation of a
 [smart account](/guides/smart-accounts/) takes more gas, and somebody else may pay for it:
-[show what it costs](/reference/erc4337/user-operation/prepare/) another way.
+[show what it costs](/reference/erc4337/user-operation/prepare/) another way. Do not give the `fields` to its send
+either: the `gas` of a transfer is too little for the calls of an operation, which then fails and takes its fee.
 :::
 
 ### What the number leaves out
