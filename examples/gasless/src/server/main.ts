@@ -17,7 +17,7 @@ const Main = Effect.gen(function* () {
   const sponsorshipPolicyId = yield* Config.String("GAS_POLICY");
   const database = yield* Config.String("DATABASE").pipe(Config.withDefault("data/gasless.db"));
   const port = yield* Config.Port("PORT").pipe(Config.withDefault(3000));
-  mkdirSync(dirname(database), { recursive: true });
+  mkdirSync(dirname(database), { recursive: true, mode: 0o700 }); // for this user alone
   const policy = { sponsorshipPolicyId };
   // In wei. What a stranger can make you pay in a day is `inAll`.
   const limits = { perDay: 10, most: Amount.ether / 50n, inAll: Amount.ether / 2n };
