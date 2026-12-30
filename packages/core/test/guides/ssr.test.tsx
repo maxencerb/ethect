@@ -4,9 +4,9 @@ import { FetchHttpClient } from "effect/http";
 import type { ComponentType } from "react";
 import { encodeAbiParameters, toFunctionSelector } from "viem";
 import { mainnet } from "../../src/chains.ts";
-import { Address, Call, Connection, Erc20, Transport } from "../../src/index.ts";
+import { Address, Call, Connection, Erc20, type Hash, Transport } from "../../src/index.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
-import { ran, token } from "../call/cache/machines.ts";
+import { machine, ran, token, wire } from "../call/cache/machines.ts";
 import * as FakeNode from "../call/fakeNode.ts";
 import { environment, programs } from "../harness/page.ts";
 import { browser } from "./browser.ts";
@@ -160,6 +160,30 @@ const opened = Effect.fnUntraced(function* (
   const reported = yield* page.render(<Balance {...props} />, "hydrate");
   return { ...page, reported, paragraph };
 });
+
+it.effect(
+  "reference/call/dehydrate renders a token symbol as text on both sides at one block",
+  () =>
+    Effect.gen(function* () {
+      type Page = {
+        readonly html: string;
+        readonly cache: Call.Dehydrated;
+        readonly blockHash: Hash.Hash;
+      };
+      type Read<A> = Effect.Effect<A, unknown, Transport.Transport | Call.Reader>;
+      const { pinned, resume } = yield* programs<{
+        readonly pinned: (me: Address.Address, blockHash: Hash.Hash) => Read<Page>;
+        readonly resume: (page: Page, me: Address.Address) => Read<string>;
+      }>("reference/call/dehydrate", ["contracts.ts", "card.ts", "pinned.ts"]);
+      const server = machine({ contract: holds("<i>A&B</i>") });
+      const client = machine();
+      const page = yield* server.run(pinned(alice, server.node.chain.at(3).hash));
+      assert.include(page.html, "&lt;i&gt;A&amp;B&lt;/i&gt;");
+      const html = yield* client.run(resume({ ...page, cache: wire(page.cache) }, alice));
+      assert.strictEqual(html, page.html);
+      assert.strictEqual(ran(client.node), 0);
+    }),
+);
 
 describe("guides/ssr", () => {
   it.live("the balance is in the first HTML, and the browser asks for it alone", () =>
