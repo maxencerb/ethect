@@ -43,11 +43,10 @@ with a flask. Any other network has the first letter of its name, until its [cha
 `icon`:
 
 ```ts
-import { Chain } from "@ethect/core";
 import { gnosis } from "@ethect/core/chains";
 
 // a file of your site, or the picture itself: "data:image/svg+xml,…"
-const withIcon = Chain.make({ ...gnosis, icon: "/networks/gnosis.svg" });
+const withIcon = { ...gnosis, icon: "/networks/gnosis.svg" };
 ```
 
 Give that chain to your transport, in the place of `gnosis`.

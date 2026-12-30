@@ -28,8 +28,7 @@ export const named = <Provided, E, R>(
 export const connect = <R, Provided>(
   chain: Chain.Chain,
   transport: Layer.Layer<Provided, never, R>,
-): Connected<R, Provided> =>
-  Object.assign(Object.create(Object.getPrototypeOf(chain)) as Chain.Chain, chain, { transport });
+): Connected<R, Provided> => ({ ...chain, transport });
 
 /** A chain as a message says it: `Ethereum (chain 1)`. */
 export const called = (chain: Chain.Chain): string => `${chain.name} (chain ${chain.id})`;
