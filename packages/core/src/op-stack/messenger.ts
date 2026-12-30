@@ -3,6 +3,7 @@
  * the messenger of the other chain runs. One that fails there is kept, and anyone can have it run
  * again, with the bytes it was first run with.
  */
+import { min } from "effect/BigInt";
 import { bool } from "../abi/types/elementary.ts";
 import { bytes32 } from "../abi/types/fixedBytes.ts";
 import { indexed } from "../abi/types/indexed.ts";
@@ -45,5 +46,5 @@ export const FailedRelayedMessage = Ev.make("FailedRelayedMessage", { msgHash: i
  */
 export const again = (to: Address.Address, data: Hex.Hex, gas: bigint): Retry => ({
   call: { to, data },
-  fields: { gas: 2n * gas < TRANSACTION ? 2n * gas : TRANSACTION },
+  fields: { gas: min(2n * gas, TRANSACTION) },
 });
