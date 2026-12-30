@@ -37,6 +37,11 @@ export const sign: (
     if (!same(sender, address)) {
       return yield* unauthorized(`The operation is of ${sender}, and the account is ${address}`);
     }
+    if (eip7702Auth && !delegation) {
+      return yield* unauthorized(
+        `The account ${address} signs no authorization to delegate to ${eip7702Auth.address}`,
+      );
+    }
     if (delegation && eip7702Auth && !same(eip7702Auth.address, delegation.address)) {
       return yield* unauthorized(
         `The operation delegates to ${eip7702Auth.address}, and the account runs ${delegation.address}`,

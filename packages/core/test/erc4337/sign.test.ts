@@ -75,6 +75,23 @@ describe("UserOperation.sign", () => {
     }).pipe(Effect.provide(Mine)),
   );
 
+  it.effect("an account with no delegation signs no operation that carries one", () =>
+    Effect.gen(function* () {
+      const { delegation: _, ...account } = yield* SmartAccount.simple7702();
+      const error = yield* Effect.flip(
+        UserOperation.sign(
+          {
+            ...account,
+            signUserOperation: () => Effect.die("asked to sign"),
+          },
+          first(other),
+        ),
+      );
+      assert(Predicate.isTagged(error, "SignerError"));
+      assert.strictEqual(error.reason._tag, "Unauthorized");
+    }).pipe(Effect.provide(Mine)),
+  );
+
   it.effect("signs for no other account", () =>
     Effect.gen(function* () {
       const account = yield* SmartAccount.simple7702();
