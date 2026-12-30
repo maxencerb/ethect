@@ -1,4 +1,4 @@
-import { Data, Effect, Schedule, Stream } from "effect";
+import { Data, Effect, Latch, Schedule, Stream } from "effect";
 import { Address, Amount, Block, Call, Erc20, Ev, Signer } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { Alerts } from "./Alerts.ts";
@@ -44,6 +44,7 @@ export const run = Effect.fn("Keeper")(function* ({ market, delivery, minProfit 
   const { notes, start, resume, failure } = yield* makeDelivery(delivery);
 
   const borrowers = new Set<Address.Address>();
+  const isRead = yield* Latch.make();
   let cursor = market.fromBlock;
   const followBorrowers = Stream.suspend(() =>
     Ev.pages(Morpho.Borrow, {
@@ -55,9 +56,10 @@ export const run = Effect.fn("Keeper")(function* ({ market, delivery, minProfit 
     Stream.tapError((error) => alerts.send("node", `The node fails: ${error.message}`)),
     Stream.retry(outage),
     Stream.runForEach((page) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         for (const { onBehalf } of page.events) borrowers.add(onBehalf);
         cursor = page.toBlock - REORG > market.fromBlock ? page.toBlock - REORG : market.fromBlock;
+        return isRead.open;
       }),
     ),
   );
@@ -116,6 +118,8 @@ export const run = Effect.fn("Keeper")(function* ({ market, delivery, minProfit 
     Stream.tapError((error) => alerts.send("node", `The node fails: ${error.message}`)),
     Stream.retry(outage),
     Stream.runDrain,
+    // A block that is looked at before the first borrowers are read would find nobody.
+    (looking) => isRead.whenOpen(looking),
   );
 
   // Nothing new before what an earlier run left has ended.
