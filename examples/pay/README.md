@@ -47,6 +47,8 @@ button has its own, `@ethect/ui/styles.css`, and a `theme` that gives it the col
 
 - One payment at a time for a browser, in all its tabs. When a page is closed before the wallet
   answers, the next visit asks the person to look at the activity of their wallet.
+- A payment has no name here. Where it has one, an order or an invoice,
+  [`Tx.sendOnce`](https://ethect.dev/reference/tx/send-once/) does all that `src/kept.ts` does.
 - Only the first account of a wallet is used.
 
 ## On mainnet
