@@ -1,5 +1,16 @@
 import { assert } from "@effect/vitest";
-import { DateTime, Deferred, Effect, Exit, Fiber, Layer, Queue, Scope, Stream } from "effect";
+import {
+  Cause,
+  DateTime,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Queue,
+  Scope,
+  Stream,
+} from "effect";
 import {
   Address,
   Connection,
@@ -1052,19 +1063,30 @@ anvil("TestWallet: what changes while its prompt is open", (it) => {
     }),
   );
 
-  it.effect("an `approve` that fails is named in the refusal", () =>
-    Effect.gen(function* () {
-      const wallet = yield* TestWallet.make({
-        accounts: [alice],
-        approve: () => Effect.die(new Error("no window")),
-      });
-      const error = yield* Wallet.personalSign(Hex.fromUtf8("hello"), alice).pipe(
-        through(wallet),
-        Effect.flip,
-      );
-      assert.propertyVal(error, "code", -32603);
-      assert.include(error.message, "`approve` of the test wallet failed: Error: no window");
-    }),
+  it.effect(
+    "an `approve` that fails is named in the refusal, and fails the test all the same",
+    () =>
+      Effect.gen(function* () {
+        const test = Effect.gen(function* () {
+          const wallet = yield* TestWallet.make({
+            accounts: [alice],
+            approve: ({ params }) => {
+              assert.deepStrictEqual(params, ["0x", bob]);
+              return true;
+            },
+          });
+          const error = yield* Wallet.personalSign(Hex.fromUtf8("hello"), alice).pipe(
+            through(wallet),
+            Effect.flip,
+          );
+          assert.propertyVal(error, "code", -32603);
+          assert.include(error.message, "`approve` of the test wallet failed: AssertionError");
+          return "the program told its user that nothing was signed";
+        });
+        const exit = yield* Effect.exit(Effect.scoped(test));
+        assert(Exit.isFailure(exit), "an assertion of a test did not hold, and the test passed");
+        assert.include(String(Cause.squash(exit.cause)), "AssertionError");
+      }),
   );
 });
 

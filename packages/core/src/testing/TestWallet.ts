@@ -64,6 +64,10 @@ export interface Options {
    * nothing to wait for. A second request to connect, while the window of the first is open, is
    * refused with -32002. An effect is a user who takes their time: the request waits for it. One
    * that is interrupted is a window closed with no answer, which is a no.
+   *
+   * It is a place to check what was asked. When an assertion in it does not hold, the request is
+   * refused, and the scope of the wallet ends with that assertion: the test fails, whatever the page
+   * made of the refusal.
    */
   readonly approve?: (request: Request) => boolean | Effect.Effect<boolean>;
   /** The chains the wallet knows. Switching to another answers 4902. */
@@ -234,6 +238,11 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
     // Only for its events: the calls are answered here.
     const events = MockProvider.make([]);
     const log: Array<Request> = [];
+    /** What `approve` died of: the page hears of a refusal, and the test must not pass. */
+    let broken: Cause.Cause<never> | undefined;
+    yield* Effect.addFinalizer(() =>
+      broken === undefined ? Effect.void : Effect.failCause(broken),
+    );
 
     let accounts = memory?.accounts ?? options.accounts;
     let connected = true;
@@ -357,15 +366,15 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
           const answer = approve(request);
           return typeof answer === "boolean" ? Effect.succeed(answer) : answer;
         }).pipe(
-          Effect.catchCause((cause) =>
+          Effect.catchCause((cause) => {
             // Interrupted by itself: a window that is closed with no answer, which is a no.
-            Cause.hasInterruptsOnly(cause)
-              ? Effect.succeed(false)
-              : refusal(
-                  -32603,
-                  `\`approve\` of the test wallet failed: ${String(Cause.squash(cause))}`,
-                ),
-          ),
+            if (Cause.hasInterruptsOnly(cause)) return Effect.succeed(false);
+            broken ??= cause;
+            return refusal(
+              -32603,
+              `\`approve\` of the test wallet failed: ${String(Cause.squash(cause))}`,
+            );
+          }),
           Effect.raceFirst(Deferred.await(taken)),
           // Answered in the turn it was taken away in: it was taken away.
           Effect.tap(() => (Deferred.isDoneUnsafe(taken) ? Deferred.await(taken) : Effect.void)),
