@@ -39,6 +39,7 @@ import { SignerError, type SignerRejected } from "../signer/errors.ts";
 import { irreplaceable } from "../signer/irreplaceable.ts";
 import { sender as senderOf } from "../signer/local/sender.ts";
 import { type Both, both, Sender, Signer, type TypedData as Typed } from "../signer/service.ts";
+import { onChain } from "../signer/onChain.ts";
 import { signsOn } from "../signer/signsOn.ts";
 import { unanswered } from "../signer/unanswered.ts";
 import { never } from "../signer/undelegated.ts";
@@ -200,13 +201,7 @@ const build = Effect.fnUntraced(function* (
       });
     }
     const given = yield* nonceIn(fields);
-    const actual = yield* transportChainId;
-    if (actual !== chainId) {
-      return yield* new SignerError({
-        reason: { _tag: "ChainMismatch" },
-        message: `The calls are for chain ${chainId}, and the transport in context is on chain ${actual}`,
-      });
-    }
+    yield* onChain(chainId);
     const now = yield* standing(safe);
     const nonce = given ?? (yield* unlessGiven(after(safe, now)));
     const transaction = yield* Effect.mapError(

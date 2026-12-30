@@ -8,8 +8,8 @@
  */
 import { Effect } from "effect";
 import type * as Block from "../../chain/Block.ts";
+import { givenFor } from "../../chain/heads.ts";
 import { ask } from "../../internal/ask.ts";
-import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
@@ -51,7 +51,7 @@ export const reachOf = (
     if (confirmations === 1) return Effect.succeed(undefined);
     return head === undefined ? ask(blockNumber()) : Effect.succeed(head.number);
   }
-  const tagged = ask(getBlockByNumber(confirmations, false));
+  const tagged = givenFor(confirmations);
   return Effect.map(
     head === undefined ? tagged : once(head, `block:${confirmations}`, tagged),
     (block) => block?.number ?? undefined,

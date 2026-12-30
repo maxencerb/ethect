@@ -5,9 +5,7 @@
 import { Effect } from "effect";
 import { noBlock } from "../internal/noBlock.ts";
 import type { Error, Transport } from "../transport/service.ts";
-import { ask } from "../internal/ask.ts";
-import { getBlockByNumber } from "../rpc/namespaces/eth/blocks.ts";
-import { fromBlock, type Head } from "./heads.ts";
+import { fromBlock, givenFor, type Head } from "./heads.ts";
 
 /** A block, and its time in Unix seconds: none when the node does not have the block. */
 export interface Point {
@@ -20,7 +18,7 @@ export interface Point {
  * dropped it (EIP-4444). Another block than the one asked for is no answer.
  */
 export const look = (number: bigint): Effect.Effect<Head | undefined, Error, Transport> =>
-  ask(getBlockByNumber(number, false)).pipe(
+  givenFor(number).pipe(
     Effect.map(fromBlock),
     Effect.catchTag("RpcError", (error) =>
       error.reason._tag === "PrunedHistoryUnavailable"

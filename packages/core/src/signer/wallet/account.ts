@@ -16,7 +16,7 @@
  * ```
  */
 import { Effect } from "effect";
-import { isDelegated } from "../../delegation/code.ts";
+import { isContract } from "../../delegation/code.ts";
 import { ask } from "../../internal/ask.ts";
 import type * as Address from "../../primitives/Address.ts";
 import { getCode } from "../../rpc/namespaces/eth/state.ts";
@@ -36,7 +36,7 @@ export const make = (): IsContract => {
       if (contracts.has(key)) return Effect.succeed(true);
       return ask(getCode(account, "latest")).pipe(
         Effect.map((code) => {
-          const is = code !== "0x" && !isDelegated(code);
+          const is = isContract(code);
           if (is) contracts.add(key);
           return is;
         }),

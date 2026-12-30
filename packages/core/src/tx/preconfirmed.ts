@@ -13,6 +13,7 @@
  */
 import { Duration, Effect, Option, Schedule } from "effect";
 import { AT_ONCE } from "../internal/atOnce.ts";
+import { asDuration } from "../internal/duration.ts";
 import { saidOf } from "../internal/inChain.ts";
 import { onChain } from "../internal/onChain.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -80,7 +81,7 @@ const named = (handle: Handle, pause: Duration.Duration) =>
   );
 
 const paused = (every: Duration.Input): Effect.Effect<Duration.Duration, TxUnsupported> => {
-  const given = Number.isNaN(every) ? Option.none() : Duration.fromInput(every);
+  const given = asDuration(every);
   return Option.isSome(given) && Duration.isGreaterThan(given.value, Duration.zero)
     ? Effect.succeed(given.value)
     : Effect.fail(invalidOption("every", 'a duration above zero, as "200 millis" is', every));

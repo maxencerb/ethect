@@ -14,6 +14,7 @@
  * ```
  */
 import { Clock, Duration, Effect, Option } from "effect";
+import { asDuration } from "../internal/duration.ts";
 import { type Left, Limit, type Listener, muted } from "../internal/limit.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { SignerError } from "../signer/errors.ts";
@@ -62,7 +63,7 @@ export const timedOut = (
 export const durationOf = (
   limit: Duration.Input,
 ): Effect.Effect<Duration.Duration, TxUnsupported> => {
-  const given = Number.isNaN(limit) ? Option.none() : Duration.fromInput(limit);
+  const given = asDuration(limit);
   return Option.isSome(given)
     ? Effect.succeed(given.value)
     : Effect.fail(invalidOption("timeout", 'a duration, as "2 minutes" is', limit));

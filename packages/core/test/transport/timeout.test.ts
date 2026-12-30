@@ -216,10 +216,13 @@ describe("Transport.Timeout", () => {
     }),
   );
 
-  it.effect("a time that cannot be read is the 30 seconds", () =>
+  it.effect.each([
+    ["a word", "soon" as "1 second"],
+    ["a number that is none", Number.NaN],
+  ] as const)("a time that cannot be read is the 30 seconds: %s", ([, time]) =>
     Effect.gen(function* () {
       const reading = Eth.blockNumber().pipe(
-        Effect.provideService(Transport.Timeout, "soon" as "1 second"),
+        Effect.provideService(Transport.Timeout, time),
         Effect.provide(http(() => Effect.never)),
       );
       assert.strictEqual(yield* ended(reading, "29 seconds"), undefined);
