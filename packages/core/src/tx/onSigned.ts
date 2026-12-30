@@ -16,7 +16,7 @@
  * for the program's while it unwinds.
  */
 import { Cause, type Context, Effect } from "effect";
-import type * as Address from "../primitives/Address.ts";
+import * as Address from "../primitives/Address.ts";
 import { SignerError } from "../signer/errors.ts";
 import type { Sender } from "../signer/service.ts";
 import { delegable } from "../signer/undelegated.ts";
@@ -101,7 +101,8 @@ export const checked = Effect.fnUntraced(function* (
   }
   const delegating = verb && (yield* Delegating);
   if (delegating) {
-    const address = yield* selected;
+    // With no delegates method, only the address of the contract is needed for the refusal.
+    const address = signer.delegates === undefined ? Address.zero : yield* selected;
     yield* delegable(signer, address, delegating(address, 0).address, verb);
   }
   return from;
