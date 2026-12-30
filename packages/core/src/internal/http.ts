@@ -37,6 +37,9 @@ const MAX_REDIRECTS = 5;
 /** How many requests a layer has on their way, those of all its lookups together. */
 const MAX_AT_ONCE = 16;
 
+/** How many of them are of one lookup: the others do not wait for servers that never answer. */
+const MAX_OF_ONE = 4;
+
 /** What a lookup may still ask of servers. */
 interface Budget {
   readonly requests: Ref.Ref<number>;
@@ -121,12 +124,18 @@ export const servers = (
     (servers) => ({ ...servers, hosts }),
   );
 
-/** The servers of a layer, with the whole budget of one lookup. */
+/** The servers of a layer, with the whole budget of one lookup, and its own places. */
 export const within = (servers: Servers): Effect.Effect<Http> =>
   Effect.map(
-    Effect.all({ requests: Ref.make(MAX_REQUESTS), end: Deferred.make<number>() }),
-    ({ end, requests }) => ({
+    Effect.all({
+      requests: Ref.make(MAX_REQUESTS),
+      end: Deferred.make<number>(),
+      places: Semaphore.make(MAX_OF_ONE),
+    }),
+    ({ end, places, requests }) => ({
       ...servers,
+      // its own first: what waits for one of these is not before the other lookups
+      inPlace: (work) => places.withPermit(servers.inPlace(work)),
       budget: { requests, end, bytes: { left: MAX_BYTES } },
     }),
   );
@@ -288,9 +297,10 @@ const exchange = (
  * of bytes or of time, and when the server does not answer in time. An HTTP
  * error status is an answer.
  *
- * It waits for a place among the sixteen of its layer. The time of a lookup
- * starts when its first request leaves, not while that one waits: a lookup is
- * not late for those before it. From then on, waiting is of its time.
+ * It waits for one of the four places of its lookup, then for one of the
+ * sixteen of its layer. The time of a lookup starts when its first request
+ * leaves, not while that one waits: a lookup is not late for those before it.
+ * From then on, waiting is of its time.
  *
  * Nothing is added to the request. A trace header would tell the server about
  * the program, and a browser would refuse the request over it. No cookie goes

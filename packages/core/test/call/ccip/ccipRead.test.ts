@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { encodeErrorResult } from "viem";
+import { encodeErrorResult, encodeFunctionData, parseAbi } from "viem";
 import {
   Abi,
   type Address,
@@ -33,13 +33,13 @@ const down = new TransportError.TransportError({
 });
 
 /** What a contract reverts with to ask `urls`, in order, in the name of `sender`. */
-const asks = (urls: string | ReadonlyArray<string>, sender: string) =>
+const asks = (urls: string | ReadonlyArray<string>, sender: string, callData: Hex.Hex = "0x1234") =>
   Effect.fail(
     unknown(
       encodeErrorResult({
         abi: Names.universal,
         errorName: "OffchainLookup",
-        args: [sender as Address.Address, [urls].flat(), "0x1234", CALLBACK, "0x"],
+        args: [sender as Address.Address, [urls].flat(), callData, CALLBACK, "0x"],
       }),
     ),
   );
@@ -456,6 +456,41 @@ describe("the servers of a Call.ccipRead", () => {
       yield* TestClock.adjust("27 seconds");
       assert.strictEqual((yield* Fiber.join(fiber)).length, 40);
       assert.strictEqual(seen.most, 16);
+    }),
+  );
+});
+
+describe("a lookup whose servers never answer", () => {
+  it.effect("has four of the sixteen places, however many it asks: another one is answered", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(({ url }) =>
+        url.includes("silent") ? Effect.never : FakeHttp.json({ data: "0x12" }),
+      );
+      const queries = Array.from({ length: 40 }, (_, index) => ({
+        sender: at(1),
+        urls: [`https://silent${index}.test/{data}`],
+        data: "0x11" as Hex.Hex,
+      }));
+      const batch = encodeFunctionData({
+        abi: parseAbi([
+          "function query((address sender, string[] urls, bytes data)[] queries) view returns (bool[], bytes[])",
+        ]),
+        args: [queries],
+      });
+      const answer = (request: Call.Request): Answer => {
+        if (isCallback(request)) return Effect.succeed("0x01");
+        return request.to === at(7)
+          ? asks("https://gateway.test/{data}", at(7))
+          : asks("x-batch-gateway:true", request.to!, batch);
+      };
+      yield* Effect.gen(function* () {
+        for (const contract of [1, 2, 3]) {
+          yield* Effect.forkChild(Effect.exit(raw(at(contract))), { startImmediately: true });
+        }
+        yield* TestClock.adjust("1 second");
+        assert.lengthOf(http.requests, 12);
+        assert.strictEqual(yield* raw(at(7)), "0x01");
+      }).pipe(reads(answer, http));
     }),
   );
 });

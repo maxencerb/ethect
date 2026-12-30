@@ -474,8 +474,8 @@ describe("a batch of lookups, answered here", () => {
         error.message,
         "The gateway https://slow0-4.test/{data} gave no answer: the lookup has taken its 30 seconds",
       );
-      // sixteen queries at a time, three gateways each
-      assert.strictEqual(http.requests.length, 48);
+      // four queries at a time, three gateways each
+      assert.strictEqual(http.requests.length, 12);
     }),
   );
 
