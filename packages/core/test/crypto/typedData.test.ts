@@ -473,6 +473,17 @@ describe("TypedData", () => {
         { ...Fixtures.declaredDomain, domain: { name: "Ether Mail" } },
         "EIP712Domain.version is missing",
       ],
+      [
+        "a domain with a field that its declared type leaves out",
+        {
+          ...Fixtures.declaredDomain,
+          types: {
+            ...Fixtures.declaredDomain.types,
+            EIP712Domain: [{ name: "name", type: "string" }],
+          },
+        },
+        "The domain has the field version, which EIP712Domain does not declare",
+      ],
       ["a domain that is no object", { ...mail, domain: "Ether Mail" as never }, "The domain"],
       ["types that are no object", { ...mail, types: [] as never }, "The types"],
       ["a message that is no object", { ...mail, message: "Hello" as never }, "The message"],
