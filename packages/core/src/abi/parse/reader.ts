@@ -74,6 +74,12 @@ export const end = (reader: Reader, reason: string): void => {
   if (skip(reader) < reader.text.length) refuse(reader, reason);
 };
 
+/** How much of a text a message repeats: a signature may be megabytes long. */
+const MOST_QUOTED = 1000;
+
+const quoted = (text: string): string =>
+  JSON.stringify(text.length > MOST_QUOTED ? `${text.slice(0, MOST_QUOTED)}…` : text);
+
 /**
  * Why a text is no signature: the text, the reason, and where it stopped.
  *
@@ -88,6 +94,6 @@ export const failureOf = ({ text, failure }: Reader): string | undefined => {
       ? "at its end"
       : failure.position === 0
         ? "at its start"
-        : `at character ${failure.position}: ${JSON.stringify(text.slice(failure.position))}`;
-  return `Cannot parse ${JSON.stringify(text)}: ${failure.reason}, ${where}`;
+        : `at character ${failure.position}: ${quoted(text.slice(failure.position))}`;
+  return `Cannot parse ${quoted(text)}: ${failure.reason}, ${where}`;
 };

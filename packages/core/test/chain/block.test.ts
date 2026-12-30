@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Layer, Option, Schedule, Stream, Tracer } from "effect";
+import { Duration, Effect, Fiber, Latch, Layer, Option, Schedule, Stream, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 import { Block, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
@@ -604,6 +604,40 @@ describe("Block.watch, over a transport that pushes", () => {
         assert.deepStrictEqual(second.heads, [node.at(4)]);
         assert.strictEqual(sent("eth_subscribe"), 1);
         assert.strictEqual(latestAsked(node), 1);
+      }).pipe(run);
+    }),
+  );
+
+  it.effect("keeps 4,096 blocks for a slow reader, who starts over from the oldest of them", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 1 });
+      const { push, sent, run } = pushing(node);
+      const pushed = 5_000;
+      yield* Effect.gen(function* () {
+        const slow = Latch.makeUnsafe(false);
+        const heads: Array<bigint> = [];
+        yield* Block.watch.pipe(
+          Stream.runForEach(({ number }) =>
+            Effect.andThen(
+              Effect.sync(() => heads.push(number)),
+              slow.await,
+            ),
+          ),
+          Effect.forkChild,
+        );
+        const quick = yield* watching;
+        yield* until(() => heads.length === 1 && sent("eth_subscribe") === 1);
+        for (let block = 0; block < pushed; block++) {
+          node.mine();
+          push();
+        }
+        yield* until(() => quick.heads.length === pushed + 1);
+        slow.openUnsafe();
+        yield* until(() => heads.at(-1) === BigInt(pushed));
+        assert.deepStrictEqual(heads.slice(0, 2), [0n, BigInt(pushed - 2 ** 12 + 1)]);
+        assert.strictEqual(heads.length, 1 + 2 ** 12);
+        // whoever is fast has them all
+        assert.isTrue(quick.heads.every(({ number }, index) => number === BigInt(index)));
       }).pipe(run);
     }),
   );
