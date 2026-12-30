@@ -17,7 +17,7 @@
  */
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
-import { Clock, Deferred, Effect, Exit, Queue, type Scope } from "effect";
+import { Clock, Deferred, Effect, Exit, Option, Queue, Schema, type Scope } from "effect";
 import * as Socket from "effect/socket/Socket";
 import * as Read from "../protocol/read.ts";
 import { BATCH, FRAME, LONGEST, LONGEST_OTHER } from "../relay/bounds.ts";
@@ -73,24 +73,62 @@ const idOf = (id: unknown, text: string): string | undefined => {
   return undefined;
 };
 
-type Params = { readonly [name: string]: unknown };
+/** What a method is asked with. A field more is passed over. */
+const One = Schema.Struct({ topic: Schema.String });
+const Many = Schema.Struct({ topics: Schema.Array(Schema.String) });
+const Left = Schema.Struct({ subscriptions: Schema.Array(One) });
+const Published = Schema.Struct({
+  topic: Schema.String,
+  message: Schema.String,
+  /** In seconds. */
+  ttl: Schema.Int,
+  tag: Schema.Int,
+  attestation: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+const { attestation, ttl } = Published.fields;
+const Proposed = Schema.Struct({
+  ttl,
+  attestation,
+  pairingTopic: Schema.String,
+  sessionProposal: Schema.String,
+});
+const Approved = Schema.Struct({
+  ttl,
+  pairingTopic: Schema.String,
+  sessionTopic: Schema.String,
+  sessionProposalResponse: Schema.String,
+  sessionSettlementRequest: Schema.String,
+});
 
-/** What a method does with the topics it names. */
-interface Method {
-  readonly topics: (params: Params) => unknown;
-  /** Its result, or why there is none. */
-  readonly run: (names: readonly [string, string], params: Params) => object;
+/** A request that is read: the topics it names, and what it does with them once they are looked at. */
+interface Asked {
+  readonly topics: ReadonlyArray<string>;
+  /** Its result, or why there is none. It is given as many names as there are topics. */
+  readonly run: (names: ReadonlyArray<string>) => object;
 }
 
+/** A method: what it is asked with, the topics it names, and what it does. */
+const method = <A>(
+  params: Schema.Decoder<A>,
+  topics: (params: A) => ReadonlyArray<string>,
+  run: (names: readonly [string, string], params: A) => object,
+): ((params: unknown) => Option.Option<Asked>) => {
+  const read = Schema.decodeUnknownOption(params);
+  return (given) =>
+    Option.map(read(given), (known) => ({
+      topics: topics(known),
+      run: (names) => run(names as readonly [string, string], known),
+    }));
+};
+
 /** The topics of a request, in lowercase, or why they are none. */
-const namesOf = (topics: unknown): ReadonlyArray<string> | Problem => {
-  if (!Array.isArray(topics) || topics.some((name) => typeof name !== "string")) return UNREADABLE;
+const namesOf = (topics: ReadonlyArray<string>): ReadonlyArray<string> | Problem => {
   if (topics.length === 0) return refuse(-32600, "The batch contains no items", "BatchEmpty");
   if (topics.length > BATCH) {
     return refuse(-32600, "The batch contains too many items", "BatchLimitExceeded");
   }
-  return (topics as ReadonlyArray<string>).every((name) => /^[0-9a-f]{64}$/i.test(name))
-    ? (topics as ReadonlyArray<string>).map((name) => name.toLowerCase())
+  return topics.every((name) => /^[0-9a-f]{64}$/i.test(name))
+    ? topics.map((name) => name.toLowerCase())
     : refuse(-32600, "Topic decoding failed", "InvalidTopic");
 };
 
@@ -179,11 +217,8 @@ export const serve = ({
     /** Leaves a message in a topic, or says why it does not. */
     const publish = (
       topic: string,
-      { attestation, message, ttl: asked }: Params,
-      tag: number | undefined,
+      { attestation, message, tag, ttl }: Omit<typeof Published.Type, "topic">,
     ): Problem | undefined => {
-      const ttl = Read.count(asked);
-      if (typeof message !== "string" || ttl === undefined || tag === undefined) return UNREADABLE;
       const most = limits.message ?? (tag === 1108 ? LONGEST : LONGEST_OTHER);
       if (message.length > most) {
         const why = `Message: PayloadSizeLimitExceeded(${most})`;
@@ -191,7 +226,7 @@ export const serve = ({
       }
       if (ttl < SHORT) return refuse(-32000, "Message: TtlTooShort", "TtlTooShort");
       if (ttl > LONG) return refuse(-32000, "Message: TtlTooLong", "TtlTooLong");
-      const proof = Read.text(attestation) === "" ? {} : { attestation: Read.text(attestation) };
+      const proof = attestation ? { attestation } : {};
       return exchange.publish(peer, { topic, message, tag, ...proof }, ttl, now());
     };
 
@@ -203,57 +238,55 @@ export const serve = ({
     };
     // what waits comes to who follows a topic, so there is nothing to fetch
     const nothing = () => ({ result: { messages: [], hasMore: false } });
-    const one = ({ topic }: Params) => [topic];
-    const many = ({ topics }: Params) => topics;
+    const one = ({ topic }: typeof One.Type) => [topic];
+    const many = ({ topics }: typeof Many.Type) => topics;
 
-    const methods = new Map<unknown, Method>(
-      Object.entries<Method>({
-        irn_publish: {
-          topics: one,
-          run: ([name], params) => publish(name, params, Read.count(params["tag"])) ?? done,
-        },
-        irn_subscribe: {
-          topics: one,
-          run: ([name]) => follow([name]) ?? { result: followed(client, name) },
-        },
-        irn_batchSubscribe: {
-          topics: many,
-          run: (names) => follow(names) ?? { result: names.map((name) => followed(client, name)) },
-        },
-        irn_unsubscribe: { topics: one, run: ([name]) => leave([name]) },
-        irn_batchUnsubscribe: {
-          topics: ({ subscriptions }) =>
-            Read.items(subscriptions).map((it) => Read.fields(it)["topic"]),
-          run: leave,
-        },
-        irn_fetchMessages: { topics: one, run: nothing },
-        irn_batchFetchMessages: { topics: many, run: nothing },
-        wc_proposeSession: {
-          topics: ({ pairingTopic }) => [pairingTopic],
-          run: ([name], params) =>
-            follow([name]) ??
-            publish(name, { ...params, message: params["sessionProposal"] }, 1100) ??
-            done,
-        },
-        wc_approveSession: {
-          topics: ({ pairingTopic, sessionTopic }) => [sessionTopic, pairingTopic],
-          run: ([session, pairing], { sessionProposalResponse, sessionSettlementRequest, ttl }) =>
+    const methods = new Map<unknown, (params: unknown) => Option.Option<Asked>>(
+      Object.entries({
+        irn_publish: method(Published, one, ([name], params) => publish(name, params) ?? done),
+        irn_subscribe: method(
+          One,
+          one,
+          ([name]) => follow([name]) ?? { result: followed(client, name) },
+        ),
+        irn_batchSubscribe: method(
+          Many,
+          many,
+          (names) => follow(names) ?? { result: names.map((name) => followed(client, name)) },
+        ),
+        irn_unsubscribe: method(One, one, ([name]) => leave([name])),
+        irn_batchUnsubscribe: method(
+          Left,
+          ({ subscriptions }) => subscriptions.map(({ topic }) => topic),
+          leave,
+        ),
+        irn_fetchMessages: method(One, one, nothing),
+        irn_batchFetchMessages: method(Many, many, nothing),
+        wc_proposeSession: method(
+          Proposed,
+          ({ pairingTopic }) => [pairingTopic],
+          ([name], { sessionProposal: message, ...params }) =>
+            follow([name]) ?? publish(name, { ...params, message, tag: 1100 }) ?? done,
+        ),
+        wc_approveSession: method(
+          Approved,
+          ({ pairingTopic, sessionTopic }) => [sessionTopic, pairingTopic],
+          ([session, pairing], { sessionProposalResponse, sessionSettlementRequest, ttl }) =>
             follow([session]) ??
-            publish(session, { ttl, message: sessionSettlementRequest }, 1102) ??
-            publish(pairing, { ttl, message: sessionProposalResponse }, 1101) ??
+            publish(session, { ttl, message: sessionSettlementRequest, tag: 1102 }) ??
+            publish(pairing, { ttl, message: sessionProposalResponse, tag: 1101 }) ??
             done,
-        },
+        ),
       }),
     );
 
     /** What a request comes to, and how many topics it names. */
-    const answer = (id: string, asked: unknown, params: Params): readonly [object, number] => {
-      const method = methods.get(asked);
-      const names = method === undefined ? UNREADABLE : namesOf(method.topics(params));
+    const answer = (id: string, method: unknown, params: unknown): readonly [object, number] => {
       if (id.length < 16) return [refuse(-32600, "Invalid request ID", "InvalidRequestId"), 0];
-      if (method === undefined || "code" in names) return [names, 0];
-      // as many as the method names: `namesOf` read each of them
-      return [method.run(names as readonly [string, string], params), names.length];
+      const asked = Option.getOrUndefined(methods.get(method)?.(params) ?? Option.none());
+      if (asked === undefined) return [UNREADABLE, 0];
+      const names = namesOf(asked.topics);
+      return "code" in names ? [names, 0] : [asked.run(names), names.length];
     };
 
     /**
@@ -268,7 +301,7 @@ export const serve = ({
         return result !== undefined && exchange.read(peer, Number(id), now()) ? 0 : 1;
       }
       const [outcome, count] =
-        id === undefined ? [UNREADABLE, 0] : answer(id, method, Read.fields(parsed["params"]));
+        id === undefined ? [UNREADABLE, 0] : answer(id, method, parsed["params"]);
       // what cannot be read is of no request: the id is lost
       const under = id === undefined || outcome === UNREADABLE ? "0" : id;
       say(frame(under, "code" in outcome ? { error: outcome } : outcome));
