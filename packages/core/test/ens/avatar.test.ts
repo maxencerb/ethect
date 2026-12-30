@@ -140,6 +140,19 @@ describe("an avatar record that is a URI", () => {
     }),
   );
 
+  it.effect("names a gateway of the layer to no other server", () =>
+    Effect.gen(function* () {
+      const gateways = { arweave: "https://ar.example/of-the-program" };
+      for (const record of [
+        "https://my.site/me.png?from=https://arweave.net/rgW4h3ff",
+        "https://arweave.net.my.site/me.png",
+        "https://arweave.net@my.site/me.png",
+      ]) {
+        assert.strictEqual((yield* ours({ record, gateways })).avatar, record);
+      }
+    }),
+  );
+
   it.effect("is not given when it is no image a page can load", () =>
     Effect.gen(function* () {
       // viem gives back any record that starts with `http`, and JSON as it is written
@@ -474,6 +487,17 @@ describe("an avatar record that names a token", () => {
         assert.strictEqual(avatar, null, chain);
         // the token is not asked
         assert.strictEqual(reads.length, 1, chain);
+      }
+    }),
+  );
+
+  it.effect("a standard that is none names no token, whatever its word", () =>
+    Effect.gen(function* () {
+      for (const standard of ["erc20", "constructor", "__proto__"]) {
+        const record = `eip155:1/${standard}:${NFT}/42`;
+        const { avatar, reads } = yield* ours({ record, tokenUri: "https://api.test/42" });
+        assert.strictEqual(avatar, null, standard);
+        assert.strictEqual(reads.length, 1, standard);
       }
     }),
   );

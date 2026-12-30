@@ -206,7 +206,7 @@ sent:
 | --- | --- |
 | the address of the contract that asks | the URL of your node |
 | the call that contract wants answered: it holds the name, and the record asked for | your account, unless it is the address being looked up |
-| what an HTTP request always carries: your IP address, and what your `HttpClient` adds to every request | a cookie, or a trace header |
+| what an HTTP request always carries: your IP address, and what your `HttpClient` adds to every request | a cookie, a trace header, or the address of the page that asks |
 
 The request is a `GET` of the gateway's URL with `{sender}` and `{data}` replaced, or a `POST`
 of `{ "data", "sender" }` as JSON when the URL has no `{data}`.
@@ -215,13 +215,15 @@ And it is bounded:
 
 | Bound | Value |
 | --- | --- |
-| a gateway's URL | `https`, with a domain name. An IP address, or a name with no dot, only when [`hosts`](#only-some-gateways) names it |
+| a gateway's URL | `https`, with a public domain name. An IP address, a name with no dot, or one of a private network such as `https://vault.internal`, only when [`hosts`](#only-some-gateways) names it |
 | redirects | none is followed. The message names the host it leads to |
 | requests on their way at once, for all the lookups of the layer | 16. A request that the server stopped, as Cloudflare Workers do with a visitor that is gone, counts for 10 seconds |
+| of them, those of one lookup | 4 |
 | lookups a read follows one after the other | 4 |
 | requests one lookup makes, whatever it is told to ask | 256 |
 | time a gateway has to answer, its body included | 10 seconds |
-| bytes read from gateways, all their answers of one lookup together | 10 MiB |
+| a gateway's URL, with the values in it | 64 kB |
+| bytes one lookup sends to gateways and reads from them, all together | 10 MiB |
 | time a lookup takes, from its first request | 30 seconds |
 
 - **The Universal Resolver batches the lookups of the resolvers it asks.** The batch is not sent
@@ -254,9 +256,10 @@ const Names = Ens.layer({ hosts: ["api.coinbase.com"] }).pipe(
 );
 ```
 
-Without `hosts`, a gateway is any `https` server with a domain name, and what the name resolves to
-is not checked. On a server of yours, a name can still point inside your network: name the
-`hosts`, or run the program where it cannot reach what is private.
+Without `hosts`, a gateway is any `https` server with a public domain name, on any port, and what the
+name resolves to is not checked: it can point inside your network. On a server of yours, name the
+`hosts`, or have the network refuse what the server sends to private addresses, such as `10.0.0.0/8`
+and `169.254.169.254`. A page has nothing to do.
 
 ## What your bundle holds
 

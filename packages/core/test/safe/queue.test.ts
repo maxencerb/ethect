@@ -9,6 +9,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import { getAddress, hashTypedData } from "viem";
 import type { Address, Hex } from "../../src/index.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
+import { endless } from "../harness/endless.ts";
 import { assertSealed, marker, observed } from "../harness/leaks.ts";
 import * as Service from "../harness/safeService.ts";
 import { type Account, alice, bob, carol, nobody } from "./owners.ts";
@@ -616,6 +617,57 @@ describe("The queue of a service", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("goes nowhere else with a client that the program made to follow", () =>
+    Effect.gen(function* () {
+      const elsewhere: Array<string> = [];
+      const other = yield* serving((request, response) => {
+        elsewhere.push(`${request.method} ${request.url}`);
+        response.writeHead(200).end("{}");
+      });
+      const moved = yield* serving((request, response) => {
+        request.resume();
+        response.writeHead(307, { location: `http://${other}${request.url}` }).end();
+      });
+      const follows = Layer.effect(HttpClient.HttpClient)(
+        Effect.map(HttpClient.HttpClient, HttpClient.followRedirects()),
+      ).pipe(Layer.provide(FetchHttpClient.layer));
+      const refused = yield* Safe.propose(yield* signedBy([alice])).pipe(
+        Effect.flip,
+        Effect.provide(SafeQueue.at(`http://${moved}`).pipe(Layer.provide(follows))),
+      );
+      expect(refused).toMatchObject({ reason: { _tag: "Refused" } });
+      expect(refused.message).toContain(`to ${other}`);
+      expect(elsewhere).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("reads up to 32 MiB of an answer: a service may never end one", () =>
+    Effect.gen(function* () {
+      const answers: Array<ReturnType<typeof endless>["seen"]> = [];
+      const service = Service.make(owners, {
+        before: () => {
+          const { response, seen } = endless();
+          answers.push(seen);
+          return response;
+        },
+      });
+      const asked = getting(yield* signedBy([alice])).pipe(
+        Effect.flip,
+        over(service),
+        Effect.forkChild,
+      );
+      const fiber = yield* asked;
+      yield* TestClock.adjust("2 seconds");
+      expect(yield* Fiber.join(fiber)).toMatchObject({ reason: { _tag: "Unavailable" } });
+      // asked twice more, as any service that does not answer
+      expect(answers).toHaveLength(3);
+      for (const { isLeft, sent } of answers) {
+        expect(isLeft).toBe(true);
+        expect(sent).toBeLessThan(40 * 1024 * 1024);
+      }
+    }),
+  );
+
   it.effect("says so in a page, which is not told where the service points", () =>
     Effect.gen(function* () {
       const moved = Service.make(owners, {
@@ -722,6 +774,10 @@ describe("The queue of a service", () => {
         "The queue service of the Safe answered with HTTP status 502: a page of HTML",
       );
       expect((yield* said(400, "x".repeat(5_000))).length).toBeLessThan(300);
+      // what a terminal would obey, or what turns the text around, is written as its code
+      const [escape, turn] = [String.fromCharCode(27), String.fromCodePoint(0x202e)];
+      const styled = JSON.stringify({ detail: `${escape}[2Jgone ${turn}back` });
+      expect(yield* said(400, styled)).toContain("<U+001B>[2Jgone <U+202E>back");
       expect(
         yield* said(429, JSON.stringify({ error_msg: "The free plan ends on 1 May" })),
       ).toContain("too many requests: The free plan ends on 1 May");
