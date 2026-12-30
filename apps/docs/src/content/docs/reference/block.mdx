@@ -1,13 +1,14 @@
 ---
 title: Blocks (Block)
-description: New blocks, as one stream per transport that everyone who watches shares.
+description: New blocks, as one stream per transport that everyone who watches shares, and the block at a time.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 New blocks, as one stream per transport that everyone who watches shares. A block is pushed when the
 transport can push. Otherwise the node is asked for its latest block every half block time, between
-250 ms and 4 s: [`Block.Interval`](#interval) changes it.
+250 ms and 4 s: [`Block.Interval`](#interval) changes it. [`Block.at`](#at) finds the block of a day
+or of a minute.
 
 The shape of a block on the wire is [`Block`](/rpc/types/block/) of `@ethect/core/rpc`.
 
@@ -33,6 +34,8 @@ await watch.pipe(Effect.provide(Http), Effect.runPromise);
 | --- | --- | --- |
 | [`Block.watch`](#watch) | stream | The latest block at once, then every new one. |
 | [`Block.refresh(run)`](#refresh) | function | Runs an effect at each new block, one at a time, and gives what each run ended with. |
+| [`Block.at(time)`](#at) | effect | The last block made at a time or before it. |
+| [`Block.NotFound`](#notfound) | error | There is no block to give for a time. |
 | [`Block.Head`](#head) | type | What a watcher gets of a block: `number`, `hash`, `parentHash`, `timestamp`, `baseFeePerGas`. |
 | [`Block.Interval`](#interval) | reference | How often to ask a transport that cannot push. |
 | [`Block.Retry`](#retry) | reference | When to go on after a node that failed. |
@@ -262,8 +265,8 @@ interrupted. A run that hangs holds the next one: give it an `Effect.timeout`.
 - **`run` may see the same block twice after a failure.** That is right for a price. For what must
   happen once per block, such as a send, compare `head.hash` with the one of the last run.
 - **It keeps nothing.** The last value, and whether one is there yet, belong to your app.
-- **It is for state, not for a history.** A block is skipped when a run is slow. To read every
-  block use [`Block.watch`](#watch), and [`Ev.pages`](/reference/ev/pages/) for events.
+- **It is for state, not for a history.** A block is skipped when a run is slow, and when several come
+  between two polls. To read every block use [`Block.watch`](#watch), and [`Ev.pages`](/reference/ev/pages/) for events.
 
 ### What it is made of
 
@@ -284,13 +287,121 @@ const refresh = <A, E>(
   );
 ```
 
-It asks the node what [`Block.watch`](#under-the-hood) asks, and what `run` asks.
+It asks the node less than [`Block.watch`](#under-the-hood) does. A transport that cannot push is asked
+for its latest block at every interval, and never for the blocks in between. On a chain with several
+blocks in a second, that is most of the requests: on Base, over a minute in December 2026,
+
+| [`Block.Interval`](#interval) | `Block.refresh` asked | `Block.watch` asked |
+| --- | --- | --- |
+| `"auto"` | 157 times | 297 times |
+| `"1 second"` | 55 times | 298 times |
+
+A program that has both polls once for the two, and reads every block for `Block.watch`.
+
+## at
+
+The last block that was made at a time or before it. Its state is the state of the chain at that
+time: what an account held on 1 January, or the price at noon.
+
+```ts
+import { DateTime, Effect } from "effect";
+import { type Address, Block, Call, Erc20 } from "@ethect/core";
+
+/** What an account held of a token when the year began. */
+const heldOnNewYear = (token: Address.Address, account: Address.Address) =>
+  Effect.gen(function* () {
+    const block = yield* Block.at(DateTime.makeUnsafe("2026-01-01T00:00:00Z"));
+    return yield* Erc20(token)
+      .balanceOf(account)
+      .pipe(Call.block({ blockHash: block.hash }));
+  });
+```
+
+The state of an old block takes an archive node. The search itself does not: most nodes keep every
+header.
+
+### Parameters
+
+`time: DateTime.DateTime`
+
+A block counts whole seconds. A time in the middle of a second is the time of that second.
+
+### Returns
+
+`Effect<Block.Head, Block.NotFound | Transport.Error, Transport>`
+
+### Behavior
+
+| The time | You get |
+| --- | --- |
+| is the second of a block | that block |
+| falls between two blocks | the earlier one |
+| is the second of several blocks, as on Arbitrum | the last of them |
+| is before the first block | [`Block.NotFound`](#notfound), `BeforeFirst` |
+| is in the future, or is the second of the latest block | `Block.NotFound`, `NotYet`: a later block could still be the one |
+| is one of which the node dropped the blocks | `Block.NotFound`, `Unavailable` |
+
+- **It takes 10 to 30 requests on most chains.** No method of a node takes a time, so the block is
+  searched: from the pace of the chain, then by halves. A chain that kept one pace takes 4 requests.
+  One whose pace changed often, such as Arbitrum or Sepolia, takes 20 to 45, and rarely more than 60.
+- **Keep what it gives.** The block of a past day is always the same one. For many times, ask once for
+  each.
+- **A block near the head can be replaced.** A reorg undoes the last blocks of a chain. For a recent
+  time, name the block by its `hash` in what you read next: a node that no longer has it then says so.
+  To be sure, take a time before the one of the `finalized` block.
+- **It believes the node.** The answer is a block after which the node gave one that is past the time.
+  A node that lies about its blocks gives a wrong one.
+- **The first block of many chains says 1970,** Ethereum's among them. That is no time: such a chain
+  starts at block 1 here.
+
+### NotFound
+
+Its `_tag` is `BlockNotFound`. `reason` says why, and `message` says it in words.
+
+| `reason._tag` | It also has | Means |
+| --- | --- | --- |
+| `BeforeFirst` | `first` | The chain had not started. `first` is its first block |
+| `NotYet` | `latest` | Wait: a later block could still be the last one at that time. `latest` is the latest block of the node |
+| `Unavailable` | `oldest` | The node dropped the block: ask another node. `oldest` is the first block it still has after that time |
+
+```ts
+import { DateTime, Effect, Option } from "effect";
+import { Block } from "@ethect/core";
+
+/** The block of a time. None before the chain started. */
+const blockOf = (time: DateTime.DateTime) =>
+  Block.at(time).pipe(
+    Effect.map(Option.some),
+    Effect.catchReason("BlockNotFound", "BeforeFirst", () =>
+      Effect.succeed(Option.none()),
+    ),
+  );
+```
+
+It fails as [`Block.watch`](#errors) does when the node cannot be reached, answers with an error, or
+answers with something else than the block it was asked for.
+
+### What it asks the node
+
+<Requests>
+  <Phase when="at first, together">
+    <Request to="node" method="eth_getBlockByNumber(1, false)">where the chain starts</Request>
+    <Request to="node" method='eth_getBlockByNumber("latest", false)'>where it is</Request>
+  </Phase>
+  <Phase when="the time is before block 1">
+    <Request to="node" method="eth_getBlockByNumber(0, false)">the first block, when it says a time</Request>
+  </Phase>
+  <Phase when="until the block is found">
+    <Request to="node" method="eth_getBlockByNumber(n, false)">the block where the time should be</Request>
+    <Request to="node" method="eth_getBlockByNumber(n + 1, false)">with it, the next one: it is past the time, or the search goes on after it</Request>
+  </Phase>
+</Requests>
 
 ## Head
 
 - **Type:** `Block.Head`
 
-What a watcher gets of a block: where it is, what it follows, and what its gas costs.
+What [`Block.watch`](#watch) and [`Block.at`](#at) give of a block: where it is, what it follows, and what its gas costs.
 
 | Field | Type | Holds |
 | --- | --- | --- |

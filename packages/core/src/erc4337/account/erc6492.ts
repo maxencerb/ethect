@@ -6,12 +6,10 @@
 import { Effect, Result } from "effect";
 import { encodeParameters } from "../../abi/codec/parameters.ts";
 import { address, bytes } from "../../abi/types/hex.ts";
+import { END } from "../../crypto/signature/erc6492.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type { SmartAccount } from "../SmartAccount.ts";
-
-/** The last 32 bytes of such a signature: `6492` sixteen times. */
-const MAGIC: Hex.Hex = `0x${"6492".repeat(16)}`;
 
 export const wrapped = (
   { factory, factoryData }: NonNullable<SmartAccount["deployment"]>,
@@ -20,7 +18,7 @@ export const wrapped = (
   Effect.fromResult(
     Result.map(
       encodeParameters([address, bytes, bytes], [factory, factoryData, signature]),
-      (encoded) => Hex.concat([Hex.fromBytes(encoded), MAGIC]),
+      (encoded) => `${Hex.fromBytes(encoded)}${END}`,
       // no type here is one that fails with an error of its own
     ) as Result.Result<Hex.Hex, AbiError>,
   );

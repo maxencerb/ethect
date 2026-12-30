@@ -109,26 +109,29 @@ const fill = Effect.fnUntraced(
 /** The strategies of this file: they take their nonces from the counter of the signer. */
 const ours = new WeakSet<Nonces>();
 
+/** Whether a strategy is one of this file, which fails with nothing of its own. */
+export const isOurs = (nonces: Nonces): nonces is Signer.BuiltInNonces => ours.has(nonces);
+
 /** Whether a strategy is one of a program, with a count of its own. */
-export const isElsewhere = (nonces: Nonces): boolean => !ours.has(nonces);
+export const isElsewhere = (nonces: Nonces): boolean => !isOurs(nonces);
 
 /**
  * Up to `inFlight` sends of an account at once. A send takes its nonce when
  * its turn comes: the lowest one given back, then the next of the counter.
  */
-const strategy = (inFlight: number, gap: "fill" | "leave"): Nonces => {
+const strategy = (inFlight: number, gap: "fill" | "leave"): Signer.BuiltInNonces => {
   const flights = new WeakMap<Counter.Counter, Flight>();
   const flightOf = (counter: Counter.Counter): Flight => {
     const flight = flights.get(counter) ?? { permits: turns(inFlight), asked: 0 };
     flights.set(counter, flight);
     return flight;
   };
-  const nonces: Nonces = {
+  const nonces: Signer.BuiltInNonces = {
     use: Effect.fnUntraced(function* <A, E, R>(
       account: Address.Address,
       chainId: number,
+      count: number,
       send: (nonce: number) => Effect.Effect<A, E, R>,
-      count = 1,
     ) {
       const counter = yield* Counter.of(account, chainId);
       const flight = flightOf(counter);
@@ -179,7 +182,7 @@ export const Nonces: {
    * One transaction of an account is sent at a time, also with `concurrency: 20`: the next one waits
    * until the node took the one before it. The default.
    */
-  readonly serial: Nonces;
+  readonly serial: Signer.BuiltInNonces;
   /**
    * Up to `inFlight` at a time. A refused one leaves a hole, which the next send takes first, and
    * nothing above it is mined until then. `gap` says what to do when no send is left to take it:
@@ -189,7 +192,7 @@ export const Nonces: {
   readonly pipelined: (options: {
     readonly inFlight: number;
     readonly gap: "fill" | "leave";
-  }) => Nonces;
+  }) => Signer.BuiltInNonces;
   /**
    * Forgets all that was sent for an account on the chain of the transport in context: the next
    * nonce is the node's count. For a chain that was taken back on purpose, by `Anvil.revert` in a

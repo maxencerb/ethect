@@ -20,9 +20,9 @@ import { address } from "../../abi/types/hex.ts";
 import { uint256 } from "../../abi/types/integers.ts";
 import { bytesOf } from "../../abi/codec/hex.ts";
 import { encodeParameters } from "../../abi/codec/parameters.ts";
-import * as Bytes from "../../crypto/bytes.ts";
+import { digest } from "../../crypto/TypedData.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
-import { about, failed } from "../../internal/abiError.ts";
+import { abiError, about, failed } from "../../internal/abiError.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { DELEGATED } from "../../rpc/shapes/bundler/UserOperation.ts";
@@ -33,10 +33,6 @@ import { isDelegated, toPacked, toV06, undelegated } from "./forms.ts";
 type Hashed<A> = Result.Result<A, AbiError>;
 
 const DOMAIN = { name: "ERC4337", version: "1" } as const;
-const DOMAIN_TYPE = Hash.keccak256Utf8(
-  "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)",
-);
-
 const FIELDS = [
   { type: "address", name: "sender" },
   { type: "uint256", name: "nonce" },
@@ -47,9 +43,6 @@ const FIELDS = [
   { type: "bytes32", name: "gasFees" },
   { type: "bytes", name: "paymasterAndData" },
 ] as const;
-const OPERATION_TYPE = Hash.keccak256Utf8(
-  "PackedUserOperation(address sender,uint256 nonce,bytes initCode,bytes callData,bytes32 accountGasLimits,uint256 preVerificationGas,bytes32 gasFees,bytes paymasterAndData)",
-);
 
 /** The hash of ABI-encoded values. No type here is one that fails with an error of its own. */
 const encoded = (
@@ -91,7 +84,7 @@ const signedByAccount = (paymasterAndData: Hex.Hex): Hashed<Hex.Hex> => {
   );
 };
 
-/** The packed form with its two fields as they are signed. */
+/** The packed form of 0.8 and 0.9, with its two fields as they are signed. */
 const toSign = (operation: Unsigned, { version }: On["entryPoint"]): Hashed<Packed> =>
   Result.gen(function* () {
     const packed = yield* toPacked({ ...operation, signature: "0x" });
@@ -99,7 +92,6 @@ const toSign = (operation: Unsigned, { version }: On["entryPoint"]): Hashed<Pack
       version === "0.9" ? yield* signedByAccount(packed.paymasterAndData) : packed.paymasterAndData;
     const { factory, factoryData = "0x", eip7702Auth } = operation;
     if (!isDelegated(factory)) return { ...packed, paymasterAndData };
-    if (version === "0.7") return yield* undelegated(version);
     if (eip7702Auth === undefined) {
       return yield* failed(
         "InvalidValue",
@@ -137,49 +129,51 @@ const v06Fields = (operation: Unsigned): Hashed<Hash.Hash> =>
     );
   });
 
-/** The hash of the fields of the packed form, after the hash of their type when they have one. */
-const packedFields = (packed: Packed, type?: Hash.Hash): Hashed<Hash.Hash> =>
+/** The hash of the fields of 0.7. */
+const v07Fields = (operation: Unsigned): Hashed<Hash.Hash> =>
   Result.gen(function* () {
-    const types = [address, uint256, bytes32, bytes32, bytes32, uint256, bytes32, bytes32];
-    const values = [
-      packed.sender,
-      packed.nonce,
-      yield* bytesHash("initCode", packed.initCode),
-      yield* bytesHash("callData", packed.callData),
-      packed.accountGasLimits,
-      packed.preVerificationGas,
-      packed.gasFees,
-      yield* bytesHash("paymasterAndData", packed.paymasterAndData),
-    ];
-    return type === undefined
-      ? yield* encoded(types, values)
-      : yield* encoded([bytes32, ...types], [type, ...values]);
-  });
-
-export const hashResult = (operation: Unsigned, on: On): Hashed<Hash.Hash> =>
-  Result.gen(function* () {
-    const { entryPoint } = on;
-    const chainId = BigInt(on.chainId);
-    if (entryPoint.version === "0.6" || entryPoint.version === "0.7") {
-      const fields =
-        entryPoint.version === "0.6"
-          ? yield* v06Fields(operation)
-          : yield* packedFields(yield* toSign(operation, entryPoint));
-      return yield* encoded([bytes32, address, uint256], [fields, entryPoint.address, chainId]);
-    }
-    const struct = yield* packedFields(yield* toSign(operation, entryPoint), OPERATION_TYPE);
-    const domain = yield* encoded(
-      [bytes32, bytes32, bytes32, uint256, address],
+    if (isDelegated(operation.factory)) return yield* undelegated("0.7");
+    const packed = yield* toPacked({ ...operation, signature: "0x" });
+    return yield* encoded(
+      [address, uint256, bytes32, bytes32, bytes32, uint256, bytes32, bytes32],
       [
-        DOMAIN_TYPE,
-        Hash.keccak256Utf8(DOMAIN.name),
-        Hash.keccak256Utf8(DOMAIN.version),
-        chainId,
-        entryPoint.address,
+        packed.sender,
+        packed.nonce,
+        yield* bytesHash("initCode", packed.initCode),
+        yield* bytesHash("callData", packed.callData),
+        packed.accountGasLimits,
+        packed.preVerificationGas,
+        packed.gasFees,
+        yield* bytesHash("paymasterAndData", packed.paymasterAndData),
       ],
     );
-    return Hash.keccak256(Bytes.fromDigits(`1901${domain.slice(2)}${struct.slice(2)}`));
   });
+
+/** What 0.8 and 0.9 hash. */
+const typedDataOf = (operation: Unsigned, { entryPoint, chainId }: On): Hashed<TypedData> =>
+  Result.map(toSign(operation, entryPoint), (packed) => ({
+    domain: { ...DOMAIN, chainId, verifyingContract: entryPoint.address },
+    types: { PackedUserOperation: FIELDS },
+    primaryType: "PackedUserOperation",
+    message: Struct.omit(packed, ["signature"]),
+  }));
+
+const hashResult = (operation: Unsigned, on: On): Hashed<Hash.Hash> => {
+  const { address: entryPoint, version } = on.entryPoint;
+  if (version !== "0.6" && version !== "0.7") {
+    const { nonce, preVerificationGas } = operation;
+    return Result.gen(function* () {
+      // typed data has one reason for every value: a number out of its range has its own here
+      yield* encoded([uint256, uint256], [nonce, preVerificationGas]);
+      return yield* Result.mapError(digest(yield* typedDataOf(operation, on)), ({ message }) =>
+        abiError("InvalidValue", message),
+      );
+    });
+  }
+  return Result.flatMap(version === "0.6" ? v06Fields(operation) : v07Fields(operation), (fields) =>
+    encoded([bytes32, address, uint256], [fields, entryPoint, BigInt(on.chainId)]),
+  );
+};
 
 /**
  * The hash of an operation, which its account signs and a bundler answers with. No request: it
@@ -197,21 +191,10 @@ export const hash = (operation: Unsigned, on: On): Effect.Effect<Hash.Hash, AbiE
  */
 export const typedData = (operation: Unsigned, on: On): Effect.Effect<TypedData, AbiError> =>
   Effect.suspend(() => {
-    const { entryPoint, chainId } = on;
-    if (entryPoint.version === "0.6" || entryPoint.version === "0.7") {
-      return Effect.fromResult(
-        failed(
-          "InvalidValue",
-          `Entry point ${entryPoint.version} hashes no typed data: sign the hash`,
-        ),
-      );
-    }
+    const { version } = on.entryPoint;
     return Effect.fromResult(
-      Result.map(toSign(operation, entryPoint), (packed): TypedData => ({
-        domain: { ...DOMAIN, chainId, verifyingContract: entryPoint.address },
-        types: { PackedUserOperation: FIELDS },
-        primaryType: "PackedUserOperation",
-        message: Struct.omit(packed, ["signature"]),
-      })),
+      version === "0.6" || version === "0.7"
+        ? failed("InvalidValue", `Entry point ${version} hashes no typed data: sign the hash`)
+        : typedDataOf(operation, on),
     );
   });

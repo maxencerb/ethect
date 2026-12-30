@@ -402,7 +402,7 @@ const run = Effect.fnUntraced(function* (
       const at = delegates ? [nonce, nonce + 1] : [nonce];
       return { call, value: paid, at, left, taken, isOver: false };
     });
-    const using = nonces.use(alice.address, ANVIL, sending, delegates ? 2 : 1);
+    const using = nonces.use(alice.address, ANVIL, delegates ? 2 : 1, sending);
     const exit = yield* Effect.exit(using);
     if (Exit.isFailure(exit)) return void said.push(`  = the call ${call} refused`);
     if (exit.value === undefined) return;
