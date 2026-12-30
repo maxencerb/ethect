@@ -484,10 +484,10 @@ export const sender = (
         own.length > 0 && fields.nonce !== undefined
           ? { [address]: { nonce: fields.nonce, code: "0x" } as const }
           : undefined;
-      const [transaction] = yield* prepare(chainId, [call], [fields], limit, (blockGas) =>
+      const prepared = yield* prepare(chainId, [call], [fields], limit, (blockGas) =>
         Effect.map(Gas.alone(address, call, fields, blockGas, under), ({ limit }) => [limit]),
       );
-      if (transaction === undefined) return yield* failed({ _tag: "Unknown" }, "No call was given");
+      const transaction = prepared[0]!;
       // The nonce the next send would take. It is not taken: nothing is sent.
       const nonce =
         transaction.nonce ?? (yield* Effect.flatMap(Counter.of(address, chainId), Counter.peek));
