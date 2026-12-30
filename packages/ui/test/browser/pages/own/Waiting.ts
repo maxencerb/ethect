@@ -3,7 +3,6 @@ import { Headless } from "@ethect/ui";
 
 export const Waiting = <M>(h: Html.H<M>) =>
   Headless.WalletRequest(h, {
-    props: {},
     onEmit: () => undefined,
     view: ({ request, ...parts }) =>
       parts

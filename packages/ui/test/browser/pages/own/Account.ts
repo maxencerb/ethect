@@ -3,7 +3,6 @@ import { Headless } from "@ethect/ui";
 
 export const Account = <M>(h: Html.H<M>) =>
   Headless.WalletAccount(h, {
-    props: {},
     onEmit: () => undefined,
     view: (parts) =>
       parts

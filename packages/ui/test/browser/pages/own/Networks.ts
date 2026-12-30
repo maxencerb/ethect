@@ -3,7 +3,6 @@ import { Headless } from "@ethect/ui";
 
 export const Networks = <M>(h: Html.H<M>) =>
   Headless.WalletNetworks(h, {
-    props: {},
     onEmit: () => undefined,
     view: ({ screen, ...parts }) =>
       parts

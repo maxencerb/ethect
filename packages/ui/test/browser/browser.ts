@@ -55,6 +55,7 @@ const build = async (mode: Mode): Promise<ReadonlyMap<string, string>> => {
           hydrate: "hydrate.ts",
           form: "form.ts",
           own: "own.ts",
+          "own-react": "own-react.tsx",
         },
         output: { entryFileNames: "[name].js", assetFileNames: "[name][extname]" },
       },
@@ -79,7 +80,7 @@ const STYLED = { hydrate: "hydrate.css", form: "hydrate.css", own: "own.css" };
 /** What a page is made of. */
 export interface Html {
   /** The script of the app, one of `pages/`. */
-  readonly app?: "tag" | "react" | "hydrate" | "form" | "own";
+  readonly app?: "tag" | "react" | "hydrate" | "form" | "own" | "own-react";
   readonly head?: string;
   readonly body?: string;
   readonly lang?: string;

@@ -170,3 +170,51 @@ describe("a wallet button of your own", () => {
     expect(await picture.getAttribute("src")).not.toBe(first);
   });
 });
+
+/** `PICTURES=1` takes the pictures of the guide, at `apps/docs/src/components/own-wallet`. Look at them then. */
+describe.runIf(process.env["PICTURES"])("the pictures of the guide", () => {
+  const folder = new URL("../../../../apps/docs/src/components/own-wallet/", import.meta.url);
+
+  test("are of the page of the guide", async ({ open }) => {
+    const viewport = { width: 640, height: 900 };
+    const visit = await open(app, { viewport, deviceScaleFactor: 2 });
+    const { page } = visit;
+    // on whole pixels: else a line of the shade is around it
+    await page.addStyleTag({ content: ".panel { margin-block-start: 0 }" });
+    const take = (name: string) =>
+      page.locator(".panel").screenshot({ path: new URL(`${name}.png`, folder).pathname });
+    await button(page, "Connect wallet").click();
+    await expect(button(page, "MetaMask")).toBeVisible();
+    await take("list");
+    await button(page, "Rainbow").click();
+    await expect(page.locator(".code img").first()).toHaveAttribute("src", /^data:/);
+    await take("code");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await connect(visit);
+    await button(page, "0xf39F").click();
+    await expect(page.getByRole("dialog")).toContainText("1 ETH");
+    await take("account");
+  });
+});
+
+describe("a list of wallets of your own, in React", () => {
+  test("connects, and shows how it goes with each wallet", async ({ open }) => {
+    const { hand, page } = await open({ ...app, app: "own-react" });
+    await button(page, "Rainbow").click();
+    await expect(title(page, "Scan with Rainbow")).toBeVisible();
+    await expect(page.getByRole("img", { name: "QR code" })).toBeVisible();
+    await button(page, "Back").click();
+    await button(page, "MetaMask").click();
+    await expect(title(page, "Confirm in MetaMask")).toBeVisible();
+    await hand(({ metamask }) => metamask.no());
+    await expect(page.getByRole("status")).toContainText("MetaMask");
+    await button(page, "Try again").click();
+    await expect.poll(() => hand(({ metamask }) => metamask.asked)).toHaveLength(1);
+    await hand(({ metamask }) => metamask.yes());
+    await expect(page.getByText("0xf39F…2266")).toBeVisible();
+    await button(page, "Disconnect").click();
+    await expect(title(page, "Connect wallet")).toBeVisible();
+    await expect(button(page, "MetaMask")).toBeVisible();
+  });
+});

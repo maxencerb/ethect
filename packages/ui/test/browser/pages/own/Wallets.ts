@@ -1,15 +1,9 @@
 import type { Html } from "effect/ui/html";
 import { Headless } from "@ethect/ui";
-
-const Code = <M>(h: Html.H<M>, code: Headless.WalletCodeProps) =>
-  Headless.WalletCode(h, {
-    props: code,
-    view: (parts) => parts.picture(h.img),
-  });
+import { Code } from "./Code.ts";
 
 export const Wallets = <M>(h: Html.H<M>) =>
   Headless.WalletList(h, {
-    props: {},
     onEmit: () => undefined,
     view: ({ screen, ...parts }) =>
       parts
@@ -26,7 +20,7 @@ export const Wallets = <M>(h: Html.H<M>) =>
           screen.code &&
             h.div
               .class("code")
-              .children(Code(h, screen.code), screen.wallet && parts.icon(h.img, screen.wallet)),
+              .children(Code(h, screen.code), parts.icon(h.img, screen.wallet ?? {})),
           parts.action(h.button.class("main")),
           parts.copy(h.button),
           ...screen.offers.map((wallet) => parts.store(h.a.key(wallet.id), wallet)),
