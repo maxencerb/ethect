@@ -7,7 +7,7 @@ import { Story } from "effect/ui/testing";
 import { CopyCode, Pick, Tell } from "../src/internal/commands.ts";
 import type { State } from "../src/internal/data.ts";
 import { Step, WalletListMessage as Message } from "../src/headless/list.def.ts";
-import { nameOf } from "../src/internal/look/wallets.ts";
+import { nameOf, walletOf } from "../src/internal/look/wallets.ts";
 import { WalletList, WalletListEvents as Events } from "../src/headless/WalletList.ts";
 import { alice } from "./app.ts";
 import {
@@ -86,6 +86,9 @@ it("a wallet that says no name is called by its id", () => {
   assert.strictEqual(nameOf({ id: "com.example", name: "" }), "com.example");
   assert.strictEqual(nameOf({ id: "com.example", name: " \n" }), "com.example");
   assert.strictEqual(nameOf({ id: "com.example", name: "Example" }), "Example");
+  // connected, and gone from the list since another one announced itself
+  assert.strictEqual(nameOf(walletOf([], "injected")), "Browser wallet");
+  assert.strictEqual(nameOf(walletOf([], "com.example")), "com.example");
 });
 
 it("a name of any length leaves the screen of its wallet its button", () => {
