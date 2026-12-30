@@ -21,7 +21,7 @@ export const deposit = (to: Address.Address, value: bigint) =>
     const sent = yield* Tx.send(Deposit.ether(base, { to, value }), {
       confirmations: 5,
     }).pipe(Transport.on(mainnet));
-    // on Base, one to three minutes later
+    // on Base, usually one to three minutes later
     return yield* Deposit.wait(Deposit.of(base, sent)).pipe(Transport.on(base));
   });
 ```
@@ -244,7 +244,7 @@ const minted = (hash: Hash.Hash) =>
   });
 ```
 
-- **Nobody signs a deposit.** The bytes alone do not prove that `from` sent it, or that it is on the
+- **The L2 deposit transaction has no signature.** The bytes alone do not prove that `from` sent it, or that it is on the
   chain: ask a node of the L2 for its `hash`.
 - **The other types are read by [`Transaction.parse`](/reference/transaction/parse/).** Each of the two
   refuses what the other reads, with the reason `UnsupportedType`.
@@ -281,8 +281,7 @@ import { Deposit } from "@ethect/core/op-stack";
 export const patiently = (deposits: Tx.Transactions) =>
   Deposit.wait(deposits).pipe(
     Effect.retry({
-      while: (error) =>
-        !Tx.isOutcome(error) && error._tag !== "TransportUnknownChain",
+      while: (error) => !Tx.isOutcome(error) && Transport.isTransient(error),
       schedule: Schedule.spaced("3 seconds"),
     }),
     Transport.on(base),
@@ -295,7 +294,7 @@ The hash of a deposit is computed from the hash of its Ethereum block. If Ethere
 block, the deposit has another hash, and the wait never ends. So send with
 [`confirmations: 5`](/reference/tx/options/).
 
-It costs no time: an L2 takes the blocks of Ethereum later than that. In 24 readings on 24 December
+The L2 may already wait that long. In 24 readings on 24 December
 2026, Base was 14 to 15 blocks behind the last one, and OP Mainnet and Unichain 5 to 7.
 
 ## retry
@@ -359,8 +358,8 @@ that much.
 | `DepositUndelivered` (`Deposit.Undelivered`) | `Deposit.wait` | the message of a token, or of ether sent over the bridge, failed on the L2. It has `messageHash`, what the messenger knows it by, and `receipts`. [`Deposit.retry`](#retry) takes it |
 | `TxReverted` | `Deposit.wait` | the transaction reverted on the L2. Its ether is then on the L2, at the address that sent it |
 | `TxLost` | `Deposit.wait` | its reason is `TimedOut`: the `timeout` was over. Wait again |
-| `TxUnsupported` | `Deposit.wait` | the `timeout` is no duration. Nothing was asked |
-| `TransportUnknownChain` | `Deposit.wait` | the program is not on the L2. Nothing was asked |
+| `TxUnsupported` | `Deposit.wait` | the `timeout` or `confirmations` is invalid |
+| `TransportUnknownChain` | `Deposit.wait` | the transport is on another chain. No receipt was requested |
 | [`Transport.Error`](/reference/transport/) | `Deposit.wait`, `Deposit.retry` | the node did not answer, or answered an error |
 
 ## Under the hood

@@ -298,8 +298,10 @@ export const arrived = (
     // the messenger has it: `Withdrawal.retry` hands it over
     if (status._tag === "Finalized" && status.undelivered) return false;
     return Ev.decode(OptimismPortal.WithdrawalFinalized, receipt.logs).some(
-      ({ withdrawalHash, success }) =>
-        withdrawalHash === withdrawal.hash && success,
+      ({ withdrawalHash, success, log }) =>
+        log.address === withdrawal.portal &&
+        withdrawalHash === withdrawal.hash &&
+        success,
     );
   }).pipe(Transport.on(mainnet));
 ```
@@ -349,8 +351,8 @@ A `Withdrawal.Withdrawal` is plain data.
 | `transactionHash` | [`Hash`](/reference/primitives/hash/) | the transaction that started it |
 | `blockNumber`, `timestamp` | `bigint` | its block on the L2, and the time of that block in Unix seconds |
 | `nonce` | `bigint` | its number among those of the chain |
-| `sender` | `Address` | who started it. For a token, the bridge's contract on the L2 |
-| `target` | `Address` | what is called at the end. For a token, the bridge's contract on Ethereum |
+| `sender` | `Address` | who started it. For a token, the L2 messenger |
+| `target` | `Address` | what is called at the end. For a token, the Ethereum messenger |
 | `value`, `gasLimit`, `data` | `bigint`, `bigint`, `Hex` | the call made at the end |
 | `hash` | `Hash` | what both chains know it by. It is the hash of no transaction |
 
@@ -456,7 +458,7 @@ it to another block, the visit has the new one.
 | `WithdrawalUndone` (`Withdrawal.Undone`) | `prove` | [the L2 took the withdrawal back](/reference/op-stack/withdrawal/prove/#when-the-l2-took-it-back). Start it again |
 | [`ProofInvalid`](/rpc/types/proof/#verify) (`Withdrawal.ProofInvalid`) | `prove` | the proof the node of the L2 gave does not hold in the state it is of. Ask another node |
 | `WithdrawalUnsupported` (`Withdrawal.Unsupported`) | `delays`, `status`, `changes`, `fromJson` | `reason` says why. `OldPortal`: the portal is older than version 4, and it has `portal`. Of `fromJson` alone, `Unreadable`: the text is no withdrawal, and `OtherPortal`: it is not one of this chain |
-| `TransportUnknownChain` | `delays`, `of`, `status`, `changes`, `prove` | the program is on another chain. Nothing was asked |
+| `TransportUnknownChain` | `delays`, `of`, `status`, `changes`, `prove` | the transport is on another chain. The step did not run |
 | `TxReverted` | `Tx.send` | the portal refused. `reason` is one of [its errors](/reference/op-stack/optimism-portal/#errors) |
 | [`Call.Error`](/reference/call/#what-a-read-fails-with) | `delays`, `status`, `changes` | the node of Ethereum did not answer, or answered an error |
 | [`Transport.Error`](/reference/transport/) | `of`, `prove` | the same, for the node of the L2 |
@@ -476,6 +478,7 @@ it to another block, the visit has the new one.
     <Request to="node" label="node of Ethereum" method="eth_call" repeat="4 times, several reads in each">the delays of the portal, its last five claims, and when each ends</Request>
   </Phase>
   <Phase when="`Withdrawal.of(base, receipt)`">
+    <Request to="node" method="eth_chainId">when the transport has no known chain</Request>
     <Request to="program">reads the events `MessagePassed` of the logs</Request>
     <Request to="node" label="node of the L2" method="eth_getBlockByNumber">only when the node leaves the time of the block out of its logs</Request>
   </Phase>

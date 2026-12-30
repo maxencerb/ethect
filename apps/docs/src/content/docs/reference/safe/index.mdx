@@ -3,8 +3,8 @@ title: Safe accounts (Safe)
 description: Multisig accounts of Safe (Gnosis Safe), from the @ethect/core/safe entry point. Send from a Safe, sign what another owner proposed, follow a transaction until it is executed.
 ---
 
-A Safe is a multisig: an account that is a contract, with several owners. A transaction runs once
-enough of them have signed it, two of three for example. Each has a number, its nonce, and they run in
+A Safe is a contract account with one or more owners. Someone can execute a transaction once
+enough owners approve it, two of three for example. Each has a number, its nonce, and they run in
 that order. Of two with the same nonce, one runs.
 
 ```ts
@@ -120,7 +120,7 @@ A [`Safe.Progress`](#safeprogress) with a `_tag`. The last three states are for 
 **A transaction that reverts is often not over.** Its nonce is free, and whoever has the signatures can
 execute it again: the state stays `"Confirmed"`. `"Failed"` is for the two that cannot run again:
 
-- one your program sent at once, without giving a nonce. Sending it was the approval of the owner, which
+- one the owner sent at once without a separate signature. Sending it was the approval of the owner, which
   ended with it. **Its nonce is still free**;
 - one that somebody gave a gas limit (`safeTxGas`) or a [refund](/reference/safe/waiting/#saferefund).
   Its nonce is used.
@@ -226,10 +226,8 @@ The names are those of `protocol-kit` 9 and `api-kit` 6. `Safe.signer` does the 
 
 ## Size
 
-An app that never sends from a Safe ships none of this. `Safe.signer` and `SafeQueue.hosted` add 58 kB to
-a program that signs with a key, 21 kB compressed. A page whose wallet signs also gets the curve that
-checks signatures: 110 kB with `Safe.info` and `Safe.changes`, 41 kB compressed. Both are bundled for the
-browser and minified with rolldown.
+Safe has its own entry point, `@ethect/core/safe`. A page that verifies owner signatures also needs the
+code that checks them, even when a wallet signs.
 
 ## Failures
 

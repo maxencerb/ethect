@@ -6,7 +6,7 @@ description: Past then live events, one range of blocks at a time. Each page say
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Past then live events, one range of blocks at a time. Each page says where it ends, so an
-indexer can stop and start again without missing or repeating an event.
+indexer can resume from a saved page and replace events after a reorg.
 
 The past is one `eth_getLogs` for each range the node accepts. Then each new block is one more, sent
 when [`Block.watch`](/reference/block/#watch) shows the block: over HTTP, the node is asked for its
@@ -25,7 +25,6 @@ const { Transfer } = Erc20;
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
 const program = Effect.gen(function* () {
-  let transfers = 0;
   // every transfer since a block, then each
   // new one once it is twelve blocks deep
   yield* Ev.pages(Transfer, {
@@ -35,9 +34,8 @@ const program = Effect.gen(function* () {
   }).pipe(
     Stream.runForEach((page) =>
       Effect.sync(() => {
-        transfers += page.events.length;
         console.log(
-          `blocks ${page.fromBlock} to ${page.toBlock}: ${transfers} transfers so far`,
+          `blocks ${page.fromBlock} to ${page.toBlock}: ${page.events.length} transfers`,
         );
       }),
     ),
@@ -164,9 +162,7 @@ The pages in `after` count too: when a reorg came while the program was stopped,
 
 ### With confirmations
 
-With `confirmations` larger than any reorg of the chain, a page never starts earlier: nothing
-you saved is ever replaced. It is the simple way to index, at the price of being that many
-blocks behind.
+Waiting for more blocks protects against shallow reorgs. A deeper reorg can still replace a page.
 
 ```ts
 import { Erc20, Ev, type Address } from "@ethect/core";
@@ -177,8 +173,7 @@ const settled = (token: Address.Address, fromBlock: bigint) =>
   Ev.pages(Transfer, { address: token, fromBlock, confirmations: 64 });
 ```
 
-With `confirmations: "finalized"`, the node says which blocks are never replaced, and there is no
-number to pick. It costs one request more for each new block.
+With `confirmations: "finalized"`, the node reports which blocks the chain has finalised. It costs one request more for each new block.
 
 ### Up to a block
 
@@ -256,7 +251,7 @@ still on the chain.
 | --- | --- |
 | went on | starts at the block after the last page |
 | replaced the last pages | starts at the block after the last page that is still there. [The rule](#a-page-that-replaces) replaces the others |
-| replaced every page in `ends`, and not the first block | starts at the block after the first one |
+| replaced every saved page end except the first block | starts at the block after the first one |
 | is another one | starts at `fromBlock`: everything is read again |
 | is behind the last page | none until the node has caught up. After 60 seconds the stream fails |
 
@@ -387,7 +382,7 @@ One service is asked: the `Transport`. The blocks come from
   <Phase when="on every head of `Block.watch`">
     <Request to="program">`target = head.number - confirmations`, for the newest of the heads that wait</Request>
     <Case when='`confirmations` is `"safe"` or `"finalized"`'>
-      <Request to="node" method='eth_getBlockByNumber("finalized", false)'>`target` is that block</Request>
+      <Request to="node" method="eth_getBlockByNumber(tag, false)">`target` is the block of the requested tag</Request>
     </Case>
     <Case when="while `cursor <= target`">
       <Case when="more than 16 blocks before the head">
