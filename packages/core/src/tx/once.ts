@@ -315,7 +315,7 @@ const asking = Effect.fnUntraced(function* (
   // nobody was asked for a signature yet
   const planned: Effect.Effect<Step<unknown, unknown>, Failure<unknown>, Needs> = Effect.andThen(
     // a wallet that keeps no limit is asked nothing, not even what it can do
-    Sender.use((signer) => checked(signer, options, sender(signer, options.from))),
+    Sender.use((signer) => checked(signer, options, sender(signer, options.from), "sent")),
     together(input, options),
   );
   const step = yield* limited(planned, yield* left, (reached) =>
@@ -398,7 +398,7 @@ const asking = Effect.fnUntraced(function* (
   const submitted = submit(step, {
     ...options,
     id,
-    ...(signsHere ? { onSigned } : { once: { keeps, hears } }),
+    ...(signsHere ? { onSigned, isChecked: true } : { once: { keeps, hears }, isChecked: true }),
     ...(timeout && { timeout }),
   }) as Effect.Effect<Pending, Failure<unknown> | TxOnceError | Overtaken, Needs>;
   const pending = yield* restore(submitted).pipe(

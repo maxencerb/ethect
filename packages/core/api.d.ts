@@ -10913,6 +10913,7 @@ declare const Sender_base: Context.ServiceClass<Sender, "@ethect/core/Signer/Sen
   readonly capabilities: (account: Address, chainId: number) => Effect.Effect<Capabilities, SignerError>;
   readonly signsHere?: (account: Address) => Effect.Effect<boolean, SignerError>;
   readonly picksFees?: (account: Address) => Effect.Effect<boolean, SignerError>;
+  readonly delegates?: (account: Address) => Effect.Effect<boolean, SignerError>;
   readonly submit: (request: {
     readonly calls: ReadonlyArray<Encoded>;
     readonly atomic: boolean;

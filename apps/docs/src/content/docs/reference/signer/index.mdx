@@ -88,6 +88,7 @@ wallet and a smart account give neither.
 | | `capabilities(account, chainId)` | What it can do for an account on a chain. |
 | | `signsHere(account)`, optional | Whether what it signs for an account is given to [`onSigned`](/reference/tx/submit/#optionsonsigned-optional) before it leaves. Left out: it is not, and a send that asks for it fails. |
 | | `picksFees(account)`, optional | Whether it picks the fees of an account, and keeps them under the [`limit`](/reference/tx/options/#limit) of a send. Left out: it does not, and a send with a limit fails. |
+| | `delegates(account)`, optional | Whether an account can take the code of a contract as it sends, as [`Tx.delegate`](/reference/tx/options/#delegate) asks. Left out: it cannot, and that send fails. |
 | | `submit(request)` | Signs the calls as one and hands them to the network. Gives a `Tx.Pending`. When a call would revert, fails with `Signer.Estimate.Reverted({ call, data })`: `call` is its index from `0`, left out when it is not known. |
 | | `status(handle)` | Where a `Tx.Handle` it gave stands: a [`Tx.Handle.Status`](#where-a-handle-stands), with hashes and no receipts. Of a revert, it may say which call it was and what it reverted with. |
 | | `replace(request)` | Sends another transaction [in the place of one that waits](#replace-a-transaction), or says that it cannot. |
@@ -163,7 +164,7 @@ const owner = Signer.address.pipe(Effect.provide(Smart));
 | In the request | Is there when | A sender that cannot |
 | --- | --- | --- |
 | `atomic: true` | the calls have to be one transaction | fails with `Atomic` |
-| `delegate` | the program says [`Tx.delegate`](/reference/tx/options/#delegate). It has the `address`, and `authorize(nonce)`, which signs for the nonce given | fails with `Signing` |
+| `delegate` | the program says [`Tx.delegate`](/reference/tx/options/#delegate), and your sender has `delegates`. It has the `address`, and `authorize(nonce)`, which signs for the nonce given | leaves `delegates` out: it is never asked |
 | `fields.authorizationList` | the program gives signed authorizations | fails with `Signing` |
 | `onSigned(signed, call)` | the program saves what is signed, and your sender has `signsHere`. Run it before the bytes leave, with the place in `calls` of the first call it makes: when it fails, send nothing, and fail with what it gave | leaves `signsHere` out: it is never asked |
 | `limit` | the program gives the most to pay for a unit of gas, and your sender has `picksFees`. Above it, sign nothing, and fail with `FeeTooHigh` | leaves `picksFees` out: it is never asked |

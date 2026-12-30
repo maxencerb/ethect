@@ -19,7 +19,9 @@ import { Cause, type Context, Effect } from "effect";
 import type * as Address from "../primitives/Address.ts";
 import { SignerError } from "../signer/errors.ts";
 import type { Sender } from "../signer/service.ts";
+import { delegable } from "../signer/undelegated.ts";
 import { TxUnsupported } from "./errors.ts";
+import { Delegating } from "./options.ts";
 import type { OnSigned } from "./Tx.ts";
 
 /** What the program gave, and what a signer runs. */
@@ -63,7 +65,8 @@ export const raised = <A, E, R>(sending: Effect.Effect<A, E, R>): Effect.Effect<
 
 /**
  * Fails when the signer cannot do what is asked of it: one that sends what it signs by itself never
- * runs `onSigned`, and one that does not pick its fees keeps no `limit`.
+ * runs `onSigned`, one that does not pick its fees keeps no `limit`, and one that does not delegate
+ * passes over `Tx.delegate`. That is asked with a `verb`: what is done with what is signed.
  */
 export const checked = Effect.fnUntraced(function* (
   signer: Sender["Service"],
@@ -72,6 +75,7 @@ export const checked = Effect.fnUntraced(function* (
     limit,
   }: { readonly onSigned?: Given | undefined; readonly limit?: bigint | undefined },
   account: Effect.Effect<Address.Address, SignerError>,
+  verb?: "sent" | "signed",
 ) {
   let lacks: string | undefined;
   if (onSigned !== undefined && !(yield* signer.signsHere?.(yield* account) ?? no)) {
@@ -84,5 +88,10 @@ export const checked = Effect.fnUntraced(function* (
       reason: { _tag: "Signing" },
       message: `This signer works as a wallet does: ${lacks}. Nothing was sent. Use a signer with a key`,
     });
+  }
+  const delegating = verb && (yield* Delegating);
+  if (delegating) {
+    const from = yield* account;
+    yield* delegable(signer, from, delegating(from, 0).address, verb);
   }
 });

@@ -186,7 +186,7 @@ interface At {
 /** Each step in turn: one is signed once the one before it is in a block. */
 const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
   const signer = yield* Sender;
-  yield* checked(signer, options, sender(signer, options.from));
+  yield* checked(signer, options, sender(signer, options.from), "sent");
   const { receipts } = at;
   const of = isCalls(input) ? input.length : 1;
   const miscounts = miscounted(options.fields, of);

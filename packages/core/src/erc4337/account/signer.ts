@@ -27,6 +27,7 @@ import { set, setIn } from "../../internal/fields.ts";
 import { leaves, own } from "../../internal/limit.ts";
 import { Marking } from "../../internal/mark.ts";
 import { quoted } from "../../internal/quoted.ts";
+import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
@@ -37,6 +38,7 @@ import { market, within } from "../../signer/local/fees.ts";
 import { failed, holds } from "../../signer/local/signs.ts";
 import { type Both, both, type Capabilities, Sender, type Signer } from "../../signer/service.ts";
 import { unanswered } from "../../signer/unanswered.ts";
+import { never } from "../../signer/undelegated.ts";
 import * as Transport from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
@@ -79,6 +81,19 @@ const capabilities: Capabilities = {
 
 const unsupported = (reason: TxUnsupported["reason"], message: string) =>
   Effect.fail(new TxUnsupported({ reason, message }));
+
+const undelegated = (delegate: Address.Address) =>
+  new TxUnsupported({
+    reason: { _tag: "Signing" },
+    message: `A smart account does not take the code of ${delegate} as it sends: Tx.delegate is for a signer with a key, and SmartAccount.simple7702 delegates in its first operation`,
+  });
+
+const unsigned = () =>
+  new TxUnsupported({
+    reason: { _tag: "Signing" },
+    message:
+      "A smart account signs user operations, and no transaction: UserOperation.prepare and sign give one",
+  });
 
 /**
  * The account, with the bytes a program asks for after its calls. In one of the calls they are
@@ -390,6 +405,11 @@ const make = Effect.fnUntraced(function* (
     accounts: Effect.succeed([address]),
     capabilities: (from) => Effect.as(held(from), capabilities),
     picksFees: (from) => Effect.as(held(from), true),
+    delegates: (from) =>
+      Effect.andThen(
+        held(from),
+        never((delegate, verb) => (verb === "sent" ? undelegated(delegate) : unsigned())),
+      ),
     replace: irreplaceable(
       "an operation is for the bundler that has it. `Tx.wait` follows it, and says when it is dropped",
     ),
@@ -404,12 +424,7 @@ const make = Effect.fnUntraced(function* (
         limit,
       }) {
         yield* held(from);
-        if (delegate !== undefined) {
-          return yield* unsupported(
-            { _tag: "Signing" },
-            `A smart account does not take the code of ${delegate.address} as it sends: Tx.delegate is for a signer with a key, and SmartAccount.simple7702 delegates in its first operation`,
-          );
-        }
+        if (delegate !== undefined) return yield* undelegated(delegate.address);
         const ending = yield* endingWith(account, asked);
         const runs = yield* executions(calls);
         const given = yield* fieldsOf(fields);
@@ -437,11 +452,7 @@ const make = Effect.fnUntraced(function* (
                 : unanswered(error);
             }),
           ),
-    signTransaction: () =>
-      unsupported(
-        { _tag: "Signing" },
-        "A smart account signs user operations, and no transaction: UserOperation.prepare and sign give one",
-      ),
+    signTransaction: () => Effect.fail(unsigned()),
   };
   return { signer, sender } satisfies Both;
 });
