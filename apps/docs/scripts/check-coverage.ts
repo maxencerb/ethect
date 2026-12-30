@@ -575,6 +575,19 @@ const resolved = (symbol: TsSymbol) =>
 /** The file that declares a symbol first. */
 const fileDeclaring = (symbol: TsSymbol) =>
   symbol.declarations[0]?.resolve()?.getSourceFile().fileName ?? "";
+/** Asks once for each key: a question to the compiler goes to another process, and types repeat. */
+const once = <A, B>(ask: (key: A) => B): ((key: A) => B) => {
+  const known = new Map<A, B>();
+  return (key) => {
+    if (!known.has(key)) known.set(key, ask(key));
+    return known.get(key)!;
+  };
+};
+const propertiesOf = once((type: Type) => checker.getPropertiesOfType(type));
+/** The type of a value or of a field, without `undefined`. */
+const typeOf = once((symbol: TsSymbol) =>
+  checker.getNonNullableType(checker.getTypeOfSymbol(symbol)),
+);
 /** The types of a union, or the type itself. */
 const eachOf = (type: Type): ReadonlyArray<Type> => (type.isUnionType() ? type.getTypes() : [type]);
 
@@ -1030,12 +1043,12 @@ const declaresFields = (node: Node): void => {
     const type = checker.getNonNullableType(checker.getTypeAtLocation(node));
     // of a union, what any of its types has
     for (const each of eachOf(type)) {
-      addFields(node.name.text, checker.getPropertiesOfType(each));
+      addFields(node.name.text, propertiesOf(each));
     }
   }
   // `error.call`: a field of one of the errors
   if (isClassDeclaration(node) && node.name !== undefined) {
-    const properties = checker.getPropertiesOfType(checker.getTypeAtLocation(node));
+    const properties = propertiesOf(checker.getTypeAtLocation(node));
     if (properties.some(({ name }) => name === "cause" || name === "stack")) {
       addFields("error", properties);
     }
@@ -1081,11 +1094,16 @@ const VARIABLES: Record<string, ReadonlyArray<string>> = {
   Erc6909: ["tokens", "claims"],
   Erc4626: ["token", "vault"],
 };
+/** How deep each type was when it was looked at. */
+const nested = new Map<Type, number>();
 /** The fields of the objects of a type, which a Schema declares with no name of their own. */
 const addNested = (type: Type, depth = 0): void => {
+  // seen from as near or nearer: there is nothing more to add
+  if ((nested.get(type) ?? Infinity) <= depth) return;
+  nested.set(type, depth);
   if (type.isUnionType()) return type.getTypes().forEach((each) => addNested(each, depth));
-  for (const property of checker.getPropertiesOfType(type)) {
-    const inner = checker.getNonNullableType(checker.getTypeOfSymbol(property));
+  for (const property of propertiesOf(type)) {
+    const inner = typeOf(property);
     for (const each of eachOf(inner)) {
       if (checker.isArrayLikeType(each)) {
         const item = each.getNumberIndexType();
@@ -1093,7 +1111,7 @@ const addNested = (type: Type, depth = 0): void => {
         continue;
       }
       if (!(each.flags & TypeFlags.Object) || each.getCallSignatures().length > 0) continue;
-      addFields(property.name, checker.getPropertiesOfType(each));
+      addFields(property.name, propertiesOf(each));
       if (depth < 2) addNested(each, depth + 1);
     }
   }
@@ -1108,7 +1126,7 @@ for (const [path, symbol] of symbols) {
     ...(target.flags & SymbolFlags.Value ? [checker.getTypeOfSymbol(target)] : []),
   ].flatMap(eachOf);
   for (const each of [...calledAs(name), ...(VARIABLES[path] ?? [])]) {
-    for (const type of types) addFields(each, checker.getPropertiesOfType(type));
+    for (const type of types) addFields(each, propertiesOf(type));
   }
   if (target.flags & SymbolFlags.Type) addNested(checker.getDeclaredTypeOfSymbol(target));
   // `Tx.Handle.Status`: a type in the namespace of another
@@ -1151,7 +1169,7 @@ function variablesOf(fences: string) {
   const add = (name: string, type: Type) => {
     const fields = variables.get(name) ?? new Set();
     variables.set(name, fields);
-    for (const property of checker.getPropertiesOfType(type)) fields.add(property.name);
+    for (const property of propertiesOf(type)) fields.add(property.name);
   };
   for (const [, name = "", path = ""] of fences.matchAll(
     /\bconst (\w+) = (?:yield\* )?([A-Z]\w*\.\w+)\(/g,
