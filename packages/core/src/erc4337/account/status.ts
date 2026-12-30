@@ -286,9 +286,10 @@ const readIn = (handle: Tx.Handle, { entryPoint }: SmartAccount): Effect.Effect<
 const givenAgain = Effect.fnUntraced(function* (
   handle: Tx.Handle,
 ): Effect.fn.Return<boolean, never, Bundler | Transport> {
-  if (!(yield* Resends)) return false;
   const held = Option.getOrUndefined(yield* heldIn(handle));
-  return held !== undefined && (yield* given(held.entryPoint, held.operation));
+  return (
+    held !== undefined && (yield* yield* Resends) && (yield* given(held.entryPoint, held.operation))
+  );
 });
 
 /** What a signer keeps of its operations: each look at one of them is told to it. */
