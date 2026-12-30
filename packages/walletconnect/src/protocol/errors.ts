@@ -3,10 +3,10 @@ import { Data } from "effect";
 /** What goes wrong with a connection that is neither the relay's doing nor the person's refusal. */
 export class WalletConnectError extends Data.TaggedError("WalletConnectError")<{
   /**
-   * - `NoAnswer`: the wallet did not answer. For a code: nobody approved within its five minutes,
-   *   show a new one. For a request: the wallet may have it, and may have done it. Look there first.
+   * - `NoAnswer`: no session came of a code in time, or no proposal came of one the wallet read.
+   *   Show a new code. For a request: the wallet may have it, and may have done it. Look there first.
    * - `Unsupported`: the two sides share no chain, or the wallet cannot do what was asked.
-   * - `InvalidUri`: the text is no `wc:` code of version 2, or its five minutes are over.
+   * - `InvalidUri`: the text is no `wc:` code of version 2, or its time is over.
    * - `InvalidOption`: a `timeout` that is no duration, or none above zero, or no chain at all.
    *   Nobody was asked.
    * - `Ended`: the session is over: disconnected by one side, expired, or lost by the store.

@@ -81,7 +81,7 @@ that is on the page. If none appears within a second, both log a warning. `conne
 | `balance` | [`Headless.Balance`](#what-is-shown), with the prop `balance: true` |
 | `waitsFor` | the name of the wallet that has not answered yet |
 | `panel`, `comes` | the panel to draw, and which way it came: `"on"` or `"back"`, for a transition |
-| `hasNetworks`, `isKnown`, `isNarrow` | whether there are several networks, whether the browser has looked, a narrow page |
+| `hasNetworks`, `isKnown`, `isNarrow` | whether there are several networks, whether a network, wallet or list with more to load is known, a narrow page |
 
 | Type | Holds |
 | --- | --- |
@@ -114,7 +114,7 @@ A drawn panel goes in `views` too, with the styles of [the components](/ui/guide
 | --- | --- |
 | `screen` | [`Headless.Screen`](#screens): draw its `wallets`, its `code` and its `offers` |
 | `wallets` | every wallet, for a list with no screens |
-| `isKnown`, `isPhone`, `isCopied`, `comes` | whether the browser has looked, a phone, a link that was just copied, the way the screen came |
+| `isKnown`, `isPhone`, `isCopied`, `comes` | whether a network, wallet or list with more to load is known, a phone, a link that was just copied, the way the screen came |
 
 | Type | Holds |
 | --- | --- |
@@ -175,7 +175,7 @@ It shows `screen`, a [`Headless.NetworkScreen`](#screens), and `comes`.
 | `status` | `div`, `span`, … | a screen reader says what comes in it. It can be the same element as `root` |
 | `title`, `text` | `p`, `h2`, … | what waits, and where |
 | `action` | `button` | opens the wallet, where a press on the page has to |
-| `close` | `button` | hides it. The request still waits |
+| `close` | `button` | hides it. A blocked window with no button to open it is given up |
 | `dialog` | `dialog` | holds the page, for what has to be pressed |
 
 It shows `request`, a [`Headless.RequestScreen`](#screens), or `undefined` when nothing waits.
@@ -273,9 +273,9 @@ const follow = (render: (screen: Headless.Screen) => void, picked?: string) =>
 | `Headless.accountOf(state, options?)` | the account that is connected, or `undefined` |
 | `Headless.walletsOf(state, options?)` | every wallet, the one that was used last first |
 | `Headless.networksOf(state, options?)` | the networks of your app |
-| `Headless.screenOf(state, wallet?, options?)` | what a list shows: the wallets, or how it goes with the one that was picked |
+| `Headless.screenOf(state, wallet?, options?)` | the wallets, or how it goes with the one picked. A failure stays until the choice is cleared |
 | `Headless.networkScreenOf(state, chainId?, options?)` | the same for the networks |
-| `Headless.requestOf(state, options?)` | what waits in the wallet, or `undefined` |
+| `Headless.requestOf(state, options?)` | what waits in the wallet, or `undefined`. A `Wait` comes at once |
 | `Headless.qr(uri)` | the picture of a code, for the `src` of an `<img>` |
 | `Headless.start(connection?)` | the state before anything is known: the first one to draw, on a server too |
 | `Headless.systemOf(navigator)` | `"ios"`, `"android"` or `"other"` |

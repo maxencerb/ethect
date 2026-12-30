@@ -79,8 +79,8 @@ export const WalletListModel = Schema.Struct({
   isBack: Schema.Boolean,
   search: Schema.String,
   /**
-   * The wallets by their `id`, in the order they are drawn in: the last one they used first. One
-   * that shows up later comes after those that are there, so that nothing moves under a finger.
+   * The wallets by their `id`, the last one used first. A new id goes at the end. The first
+   * screen groups wallets of kind `"any"` last, and the whole list is sorted by name.
    */
   order: Schema.Array(Schema.String),
   /** The wallet whose row was just pressed. Its screen comes in a moment, unless it answers first. */

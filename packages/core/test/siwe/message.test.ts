@@ -200,6 +200,9 @@ describe("Siwe.make", () => {
 
   it.effect("fails on a field that never came, or came as another kind of value", () =>
     Effect.gen(function* () {
+      for (const fields of [null, undefined]) {
+        assert.instanceOf(yield* Effect.flip(Siwe.make(fields as never)), Siwe.Malformed);
+      }
       // What a page reads of an answer that is an error: `const { nonce } = await answer.json()`.
       const answer = JSON.parse('{ "refused": "Too many requests", "at": "2026-01-31T12:00:00Z" }');
       const never = yield* Effect.flip(Siwe.make({ ...least, nonce: answer.nonce }));

@@ -166,7 +166,7 @@ is milliseconds.
 | the remembered wallet to be among the `Wallets`, unless it was the host | `reconnectTimeout` | `Disconnected` |
 | then that wallet's provider and its answer, together | `reconnectTimeout` again | `Disconnected` |
 
-Outside a wallet, a reconnection takes twice `reconnectTimeout` at most: four seconds by default, and
+Outside a wallet, with no click to wait for, a reconnection takes twice `reconnectTimeout` at most: four seconds by default, and
 four more after a visit that ended with a wallet being asked.
 Inside one, the prompt has no time limit. A send that waits for the reconnection waits for the
 user too.

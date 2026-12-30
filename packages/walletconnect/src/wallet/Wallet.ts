@@ -69,7 +69,8 @@ export interface Proposal {
   readonly expiresAt: DateTime.Utc;
   /**
    * What the session would have if `approve` were given this offer now: what to show before the
-   * person says yes. It fails as `approve` would, and nobody is told.
+   * person says yes. It checks the chains, accounts and methods. Only `approve` checks the app's
+   * key and writes the properties. Nobody is told.
    */
   readonly preview: (offer: Offer) => Effect.Effect<Approved, WalletConnectError>;
   /**
@@ -91,8 +92,8 @@ export interface Session {
   /** What the app may use, as it stands. Nothing, once the session is over. */
   readonly get: Effect.Effect<Approved>;
   /**
-   * Other chains or accounts, in place of those the session has. The wallet goes by it at once. A
-   * failure says that the app was not told: call it again.
+   * Other chains or accounts, in place of those the session has. The wallet goes by it at once.
+   * A failure may be of the event that follows the update: the app can have the update already.
    */
   readonly update: (
     offer: Pick<Offer, "chains" | "accounts">,
@@ -174,7 +175,8 @@ export type Ask =
   | { readonly _tag: "Other" };
 
 /**
- * Something an app asks of the wallet. It is kept until it is answered or over, across a restart.
+ * Something an app asks of the wallet. Except for a `Read`, it is kept until it is answered or
+ * over, across a restart.
  */
 export interface Request {
   readonly session: Session;
@@ -188,12 +190,15 @@ export interface Request {
    * Does the work, once, and tells the app what came of it: the result, or the `Refusal`. A result
    * is JSON, and `null` when there is nothing to say.
    *
-   * It is written down that the work began before it does. A wallet that stops in the middle does
-   * not begin again: at its next start the app is told that it may have been done. Of two answers
-   * to a request, the first one counts, and the work of the second is not done.
+   * The first answer counts, and the work of the second is not done. Between tabs this takes Web
+   * Locks and a shared store. Without them, run one wallet at a time.
    *
-   * It gives `true` when this is the answer the app gets, a refusal included, and `false` when
-   * nobody waited any more: the time was over, the session ended, or another answer came first.
+   * It is written down that the work began before it does. A wallet that stops in the middle does
+   * not begin again: at its next start the app is told that it may have been done. A `Read` is never
+   * written down: each tab may answer it.
+   *
+   * It gives `true` when this call answered, a refusal included. The app may never hear it.
+   * It gives `false` when the time was over, the session ended, or another answer came first.
    * Then the work is not done.
    *
    * A defect of the work is logged, and the app is told that it may have been done.
@@ -203,7 +208,7 @@ export interface Request {
   ) => Effect.Effect<boolean, never, R>;
   /** The person said no. */
   readonly reject: Effect.Effect<void>;
-  /** Done once nobody waits for an answer: it was given, the session ended, or the time is over. */
+  /** Done when answered, or when the session or time ends before the answer begins. */
   readonly over: Effect.Effect<void>;
 }
 
@@ -252,8 +257,8 @@ export const changes: Stream.Stream<ReadonlyArray<Session>, never, Wallet> = Str
 );
 
 /**
- * The sessions that ended, and who ended each: those since the wallet was opened, then each new
- * one. An app that left while the wallet was closed is one of them.
+ * The sessions that ended, and who ended each: the last 100 since the wallet was opened, then
+ * each new one. An app that left while the wallet was closed is one of them.
  */
 export const ended: Stream.Stream<Ended, never, Wallet> = Stream.unwrap(
   Wallet.useSync((wallet) => wallet.ended),

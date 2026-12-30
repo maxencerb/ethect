@@ -38,7 +38,7 @@ export interface Options {
   readonly path?: `/${string}`;
   /**
    * The address clients use, `"wss://relay.example.com"`: a token for any other is refused. Without
-   * it, the relay is for this machine: it only takes clients that call `localhost`, `127.0.0.1` or
+   * it, the relay only takes tokens for `localhost`, an IPv4 address starting with `127.` or
    * `[::1]`. A client says itself which address it calls, so serve it on `127.0.0.1` too: that is
    * what keeps the others out.
    */
@@ -88,8 +88,8 @@ const refuse = Effect.fnUntraced(function* (
 
 /**
  * A relay, as a route of the `HttpRouter` in context: for tests, and for an app and a wallet that
- * are both yours. Without a `url` it is for this machine: it only takes clients that call
- * `localhost`, and serving it on `127.0.0.1` keeps the others out. What waits is in the memory of this
+ * are both yours. Without a `url` it only takes tokens for loopback addresses or `localhost`.
+ * Serving it on `127.0.0.1` keeps other machines out. What waits is in the memory of this
  * process: a restart forgets it, and the clients come back by themselves.
  */
 export const layer = ({

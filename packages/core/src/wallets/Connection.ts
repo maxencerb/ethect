@@ -200,8 +200,8 @@ export const waiting: Stream.Stream<Option.Option<Waiting>, never, Connection> =
 );
 
 /**
- * Asks the wallet for its accounts. The user sees a prompt. Once it is connected, the wallet
- * before it is disconnected, as `disconnect` does.
+ * Asks the wallet for its accounts. It may prompt the user. Once it is connected, a different
+ * wallet with another provider ends its connection in the background and keeps its permission.
  */
 export const connect = (
   wallet: Wallets.Wallet,
@@ -217,13 +217,13 @@ export const cancel: Effect.Effect<void, never, Connection> = Connection.use(
 );
 
 /**
- * Connects the wallet the page runs inside, or else the remembered one: what an app runs when it
- * opens. It ends as `Connected` or as `Disconnected`. While the user is asked by a `connect`, the
- * remembered wallet waits: it is asked once that ended without a connection.
+ * Connects the wallet the page runs inside, or else the remembered one, when the app opens. A
+ * wallet asked when the page closed goes first. During a `connect`, a remembered wallet waits
+ * until that ends without a connection. With none remembered, the state stays `Connecting`.
  *
- * The remembered wallet is asked without a prompt. A wallet that hosts the page prompts when it has
- * no account to give yet. Either is waited for `reconnectTimeout`. One that is late is connected when
- * it answers, unless the user connected or disconnected a wallet meanwhile.
+ * The remembered wallet is asked without a prompt. Each wait for a wallet to appear or answer
+ * lasts up to `reconnectTimeout`. A host with no account to give yet prompts its user, with no
+ * time limit. A late answer may still connect a wallet if the user did nothing meanwhile.
  */
 export const reconnect: Effect.Effect<State, never, Connection> = Connection.use(
   (connection) => connection.reconnect,
@@ -231,7 +231,7 @@ export const reconnect: Effect.Effect<State, never, Connection> = Connection.use
 
 /**
  * Lets go of the wallet, which keeps the permission it gave: the next `connect` to it may not
- * prompt. `Wallets.revoking` takes the permission back.
+ * prompt. `Wallets.revoking` asks the wallet to forget the page.
  *
  * The state is `Disconnected` at once, and remembers which wallet the user left. Then the wallet ends
  * what it keeps open for the app, when it has such a thing. A remembered wallet that did not answer

@@ -3,7 +3,7 @@ import type { Connection } from "@ethect/core";
 import { CopyCode, focusTitle, Pick as Ask, Tell } from "../internal/commands.ts";
 import { anyDevice, start, type State } from "../internal/data.ts";
 import { after, onDevice, onState } from "../internal/following.ts";
-import { lastUsed, walletOf } from "../internal/look/wallets.ts";
+import { ordered, walletOf } from "../internal/look/wallets.ts";
 import { isInDialog, Panels, PanelsMessage } from "../internal/panels.ts";
 import { askedOf, hasNewLink, isKnown } from "../internal/reading.ts";
 import {
@@ -41,13 +41,6 @@ const showWallet = (id: string) =>
 /** Goes back to where the screen of a wallet was opened from. It gives nothing up. */
 const goBack = WalletListDef.update(($) => $.combine(show(Step[$.model.from](), { isBack: true })));
 
-/** The one they used last, then those of the app, in its order. */
-const orderOf = ({ connection, wallets }: State): ReadonlyArray<string> => {
-  const last = lastUsed(connection);
-  const ids = wallets.map(({ id }) => id);
-  return [...ids.filter((id) => id === last), ...ids.filter((id) => id !== last)];
-};
-
 const connected = ({ accounts, chainId, wallet }: Connection.Connected) =>
   Events.Connected({ wallet, accounts, chainId });
 
@@ -63,19 +56,25 @@ const opened = (state: State) =>
     const id = askedOf(state);
     const next = $.evolve({
       state,
-      order: orderOf(state),
+      order: ordered(state).map(({ id }) => id),
       ...(id !== undefined && { step: Step.Wallet({ id }) }),
     });
     // why a wallet did not connect is said as it happens, and not the next time the list opens
     return state.picked?.failure ? next.run(Tell.make({ what: "leave" })) : next;
   });
 
-/** One that comes later is the last: nothing moves under a finger. */
+/** A new id goes last. One that comes back keeps its place. */
 const follow = (state: State) =>
   WalletListDef.update(($) => {
     const { order } = $.model;
     const later = state.wallets.map(({ id }) => id).filter((id) => !order.includes(id));
-    return $.evolve({ state, order: [...order, ...later] });
+    const { waiting } = $.model.state;
+    const next = $.evolve({ state, order: [...order, ...later] });
+    // The clipboard may answer after another code has taken its place.
+    return waiting?.shows?._tag === "Code" &&
+      (waiting.id !== state.waiting?.id || state.waiting.shows?._tag !== "Code")
+      ? next.evolve({ isCopied: false }).run(Command.interrupt(CopyCode))
+      : next;
   });
 
 /** Whether it is said how a wallet is doing: it is asked, or did not connect. */

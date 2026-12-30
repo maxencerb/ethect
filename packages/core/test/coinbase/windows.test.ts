@@ -95,6 +95,22 @@ describe("CoinbaseWallet: a popup that goes wrong", () => {
     }),
   );
 
+  it.effect("an invalid loadTimeout fails the request before a window opens", () =>
+    Effect.gen(function* () {
+      for (const loadTimeout of ["soon", Symbol(), null, Number.NaN]) {
+        const { layer, window } = played();
+        const request = yield* over(layer, Http.none, { loadTimeout: loadTimeout as never });
+        const fiber = yield* refused(request("eth_requestAccounts"));
+        yield* TestClock.adjust("30 seconds");
+        assert.isDefined(fiber.pollUnsafe());
+        const error = yield* Fiber.join(fiber);
+        assert.strictEqual(error.code, -32603);
+        assert.include(error.message, "loadTimeout");
+        assert.deepStrictEqual(window.opened, []);
+      }
+    }),
+  );
+
   it.effect("closed before it loaded: 4001", () =>
     Effect.gen(function* () {
       const { layer, window } = played();
