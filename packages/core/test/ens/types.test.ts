@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import { Effect, type Layer, type Option } from "effect";
+import { Effect, Layer, type Option } from "effect";
 import type { HttpClient } from "effect/http";
 import {
   Address,
@@ -10,6 +10,7 @@ import {
   type TransportError,
 } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
+import { TestEns } from "../../src/testing.ts";
 
 type Failure = Ens.Error | RpcError.RpcError | TransportError.TransportError;
 const user = Address.zero;
@@ -98,9 +99,24 @@ describe("the types of Ens", () => {
     >();
   });
 
-  it("the service is what another naming system provides", () => {
-    expectTypeOf<Ens.Ens["Service"]["address"]>().returns.toEqualTypeOf<
-      Effect.Effect<Option.Option<Address.Address>, Failure>
+  it("a layer of the library makes the service, and a program cannot write one", () => {
+    // @ts-expect-error the member of it is a symbol that no module exports
+    void Layer.succeed(Ens.Ens)({ address: () => Effect.succeedNone });
+    // @ts-expect-error nor is it nothing
+    void Layer.succeed(Ens.Ens)({});
+    expectTypeOf(TestEns.layer({ "alice.eth": { address: user } })).toEqualTypeOf<
+      Layer.Layer<Ens.Ens, Ens.Error>
     >();
+  });
+
+  it("an entry of a test says what a lookup asks for, and nothing else", () => {
+    expectTypeOf(TestEns.layer).toBeCallableWith({
+      "alice.eth": { chainId: { 8453: user }, coinType: { 0: "0x00" }, manager: user },
+      "slow.eth": new Ens.Error({ reason: { _tag: "Gateway" }, message: "No answer" }),
+    });
+    // @ts-expect-error an avatar is a text record
+    void TestEns.layer({ "alice.eth": { avatar: "https://alice.example/me.png" } });
+    // @ts-expect-error an address is not any text
+    void TestEns.layer({ "alice.eth": { address: "alice" } });
   });
 });

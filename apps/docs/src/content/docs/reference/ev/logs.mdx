@@ -218,6 +218,8 @@ A node that reads fewer still says so, and is asked for fewer.
   address that is no address, a number for a `bytes32`.
 - **A log that was not asked for is left out**: one of another contract, with other `args`, or of a
   block outside of the range, whatever the node sends.
+- **A key it does not know does not compile**, in a filter kept in a variable too. `blockHash` is
+  none: `fromBlock` and `toBlock` take `{ blockHash }`.
 - **Only logs that are in a block.** A log of a pending transaction is left out.
 
 ## Errors
