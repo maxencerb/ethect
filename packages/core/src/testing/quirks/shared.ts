@@ -84,8 +84,8 @@ export const hex = (n: number | bigint) => `0x${n.toString(16)}`;
 /** The first param, as the app sent it. */
 export const first = (params: unknown): unknown => (Array.isArray(params) ? params[0] : undefined);
 
-/** The fields of a request that is one object, as the app sent them: `wallet_sendCalls`. */
-export const sendCallsOf = (params: unknown): Readonly<Record<string, unknown>> => {
+/** The fields of a request that is one object, as the app sent them: a batch, a transaction. */
+export const requestOf = (params: unknown): Readonly<Record<string, unknown>> => {
   const request = first(params);
   return typeof request === "object" && request !== null
     ? (request as Record<string, unknown>)
