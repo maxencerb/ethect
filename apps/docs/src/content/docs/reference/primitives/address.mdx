@@ -36,6 +36,7 @@ build it with [`makeUnsafe`](#makeunsafe).
 | [`fromCreate`](#fromcreate) | function | The address of the contract an account creates, from its nonce. |
 | [`fromCreate2`](#fromcreate2) | function | The address of a contract created with `CREATE2`, from its salt and its code. |
 | [`zero`](#zero) | constant | The zero address. |
+| [`ether`](#ether) | constant | The address that stands for ether where a contract takes that of a token. |
 | [`schema`](#schema) | schema | Decodes an address a person wrote to an `Address`. |
 | [`wireSchema`](#wireschema) | schema | Decodes an address a node or a wallet sent to an `Address`. |
 | [`checksumSchema`](#checksumschema) | schema | Decodes any valid address to a `ChecksumAddress`. |
@@ -334,6 +335,29 @@ import { Address } from "@ethect/core";
 
 const isUnset = (owner: Address.Address) => owner === Address.zero;
 ```
+
+## ether
+
+The address that stands for ether where a contract takes the address of a token, as many swap
+routers do: `0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE`, of
+[ERC-7528](https://eips.ethereum.org/EIPS/eip-7528). Not every protocol uses this one: some take
+the [zero address](#zero), so the documentation of the contract decides.
+
+```ts
+import { Effect } from "effect";
+import { Address, Call, Erc20 } from "@ethect/core";
+
+// what an account holds of what a router names: a token, or ether
+const held = (token: Address.Address, owner: Address.Address) =>
+  Effect.gen(function* () {
+    return token === Address.ether
+      ? yield* Call.balance(owner)
+      : yield* Erc20(token).balanceOf(owner);
+  });
+```
+
+No contract is there: a read of it fails, and ether sent to it is lost. The logs of ether come from
+another address, [`Ev.ether`](/reference/ev/ether/).
 
 ## schema
 

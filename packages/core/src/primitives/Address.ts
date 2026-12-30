@@ -207,6 +207,16 @@ export const equals = (self: Address, that: Address): boolean => self === that;
 /** The zero address. */
 export const zero = "0x0000000000000000000000000000000000000000" as Address;
 
+/**
+ * The address that stands for ether where a contract takes the address of a token (ERC-7528), as
+ * many swap routers do. Not every protocol uses this one: some take {@link zero}, so the
+ * documentation of the contract decides.
+ *
+ * Nothing is there: it is no contract to call, and ether sent to it is lost. The logs of ether
+ * come from another address, `Ev.ether`.
+ */
+export const ether = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" as Address;
+
 /** The bytes of who creates a contract. */
 const creatorOf = (from: Address): Effect.Effect<Uint8Array, AddressError> => {
   const creator = Bytes.sized(from, 20);
