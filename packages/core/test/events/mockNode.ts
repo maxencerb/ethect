@@ -78,8 +78,10 @@ export interface MockNode {
 }
 
 /** A chain of `length` blocks with no log in them. It refuses a range that ends after its head, as Erigon does. */
-export const make = (options: { readonly length?: number } = {}): MockNode => {
-  const chain = MockChain.make({ length: options.length ?? 1 });
+export const make = (
+  options: { readonly length?: number; readonly chainId?: number } = {},
+): MockNode => {
+  const chain = MockChain.make({ length: 1, ...options });
   const limits: Limits = {
     maxRange: undefined,
     refusal: "limit exceeded",

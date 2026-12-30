@@ -340,7 +340,8 @@ Nothing else is checked when it is given: an entry is looked at by the read that
 - **Run again, it merges.** The later of two entries of a key not read yet wins. Then every entry
   whose key the program holds leaves, the older ones too. What the program already holds stays: at a
   navigation, the browser keeps what it has. After a write, read with `Call.fresh`, or
-  [`Call.forget`](/reference/call/cache/#forget) the read: the node answers.
+  [`Call.forget`](/reference/call/cache/#forget) the read: the node answers, also when the server sends
+  the answer of before again.
 
 ### A hydrated answer is believed
 
