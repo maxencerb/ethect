@@ -60,7 +60,8 @@ export class Paymaster extends Context.Service<
       request: Request,
     ) => Effect.Effect<Stub, UserOperationRefused | AbiError | Transport.Error>;
     /**
-     * Once the gas is known. The operation has the fields of the stub, and does not change after.
+     * Once the gas is known. The operation has the fields of the stub. Only the fields of
+     * the sponsorship in the answer replace them.
      */
     readonly data: (
       request: Request,
