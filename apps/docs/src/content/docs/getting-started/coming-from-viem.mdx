@@ -144,6 +144,7 @@ A receipt here is always a success: a transaction that reverts is a failure.
 | `signTransaction` | [`Signer.signTransaction`](/reference/signer/sign-transaction/)<br />Send its `raw` when you want, and wait for [`Tx.fromSigned(signed)`](/reference/tx/storing/#txfromsigned) |
 | `signMessage`, `signTypedData` | [`Signer.signMessage`](/reference/signer/sign-message/), [`Signer.signTypedData`](/reference/signer/sign-typed-data/) |
 | `types: { … } as const`, `primaryType` | [`TypedData.make("Order", { … })`](/reference/signer/typed-data/)<br />A struct is a value. It writes the data to sign, and encodes the same struct for a contract |
+| `getEip712Domain` | [`TypedData.domainOf`](/reference/signer/typed-data/#domainof)<br />Only the fields the contract says it has: viem gives the five. The domain of another contract, or of another chain, is a failure |
 | `client.verifyMessage`, `client.verifyTypedData`, `client.verifyHash` | [`Signature.verifyMessage`](/reference/signature/verify-message/), [`Signature.verifyTypedData`](/reference/signature/verify-typed-data/), [`Signature.verify`](/reference/signature/verify/)<br />A key's signature takes no request: viem asks the node first. A node that does not answer is a failure, never `false`. The call that comes with an ERC-6492 signature runs only for an account with no code: viem also runs it for one that is there |
 | `recoverMessageAddress`, `recoverTypedDataAddress`, `recoverAddress` | [`Signature.recoverMessage`](/reference/signature/recover-message/), [`Signature.recoverTypedData`](/reference/signature/recover-typed-data/), [`Signature.recover`](/reference/signature/recover/)<br />The address is lowercase. A failure is a `Signature.Error`, not a throw |
 | `verifyMessage`, `verifyTypedData`, `verifyHash` imported from `viem`, with no client | `Signature.recover*`, then [`Address.equals`](/reference/primitives/address/#equals)<br />Right for a key only, as in viem |
@@ -444,7 +445,6 @@ What to do in the meantime is beside each.
 | the formatters, serializers and fee hooks of a chain | none: a chain is plain data |
 | `hdKeyToAccount`, extended keys (`xprv`, `xpub`) | none: [`Mnemonic.privateKey`](/reference/mnemonic/private-key/) derives a key from a phrase or a seed |
 | ZKsync extensions, and the interop actions of `viem/op-stack` | none |
-| `getEip712Domain` | none: read `eip712Domain` as any function of a contract |
 | `defineToken`, and the tokens viem ships | none: a token is [`Erc20(address)`](/reference/standards/erc20/#at-an-address) |
 | `ripemd160` | none |
 | `serializeErc6492Signature`, and ERC-7739 | none. [`Signature.verify`](/reference/signature/verify/) reads an ERC-6492 signature |

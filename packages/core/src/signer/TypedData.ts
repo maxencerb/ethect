@@ -19,6 +19,7 @@ import type * as Hex from "../primitives/Hex.ts";
 import type * as Signer from "./Signer.ts";
 
 export { TypedDataError as Error } from "../crypto/errors.ts";
+export { DomainError, domainOf } from "./domainOf.ts";
 
 /** Typed data to sign, as `Signer.signTypedData` takes it: what a {@link Struct} writes. */
 export type TypedData = Signer.TypedData;
