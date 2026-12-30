@@ -11,6 +11,8 @@ import { addressOf } from "../src/internal/look/icons.ts";
 import { landscape } from "../src/internal/look/landscape.ts";
 import { noLogo } from "../src/internal/look/picture.ts";
 import { fr } from "../src/locales.ts";
+import { WalletAccount } from "../src/WalletAccount.ts";
+import { WalletNetworks } from "../src/WalletNetworks.ts";
 import * as WalletUi from "../src/WalletUi.ts";
 import {
   after,
@@ -204,6 +206,41 @@ describe("a wallet of one's own", () => {
       yield* page.press("Disconnect");
       assert.isTrue(page.has("Connect wallet"));
       assert.strictEqual(page.find(".said")?.textContent, "Disconnected");
+    }).pipe(own([one.wallet]));
+  });
+
+  it.effect("takes panels that are drawn, which close it and go back in it", () => {
+    const one = wallet("one");
+    return Effect.gen(function* () {
+      const page = yield* show((h) =>
+        Headless.WalletButton(h, {
+          ...none,
+          view: (parts) =>
+            parts.root(h.div).children(
+              parts.button(h.button.class("main")),
+              parts.portal(h.div)?.children(
+                parts.popup(h.div).children(
+                  parts.panels(h, {
+                    wallets: List,
+                    account: (h) => WalletAccount(h, { props: { canClose: true } }),
+                    networks: (h) => WalletNetworks(h, {}),
+                  }),
+                ),
+              ),
+            ),
+        }),
+      );
+      yield* page.press("Connect wallet");
+      yield* page.press("one");
+      yield* one.yes;
+      yield* page.press("0xf39F");
+      assert.include(page.text(), "Copy address");
+      yield* page.press("Ethereum");
+      assert.isTrue(page.has("Base"));
+      yield* page.press("Back");
+      assert.include(page.text(), "Copy address");
+      yield* page.press("Close");
+      assert.isNull(page.find("[role=dialog]:not([data-closed])"));
     }).pipe(own([one.wallet]));
   });
 
