@@ -25,8 +25,7 @@ const block = await Eth.getBlockByNumber("latest").pipe(
 //   ["0xa23b52004fe574000765fbe20a311b2785a318c9dbe6b0bf6a4c1f8936f57ff3"]
 ```
 
-The call works over every [transport](/guides/transports/). The examples below leave the
-transport out.
+The examples below leave the transport out.
 
 ### With the transactions in full
 
@@ -120,16 +119,6 @@ The two shapes are on the [`Block`](/rpc/types/block/) page. They differ only in
 A block number as a `bigint`, or a tag: `"latest"`, `"earliest"`, `"pending"`, `"safe"`,
 `"finalized"`.
 
-```ts
-import { Effect } from "effect";
-import { Eth } from "@ethect/core/rpc";
-
-const blocks = Effect.all([
-  Eth.getBlockByNumber(19_000_000n),
-  Eth.getBlockByNumber("finalized"),
-]);
-```
-
 To name a block by its hash, use [`Eth.getBlockByHash`](/rpc/eth/get-block-by-hash/).
 
 ### full (optional)
@@ -139,23 +128,8 @@ To name a block by its hash, use [`Eth.getBlockByHash`](/rpc/eth/get-block-by-ha
 
 `false` for the hashes of the transactions, `true` for the transactions in full.
 
-```ts
-import { Eth } from "@ethect/core/rpc";
-
-// Effect<Block.Block | null, …>
-const withHashes = Eth.getBlockByNumber("latest");
-// Effect<Block.Full | null, …>
-const inFull = Eth.getBlockByNumber("latest", true);
-// Effect<Block.Any | null, …>
-const either = (full: boolean) => Eth.getBlockByNumber("latest", full);
-```
-
-The result type follows the literal you write. A value typed `boolean` gives the union of the
-two shapes.
-
 ## Behavior
 
-- **`null`, not an error.** A block number the chain has not reached gives `null`.
 - **`"pending"` is the block being built.** anvil answers it with the transactions waiting in
   its pool.
 - **One block, two sizes.** With `true` the node sends every transaction of the block. Ask for
@@ -165,8 +139,7 @@ two shapes.
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The case specific to this
-method:
+The three [errors](/reference/errors/) of every method, and what gives them here:
 
 | Error | Reason | When |
 | --- | --- | --- |

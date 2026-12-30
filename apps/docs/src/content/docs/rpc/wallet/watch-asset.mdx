@@ -1,10 +1,9 @@
 ---
 title: Wallet.watchAsset
-description: Suggests a token for the wallet to track (EIP-747). It is the one method whose params are sent by name, as an object and not as an array.
+description: Suggests a token for the wallet to track (EIP-747).
 ---
 
-Suggests a token for the wallet to track (EIP-747). It is the one method whose params are sent
-by name, as an object and not as an array.
+Suggests a token for the wallet to track (EIP-747).
 
 An app that connects with [`Connection`](/reference/connection/) calls
 [`Connection.watchAsset`](/reference/connection/watch-asset/). It asks the connected wallet, and
@@ -131,28 +130,12 @@ The token to watch, as one object.
 | `options.image` | `string` (optional) | the URL of the token's logo |
 | `options.tokenId` | `string` (optional) | the id of an NFT |
 
-```ts
-import { Address } from "@ethect/core";
-import { Wallet } from "@ethect/core/rpc";
-
-const ADDRESS = Address.makeUnsafe(
-  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-);
-
-const watch = Wallet.watchAsset({
-  // the standard, then what the wallet needs to show the token
-  type: "ERC20",
-  options: { address: ADDRESS, symbol: "USDC", decimals: 6 },
-});
-```
-
 ## Behavior
 
 - **Params by name.** The method is defined with
   [`Method.makeByName`](/rpc/method/make-by-name/): the request's `params` is the object
   itself, not an array that holds it.
-- **Checksummed on the wire.** You pass a lowercase `Address.Address`, and the address is sent
-  in its EIP-55 form, which the EIP requires. Every method sends addresses in that form.
+- **Checksummed on the wire.** The address is sent in its EIP-55 form, which the EIP requires.
 - **`chainId` is a JSON number.** It is sent as `1`, not as the hex quantity `"0x1"` the other
   wallet methods use.
 - **`true` is not consent.** By the EIP, the wallet answers before it prompts the user.
@@ -175,9 +158,8 @@ The request of the first example, as the provider receives it:
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, checked with a [`MockProvider`](/reference/testing/mock-provider/) and against
-anvil 1.11:
+The three [errors](/reference/errors/) of every method, and what gives them here, checked with
+a [`MockProvider`](/reference/testing/mock-provider/) and against anvil 1.11:
 
 | Error | Reason | When |
 | --- | --- | --- |

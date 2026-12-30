@@ -31,8 +31,6 @@ waits for an earlier nonce of its sender.
 | `TransactionPool.fromSchema`, `TransactionPool.From` | the transactions of one sender, by nonce | [`Txpool.contentFrom`](/rpc/txpool/#contentfrom) |
 | `TransactionPool.inspectSchema`, `TransactionPool.Inspect` | every transaction as a line of text, by sender then by nonce | [`Txpool.inspect`](/rpc/txpool/#inspect) |
 
-Import a type to name it in your own signatures.
-
 ```ts
 import type { TransactionPool } from "@ethect/core/rpc";
 
@@ -87,5 +85,3 @@ with the nonce `5` and nothing before it:
   are `null`.
 - **The text of `Inspect`** reads `<to>: <value> wei + <gas> gas × <gas price> wei`. It is for
   a person to read: take figures from `TransactionPool`, not from the text.
-- **Counts are decoded.** The node sends the counts of `Status` as hex quantities and they are
-  decoded to `number`.

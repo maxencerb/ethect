@@ -26,8 +26,7 @@ const transaction = await Eth.getTransactionByHash(
 // transaction?.blockNumber: 1n
 ```
 
-The call works over every [transport](/guides/transports/). The examples below leave the
-transport out.
+The examples below leave the transport out.
 
 ### Pending or mined
 
@@ -107,21 +106,10 @@ hash.
 
 The hash of the transaction: 32 bytes of hex.
 
-```ts
-import { Effect } from "effect";
-import { Eth } from "@ethect/core/rpc";
-
-const transaction = Eth.getTransactionByHash(
-  "0xa23b52004fe574000765fbe20a311b2785a318c9dbe6b0bf6a4c1f8936f57ff3",
-);
-```
-
 ## Behavior
 
 - **`null` for a hash the node does not know.** That covers a hash that never existed and a
   transaction the node dropped from its pool.
-- **`null` fields while pending.** `blockHash`, `blockNumber` and `transactionIndex` are `null`
-  until the transaction is mined.
 - **Found does not mean succeeded.** A transaction that reverted is returned like any other.
   Its outcome is the `status` of its
   [receipt](/rpc/eth/get-transaction-receipt/).
@@ -129,8 +117,7 @@ const transaction = Eth.getTransactionByHash(
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The case specific to this
-method:
+The three [errors](/reference/errors/) of every method, and what gives them here:
 
 | Error | Reason | When |
 | --- | --- | --- |
