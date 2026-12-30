@@ -52,8 +52,8 @@
     "@adraffy/ens-normalize": "^1.11.1",
     "@changesets/changelog-github": "^2.0.1",
     "@changesets/cli": "^3.2.0",
-    "@effect/platform-node": "4.2.2",
-    "@effect/vitest": "4.2.2",
+    "@effect/platform-node": "4.2.3",
+    "@effect/vitest": "4.2.3",
     "@noble/ciphers": "^2.5.0",
     "@noble/curves": "^2.5.2",
     "@noble/hashes": "^2.5.1",
@@ -75,20 +75,20 @@
     "happy-dom": "^21.0.4",
     "micro-eth-signer": "^0.21.0",
     "typescript": "^7.1.2",
-    "viem": "^2.58.15",
+    "viem": "^2.58.16",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
     "vite-plus": "1.12.0"
   },
   "catalogs": {
     "app": {
-      "@cloudflare/vite-plugin": "2.0.3"
+      "@cloudflare/vite-plugin": "2.2.3"
     },
     "docs": {
       "@astrojs/starlight": "^0.43.4",
       "@astrojs/ts-content-mapper": "^0.2.1",
       "@expressive-code/plugin-collapsible-sections": "^0.44.4",
       "@types/react": "^19.3.4",
-      "astro": "^7.5.3",
+      "astro": "^7.5.5",
       "c-kzg": "^4.1.0",
       "cf": "^1.4.0",
       "react": "^19.3.1",
@@ -96,7 +96,7 @@
       "starlight-links-validator": "^0.27.2"
     },
     "examples": {
-      "@effect/sql-sqlite-node": "4.2.2",
+      "@effect/sql-sqlite-node": "4.2.3",
       "@types/react": "^19.3.4",
       "@types/react-dom": "^19.3.0",
       "@vitejs/plugin-react": "^6.4.0",
