@@ -87,7 +87,6 @@ afterEach(() => vi.unstubAllGlobals());
 describe("an avatar record that is a URI", () => {
   const records: { readonly [record: string]: string | null } = {
     "https://example.com/me.png": "https://example.com/me.png",
-    "http://example.com/me.png": "http://example.com/me.png",
     [`ipfs://${CID}`]: `https://ipfs.io/ipfs/${CID}`,
     [`ipfs://${CID_V1}/me.png`]: `https://ipfs.io/ipfs/${CID_V1}/me.png`,
     [`ipfs://ipfs/${CID}`]: `https://ipfs.io/ipfs/${CID}`,
@@ -155,9 +154,36 @@ describe("an avatar record that is a URI", () => {
 
   it.effect("is not given when it is no image a page can load", () =>
     Effect.gen(function* () {
-      // viem gives back any record that starts with `http`, and JSON as it is written
-      for (const record of ["httpx://example.com", '{"image":"https://example.com/me.png"}']) {
-        assert.strictEqual((yield* ours({ record })).avatar, null);
+      const page = `data:text/html;base64,${btoa("<script>alert(1)</script>")}`;
+      // viem gives back any record that starts with `http` or `data:`, and JSON as it is written
+      for (const uri of [
+        "httpx://example.com",
+        '{"image":"https://example.com/me.png"}',
+        "http://example.com/me.png",
+        "http://192.168.1.1/restart",
+        "https:example.com",
+        page,
+        `data:application/json;base64,${btoa("{}")}`,
+        `data:;base64,${btoa("a")}`,
+      ]) {
+        assert.strictEqual((yield* ours({ record: uri })).avatar, null, uri);
+        const tokenUri = `data:application/json;base64,${btoa(JSON.stringify({ image: uri }))}`;
+        const record = `eip155:1/erc721:${NFT}/42`;
+        assert.strictEqual((yield* ours({ record, tokenUri })).avatar, null, uri);
+      }
+    }),
+  );
+
+  it.effect("is on a gateway without https only when the program names that one", () =>
+    Effect.gen(function* () {
+      const gateways = { ipfs: "http://localhost:8080", arweave: "http://localhost:1984" };
+      for (const [record, expected] of [
+        [`ipfs://${CID}`, `http://localhost:8080/ipfs/${CID}`],
+        [`http://my.site/ipfs/${CID}`, `http://localhost:8080/ipfs/${CID}`],
+        ["ar://rgW4h3ff", "http://localhost:1984/rgW4h3ff"],
+        ["http://localhost:1984/admin", null],
+      ] as const) {
+        assert.strictEqual((yield* ours({ record, gateways })).avatar, expected);
       }
     }),
   );

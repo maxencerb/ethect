@@ -61,6 +61,9 @@ The six functions and the four events of the EIP, the `supportsInterface` of the
 [ERC-165](https://eips.ethereum.org/EIPS/eip-165) it requires, and the `uri` of its optional
 metadata extension.
 
+No later version adds a name to `Erc1155`: in `Contract.extend(yours, Erc1155)`, what you declare under
+any other name stays.
+
 ```solidity
 function balanceOf(address owner, uint256 id) view returns (uint256)
 function balanceOfBatch(address[] owners, uint256[] ids) view returns (uint256[])

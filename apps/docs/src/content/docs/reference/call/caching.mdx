@@ -480,9 +480,6 @@ interface Store {
   joined to another, or answered from memory, fails with the errors its own contract declares.
   A rule `(exit) => …` given by `Call.rule` is given the revert decoded with the errors of the
   function `Call.rule` was given: what is kept does not depend on which read asked first.
-- **A read that joins another, or is answered from memory, gets the answer as the first read
-  checked it** with [`Hex.withCheck`](/reference/primitives/hex/#check). For a strict check of every
-  answer, give `Hex.Check` to the whole program.
 
 ## Under the hood
 

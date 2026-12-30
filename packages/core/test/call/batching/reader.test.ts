@@ -1227,7 +1227,7 @@ describe("the state of the chain, in a group", () => {
       const transport = Transport.Transport.of({
         request: (method, params) =>
           method === "eth_call" && (params as readonly [{ readonly to?: string }])[0].to === ARBSYS
-            ? Effect.succeed(`0x${"zz".repeat(32)}`)
+            ? Effect.succeed(`0x${"ff".repeat(33)}`)
             : request(method, params),
       });
       const both = Call.all([Call.blockNumber, height]);
@@ -1272,13 +1272,19 @@ describe("the state of the chain, in a group", () => {
     }),
   );
 
-  it.effect("takes an answer that is no hex for one of another contract, and does not die", () =>
+  it.effect("gives no number while the node answers that call with no hex, and does not die", () =>
     Effect.gen(function* () {
+      let garbled = true;
       const node = FakeNode.make({
         arbos: "other",
-        contract: ({ to, block }) => (to === ARBSYS ? noHex : FakeNode.word(block)),
+        contract: ({ to, block }) => (to === ARBSYS && garbled ? noHex : FakeNode.word(block)),
       });
       const read = Call.all([Call.blockNumber, height]);
+      // no contract answers so: the node did not say which chain it is
+      const error = yield* Effect.flip(read.pipe(node.provide));
+      assert(error._tag === "TransportError");
+      assert.strictEqual(error.reason._tag, "MalformedResponse");
+      garbled = false;
       assert.deepStrictEqual(yield* read.pipe(node.provide), [9n, 9n]);
     }),
   );
