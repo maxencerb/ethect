@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { describe } from "vite-plus/test";
-import { Abi, Address, Call, Erc20, Transport, Tx } from "@ethect/core";
+import { Abi, Address, Call, Erc20, Hash, Hex, Transport, Tx } from "@ethect/core";
+import { EntryPoint } from "@ethect/core/erc4337";
 import { Deposit, Withdrawal } from "@ethect/core/op-stack";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
@@ -29,6 +30,21 @@ const Multicall = Abi.parse([
   "struct Call3Value { address target; bool allowFailure; uint256 value; bytes callData; }",
   "function aggregate3Value(Call3Value[] calls) payable",
 ]);
+
+/**
+ * A stand-in for an entry point. It gives the L2 the call that follows an account in its data, then
+ * logs `UserOperationEvent`, as when an operation of that account ran.
+ */
+const standIn = (passer: Address.Address) =>
+  Hex.concat([
+    "0x602036038060206000376000600091600034", // the data after the account, to memory
+    "0x73",
+    passer,
+    "0x5af1602052600060005260006040526000606052", // call it: nonce 0, success, cost 0, gas 0
+    "0x60006000356000357f",
+    Hash.keccak256Utf8("UserOperationEvent(bytes32,address,address,uint256,bool,uint256,uint256)"),
+    "0x60806000a400",
+  ]);
 
 describe.concurrent("withdrawals", () => {
   test("takes ether back in three transactions, with a reload between each", async ({ app }) => {
@@ -172,6 +188,42 @@ describe.runIf(process.env["NIGHT"]).concurrent("withdrawals, at night", () => {
     const found = page.getByRole("article", { name: "1 ETH and 2 ETH" });
     await expect(found.getByRole("region")).toHaveCount(2);
     await expect(found).toContainText("GMT+9");
+  });
+
+  test("shows a smart account its own withdrawal, and none of those in its bundle", async ({
+    app,
+  }) => {
+    const { alice, bob } = app.world.accounts;
+    const { address } = EntryPoint.v08;
+    const hash = await app.run(
+      Effect.gen(function* () {
+        const calls = yield* Effect.forEach([alice, bob], (account, index) => {
+          const call = Withdrawal.ether({ to: account, value: BigInt(index + 1) * ETHER });
+          return Effect.map(Call.encode(call), ({ to, value, data }) => ({
+            passer: to!,
+            target: address,
+            allowFailure: false,
+            value: value ?? 0n,
+            callData: Hex.concat([Hex.padStart(account, 32), data]),
+          }));
+        });
+        yield* Anvil.setCode(address, standIn(calls[0]!.passer));
+        const bundle = Multicall(MULTICALL3)
+          .aggregate3Value(calls)
+          .pipe(Tx.value(3n * ETHER));
+        const receipt = yield* as("carol", app, Tx.send(bundle));
+        return receipt.transactionHash;
+      }).pipe(Transport.on(l2)),
+    );
+    // What the page keeps when the wallet of alice answers with the transaction of its bundler.
+    const first = { _tag: "Transactions", hashes: [hash], from: alice, chainId: l2.id };
+    const kept = { id: "1", direction: "withdrawal", account: alice, what: "1 ETH", first };
+    await app.page.evaluate((text) => localStorage.setItem("bridge:1", text), JSON.stringify(kept));
+    for (const _ of ["the first time", "from what the page kept of it since"]) {
+      await app.page.reload();
+      await expect(card(app).getByRole("region")).toHaveCount(1);
+      await expect(step(app)).toContainText("hears of it");
+    }
   });
 
   test("takes no other transaction for a withdrawal that nobody is sure of", async ({ app }) => {
