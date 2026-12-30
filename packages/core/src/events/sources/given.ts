@@ -37,8 +37,13 @@ interface Again extends Logs {
   readonly over: Blocks;
 }
 
-/** What a source is told: a log by the node, or a range that was read. */
-export type Told = Log.Log | Range | Again;
+/** Logs that a node has of blocks a while ago, among them one that it did not tell so far. */
+interface Untold {
+  readonly untold: ReadonlyArray<Log.Log>;
+}
+
+/** What a source is told: a log by the node, a range that was read, or what the node did not tell. */
+export type Told = Log.Log | Range | Again | Untold;
 
 /** What a source remembers of the logs it gave. */
 export interface Given {
@@ -56,9 +61,14 @@ export interface Given {
    *   given again, as `removed`, oldest first, then what is new.
    *
    * None when a log says that blocks were replaced, and that the node did not tell: the logs are
-   * read again, from the ends that are before it.
+   * read again, from the ends that are before it. The same when the node has a log that it still did
+   * not tell: it is silent from then on.
    */
   readonly take: (told: Told) => ReadonlyArray<Log.Log> | undefined;
+  /** Whether each of these was given. One that is forgotten was. */
+  readonly has: (logs: ReadonlyArray<Log.Log>) => boolean;
+  /** Whether the node took a subscription and did not tell a log that it has: it is asked instead. */
+  readonly isSilent: () => boolean;
   /** The lowest block with a log that was given and that is not in these. */
   readonly lacked: (range: Logs) => Known | undefined;
   /** The lowest block with a log that the reading under way took back. */
@@ -104,6 +114,7 @@ export const from = (fromBlock: bigint): Given => {
    */
   let under: Blocks | undefined;
   const gone = new Map<string, bigint>();
+  let isSilent = false;
 
   const reach = (number: bigint) => {
     done = number;
@@ -168,6 +179,17 @@ export const from = (fromBlock: bigint): Given => {
     return undefined;
   };
 
+  /** Those that were not given, among some logs. */
+  const fresh = (logs: Iterable<readonly [string, Held]>) =>
+    [...logs].filter(([key, { block }]) => block.number >= floor() && !held.has(key));
+
+  const silent = ({ untold }: Untold) => {
+    const [first] = inOrder(fresh(untold.flatMap(placed)).map(([, { block }]) => block));
+    if (first === undefined) return [];
+    isSilent = true;
+    return isMoved(first.number);
+  };
+
   /** The logs that were given of the blocks from this one on, and that are not in these. */
   const absentFrom = (first: bigint, logs: ReadonlyMap<string, Held>) =>
     [...held].filter(([key, { block }]) => block.number >= first && !logs.has(key));
@@ -186,8 +208,8 @@ export const from = (fromBlock: bigint): Given => {
       held.delete(key);
       gone.set(key, block.number);
     }
-    const fresh = [...now].filter(([key, { block }]) => block.number >= floor() && !held.has(key));
-    for (const [key, item] of fresh) held.set(key, item);
+    const news = fresh(now);
+    for (const [key, item] of news) held.set(key, item);
     tip = tipOf();
     if (!("over" in range)) {
       read = range.ends;
@@ -199,7 +221,7 @@ export const from = (fromBlock: bigint): Given => {
     reach(range.toBlock);
     return [
       ...lost.map(([, { log }]): Log.Log => ({ ...log, removed: true })),
-      ...fresh.map(([, { log }]) => log),
+      ...news.map(([, { log }]) => log),
     ];
   };
 
@@ -225,7 +247,9 @@ export const from = (fromBlock: bigint): Given => {
       gone.clear();
       return under;
     },
-    take: (what) => ("logs" in what ? ranged(what) : told(what)),
+    take: (what) => ("untold" in what ? silent(what) : "logs" in what ? ranged(what) : told(what)),
+    has: (logs) => fresh(logs.flatMap(placed)).length === 0,
+    isSilent: () => isSilent,
     lacked: ({ fromBlock: first, toBlock, logs }) =>
       inOrder(
         absentFrom(first, new Map(logs.flatMap(placed)))
@@ -300,7 +324,8 @@ export const read = (asked: Asked, given: Given): Stream.Stream<Told, Failure, T
 export const readThen = <E, R>(
   asked: Asked,
   given: Given,
-  node: Stream.Stream<Log.Log, E, R>,
+  /** What the node tells. It is given the first block that nobody reads: the node alone tells of it. */
+  node: (first: bigint) => Stream.Stream<Told, E, R>,
 ): Stream.Stream<Told, E | Failure, R | Transport> =>
   Stream.unwrap(
     Effect.gen(function* () {
@@ -335,7 +360,7 @@ export const readThen = <E, R>(
           floor: given.floor,
           node: given.node,
         }),
-        Stream.merge(Stream.fromEffect(again), node),
+        Stream.merge(Stream.fromEffect(again), node(toBlock + 1n)),
       );
     }),
   );

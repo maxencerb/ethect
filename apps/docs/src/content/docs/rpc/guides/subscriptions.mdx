@@ -109,7 +109,7 @@ The failure ends the stream.
 | Failure | What happened | What to do |
 | --- | --- | --- |
 | `RpcError` | the node does not have this subscription | another node, or ask again as above |
-| `TransportError` | the transport gave up on the connection. By default it never does. With `Transport.webSocketConfig(Config.Redacted("WS_URL"), { reconnect: Schedule.recurs(3) })` it tries three times more, also when a connection drops later | check the URL, or give [`reconnect`](/reference/transport/reconnecting/#reconnecting) longer pauses |
+| `TransportError` | the transport gave up on the connection. By default it never does. With the option `reconnect: Schedule.recurs(3)` it tries three times more, also when a connection drops later | check the URL, or give [`reconnect`](/reference/transport/reconnecting/#reconnecting) longer pauses |
 | `CodecError` | an item has another shape | [describe the item yourself](/rpc/subscription/make/) |
 
 ## Next

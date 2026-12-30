@@ -198,7 +198,7 @@ The limits you give are used as they are. Giving every limit skips the gas estim
 - **Type:** `bigint`, in wei
 - **Default:** that of [`Tx.maxFee`](/reference/tx/options/#maxfee) piped around it, else none
 
-The cap covers all gas, including the paymaster’s, at `maxFeePerGas`. Preparation can lower suggested fees.
+The cap covers all gas, including the paymaster's, at `maxFeePerGas`. Preparation can lower suggested fees.
 It fails if the base fee, fees you set or fees the paymaster signed cannot fit.
 
 ### options.maxGasPrice (optional)

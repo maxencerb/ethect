@@ -37,14 +37,14 @@ const monthly = (to: Address.Address, until: number) => {
 
 ## Schemas
 
-| Schema, type | Describes | Used by |
-| --- | --- | --- |
-| `ExecutionPermission.requestSchema`, `ExecutionPermission.Request` | what to ask for | passed to [`Wallet.requestExecutionPermissions`](/rpc/wallet/permissions/#requestexecutionpermissions) |
-| `ExecutionPermission.schema`, `ExecutionPermission.ExecutionPermission` | what the user granted | returned by the same, and by [`Wallet.getGrantedExecutionPermissions`](/rpc/wallet/permissions/#getgrantedexecutionpermissions) |
-| `ExecutionPermission.permissionSchema`, `ExecutionPermission.Permission` | what the account may do | the `permission` of both |
-| `ExecutionPermission.ruleSchema`, `ExecutionPermission.Rule` | what narrows it | the `rules` of both |
-| `ExecutionPermission.expirySchema`, `ExecutionPermission.Expiry` | the one rule that the ERC defines | written as a rule, and read from the rules |
-| `ExecutionPermission.supportedSchema`, `ExecutionPermission.Supported` | what a wallet can grant, by type | returned by [`Wallet.getSupportedExecutionPermissions`](/rpc/wallet/permissions/#getsupportedexecutionpermissions) |
+| Schema, type | Describes |
+| --- | --- |
+| `ExecutionPermission.requestSchema`, `ExecutionPermission.Request` | what to ask for. Passed to [`Wallet.requestExecutionPermissions`](/rpc/wallet/permissions/#requestexecutionpermissions) |
+| `ExecutionPermission.schema`, `ExecutionPermission.ExecutionPermission` | what the user granted. Returned by the same, and by [`Wallet.getGrantedExecutionPermissions`](/rpc/wallet/permissions/#getgrantedexecutionpermissions) |
+| `ExecutionPermission.permissionSchema`, `ExecutionPermission.Permission` | what the account may do: the `permission` of both |
+| `ExecutionPermission.ruleSchema`, `ExecutionPermission.Rule` | what narrows it: the `rules` of both |
+| `ExecutionPermission.expirySchema`, `ExecutionPermission.Expiry` | the one rule that the ERC defines. Written as a rule, and read from the rules |
+| `ExecutionPermission.supportedSchema`, `ExecutionPermission.Supported` | what a wallet can grant, by type. Returned by [`Wallet.getSupportedExecutionPermissions`](/rpc/wallet/permissions/#getsupportedexecutionpermissions) |
 
 ## Request fields
 
