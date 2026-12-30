@@ -340,6 +340,27 @@ anvil("a local signer sends nothing", (it) => {
     }).pipe(Effect.provide(Alice)),
   );
 
+  it.effect("when the node simulates fewer calls than it was asked for", () =>
+    Effect.gen(function* () {
+      const calls = [pay(bob.address, 1n), pay(bob.address, 2n)];
+      const error = yield* Effect.flip(submit(alice.address, calls)).pipe(
+        Effect.updateService(Transport.Transport, (inner) => {
+          const ask = inner.request as (method: string, params: any) => Effect.Effect<any, never>;
+          const fewer = (method: string, params: any) =>
+            Effect.map(ask(method, params), (answer) =>
+              method === "eth_simulateV1"
+                ? answer.map((block: any) => ({ ...block, calls: block.calls.slice(0, 1) }))
+                : answer,
+            );
+          return Transport.Transport.of({ request: fewer as typeof inner.request });
+        }),
+      );
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Gas");
+      assert.include(error.message, "the node did not answer for each call");
+      assert.strictEqual(yield* mined(alice.address), 0);
+    }).pipe(Effect.provide(Alice)),
+  );
+
   it.effect("for an account it does not hold, calls that must be one, or another chain", () =>
     Effect.gen(function* () {
       const counter = Counting.make();

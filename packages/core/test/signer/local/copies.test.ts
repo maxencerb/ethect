@@ -320,7 +320,7 @@ describe("a nonce that another program used", () => {
     const given: Array<number> = [];
     let next = 0;
     const nonces: Signer.Nonces = {
-      use: (_account, _chainId, send) => {
+      use: (_account, _chainId, _count, send) => {
         const once = Effect.suspend(() => {
           given.push(next);
           return send(next++);

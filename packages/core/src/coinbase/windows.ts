@@ -40,6 +40,7 @@ import {
 import type * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { type Ask, asking } from "../internal/client.ts";
+import { now } from "../internal/now.ts";
 import { failureOf } from "../internal/rejection.ts";
 import { notSent } from "../signer/refusals.ts";
 import type { Blocked } from "./CoinbaseWallet.ts";
@@ -297,7 +298,7 @@ export const make = Effect.fnUntraced(function* (options: {
           posted = true;
           yield* page.post(request);
           const said = yield* Deferred.await(answer);
-          if (!("handshake" in content)) opened.answered = yield* Clock.currentTimeMillis;
+          if (!("handshake" in content)) opened.answered = yield* now;
           return said;
         });
         return Effect.raceFirst(ended, answered);
@@ -413,7 +414,7 @@ export const make = Effect.fnUntraced(function* (options: {
 
   /** Whether a window still hears what it is asked now. */
   const hears = ({ answered, users }: Opened) =>
-    Effect.map(Clock.currentTimeMillis, (now) => users > 0 || now - answered < HEARS);
+    Effect.map(now, (at) => users > 0 || at - answered < HEARS);
 
   /** The window of the wallet: the one that is there, or a new one. */
   const open: (method: string) => Effect.Effect<Opened, Failure> = Effect.fnUntraced(

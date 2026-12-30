@@ -23,9 +23,11 @@ import { indexed } from "../abi/types/indexed.ts";
 import { uint256 } from "../abi/types/integers.ts";
 import type * as Call from "../call/Call.ts";
 import type * as Chain from "../chain/Chain.ts";
+import { byNumber } from "../chain/heads.ts";
 import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
+import { noBlock } from "../internal/noBlock.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -43,7 +45,6 @@ import { logsOf } from "./logs.ts";
 import { again, type Retry } from "./messenger.ts";
 import type { Moved } from "./moved.ts";
 import { L2_STANDARD_BRIDGE, MESSAGE_PASSER } from "./predeploys.ts";
-import { pointAt } from "./withdrawal/blocks.ts";
 import { delays as delaysOf } from "./withdrawal/delays.ts";
 import { describe as described } from "./withdrawal/describe.ts";
 import { WithdrawalNoGame, WithdrawalUndone, WithdrawalUnsupported } from "./withdrawal/errors.ts";
@@ -292,6 +293,12 @@ export const erc20 = ({
 }): Call.Write<void, never, "payable"> =>
   withdrawTo(token, to, amount, gas, "0x").at(L2_STANDARD_BRIDGE);
 
+/** The time of a block, in Unix seconds. */
+const timeOf = Effect.fnUntraced(function* (number: bigint) {
+  const head = yield* byNumber(number);
+  return head === undefined ? yield* Effect.fail(noBlock(number)) : head.timestamp;
+});
+
 /**
  * The withdrawals that logs of the L2 started: those of a receipt, or of `eth_getLogs`. The
  * transport is the one of `chain`: on another one it fails.
@@ -315,7 +322,7 @@ export const of: (
   return yield* Effect.forEach(started, ({ log, withdrawalHash, ...message }) =>
     Effect.map(
       log.blockTimestamp === undefined
-        ? Effect.map(pointAt(log.blockNumber), ({ timestamp }) => timestamp)
+        ? timeOf(log.blockNumber)
         : Effect.succeed(log.blockTimestamp),
       (timestamp): Withdrawal => ({
         chainId: chain.id,
@@ -513,6 +520,10 @@ export declare namespace schema {
 
 /**
  * A withdrawal, decoded from JSON data: for a row of a database, or a field of data of your own.
+ *
+ * It knows no chain, so the `portal` is trusted: `prove`, `finalize` and `retry` send to what it
+ * leads to. When somebody else wrote the data, first check that `withdrawal.portal` is
+ * `base.opStack.portal`, as {@link fromJson} does.
  */
 export const schema: schema = stored;
 
@@ -520,15 +531,24 @@ export const schema: schema = stored;
 export const toJson = (withdrawal: Withdrawal): string => text.toJson(withdrawal);
 
 /**
- * The withdrawal a text holds. Nothing stored, `null` or `undefined`, is none. A text that holds no
- * withdrawal is a failure, `Unsupported` for the reason `Unreadable`: one may be waiting on the L1.
+ * The withdrawal of `chain` that a text holds. Nothing stored, `null` or `undefined`, is none. A text
+ * that holds no withdrawal is a failure, `Unsupported` for the reason `Unreadable`: one may be
+ * waiting on the L1. The hash does not cover the portal, which the next steps are sent to: one that
+ * is not the portal of `chain` is refused, for the reason `OtherPortal`.
  */
 export const fromJson = (
+  chain: Chain.OpStack,
   stored: string | null | undefined,
-): Effect.Effect<Option.Option<Withdrawal>, WithdrawalUnsupported> =>
-  stored === null || stored === undefined
-    ? Effect.succeedNone
-    : Option.match(text.fromJson(stored), {
-        onNone: () => Effect.fail(new WithdrawalUnsupported({ reason: { _tag: "Unreadable" } })),
-        onSome: Effect.succeedSome,
-      });
+): Effect.Effect<Option.Option<Withdrawal>, WithdrawalUnsupported> => {
+  if (stored === null || stored === undefined) return Effect.succeedNone;
+  const refused = (reason: WithdrawalUnsupported["reason"]) =>
+    Effect.fail(new WithdrawalUnsupported({ reason }));
+  const expected = chain.opStack.portal;
+  return Option.match(text.fromJson(stored), {
+    onNone: () => refused({ _tag: "Unreadable" }),
+    onSome: (withdrawal) =>
+      withdrawal.portal === expected
+        ? Effect.succeedSome(withdrawal)
+        : refused({ _tag: "OtherPortal", portal: withdrawal.portal, expected }),
+  });
+};

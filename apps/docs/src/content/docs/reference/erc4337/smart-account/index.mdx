@@ -20,6 +20,9 @@ import { SmartAccount } from "@ethect/core/erc4337";
 | [`SmartAccount.simple7702(options?)`](/reference/erc4337/smart-account/simple7702/) | function | The account of a key, which keeps its address. Its first operation upgrades it. |
 | [`SmartAccount.simple7702Delegated(options?)`](/reference/erc4337/smart-account/simple7702/#simple7702delegated) | function | The same, for an account that is upgraded already. |
 | [`SmartAccount.eip7702(delegate, options)`](/reference/erc4337/smart-account/simple7702/#eip7702) | function | The account of a key that runs a contract you wrote. |
+| [`SmartAccount.nested(signer, domain, options?)`](/reference/erc4337/smart-account/nested/) | function | Signs for one account alone, as those made with Solady ask for (ERC-7739). |
+| [`SmartAccount.hashNestedMessage(domain, message)`](/reference/erc4337/smart-account/nested/#the-hashes) | function | The hash its owner signs for a message. |
+| [`SmartAccount.hashNestedTypedData(domain, data)`](/reference/erc4337/smart-account/nested/#the-hashes) | function | The hash its owner signs for typed data. |
 | [`SmartAccount.SmartAccount`](/reference/erc4337/smart-account/custom/) | type | An account: what you write for a contract of your own. |
 | [`SmartAccount.Execution`](/reference/erc4337/smart-account/custom/#execution) | type | A call an account runs: `to`, `value`, `data`. |
 | [`SmartAccount.Signing`](/reference/erc4337/smart-account/custom/#signing) | type | What an account is asked to sign: an operation, its hash, and where it runs. |
@@ -28,6 +31,8 @@ import { SmartAccount } from "@ethect/core/erc4337";
 | [`SmartAccount.CoinbaseOwner`](/reference/erc4337/smart-account/coinbase/#optionsowners-optional) | type | An owner: an address, or a passkey. |
 | [`SmartAccount.Simple7702Options`](/reference/erc4337/smart-account/simple7702/#parameters) | type | `owner`, `version`. |
 | [`SmartAccount.Eip7702Options`](/reference/erc4337/smart-account/simple7702/#eip7702-options) | type | `entryPoint`, `owner`. |
+| [`SmartAccount.Nested`](/reference/erc4337/smart-account/nested/#returns) | type | What `nested` gives: `signMessage` and `signTypedData`. |
+| [`SmartAccount.NestedOptions`](/reference/erc4337/smart-account/nested/#optionsowner-optional) | type | `owner`. |
 
 ## Making one asks nothing
 

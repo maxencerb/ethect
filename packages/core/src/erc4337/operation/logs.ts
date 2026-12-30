@@ -22,7 +22,7 @@ import { decodeParameters } from "../../abi/codec/parameters.ts";
 import { wordOf } from "../../internal/integer.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import type * as Address from "../../primitives/Address.ts";
-import type * as Hex from "../../primitives/Hex.ts";
+import * as Hex from "../../primitives/Hex.ts";
 import type * as Log from "../../rpc/shapes/chain/Log.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { EntryPoint } from "../EntryPoint.ts";
@@ -107,8 +107,8 @@ const unwrapped = (data: Hex.Hex): Hex.Hex => {
 };
 
 /**
- * What became of an operation, from the logs of its transaction. `undefined` when it is not in
- * them.
+ * What became of an operation, from the logs of its transaction. `undefined` when they do not say
+ * it.
  */
 export const outcomeOf = (
   logs: ReadonlyArray<Log.Log>,
@@ -119,7 +119,9 @@ export const outcomeOf = (
   if (range === undefined) return undefined;
   // UserOperationEvent(hash, sender, paymaster; nonce, success, cost, gas)
   const { topics, data } = logs[range.to - 1]!;
-  const success = word(data, 1) === 1n;
+  // cut data proves no failure: whoever is told of one may pay again
+  const success = word(data, 1);
+  if (success !== 0n && success !== 1n) return undefined;
   const own = logs.slice(range.from, range.to);
   const said = (event: Hash.Hash) =>
     reasonIn(
@@ -130,7 +132,7 @@ export const outcomeOf = (
     );
   const [payer, unpaid] = [topics[3], said(UNPAID)];
   return {
-    success,
+    success: success === 1n,
     data: said(REVERTED) ?? "0x",
     logs: range,
     ...(payer !== undefined &&

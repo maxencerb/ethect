@@ -2,6 +2,7 @@
 import { Context, type Effect } from "effect";
 import type * as Hex from "../../primitives/Hex.ts";
 import type { SignerError, SignerRejected } from "../../signer/errors.ts";
+import type { PasskeyExists } from "./exists.ts";
 import type { Assertion, CreateOptions, Credential, PickOptions } from "../Passkey.ts";
 
 /**
@@ -13,7 +14,7 @@ export class Passkey extends Context.Service<
   {
     readonly create: (
       options: CreateOptions,
-    ) => Effect.Effect<Credential, SignerRejected | SignerError>;
+    ) => Effect.Effect<Credential, PasskeyExists | SignerRejected | SignerError>;
     /** Has the person pick one of the passkeys they made for this domain. */
     readonly pick: (
       options: PickOptions,

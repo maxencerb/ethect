@@ -34,11 +34,10 @@ const MOST = PAGES * ENTRIES;
 /** The most that is read of a page: one has 300 kB. A server may never end its answer. */
 const SIZE = ByteSize.mebibytes(8);
 
-/** A page of the directory. What is `Unknown` may be anything, and is read as such. */
 const Page = Schema.Struct({
   listings: Schema.Record(Schema.String, Schema.Unknown),
-  count: Schema.optionalKey(Schema.Unknown),
-  total: Schema.optionalKey(Schema.Unknown),
+  count: Read.field(Schema.Int),
+  total: Read.field(Schema.Int),
 });
 
 /** An id: what a store, an address or a list can hold as it is. */
@@ -47,17 +46,18 @@ const Id = Schema.String.check(Schema.isPattern(/^[\w.-]{1,100}$/));
 const Listing = Schema.Struct({
   id: Id,
   name: Schema.String,
-  rdns: Schema.optionalKey(Schema.Unknown),
-  image_id: Schema.optionalKey(Schema.Unknown),
-  homepage: Schema.optionalKey(Schema.Unknown),
-  app: Schema.optionalKey(Schema.Unknown),
-  mobile: Schema.optionalKey(Schema.Unknown),
-  sdks: Schema.optionalKey(Schema.Unknown),
+  rdns: Read.field(Id),
+  image_id: Read.field(Id),
+  homepage: Read.field(Schema.String),
+  app: Read.field(
+    Schema.Struct({ ios: Read.field(Schema.String), android: Read.field(Schema.String) }),
+  ),
+  mobile: Read.field(Schema.Unknown),
+  sdks: Read.field(Schema.Array(Schema.Unknown)),
 });
 
 const pageOf = Schema.decodeUnknownOption(Schema.fromJsonString(Page));
 const listingOf = Schema.decodeUnknownOption(Listing);
-const isId = Schema.is(Id);
 
 /**
  * The ids of `@ethect/walletconnect/apps` that the directory does not say, by its own: Uniswap,
@@ -78,19 +78,18 @@ const appOf = (listing: unknown): ReadonlyArray<App> => {
   const { name } = Read.metadata({ name: read.name });
   if (name.trim() === "") return [];
   // the first version of the protocol is over: its relay is gone
-  if (Array.isArray(sdks) && !sdks.includes("sign_v2")) return [];
-  const { android, ios } = Read.fields(app);
+  if (sdks?.includes("sign_v2") === false) return [];
   const get = Object.entries({
-    ios: Read.site(ios),
-    android: Read.site(android),
+    ios: Read.site(app?.ios),
+    android: Read.site(app?.android),
     site: Read.site(homepage),
   }).filter(([, address]) => address !== "");
   return [
     {
-      id: IDS.get(id) ?? (isId(rdns) ? rdns : id),
+      id: IDS.get(id) ?? rdns ?? id,
       name: name.trim(),
       link,
-      ...(isId(image) && { icon: `${PICTURES}${image}` }),
+      ...(image !== undefined && { icon: `${PICTURES}${image}` }),
       ...(get.length > 0 && { get: Object.fromEntries(get) }),
     },
   ];
@@ -204,7 +203,7 @@ export const directory = (): Layer.Layer<
           yield* add(found.flatMap((listing) => appOf(listing).map(phone)));
           // How many there are is in one of these two, and how many this page has may be in the
           // other. When neither says more than the page, a page that is full may have one after it.
-          const all = Math.max(Read.count(count) ?? 0, Read.count(total) ?? 0);
+          const all = Math.max(count ?? 0, total ?? 0);
           const isLast =
             next === PAGES ||
             left === 0 ||

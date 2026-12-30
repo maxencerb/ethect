@@ -10,10 +10,13 @@
  *                                          makes, beside the origin of the page
  * ```
  */
-import { Effect, Layer, Predicate } from "effect";
+import { Effect, Layer, Predicate, Result } from "effect";
+import * as Base64Url from "effect/encoding/Base64Url";
 import * as Bytes from "../../crypto/bytes.ts";
+import { typed } from "../../internal/quoted.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { SignerError, SignerRejected } from "../../signer/errors.ts";
+import { exists, type PasskeyExists } from "./exists.ts";
 import { Passkey } from "./service.ts";
 import { publicKeyIn, publicKeyOf, scalarsOf } from "./webauthn.ts";
 
@@ -28,13 +31,17 @@ const rejected = (what: string) =>
 
 const bytesOf = (buffer: ArrayBuffer) => new Uint8Array(buffer);
 
-/** Asks the browser for a credential. A server has none, and neither has a page without HTTPS. */
-const asked = <Response extends AuthenticatorResponse>(
+/**
+ * Asks the browser for a credential. A server has none, and neither has a page without HTTPS.
+ * `others` are the errors, by the name a browser gives them, that mean something for this request.
+ */
+const asked = <Response extends AuthenticatorResponse, E = never>(
   what: "made" | "picked" | "used",
   request: (credentials: CredentialsContainer, signal: AbortSignal) => Promise<Credential | null>,
+  others: { readonly [name: string]: () => E } = {},
 ): Effect.Effect<
   { readonly id: string; readonly response: Response },
-  SignerRejected | SignerError
+  E | SignerRejected | SignerError
 > =>
   Effect.suspend(() => {
     const credentials = globalThis.navigator?.credentials;
@@ -46,12 +53,14 @@ const asked = <Response extends AuthenticatorResponse>(
     return Effect.tryPromise({
       // a program that gives up closes the dialog
       try: (signal) => request(credentials, signal),
-      catch: (error) =>
-        Predicate.hasProperty(error, "name") && error.name === "NotAllowedError"
-          ? rejected(what)
-          : failed(
-              `No passkey was ${what}: ${error instanceof globalThis.Error ? error.message : String(error)}`,
-            ),
+      catch: (error) => {
+        const name = Predicate.hasProperty(error, "name") ? String(error.name) : "";
+        if (name === "NotAllowedError") return rejected(what);
+        if (Object.hasOwn(others, name)) return others[name]!();
+        return failed(
+          `No passkey was ${what}: ${error instanceof globalThis.Error ? error.message : String(error)}`,
+        );
+      },
     }).pipe(
       Effect.flatMap((credential) =>
         credential === null
@@ -61,9 +70,15 @@ const asked = <Response extends AuthenticatorResponse>(
     );
   });
 
-/** The bytes of an id, which is written in base64 for URLs. */
-const idOf = (id: string): Uint8Array<ArrayBuffer> =>
-  Uint8Array.from(atob(id.replaceAll("-", "+").replaceAll("_", "/")), (char) => char.charCodeAt(0));
+/** A passkey by its id, as the browser is told of one. */
+const known = (id: string): Effect.Effect<PublicKeyCredentialDescriptor, SignerError> =>
+  Effect.fromResult(
+    Result.mapBoth(Base64Url.decode(id), {
+      onSuccess: (bytes) => ({ type: "public-key", id: new Uint8Array(bytes) }),
+      onFailure: () =>
+        failed(`The id of a passkey is in base64 for URLs, and this one is not: ${typed(id)}`),
+    }),
+  );
 
 /** Bytes nobody has seen: another passkey, and not one that takes the place of a first one. */
 const random = () => crypto.getRandomValues(new Uint8Array(32));
@@ -73,8 +88,11 @@ const random = () => crypto.getRandomValues(new Uint8Array(32));
  * wants a click to have led to it.
  */
 export const browser: Layer.Layer<Passkey> = Layer.succeed(Passkey)({
-  create: Effect.fnUntraced(function* ({ name, app, rpId }) {
-    const { id, response } = yield* asked<AuthenticatorAttestationResponse>(
+  create: Effect.fnUntraced(function* ({ name, app, rpId, exclude = [] }) {
+    const excludeCredentials = yield* Effect.forEach(exclude, (one) =>
+      known(Predicate.isString(one) ? one : one.id),
+    );
+    const { id, response } = yield* asked<AuthenticatorAttestationResponse, PasskeyExists>(
       "made",
       (credentials, signal) =>
         credentials.create({
@@ -88,9 +106,12 @@ export const browser: Layer.Layer<Passkey> = Layer.succeed(Passkey)({
             // nobody checks the attestation: the account is made from the public key itself
             challenge: random(),
             pubKeyCredParams: [{ type: "public-key", alg: ES256 }],
+            excludeCredentials,
             authenticatorSelection: { residentKey: "preferred", userVerification: "required" },
           },
         }),
+      // what a browser says of one of `excludeCredentials`, once the person agreed
+      { InvalidStateError: exists },
     );
     const spki = response.getPublicKey?.();
     const publicKey = spki
@@ -114,6 +135,7 @@ export const browser: Layer.Layer<Passkey> = Layer.succeed(Passkey)({
       }),
     ).pipe(Effect.map(({ id }) => ({ id, ...(rpId !== undefined && { rpId }) }))),
   sign: Effect.fnUntraced(function* ({ id, rpId }, challenge) {
+    const passkey = yield* known(id);
     const { response } = yield* asked<AuthenticatorAssertionResponse>(
       "used",
       (credentials, signal) =>
@@ -121,7 +143,7 @@ export const browser: Layer.Layer<Passkey> = Layer.succeed(Passkey)({
           signal,
           publicKey: {
             challenge: Bytes.fromDigits(challenge, 2) as Uint8Array<ArrayBuffer>,
-            allowCredentials: [{ type: "public-key", id: idOf(id) }],
+            allowCredentials: [passkey],
             userVerification: "required",
             ...(rpId !== undefined && { rpId }),
           },

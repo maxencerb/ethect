@@ -373,7 +373,9 @@ it.effect("an account that holds enough can pay", () =>
     Effect.provide(
       Eip1193.layer(
         MockProvider.make([
-          MockProvider.read(Erc20.balanceOf, () => Effect.succeed(5n)),
+          MockProvider.read(Erc20.balanceOf, () => Effect.succeed(5n), {
+            at: bob, // the token that is asked
+          }),
         ]),
       ),
     ),

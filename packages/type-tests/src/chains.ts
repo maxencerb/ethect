@@ -116,8 +116,8 @@ const watched = opened.pipe(
 expectType<Same<Stream.Success<typeof watched>, unknown>>();
 expectType<Same<Transport.Opened["id"], string>>();
 expectType<Same<Transport.Opened["items"], Stream.Stream<unknown, Failure>>>();
-// the two members a service written by hand gives
-expectType<Same<keyof Transport.Subscriptions["Service"], "subscribe" | "opened">>();
+// what a service written by hand gives
+expectType<Same<keyof Transport.Subscriptions["Service"], "opened">>();
 
 // --- an application on one chain --------------------------------------------------------------
 const One = Transport.layer(base.pipe(Transport.http("https://base.example")));
