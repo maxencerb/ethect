@@ -511,7 +511,7 @@ For transaction hashes, only the `Transport` is asked.
     <Case when="all are deep enough">judged, as below. No head was read</Case>
   </Phase>
   <Phase when="one is in no block, or not deep enough">
-    <Request to="program" method="Block.watch">one stream of heads per transport, shared</Request>
+    <Request to="program" method="Block.watch">one stream of heads per transport, shared. A node that takes the subscription and pushes none is [asked for them](/reference/block/#a-node-that-pushes-nothing)</Request>
   </Phase>
   <Phase when="at the first head, when one had no receipt: what was read a moment ago stands">
     <Case when="a receipt, and one confirmation">no request</Case>

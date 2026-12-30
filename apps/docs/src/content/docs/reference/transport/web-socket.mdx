@@ -223,6 +223,9 @@ It is read, and a variable that is missing or wrong is named, as with
 - **Subscriptions survive a reconnection.** Each one is issued again on the new connection,
   one whose `eth_subscribe` was still unanswered included. What the node emitted in between
   is not replayed: [`opened`](/reference/transport/#opened) says when to read it.
+- **A node may take a subscription and push nothing**, and never say so. [`Block.watch`](/reference/block/#a-node-that-pushes-nothing)
+  and [`Ev.watch`](/reference/ev/source/#a-node-that-pushes-no-event) ask it then. `Eth.subscribe` gives
+  what is pushed, and asks nothing.
 - **A URL is written by its host, and a secret one never.** With a `Redacted` URL, no failure
   of the transport holds anything of it: see [`url`](#url).
 - **Keep-alive.** A `net_version` call goes out every `keepAlive`. Any answer counts, an error

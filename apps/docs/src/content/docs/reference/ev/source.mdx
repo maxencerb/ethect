@@ -37,6 +37,7 @@ transport.
 ```text
 Ev.subscription
   the transport cannot push, or the node refuses eth_subscribe   → Ev.filter
+  the node has an event that it did not push                     → Ev.filter, for good
 Ev.filter
   the node has no filters, or does not keep one                  → Ev.polling, for good
 Ev.polling
@@ -153,6 +154,19 @@ The node pushes each log as its block is added: `eth_subscribe("logs")`.
 - **A transport that cannot push is asked through `Ev.filter`**, and so is a node that answers
   `eth_subscribe` with an error, as most wallets do.
 
+### A node that pushes no event
+
+Some public nodes take the subscription and push nothing, for an hour or for good. No event for an hour
+proves nothing: most are rare. So a node that pushed none for a minute is asked whether it has one.
+
+- **Two requests.** `eth_blockNumber`, then `eth_getLogs` of the blocks since the last time, up to 16
+  before the head: the node may be about to push those of the last 16.
+- **After 1 minute, 2, 4, 8, then every 10.** An event that is pushed starts it over. A contract that has
+  an event each minute costs nothing more, and one with an event a day some 300 requests in that day.
+- **An event that was not given proves it.** The subscription is left, and [`Ev.filter`](#filter) takes over.
+  Its first reading gives what was missed, each event once.
+- **A request that fails says nothing.** The stream goes on, and it is asked again later.
+
 ## filter
 
 - **Type:** `Ev.Source`
@@ -214,6 +228,10 @@ The `Transport` is asked, and its `Subscriptions` by `Ev.subscription`.
     </Case>
     <Case when="32 blocks after that head">
       <Request to="node" method="eth_getLogs({ address, topics, fromBlock: head - 15, toBlock: head + 16 })" />
+    </Case>
+    <Case when="it pushed no event for 1 minute, then 2, 4, 8, then every 10">
+      <Request to="node" method="eth_blockNumber" />
+      <Request to="node" method="eth_getLogs({ address, topics, fromBlock, toBlock: head - 16 })">the blocks since the last time. An event that was not given: `Ev.filter`, from the last block that still stands</Request>
     </Case>
     <Case when="the stream ends">
       <Request to="node" method="eth_unsubscribe(id)" />
