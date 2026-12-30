@@ -1,12 +1,13 @@
 /**
  * What talks HTTP in this library talks through here: the `HttpClient` a program gives.
  */
-import { Clock, Context, Effect, Exit, Fiber, References, Stream, Tracer } from "effect";
+import { Clock, Context, Effect, Exit, Fiber, References, Tracer } from "effect";
 import { RequestInit } from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import { DecodeError, HttpClientError, type StatusCodeError } from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type { HttpClientResponse } from "effect/http/HttpClientResponse";
+import { textWithin } from "./within.ts";
 
 type Request = HttpClientRequest.HttpClientRequest;
 
@@ -252,42 +253,19 @@ export const asking = (
   });
 
 /**
- * A body as text, for as long as `take` lets it be read: it is given the length of each piece in
- * bytes, before that is kept. What it fails with ends the reading, and closes the connection.
- */
-export const textOf = <E>(
-  { stream }: HttpClientResponse,
-  take: (length: number) => Effect.Effect<void, E>,
-): Effect.Effect<string, HttpClientError | E> =>
-  stream.pipe(
-    // an answer with no body, as a 204
-    Stream.catchIf(
-      ({ reason }) => reason._tag === "EmptyBodyError",
-      () => Stream.empty,
-    ),
-    Stream.tap((chunk) => take(chunk.length)),
-    Stream.decodeText,
-    Stream.mkString,
-  );
-
-/**
  * How many bytes are read of an answer: 32 MiB. The longest there is, a hundred transactions of a
  * Safe that are each as large as a node takes one, has less. A server may never end one.
  */
 const MOST = 32 * 1024 * 1024;
 
 const upToMost = (response: HttpClientResponse): Effect.Effect<string, HttpClientError> =>
-  Effect.suspend(() => {
+  Effect.flatMap(textWithin(response, { left: MOST }), (text) => {
+    if (text !== undefined) return Effect.succeed(text);
     const { request } = response;
-    let left = MOST;
-    return textOf(response, (length) => {
-      left -= length;
-      if (left >= 0) return Effect.void;
-      const description = "The answer is longer than 32 MiB";
-      return Effect.fail(
-        new HttpClientError({ reason: new DecodeError({ request, response, description }) }),
-      );
-    });
+    const description = "The answer is longer than 32 MiB";
+    return Effect.fail(
+      new HttpClientError({ reason: new DecodeError({ request, response, description }) }),
+    );
   });
 
 /**
