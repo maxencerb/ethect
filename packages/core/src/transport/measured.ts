@@ -91,16 +91,24 @@ export const measured: Wrap = wrap({
           Effect.andThen(Effect.annotateCurrentSpan(failed)),
         );
       });
-    return Effect.flatMap(Clock.currentTimeNanos, (started) =>
-      Effect.onExit(next(request), ended(started)),
-    ).pipe(
-      Effect.withSpan(
-        // the span of the method is named by the method alone: this one says whose it is
-        `transport ${request.method}`,
-        { kind: "client", attributes: about },
-        // where the span was made is here, whatever the request
-        { captureStackTrace: false },
-      ),
-    );
+    return Effect.suspend(() => {
+      // Kept beside the span, which holds what it ends with: a node may repeat its URL in an answer.
+      let answer: unknown;
+      return Effect.flatMap(Clock.currentTimeNanos, (started) =>
+        Effect.onExit(next(request), ended(started)),
+      ).pipe(
+        Effect.map((given) => {
+          answer = given;
+        }),
+        Effect.withSpan(
+          // the span of the method is named by the method alone: this one says whose it is
+          `transport ${request.method}`,
+          { kind: "client", attributes: about },
+          // where the span was made is here, whatever the request
+          { captureStackTrace: false },
+        ),
+        Effect.map(() => answer),
+      );
+    });
   },
 });

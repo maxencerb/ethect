@@ -19,6 +19,11 @@ export interface Node {
   readonly name: string;
   /** The time it has to answer when whoever asks says nothing. Left out, 30 seconds. */
   readonly timeout?: Duration.Input | undefined;
+  /**
+   * Writes an answer without what the node was asked with, its URL and its headers: a node may repeat
+   * them. It is the answer itself where it repeats nothing. For a failure that keeps an answer.
+   */
+  readonly clean?: ((answer: unknown) => unknown) | undefined;
 }
 
 /**

@@ -1,6 +1,8 @@
-import { Effect, Schema, SchemaAST } from "effect";
+import { Context, Effect, Schema, SchemaAST } from "effect";
 import { CodecError } from "../errors/CodecError.ts";
 import * as Hex from "../primitives/Hex.ts";
+import { nodeOf } from "../transport/nodes.ts";
+import { Transport } from "../transport/service.ts";
 import * as Decoder from "./decoder.ts";
 import { placeOf } from "./place.ts";
 
@@ -46,19 +48,33 @@ export const encodeParams = <S extends Codec>(
  * decoded: there is a decoder for each way, built on the first answer checked
  * that way. Schema reads every digit, so an answer it decodes alone is
  * checked in full whatever the reference says.
+ *
+ * The failure keeps the answer. One that repeats what the node was asked with, its URL or a header, is
+ * written without it, and read again: what Schema says of an answer holds a part of it.
  */
 export const decodeResult = <S extends Codec>(method: string, schema: S) => {
   const decode = Schema.decodeUnknownEffect(schema);
   const readers: { [Check in Hex.Check]?: Decoder.Decoder } = {};
+  const failing = (value: unknown) => (cause: Error) =>
+    new CodecError({ method, on: "result", value, cause });
+  /** The answer, without what the transport in context asked with. */
+  const cleaned = (result: unknown, context: Context.Context<never>) => {
+    const transport = Context.getOrUndefined(context, Transport);
+    return (transport && nodeOf(transport).clean?.(result)) ?? result;
+  };
   return (result: unknown): Effect.Effect<S["Type"], CodecError> =>
     Effect.withFiber((fiber) => {
       const check = fiber.getRef(Hex.Check);
       const value = (readers[check] ??= Decoder.read(schema.ast, check))(result);
       if (value !== Decoder.invalid) return Effect.succeed(value);
-      return Effect.mapError(
-        decode(result),
-        (cause) => new CodecError({ method, on: "result", value: result, cause }),
-      );
+      return Effect.catch(decode(result), (cause) => {
+        const said = cleaned(result, fiber.context);
+        if (said === result) return Effect.fail(failing(result)(cause));
+        return Effect.matchEffect(decode(said), {
+          onFailure: (cause) => Effect.fail(failing(said)(cause)),
+          onSuccess: () => Effect.fail(failing(said)(new Error("It repeats what was asked with"))),
+        });
+      });
     });
 };
 

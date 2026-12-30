@@ -412,6 +412,28 @@ const inAnswer = (write: (text: string) => string) => (text: string) => {
 };
 
 /**
+ * Writes an answer without the URL, nor what a request to it carries: the answer itself where it
+ * repeats nothing of them. So is one that throws while it is read, which is no node's: a wallet gives
+ * objects of its own.
+ */
+export const cleaning =
+  (url: Url | URL, headers?: Headers) =>
+  (answer: unknown): unknown => {
+    const write = inAnswer(without(url, headers));
+    let isRepeating = false;
+    try {
+      const cleaned = throughout((text) => {
+        const written = write(text);
+        isRepeating ||= written !== text;
+        return written;
+      })(answer);
+      return isRepeating ? cleaned : answer;
+    } catch {
+      return answer;
+    }
+  };
+
+/**
  * Makes the failures of a transport safe to write. A URL holds a key more often than not, so
  * its message is written with the name of the URL, and so is a body the server answered with.
  * Its `cause` is a plain error with the tag, the code and the message of the one that was met.

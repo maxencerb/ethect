@@ -4,13 +4,13 @@
  * writes is read: the failure in each of its forms, the logs of every level, the spans, the metrics.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer, Redacted, Schedule } from "effect";
+import { Effect, Fiber, Layer, Redacted, Schedule, Schema, Stream } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 import { anvil } from "../src/chains.ts";
 import { Bundler, Paymaster } from "../src/erc4337.ts";
-import { type Address, Blob, type Hash, Transport } from "../src/index.ts";
+import { type Address, Blob, CodecError, Err, type Hash, Transport } from "../src/index.ts";
 import { Eth } from "../src/rpc.ts";
 import { SafeQueue } from "../src/safe.ts";
 import { operation } from "./erc4337/operations.ts";
@@ -75,6 +75,9 @@ const carrying = (client: Layer.Layer<HttpClient.HttpClient>) =>
       }),
     ),
   );
+
+/** What the failures of a call are sent with. */
+const sent = Schema.Union([Transport.Error, Err.schema(CodecError.CodecError)]);
 
 /** Runs an effect that may wait, and lets go what it waits for. */
 const patiently = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -142,7 +145,7 @@ describe.each(kinds)("a server that repeats all it was sent, at %s", (_, saying,
     Effect.gen(function* () {
       for (const [server, client] of servers(saying)) {
         const { exit, seen } = yield* patiently(
-          everything(asking.pipe(Effect.provide(carrying(client))), Transport.Error),
+          everything(asking.pipe(Effect.provide(carrying(client))), sent),
         );
         assert.strictEqual(exit._tag, "Failure", server);
         assert.deepStrictEqual(leaks(seen).slice(0, 3), [], server);
@@ -163,11 +166,11 @@ describe("a node that repeats the URL of its socket", () => {
       for (const [socket, open] of sockets(saying)) {
         const { exit, seen } = yield* patiently(
           everything(
-            chainId.pipe(
+            Effect.andThen(chainId, Stream.runHead(Eth.subscribe.newHeads())).pipe(
               Effect.provide(transport),
               Effect.provideService(Socket.WebSocketConstructor, open),
             ),
-            Transport.Error,
+            sent,
           ),
         );
         assert.strictEqual(exit._tag, "Failure", socket);

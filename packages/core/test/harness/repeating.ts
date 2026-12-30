@@ -189,6 +189,8 @@ const answers: ReadonlyArray<readonly [string, Answer]> = [
     "a revert whose bytes are what was sent",
     rpc((one, said) => MockHttp.error(one, 3, "reverted", said.find(isHex) ?? said[0])),
   ],
+  ["a result nobody can read", rpc((one, said) => MockHttp.result(one, inJson(said)))],
+  ["a result that is a text", rpc((one, said) => MockHttp.result(one, said.join(" | ")))],
 ];
 
 /** The ways a request has no answer, as runtimes and clients say them. */
@@ -228,7 +230,7 @@ export const servers = (saying: Saying) => [
 
 /** Each way a WebSocket fails, as what a transport opens one with. */
 export const sockets = (saying: Saying) =>
-  (["throws", "refuses", "closes", "answers"] as const).map(
+  (["throws", "refuses", "closes", "answers", "gives a result", "pushes"] as const).map(
     (behaviour) =>
       [
         `a socket that ${behaviour}`,
@@ -240,13 +242,15 @@ export const sockets = (saying: Saying) =>
       ] as const,
   );
 
+type Behaviour = "refuses" | "closes" | "answers" | "gives a result" | "pushes";
+
 /** A socket whose events hold the URL, as those of a runtime do. */
 class Repeating extends EventTarget {
   readyState = 0;
   readonly url: string;
   readonly said: string;
-  readonly behaviour: "refuses" | "closes" | "answers";
-  constructor(url: string, said: string, behaviour: "refuses" | "closes" | "answers") {
+  readonly behaviour: Behaviour;
+  constructor(url: string, said: string, behaviour: Behaviour) {
     super();
     this.url = url;
     this.said = said;
@@ -264,10 +268,21 @@ class Repeating extends EventTarget {
   }
   send(text: string) {
     if (this.behaviour === "closes") return queueMicrotask(() => this.close(1011, this.said));
-    const data = JSON.stringify(
-      MockHttp.error(JSON.parse(text), -32000, this.said, inJson([this.said])),
-    );
-    queueMicrotask(() => this.dispatchEvent(Object.assign(new Event("message"), { data })));
+    const request = JSON.parse(text);
+    if (this.behaviour === "answers") {
+      this.message(MockHttp.error(request, -32000, this.said, inJson([this.said])));
+    } else if (this.behaviour === "gives a result") {
+      this.message(MockHttp.result(request, inJson([this.said])));
+    } else {
+      this.message(MockHttp.result(request, request.method === "eth_chainId" ? "0x7a69" : "0x1"));
+      if (request.method !== "eth_subscribe") return;
+      const params = { subscription: "0x1", result: inJson([this.said]) };
+      this.message({ jsonrpc: "2.0", method: "eth_subscription", params });
+    }
+  }
+  message(body: object) {
+    const event = Object.assign(new Event("message"), { data: JSON.stringify(body) });
+    queueMicrotask(() => this.dispatchEvent(event));
   }
   close(code = 1000, reason = "") {
     if (this.readyState === 3) return;
