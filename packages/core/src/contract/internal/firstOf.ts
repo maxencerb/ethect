@@ -171,15 +171,11 @@ export const firstOf = (
    * node answered, with the first function they fit, else as the last fails.
    */
   const decode = (data: Hex.Hex, to: Parameters<typeof decodeOutput>[2]) => {
-    // the last mark is this one's: a Fn.firstOf among its functions marks its own before it
+    // the last mark is this one's: a Fn.firstOf among its functions marks its own before it. What
+    // names none of its functions is no mark: it is text that is no bytes, which decodes with none
     const mark = data.lastIndexOf(":");
-    if (mark !== -1) {
-      return decodeOutput(
-        functions[Number(data.slice(mark + 1))]!,
-        data.slice(0, mark) as Hex.Hex,
-        to,
-      );
-    }
+    const marked = mark === -1 ? undefined : functions[Number(data.slice(mark + 1))];
+    if (marked !== undefined) return decodeOutput(marked, data.slice(0, mark) as Hex.Hex, to);
     let decoded = decodeOutput(first, data, to);
     for (let index = 1; index < functions.length && Result.isFailure(decoded); index++) {
       decoded = decodeOutput(functions[index]!, data, to);

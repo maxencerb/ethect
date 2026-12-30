@@ -544,6 +544,17 @@ describe("Fn.firstOf asks each function as itself", () => {
       }),
   );
 
+  it.effect("text that is no bytes is a failure of Fn.decodeOutput, whatever it ends with", () =>
+    Effect.gen(function* () {
+      for (const end of [":99", ":-1", ":1.5", ":x", ":length", ":"]) {
+        const failed = yield* Effect.flip(
+          Fn.decodeOutput(Fn.firstOf(four), `0x01${end}` as Hex.Hex),
+        );
+        assert.strictEqual(failed._tag, "AbiError", end);
+      }
+    }),
+  );
+
   it.effect("a function it cannot encode for fails the read with that failure", () =>
     Effect.gen(function* () {
       const { node } = wrappers();
