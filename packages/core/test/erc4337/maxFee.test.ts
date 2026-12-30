@@ -262,10 +262,17 @@ describe("UserOperation.prepare, under the maxima", { concurrent: true }, () => 
   it.effect("gas taken from another operation carries neither its calls nor its fees", () => {
     const { account, layer } = world();
     return Effect.gen(function* () {
-      const earlier = { ...gas, callData: "0xdead", maxFeePerGas: 90n * gwei, nonce: 31n };
+      const earlier = {
+        ...gas,
+        callData: "0xdead",
+        maxFeePerGas: 90n * gwei,
+        nonce: 31n,
+        signature: "0x1234",
+      };
       const next = yield* UserOperation.prepare(account, [call], { gas: earlier }).pipe(
         Tx.maxGasPrice(12n * gwei),
       );
+      assert.notProperty(next, "signature");
       assert.strictEqual(next.maxFeePerGas, 12n * gwei);
       assert.strictEqual(next.callData, "0x");
       assert.strictEqual(next.nonce, 0n);
