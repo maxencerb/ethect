@@ -96,7 +96,8 @@ export interface Opened {
    * The items the node pushes under that id, for as long as the subscription
    * is held: until the next one comes. They are listened to from before the
    * request, so none pushed after the answer is missed, however late this is
-   * read.
+   * read. Up to 10,000 of them wait: a reader that is further behind is given
+   * those, and then the next one comes.
    */
   readonly items: Stream.Stream<unknown, Error>;
 }

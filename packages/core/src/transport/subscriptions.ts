@@ -1,4 +1,4 @@
-import { Effect, Fiber, PubSub, type Scope, Stream } from "effect";
+import { type Cause, Deferred, Effect, Exit, Fiber, PubSub, Queue, Scope, Stream } from "effect";
 import { isGone } from "./failures.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import type { Error, Opened, Subscriptions } from "./service.ts";
@@ -7,6 +7,9 @@ import type { PushConnection as Connection, PushedItem } from "./Transport.ts";
 
 // Declared in the file of their module, `Transport`.
 export type { PushConnection as Connection, PushedItem as Item } from "./Transport.ts";
+
+/** How many items of a subscription wait for who reads them. */
+const BEHIND = 10_000;
 
 /** A connection whose items are listened to in another way than a `PubSub`. */
 export interface Listened extends Omit<Connection, "items"> {
@@ -23,6 +26,10 @@ export interface Listened extends Omit<Connection, "items"> {
  * new connection replaces it, the subscription is issued again and the stream
  * carries on; what the node emitted in between is not replayed. `opened` says
  * when the node took it, to whoever has to read what was missed.
+ *
+ * What is pushed waits for who reads it, up to 10,000 items. A reader that is further behind is
+ * given those, and then the subscription is taken again: what was pushed in between is missed, as
+ * between two connections, and a warning is logged.
  */
 export const make = ({ items, ...connection }: Connection): Subscriptions["Service"] =>
   over({
@@ -40,15 +47,21 @@ export const over = (connection: Listened): Subscriptions["Service"] => {
 
   /**
    * One `eth_subscribe` on a connection: it is done when the node answered, with the id it
-   * gave and the items it pushes under it. The subscription is cancelled with its scope.
+   * gave and the items it pushes under it, and `behind` is done when their reader has read what
+   * waited, and missed the rest. The subscription is cancelled with its scope.
    */
   const openOn = Effect.fnUntraced(function* (
     live: number,
     params: ReadonlyArray<unknown>,
-  ): Effect.fn.Return<Opened, Error, Scope.Scope> {
+  ): Effect.fn.Return<
+    { readonly opened: Opened; readonly behind: Effect.Effect<void> },
+    Error,
+    Scope.Scope
+  > {
     // Listening starts before the request, so no item pushed right after
     // the node's answer is missed.
-    const incoming = yield* listen;
+    const listening = yield* Scope.fork(yield* Effect.scope);
+    const incoming = yield* Scope.provide(listen, listening);
     // The request runs outside the stream's scope: if the stream ends
     // before the node answers, the id still arrives and is unsubscribed.
     const subscribing = yield* request("eth_subscribe", params).pipe(
@@ -65,34 +78,64 @@ export const over = (connection: Listened): Subscriptions["Service"] => {
       ),
     );
     const id = yield* Fiber.join(subscribing);
-    const pushed = incoming.pipe(
+    const waiting = yield* Queue.dropping<unknown, Cause.Done>(BEHIND);
+    const behind = yield* Deferred.make<void>();
+    let missed = false;
+    yield* incoming.pipe(
       Stream.filter((item) => item.subscription === id),
-      Stream.map((item) => item.result),
+      Stream.runForEachWhile(({ result }) =>
+        Effect.tap(Queue.offer(waiting, result), (taken) => {
+          if (taken) return Effect.void;
+          missed = true;
+          return Effect.logWarning(
+            `${BEHIND} items of the subscription to ${String(params[0])} wait to be read. What comes after them is missed, and the subscription is taken again`,
+          );
+        }),
+      ),
+      // nobody listens from then on: what is pushed is kept nowhere
+      Effect.ensuring(Scope.close(listening, Exit.void)),
+      Effect.ensuring(Queue.end(waiting)),
+      Effect.forkScoped,
     );
-    return { id, items: pushed };
+    const over = Stream.suspend(() =>
+      missed ? Stream.fromEffect(Deferred.succeed(behind, undefined)) : Stream.empty,
+    );
+    return {
+      opened: {
+        id,
+        items: Stream.concat(
+          Stream.fromQueue(waiting),
+          // the next one takes over
+          Stream.flatMap(over, () => Stream.never),
+        ),
+      },
+      behind: Deferred.await(behind),
+    };
   });
 
-  /** What `use` makes of the subscription the node took, on each connection. */
-  const onEach =
-    <A>(use: (opened: Opened) => Stream.Stream<A, Error>) =>
-    (params: ReadonlyArray<unknown>): Stream.Stream<A, Error> =>
-      connections.pipe(
-        Stream.switchMap((live) => {
-          const taken = Effect.map(openOn(live, params), use);
-          return Stream.unwrap(
+  /** Each time the node takes the subscription: on each connection, and after a slow reader. */
+  const opened = (params: ReadonlyArray<unknown>): Stream.Stream<Opened, Error> =>
+    connections.pipe(
+      Stream.switchMap((live) => {
+        const taken = Effect.map(openOn(live, params), ({ behind, opened }) =>
+          // one is said once, and held until the next one or until nobody listens
+          Stream.concat(Stream.succeed(opened), Stream.fromEffectDrain(behind)),
+        );
+        return Stream.forever(
+          Stream.unwrap(
             replaced
               ? // The connection went before the node answered: the next one takes over.
                 Effect.catchIf(taken, isGone, () => Effect.succeed(Stream.never))
               : taken,
-          );
-        }),
-      );
+          ),
+        );
+      }),
+    );
 
   return remaking(
     {
-      subscribe: onEach((opened) => opened.items),
-      // One is said once, and held until the next connection or until nobody listens.
-      opened: onEach((opened) => Stream.concat(Stream.succeed(opened), Stream.never)),
+      opened,
+      subscribe: (params) => Stream.switchMap(opened(params), ({ items }) => items),
     },
     // Over the same connection, with `eth_subscribe` and `eth_unsubscribe` sent another way.
     (through) => over({ ...connection, request: through(request) }),
