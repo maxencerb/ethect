@@ -1,4 +1,5 @@
 import type { Revert, Signer, Tx } from "@ethect/core";
+import type { Passkey } from "@ethect/core/erc4337";
 import type { Effect } from "effect";
 import type { ServerError } from "./ask.ts";
 import type { ContractError } from "./contracts.ts";
@@ -8,6 +9,7 @@ import type { prepare, settle, sign } from "./operation.ts";
 export type Failure =
   | Effect.Error<ReturnType<typeof prepare | typeof sign | typeof settle>>
   | ServerError
+  | Passkey.Exists
   | Signer.Rejected
   | Signer.Error;
 

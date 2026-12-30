@@ -17,6 +17,9 @@
  *
  * Of an operation whose hash alone is known, nothing but the last request is asked.
  *
+ * An account has one address on many chains, and a nonce on each. Before an operation is said to be
+ * over, the node is asked which chain it is on, unless that is known: a wallet may have moved.
+ *
  * "over" is what lets a program sign its calls again, so it takes a proof that a reorganization does
  * not undo. It names the transaction that is one, for a wait to follow as deep as it is asked, or
  * it is 10 blocks deep. A node whose logs come after its state, one that refuses so many blocks at
@@ -24,13 +27,17 @@
  */
 import { Effect, Result } from "effect";
 import type { AbiError } from "../../errors/AbiError.ts";
+import { logsIn } from "../../events/criteria.ts";
 import { ask } from "../../internal/ask.ts";
+import { chainId as actualChainId } from "../../internal/chainId.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
+import type * as Hex from "../../primitives/Hex.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import { getLogs } from "../../rpc/namespaces/eth/filters.ts";
 import { isTransient } from "../../transport/failures.ts";
 import type { Error, Transport } from "../../transport/service.ts";
+import { SignerError } from "../../signer/errors.ts";
 import { isUnasked } from "../../signer/refusals.ts";
 import { SETTLED } from "../../tx/wait/signs.ts";
 import type { EntryPoint } from "../EntryPoint.ts";
@@ -39,6 +46,8 @@ import { isDeployed, nonceOf } from "./reads.ts";
 
 /** An operation that was given to a bundler, or may have been. */
 export interface Given {
+  /** The chain it runs on. */
+  readonly chainId: number;
   readonly entryPoint: EntryPoint;
   readonly sender: Address.Address;
   /** Left out when its hash is all that is known of it: what is looked for is whether it ran. */
@@ -88,6 +97,22 @@ export type Fate =
   | { readonly _tag: "ran"; readonly transaction: Hash.Hash };
 
 const open: Fate = { _tag: "open" };
+
+/** Whether the node is on the chain of an operation. */
+const onItsChain = ({
+  chainId,
+  hash,
+}: Given): Effect.Effect<void, SignerError | Error, Transport> =>
+  Effect.flatMap(actualChainId, (actual) =>
+    actual === chainId
+      ? Effect.void
+      : Effect.fail(
+          new SignerError({
+            reason: { _tag: "ChainMismatch" },
+            message: `The operation ${hash} is on chain ${chainId}, and the node is on chain ${actual}: it says nothing of it`,
+          }),
+        ),
+  );
 
 /**
  * How far its event is looked for below the block an operation was given at: a reorganization can
@@ -141,21 +166,21 @@ const toldBy = (
   from: bigint,
 ): Effect.Effect<Fate | undefined, Error, Transport> =>
   Effect.map(
-    ask(
-      getLogs({
-        address: entryPoint.address,
-        topics: [event, null, topicOf(sender)],
-        fromBlock: from > 0n ? from : 0n,
-      }),
+    // a log of another account that has the same nonce would say that this operation is over
+    logsIn(
+      { address: entryPoint.address, topics: [event, null, topicOf(sender)] },
+      { fromBlock: from > 0n ? from : 0n },
     ),
     (logs) => {
       const usesNonce = event === RAN;
+      /** Whether an event says the nonce of this one: of a hash alone, and of cut data, none does. */
+      const hasNonce = (data: Hex.Hex) => nonce !== undefined && nonceIn(data) === nonce;
       const told = logs.flatMap(({ blockNumber: at, data, removed, topics, transactionHash: by }) =>
         // a node may still have the logs of a block that a reorganization took away
         removed !== true &&
         at !== null &&
         by !== null &&
-        (topics[1] === hash || !usesNonce || nonceIn(data) === nonce)
+        (topics[1] === hash || !usesNonce || hasNonce(data))
           ? [{ by, at, isOwn: topics[1] === hash }]
           : [],
       );
@@ -207,8 +232,8 @@ const usedBy = Effect.fnUntraced(function* (
   return { _tag: "open", next: isUsed ? next : { since: head.success, reaches: [REORGANIZED] } };
 });
 
-export const fateOf: (given: Given) => Effect.Effect<Fate, AbiError | Error, Transport> =
-  Effect.fnUntraced(function* (given) {
+const read: (given: Given) => Effect.Effect<Fate, AbiError | Error, Transport> = Effect.fnUntraced(
+  function* (given) {
     const { entryPoint, sender, nonce, deploys } = given;
     if (nonce === undefined) return yield* usedBy(given);
     // Entry point 0.9 runs an operation that deploys an account that is there. For the others,
@@ -224,4 +249,13 @@ export const fateOf: (given: Given) => Effect.Effect<Fate, AbiError | Error, Tra
     );
     if (next > nonce) return yield* usedBy(given, at);
     return isThere && at !== undefined ? yield* deployedBy(given, at) : open;
-  });
+  },
+);
+
+export const fateOf = (
+  given: Given,
+): Effect.Effect<Fate, SignerError | AbiError | Error, Transport> =>
+  Effect.tap(read(given), ({ _tag }) =>
+    // asked after the rest: a wallet that moved in between is seen too
+    _tag === "over" ? onItsChain(given) : Effect.void,
+  );

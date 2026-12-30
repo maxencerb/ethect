@@ -9,6 +9,7 @@ import * as Counter from "../../../src/signer/local/counter.ts";
 import { ofDigests, sending } from "../../../src/signer/local/digests.ts";
 import * as Look from "../../../src/signer/local/look.ts";
 import { signatures } from "../../../src/signer/local/privateKey.ts";
+import { interruptedAt } from "../../harness/interruptedAt.ts";
 import { written } from "../../harness/leaks.ts";
 import { Alice, alice, ANVIL, bob, carol, keyOf, pay, sent, submit } from "./kit.ts";
 import { simple7702 } from "../../fixtures/delegates.ts";
@@ -1796,18 +1797,6 @@ describe("a broadcast of the program", () => {
 });
 
 describe("interrupted at any step", () => {
-  /** Runs an effect for so many steps, then interrupts it: every operation is one. */
-  const cut = <A, E, R>(effect: Effect.Effect<A, E, R>, steps: number) =>
-    Effect.gen(function* () {
-      const fiber = yield* Effect.forkChild(
-        Effect.provideService(effect, References.MaxOpsBeforeYield, 0),
-      );
-      for (let step = 0; step < steps; step++) yield* Effect.yieldNow;
-      const isOver = fiber.pollUnsafe() !== undefined;
-      yield* Fiber.interrupt(fiber);
-      return isOver;
-    });
-
   // The same three transactions at every step: each is signed once.
   const seen = new Map<Hash.Hash, Signature.Signature>();
   const Remembering = sending(
@@ -1835,7 +1824,7 @@ describe("interrupted at any step", () => {
           isOver = yield* Effect.gen(function* () {
             yield* send();
             const counter = yield* Counter.of(alice.address, ANVIL);
-            const isOver = yield* cut(interrupted(counter), steps);
+            const isOver = yield* interruptedAt(interrupted(counter), steps);
             const next = yield* outcome(send(open, 6n));
             assert.isTrue(Exit.isSuccess(next), `after ${steps} steps`);
             const { handed, taken } = counter;
