@@ -116,6 +116,14 @@ describe("a wallet button of your own", () => {
     await expect.poll(() => opened).toEqual([opened[0], opened[0]]);
   });
 
+  test("can be closed on a phone that it fills", async ({ open }) => {
+    const { page } = await open(app, { ...iPhone, viewport: { width: 740, height: 330 } });
+    await button(page, "Connect wallet").tap();
+    // there is no Escape there, and no place beside it to press
+    await button(page, "Close").tap();
+    await expect(page.getByRole("dialog")).toBeHidden();
+  });
+
   test("never shows the picture of one account for another", async ({ open }) => {
     const visit = await open(app);
     const { hand, page } = visit;
@@ -171,6 +179,20 @@ describe("a wallet button of your own", () => {
   });
 });
 
+describe("the drawn list, in a page of your own", () => {
+  test("is there while nobody is connected, and not after a reload", async ({ open }) => {
+    const visit = await open({ ...app, app: "own-list" });
+    const { hand, page } = visit;
+    await button(page, "MetaMask").click();
+    await expect.poll(() => hand(({ metamask }) => metamask.asked)).toHaveLength(1);
+    await hand(({ metamask }) => metamask.yes());
+    await expect(page.getByText("You are in.")).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("You are in.")).toBeVisible();
+    await expect(button(page, "MetaMask")).toHaveCount(0);
+  });
+});
+
 /** `PICTURES=1` takes the pictures of the guide, at `apps/docs/src/components/own-wallet`. Look at them then. */
 describe.runIf(process.env["PICTURES"])("the pictures of the guide", () => {
   const folder = new URL("../../../../apps/docs/src/components/own-wallet/", import.meta.url);
@@ -179,8 +201,10 @@ describe.runIf(process.env["PICTURES"])("the pictures of the guide", () => {
     const viewport = { width: 640, height: 900 };
     const visit = await open(app, { viewport, deviceScaleFactor: 2 });
     const { page } = visit;
-    // on whole pixels: else a line of the shade is around it
-    await page.addStyleTag({ content: ".panel { margin-block-start: 0 }" });
+    // on whole pixels at its top, and no line of the shade at its end
+    await page.addStyleTag({
+      content: ".panel { margin-block-start: 0 } .shade { background: #fffdf6 }",
+    });
     const take = (name: string) =>
       page.locator(".panel").screenshot({ path: new URL(`${name}.png`, folder).pathname });
     await button(page, "Connect wallet").click();
@@ -216,5 +240,13 @@ describe("a list of wallets of your own, in React", () => {
     await button(page, "Disconnect").click();
     await expect(title(page, "Connect wallet")).toBeVisible();
     await expect(button(page, "MetaMask")).toBeVisible();
+  });
+
+  test("opens the app of a phone, in place of a code", async ({ open }) => {
+    const { opened, page } = await open({ ...app, app: "own-react" }, iPhone);
+    await button(page, "Rainbow").tap();
+    await button(page, "Open Rainbow").tap();
+    await expect.poll(() => opened).toHaveLength(1);
+    expect(opened[0]).toMatch(/^https:\/\/rnbwapp\.com\/wc\?uri=wc/);
   });
 });

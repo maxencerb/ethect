@@ -3,12 +3,10 @@ import { Effect, Option, Stream } from "effect";
 import { Block } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { everyTransport } from "../harness/anvil.ts";
+import { eventually } from "../harness/waits.ts";
 
 // Over HTTP the blocks are polled: a test does not wait for the pace of a chain.
 const quickly = Effect.provideService(Block.Interval, "20 millis");
-
-const waitUntil = (condition: () => boolean) =>
-  Effect.repeat(Effect.sleep("5 millis"), { until: () => condition() });
 
 /** The block at a height, as a watcher gets it: with its base fee, which anvil's headers have. */
 const blockAt = (number: bigint | "latest") =>
@@ -34,9 +32,9 @@ const watching = Effect.gen(function* () {
   /** Waits for the watcher to have the head of the chain. */
   const caughtUp = Effect.gen(function* () {
     const { hash } = yield* blockAt("latest");
-    yield* waitUntil(() => heads.at(-1)?.hash === hash);
+    yield* eventually(() => heads.at(-1)?.hash === hash);
   });
-  yield* waitUntil(() => heads.length === 1);
+  yield* eventually(() => heads.length === 1);
   return { heads, caughtUp };
 });
 

@@ -1,4 +1,4 @@
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Redacted } from "effect";
 import { type Address, Amount, Tx } from "@ethect/core";
 import { AnvilNode, TestSigner } from "@ethect/core/testing";
 import { deploy, deployNames, deployToken, Local, Token } from "@ethect/examples-devnet";
@@ -48,7 +48,7 @@ export const startChains = Effect.forEach(
       const local = yield* Layer.build(Local.chain(chain));
       const tokens = yield* Effect.provide(furnish(chain.id), local);
       const { httpUrl } = Context.get(local, AnvilNode.AnvilNode);
-      return { id: chain.id, url: httpUrl, tokens } satisfies ChainSettings;
+      return { id: chain.id, url: Redacted.make(httpUrl), tokens } satisfies ChainSettings;
     }),
   { concurrency: "unbounded" },
 );

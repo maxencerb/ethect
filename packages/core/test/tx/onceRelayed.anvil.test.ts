@@ -25,12 +25,23 @@ const reverted = Effect.fnUntraced(function* (more: ReadonlyArray<typeof another
   const { rows, Table } = table();
   /** What is under the key each time the owner is asked to sign. */
   const signed: Array<string | undefined> = [];
-  /** What alice says before she pays, how the node is, and what happens while the Safe is asked. */
+  /** What alice says before she pays, how the node is, what happens while the Safe is asked, and what the store says. */
   const now = {
     alice: Effect.void as Effect.Effect<void, Signer.Rejected>,
     node: "up" as "up" | "down" | "silent" | "of another chain",
     looks: () => {},
+    writes: Effect.void as Effect.Effect<void, Tx.OnceError>,
   };
+  const Store = Layer.effect(Tx.Once)(
+    Effect.map(Tx.Once, (once) => ({
+      ...once,
+      swap: (...of: Parameters<typeof once.swap>) =>
+        Effect.andThen(
+          Effect.suspend(() => now.writes),
+          once.swap(...of),
+        ),
+    })),
+  ).pipe(Layer.provide(Table));
   const Pays = Layer.merge(
     Layer.effect(Signer.Signer)(
       Effect.map(Signer.Signer, (signer) => ({
@@ -93,7 +104,7 @@ const reverted = Effect.fnUntraced(function* (more: ReadonlyArray<typeof another
     }).pipe(
       Effect.map(([receipt]) => receipt!),
       quickly,
-      Effect.provide(Layer.provideMerge(Layer.merge(signer, Table), Node), { local: true }),
+      Effect.provide(Layer.provideMerge(Layer.merge(signer, Store), Node), { local: true }),
     );
 
   yield* Anvil.setAutomine(false);
@@ -210,6 +221,28 @@ hurriedAnvil("Tx.sendOnce from a Safe that another account pays for", (it) => {
       yield* Effect.exit(replay);
       assert.strictEqual(yield* paid, 7n);
     }),
+  );
+
+  it.effect(
+    "the store refuses before it is signed anew: nothing is, and the next call pays once",
+    () =>
+      Effect.gen(function* () {
+        const { now, pay, other, signed, paid } = yield* reverted();
+        yield* other;
+        yield* Anvil.mine(10);
+        const asked = signed.length;
+
+        now.writes = Effect.fail(new Tx.OnceError({ message: "It is full", cause: undefined }));
+        const refused = yield* Effect.flip(pay());
+        assert.strictEqual(refused._tag, "TxOnceError");
+        assert.strictEqual(signed.length, asked);
+
+        now.writes = Effect.void;
+        assert.strictEqual((yield* pay()).status, "success");
+        yield* pay();
+        assert.strictEqual(signed.length, asked + 1);
+        assert.strictEqual(yield* paid, 7n);
+      }),
   );
 
   it.effect("the Safe cannot be asked: nothing is signed, and the key stays as it is", () =>

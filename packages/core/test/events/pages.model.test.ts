@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing";
 import { Ev, Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
 import { cases } from "../harness/night.ts";
+import { settled } from "../harness/waits.ts";
 import * as MockNode from "./mockNode.ts";
 import { onChain, random, storing } from "./store.ts";
 import { inMemory, it, over } from "./unit.ts";
@@ -64,10 +65,7 @@ const gateway = (draw: () => number) => {
   };
 };
 
-const time = Effect.andThen(
-  TestClock.adjust(step),
-  Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, { discard: true }),
-);
+const time = Effect.andThen(TestClock.adjust(step), settled);
 
 const crash = "the program stopped";
 

@@ -1,4 +1,5 @@
 /** An anvil with what smart accounts need: an entry point, the contracts of an account, a bundler. */
+import { assert } from "@effect/vitest";
 import { Clock, Duration, Effect, Layer, Redacted, Schedule } from "effect";
 import { Bundler, type EntryPoint, SmartAccount, UserOperation } from "../../src/erc4337.ts";
 import {
@@ -162,4 +163,11 @@ export const overOnce =
       } as Clock.Clock),
     );
 
-export { dated } from "../harness/dated.ts";
+export { dated } from "../harness/dateSet.ts";
+
+/** What a signer says of what it gave. */
+export const lookAt = Effect.fnUntraced(function* (pending: Tx.Pending) {
+  assert(pending._tag === "Handle");
+  const { status } = yield* Signer.Sender;
+  return yield* status(pending);
+});

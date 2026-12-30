@@ -60,3 +60,11 @@ export const connected = (
     yield* Effect.orDie(wallet.settled);
     return { relay, service, store, proposal, wallet, session };
   });
+
+/** A store with what another one holds now. */
+export const copyOf = (held: KeyValueStore.KeyValueStore) =>
+  Effect.gen(function* () {
+    const copy = yield* store;
+    for (const key of yield* held.keys) yield* copy.set(key, (yield* held.get(key))!);
+    return copy;
+  }).pipe(Effect.orDie);

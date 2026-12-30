@@ -31,6 +31,7 @@ import { chains, metadata, start, store } from "../harness/app.ts";
 import { memory, requested } from "../harness/ask.ts";
 import { settled } from "../harness/clock.ts";
 import * as LiveRelay from "../harness/liveRelay.ts";
+import { code, entry } from "../harness/picker.ts";
 import { alice, approving, scan } from "../harness/wallet.ts";
 
 /** A wallet as the directory says it, in the form that its documentation has. */
@@ -139,20 +140,6 @@ const numbered = (from: number, to: number) => Arr.range(from, to).map((of) => `
 
 const pagesOf = ({ asked }: ReturnType<typeof server>) =>
   asked.map((url) => Number(new URL(url).searchParams.get("page")));
-
-const entry = (id: string) => Effect.map(Wallets.find(id), Option.getOrThrow);
-
-/** The code that the list shows for a wallet, once there is one. */
-const code = (id: string) =>
-  Effect.flatMap(entry(id), ({ shows }) =>
-    shows!.pipe(
-      Stream.filter(Option.isSome),
-      Stream.map(({ value }) => value),
-      Stream.filter((now) => now._tag === "Code"),
-      Stream.runHead,
-      Effect.map(Option.getOrThrow),
-    ),
-  );
 
 /** What the phone approves with, as the wallet of this name. */
 const as = (name: string) => ({

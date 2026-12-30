@@ -167,6 +167,14 @@ describe("a game is one to prove with", () => {
     }),
   );
 
+  it.effect("nor does a portal with no game at all fail: the withdrawal waits for one", () =>
+    Effect.gen(function* () {
+      const status = yield* L1.make({ type: SUPER, games: [], proofs: [] }).status(withdrawal);
+      assert(status._tag === "WaitingToProve", status._tag);
+      assert.isUndefined(status.until);
+    }),
+  );
+
   it.effect("not one that does not say what it is about, which fails nobody else", () =>
     Effect.gen(function* () {
       const games = [{}, { sequence: "reverts" as const }];

@@ -27,7 +27,17 @@
   width: min(400px, 100%);
   height: fit-content;
   max-height: 100dvh;
+}
+.panel,
+.waiting:not(:empty) {
   background: #fffdf6;
+  color: #1c1917;
+}
+.panel > button {
+  position: sticky;
+  bottom: 0;
+  width: 100%;
+  background: inherit; /* a list that is longer goes under it */
 }
 .panel section {
   display: grid;
@@ -52,7 +62,7 @@
   text-align: start;
 }
 .row[aria-pressed="true"] {
-  background: #1d5c4018; /* the network that the wallet is on */
+  background: #1d5c4018; /* where the wallet is */
 }
 .code {
   display: grid;
@@ -69,7 +79,6 @@
   position: fixed;
   inset: auto 16px 16px auto;
   padding: 16px;
-  background: #fffdf6;
 }
 .spoken {
   position: absolute;

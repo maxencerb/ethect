@@ -1,4 +1,4 @@
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { assert, describe, layer } from "@effect/vitest";
 import { Effect } from "effect";
 import { Tx } from "@ethect/core";
@@ -23,6 +23,20 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })("does not pay", 
 
 describe.runIf(process.env["NIGHT"])("at night", () => {
   layer(Chain, { buildPerTest: true, excludeTestServices: true })("does not pay", (it) => {
+    it.effect("when it cannot read its record, which it leaves there", () =>
+      Effect.gen(function* () {
+        const payroll = yield* setUp(PAYROLL);
+        const before = yield* balances;
+        const cut = '{ "rows": ["alice.eth,25';
+        writeFileSync(payroll.recordFile, cut);
+        const run = yield* payroll.start();
+        assert.strictEqual(yield* run.ended, 1);
+        assert.include(run.output(), "may be paid already");
+        assert.strictEqual(readFileSync(payroll.recordFile, "utf8"), cut);
+        yield* paidNobody(before);
+      }),
+    );
+
     it.effect("when it cannot write down what it signed", () =>
       Effect.gen(function* () {
         const payroll = yield* setUp(PAYROLL);

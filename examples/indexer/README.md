@@ -22,11 +22,14 @@ takes back the last three blocks of the first one every 20 seconds. The log prin
 | [`src/main.ts`](src/main.ts)       | what is followed, and the settings                                              |
 
 A reorg replaces what it changed, also one that happens while the indexer is stopped. A node that is
-down, slow or answers 429, and a database that refuses, are tried again: `/status` says why.
+down, slow or answers 429, a database that refuses, and a bug, stop one contract: the others go on, and
+it is tried again. `/status` says what is wrong in a few words, and the log has the whole error.
+
+For a health check, look at `savedAt`: a page is saved for each block, with or without events.
 
 | Request                     | Answer                                                                                       |
 | --------------------------- | -------------------------------------------------------------------------------------------- |
-| `GET /status`               | each contract: the last block saved, the head of its chain, and what is wrong if it is stuck |
+| `GET /status`               | each contract: the last block saved and when, the head of its chain, and why it is stuck     |
 | `GET /transfers?chain=1`    | transfers, the latest first. Narrow with `contract`, `account` and `limit` (50, 500 at most) |
 | `GET /vault-events?chain=1` | deposits and withdrawals, with the same parameters. `account` is the owner                   |
 | `GET /balances/:account`    | what the account held of each contract at its `savedBlock`                                   |

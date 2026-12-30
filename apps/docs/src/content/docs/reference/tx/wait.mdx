@@ -523,6 +523,9 @@ For transaction hashes, only the `Transport` is asked.
     <Case when="a receipt of a block above the head">
       <Request to="node" method="eth_getBlockByNumber(blockNumber)">none: that block is being built, and there is no receipt yet</Request>
     </Case>
+    <Case when="a receipt of a block under the head">
+      <Request to="node" method="eth_getBlockByNumber(blockNumber)">another block, or none: the node that gave the receipt is on a fork that the chain left, and the wait goes on</Request>
+    </Case>
     <Case when="none, and nobody said its nonce, as for what a wallet sent">
       <Request to="node" method="eth_getTransactionByHash(hash)">once: its sender, its nonce, what it carries</Request>
       <Case when="unknown to the node at three heads in a row, and for two minutes" fails="`TxLost`">unless a local key of this program knows better, as below</Case>

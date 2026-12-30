@@ -27,6 +27,7 @@ import { pushed } from "../harness/pushed.ts";
 import * as MockFetch from "../harness/mockFetch.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import { canPush, pusher, repeating, until, watching } from "../harness/pushers.ts";
+import { noting } from "../harness/transports.ts";
 
 const hex = (value: number) => `0x${value.toString(16)}`;
 
@@ -99,16 +100,6 @@ const down = new TransportError.TransportError({
   reason: { _tag: "Unreachable" },
   message: "The node cannot be reached",
 });
-
-/** A wrap that writes down what it is asked, under a name. */
-const noting = (name: string, seen: Array<string>) =>
-  Transport.wrap({
-    request: (request, next) =>
-      Effect.suspend(() => {
-        seen.push(`${name} ${request.method}`);
-        return next(request);
-      }),
-  });
 
 describe("Transport.wrap", () => {
   it.effect("is told each request, its chain and the name of its transport", () =>

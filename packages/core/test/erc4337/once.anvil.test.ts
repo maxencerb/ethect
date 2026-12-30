@@ -47,6 +47,7 @@ import {
   funded,
   giving,
   key,
+  lookAt,
   Mine,
   overOnce,
   Owned,
@@ -79,12 +80,6 @@ const ready = (token: Address.Address) =>
     return { me, pay: Token(token).transfer(bob, 4n) };
   });
 
-/** What a signer says of what it gave. */
-const lookAt = Effect.fnUntraced(function* (pending: Tx.Pending) {
-  assert(pending._tag === "Handle");
-  const { status } = yield* Signer.Sender;
-  return yield* status(pending);
-});
 const statusOf = (pending: Tx.Pending) => Effect.map(lookAt(pending), ({ _tag }) => _tag);
 
 const increment = Fn.nonpayable<[key: _]>()("incrementNonce", { inputs: [uint192] });

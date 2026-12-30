@@ -55,6 +55,7 @@ const build = async (mode: Mode): Promise<ReadonlyMap<string, string>> => {
           hydrate: "hydrate.ts",
           form: "form.ts",
           own: "own.ts",
+          "own-list": "own-list.ts",
           "own-react": "own-react.tsx",
         },
         output: { entryFileNames: "[name].js", assetFileNames: "[name][extname]" },
@@ -75,12 +76,17 @@ const files: Partial<Record<Mode, ReturnType<typeof build>>> = {};
 let browser: Promise<Browser> | undefined;
 
 /** The apps that bring the styles of their button. */
-const STYLED = { hydrate: "hydrate.css", form: "hydrate.css", own: "own.css" };
+const STYLED = {
+  hydrate: "styles.css",
+  form: "styles.css",
+  own: "own.css",
+  "own-list": "styles.css",
+};
 
 /** What a page is made of. */
 export interface Html {
   /** The script of the app, one of `pages/`. */
-  readonly app?: "tag" | "react" | "hydrate" | "form" | "own" | "own-react";
+  readonly app?: "tag" | "react" | "hydrate" | "form" | "own" | "own-list" | "own-react";
   readonly head?: string;
   readonly body?: string;
   readonly lang?: string;

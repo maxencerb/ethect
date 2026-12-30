@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Cache, Cause, Context, Duration, Effect, Exit, Fiber, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
-import { Abi, Address, Call, Contract, Err, Fn, type Transport } from "../../../src/index.ts";
+import { Address, Call, Contract, Err, Fn, type Transport } from "../../../src/index.ts";
 import { Caching } from "../../../src/call/cache/configuration.ts";
 import { TypeId } from "../../../src/contract/internal/function.ts";
 import { register } from "../../../src/internal/chain.ts";
@@ -10,19 +10,7 @@ import { callsOf } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
 import { chain, multicall3 } from "../../harness/chains.ts";
 import { TOKEN } from "../reads.ts";
-
-type Node = ReturnType<typeof FakeNode.make>;
-
-/** How many calls the node ran, in all. */
-const ran = (node: Node) => callsOf(node).reduce((sum, { calls }) => sum + (calls?.length ?? 1), 0);
-
-/** A function that returns its argument, under the rule given: a definition of its own each time. */
-const echo = (cache?: Fn.Cache<bigint, Fn.Failure<never>>) =>
-  Fn.view<[value: bigint]>()("echo", {
-    inputs: [Abi.uint256],
-    outputs: Abi.uint256,
-    ...(cache !== undefined && { cache }),
-  });
+import { echo, ran, twice } from "./machines.ts";
 
 /** A fake node given as chain 10, as `Transport.layer` gives a transport for a chain. */
 const onChain = (options?: FakeNode.Options) => {
@@ -30,9 +18,6 @@ const onChain = (options?: FakeNode.Options) => {
   register(node.transport, chain(10, { contracts: multicall3(0n) }));
   return node;
 };
-
-const twice = <A, E, R>(read: Effect.Effect<A, E, R>) =>
-  Effect.all([read, read], { concurrency: 1 });
 
 describe("Call.caching and Call.rule", () => {
   it.effect("Call.rule takes the place of the definition, for every copy a contract makes", () =>

@@ -15,11 +15,11 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { Relay } from "../../src/relay.ts";
 import { store } from "../harness/app.ts";
-import { drowsy } from "../harness/clock.ts";
+import { drowsy, settled } from "../harness/clock.ts";
 import * as LiveRelay from "../harness/liveRelay.ts";
 import * as Page from "../harness/page.ts";
+import { listening, topic } from "../harness/tap.ts";
 
-const topic = "0a".repeat(32);
 const other = "0b".repeat(32);
 
 const message = (text: string, more: Partial<Relay.Outgoing> = {}): Relay.Outgoing => ({
@@ -39,11 +39,6 @@ const until = (condition: () => boolean) =>
     }
   });
 
-/** Lets everything that waits for no clock happen. */
-const settled = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, {
-  discard: true,
-});
-
 /** A client of the relay, with an identity of its own unless a store is given. */
 const client = (
   live: LiveRelay.LiveRelay,
@@ -61,14 +56,6 @@ const client = (
       ),
     );
     return Context.get(context, Relay.Relay);
-  });
-
-/** Listens to a topic, and notes what comes. */
-const listening = (relay: Relay.Relay["Service"], name = topic) =>
-  Effect.gen(function* () {
-    const heard: Array<string> = [];
-    yield* relay.subscribe(name, ({ message }) => Effect.sync(() => void heard.push(message)));
-    return heard;
   });
 
 describe("a relay over a WebSocket", () => {

@@ -9,6 +9,7 @@ import { Eth } from "../../src/rpc.ts";
 import { Siwe } from "../../src/siwe.ts";
 import { TestCoinbase } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
+import { asked } from "../harness/waits.ts";
 import { quickly } from "../tx/kit.ts";
 import { options, until, watched } from "./app.ts";
 
@@ -30,13 +31,6 @@ const fields = Effect.map(Siwe.nonce, (nonce) => ({
 }));
 
 const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
-
-/** Waits until the wallet shows the person a request for `method`. */
-const shown = (coinbase: TestCoinbase.TestCoinbase, method: string) =>
-  coinbase.wallet.requests.pipe(
-    Effect.tap(Effect.sleep(1)),
-    Effect.repeat({ until: (all) => all.some((request) => request.method === method) }),
-  );
 
 /** Asks the wallet that is connected, as a part of connecting it. */
 const prompt = <A, E, R>(asks: Effect.Effect<A, E, R>) =>
@@ -104,7 +98,7 @@ anvil("A sign-in with Coinbase Wallet", (it) => {
           yield* Connection.connect(wallet!);
           yield* coinbase.close;
           const signing = yield* Effect.forkChild(prompt(Signer.signMessage("hello")));
-          yield* shown(coinbase, "personal_sign");
+          yield* asked(coinbase.wallet, "personal_sign");
           assert.isFalse(coinbase.windows[1]!.closed);
           yield* Fiber.interrupt(signing);
           yield* until(() => coinbase.windows[1]!.closed);
@@ -133,9 +127,9 @@ anvil("A sign-in with Coinbase Wallet", (it) => {
         yield* Connection.connect(wallet!);
         yield* coinbase.close;
         const paying = yield* Effect.forkChild(Tx.send({ to: bob, value: 1n }));
-        yield* shown(coinbase, "eth_sendTransaction");
+        yield* asked(coinbase.wallet, "eth_sendTransaction");
         const signing = yield* Effect.forkChild(prompt(Signer.signMessage("hello")));
-        yield* shown(coinbase, "personal_sign");
+        yield* asked(coinbase.wallet, "personal_sign");
         yield* Fiber.interrupt(signing);
         yield* Effect.sleep(20);
         assert.deepStrictEqual(
