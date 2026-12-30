@@ -442,6 +442,63 @@ describe("a relay over a WebSocket", () => {
     }),
   );
 
+  it.effect("leaves with the relay what comes faster than it is read, and misses none of it", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      const reads = Latch.makeUnsafe(false);
+      const heard: Array<string> = [];
+      yield* relay.subscribe(topic, ({ message }) =>
+        Effect.andThen(
+          reads.await,
+          Effect.sync(() => void heard.push(message.slice(0, 2))),
+        ),
+      );
+      const others = yield* listening(relay, other);
+      const one = yield* client(live);
+      const names = Array.from({ length: 40 }, (_, i) => String(10 + i));
+      for (const name of names) yield* one.publish(message(name + "a".repeat(99_998)));
+      // another topic has nobody to wait for
+      yield* one.publish(message("one", { topic: other }));
+      yield* until(() => others.length === 1);
+      const asked = () =>
+        live.asked("irn_subscribe").filter(({ params }) => params.topic === topic);
+      assert.strictEqual(asked().length, 1);
+      const refreshed = yield* Effect.forkChild(relay.refresh(topic));
+      yield* settled;
+      yield* reads.open;
+      yield* until(() => live.unread(topic) === 0);
+      yield* Fiber.join(refreshed);
+      assert.deepStrictEqual(heard, names);
+      assert.isAbove(asked().length, 2);
+      assert.strictEqual(live.dialed.length, 2);
+    }),
+  );
+
+  it.effect("reads no frame that is longer than any of a relay, and goes on", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      const heard = yield* listening(relay);
+      const [socket] = live.sockets;
+      const say = (message: string, id: number) =>
+        socket!.say({
+          id,
+          jsonrpc: "2.0",
+          method: "irn_subscription",
+          params: { id: "x", data: { topic, message, tag: 1108, publishedAt: 1 } },
+        });
+      say("a".repeat(1_000_000), 1);
+      say("b".repeat(900_000), 2);
+      yield* until(() => heard.length > 0);
+      yield* settled;
+      assert.deepStrictEqual(
+        heard.map((text) => [text[0], text.length]),
+        [["b", 900_000]],
+      );
+    }),
+  );
+
   it.effect("goes on after a reader that died", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;

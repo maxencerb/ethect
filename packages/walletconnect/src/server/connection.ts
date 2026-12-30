@@ -20,12 +20,11 @@ import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { Clock, Deferred, Effect, Exit, Queue, type Scope } from "effect";
 import * as Socket from "effect/socket/Socket";
 import * as Read from "../protocol/read.ts";
-import { BATCH, LONGEST, LONGEST_OTHER } from "../relay/bounds.ts";
+import { BATCH, FRAME, LONGEST, LONGEST_OTHER } from "../relay/bounds.ts";
 import type { Exchange, Kept, Problem } from "./exchange.ts";
 import type { Wire } from "./wire.ts";
 
-/** The longest frame that is read, in characters, and in bytes. */
-const FRAME = 1_000_000;
+/** The longest frame that is waited for, in bytes. */
 const FRAME_BYTES = 4_000_000;
 /** The shortest and the longest time a message may ask to be kept for, in seconds. */
 const [SHORT, LONG] = [30, 30 * 24 * 60 * 60];
