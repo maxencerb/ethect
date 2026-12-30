@@ -504,6 +504,53 @@ describe("answers recorded from the nodes themselves", () => {
       }),
   );
 
+  it.effect("geth: a call frame says what it had for state when it started", () =>
+    Effect.gen(function* () {
+      const answer = recordedFrom("geth/debug_traceCall-state-gas.io");
+      const schema = Debug.traceCall.variants[1].result;
+      const frame = yield* Schema.decodeUnknownEffect(schema)(answer);
+      const clears = frame.calls![0]!;
+      const after = clears.calls![0]!;
+      assert.deepStrictEqual(
+        [frame, clears, after].map((call) => call.stateGasReservoir),
+        [0n, 0n, 97_920n],
+      );
+      assert.strictEqual(clears.regularGasUsed, 3_119n);
+      assert.deepStrictEqual(Fixtures.lost(answer, yield* Schema.encodeEffect(schema)(frame)), []);
+    }),
+  );
+
+  it.effect("geth and reth: a struct log says what its opcode takes for state, or gives back", () =>
+    Effect.gen(function* () {
+      const schema = Debug.traceCall.variants[0].result;
+      const inNumbers = recordedFrom("geth/debug_traceCall-state-gas-logs.io");
+      const inHex = recordedFrom("reth/debug_traceCall-state-gas-logs.io");
+      const geth = yield* Schema.decodeUnknownEffect(schema)(inNumbers);
+      const reth = yield* Schema.decodeUnknownEffect(schema)(inHex);
+
+      assert.deepStrictEqual(reth.structLogs, geth.structLogs);
+      const stores = geth.structLogs.filter((log) => log.op === "SSTORE");
+      assert.deepStrictEqual(
+        stores.map((log) => log.stateGasCost),
+        [97_920, -97_920],
+      );
+      const last = geth.structLogs.find((log) => log.op === "STOP")!;
+      assert.strictEqual(last.stateGasReservoir, 97_920);
+      assert.notProperty(last, "stateGasCost");
+
+      const totals = [geth.regularGasUsed, geth.stateGasUsed, geth.gasRefund];
+      assert.deepStrictEqual(totals, [30_224, 0, 6_044]);
+      assert.deepStrictEqual([reth.stateGasUsed, reth.gasRefund], [0, 6_044]);
+
+      // read, and written back as a mock node would
+      const written = yield* Schema.encodeEffect(schema)(geth);
+      assert.deepStrictEqual(written, inNumbers);
+      // the name that reth 2.12 has for `regularGasUsed`, which it gives up in its next release
+      const lost = Fixtures.lost(inHex, yield* Schema.encodeEffect(schema)(reth));
+      assert.deepStrictEqual(lost, ["$.executionGasUsed"]);
+    }),
+  );
+
   it.effect("a proof that is null is an empty one", () =>
     Effect.gen(function* () {
       const account = yield* read(Eth.getProof, recordedFrom("bsc/eth_getProof-no-proof.io"));

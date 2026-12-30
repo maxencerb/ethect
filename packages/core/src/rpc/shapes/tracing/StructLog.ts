@@ -43,6 +43,8 @@ const fields = {
   op: Schema.String,
   gas: Schema.Number,
   gasCost: Schema.Number,
+  stateGasCost: nullish(Schema.Number),
+  stateGasReservoir: nullish(Schema.Number),
   depth: Schema.Number,
   error: nullish(Schema.String),
   refund: nullish(Schema.Number),
@@ -59,7 +61,10 @@ export interface schema extends Schema.Struct<typeof fields> {
 /**
  * One executed opcode, with the state it ran on: the gas left, the stack from
  * bottom to top and the memory in 32-byte words. `storage` is set on `SLOAD`
- * and `SSTORE` only, and holds every slot the contract touched so far.
+ * and `SSTORE` only, and holds every slot the contract touched so far. Where
+ * the chain prices state apart, `stateGasCost` is what the opcode takes for
+ * state, below zero when it gives state back, and `stateGasReservoir` the gas
+ * kept for state before it: both are left out when zero.
  */
 export const schema: schema = Schema.Struct(fields);
 /**
@@ -68,8 +73,14 @@ export const schema: schema = Schema.Struct(fields);
  */
 export interface StructLog extends Schema.Struct.Type<typeof fields> {}
 
+// A JSON number, as all the gas of a trace is. reth 2.12 and anvil 1.11 write these in hex.
+const total = nullish(Schema.Union([Schema.Number, Quantity.numberSchema]));
+
 const traceFields = {
   gas: Schema.Number,
+  regularGasUsed: total,
+  stateGasUsed: total,
+  gasRefund: total,
   failed: Schema.Boolean,
   returnValue: Bytes,
   structLogs: Schema.Array(schema),
@@ -79,7 +90,11 @@ export interface traceSchema extends Schema.Struct<typeof traceFields> {
   readonly Type: Trace;
 }
 
-/** The trace of one execution: the gas it used, whether it failed, what it returned and its logs. */
+/**
+ * The trace of one execution: the gas it used, whether it failed, what it
+ * returned and its logs. Where the chain prices state apart, `regularGasUsed`
+ * and `stateGasUsed` split the gas before `gasRefund` is taken from it.
+ */
 export const traceSchema: traceSchema = Schema.Struct(traceFields);
 /**
  * The trace of one execution: the gas it used, whether it failed, what it returned and its logs.
