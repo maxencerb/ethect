@@ -55,6 +55,7 @@ describe("the code", () => {
     assert.include(refused(written.replace("irn", "waku")), '"waku"');
     const old = refused(written.replace(String(now + 300), String(now)));
     assert.include(old, "too old");
-    assert.include(old, "clock of this device");
+    // the code has the time of the app: its clock may be the one that is wrong
+    assert.include(old, "that of this device, or that of the app's");
   });
 });
