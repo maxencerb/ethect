@@ -153,8 +153,8 @@ const both = (
 The nonce is the next one of the account when it is asked, the transactions that wait to be mined
 counted.
 
-- **The first transaction to use it wins.** When the account sends another one meanwhile, this one can
-  never be mined: a node refuses it as "nonce too low". Prepare it again.
+- **The first transaction mined at that nonce wins.** While another one waits, either can be mined.
+  If the other one is mined, prepare this one again.
 - **Two prepared one after the other have the same nonce.** One of them can be mined. Prepare them as a list,
   or give the second `fields: { nonce: first.nonce + 1 }`.
 - **A signature that was given stays good.** Until its nonce is used, whoever has the bytes can send

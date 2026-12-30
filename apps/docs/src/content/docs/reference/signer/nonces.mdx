@@ -123,8 +123,9 @@ others it has no hash of it, and the node may have it. The next send asks for it
 | does not have it, three seconds after the cut | is free again: the next send takes it |
 | does not answer | is not given to anybody: the next send fails, and sent nothing |
 
-The signer never sends these bytes again: your program may have signed the payment a second time. The
-same goes for a transaction that the cut one was to replace.
+The signer never sends these bytes again. Your program may have signed the payment a second time.
+A replacement by `Tx.speedUp` or `Tx.cancel` is an exception. It keeps the nonce and the signer can
+send it again if the node forgets it. The original transaction is never sent again.
 
 Once the node accepted a transaction, it is sent again [when the node forgets it](#what-the-node-forgets),
 as any other. That is a `Tx.send` cut while it waits for its block, the first calls of a list that is

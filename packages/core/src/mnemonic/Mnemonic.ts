@@ -63,7 +63,8 @@ export const generate = (
 
 /**
  * Checks a seed phrase someone gives: how many words it has, that each is of the list, and that
- * the checksum holds. Capitals and extra spaces are put right, nothing else is.
+ * the checksum holds. It normalizes Unicode as BIP-39 does (NFKD), then puts capitals and
+ * extra spaces right.
  */
 export const make = (
   phrase: Redacted.Redacted<string>,
@@ -111,8 +112,8 @@ const keyOf = (key: Uint8Array): Redacted.Redacted<string> => {
  * The private key at a path of a seed, as `Signer.privateKey` and `SignOnly.privateKey` take it. Of
  * a phrase: `Mnemonic.privateKey(yield* Mnemonic.toSeed(phrase), Mnemonic.path(0))`.
  *
- * Fails with `InvalidPath` on what is no path, and with `InvalidSeed` on a seed that BIP-32
- * does not take: one of {@link toSeed} never is.
+ * Fails with `InvalidPath` on what is no path, and with `InvalidSeed` on a seed that gives
+ * no master key, including one whose bytes have been wiped.
  */
 export const privateKey = (
   seed: Redacted.Redacted<Uint8Array>,

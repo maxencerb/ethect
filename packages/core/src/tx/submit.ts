@@ -54,13 +54,16 @@ import type {
 } from "./Tx.ts";
 import { measured } from "./why.ts";
 
+/** Only a step planned by `Tx.sendOnce` has already been checked. */
+export const wasChecked = Symbol();
+
 /** The options of a submit, whatever its `onSigned` fails with and needs. */
 type Asked = SubmitCallsOptions &
   OnSigned<unknown, any> & {
     /** How `Tx.sendOnce` listens to the signer. */
     readonly once?: Pick<Listener, "keeps" | "hears">;
     /** `Tx.sendOnce` asked the signer already what it can do. */
-    readonly isChecked?: boolean;
+    readonly [wasChecked]?: boolean;
   };
 
 const isStep = (input: Input | Step<unknown, unknown>): input is Step<unknown, unknown> =>
@@ -158,12 +161,12 @@ export const submitting = Effect.fnUntraced(function* (
 /**
  * Signs one step, a call or several, and hands it to the network. It does not wait.
  *
- * - With a key, a call that reverts is not sent. A wallet is asked with no check: `Tx.simulate` says
- *   it before the prompt.
+ * - A key stops if the gas estimate finds a revert. With a wallet or `gas` set, check first with
+ *   `Tx.simulate`.
  * - A key signs a transaction for each call, and one for all with `Delegation.batching`: the first
  *   can be mined, and the second fail. A wallet signs a batch, all or nothing.
- * - A key pays up to twice the base fee, and the tip, with a gas limit a fifth over the estimate:
- *   `fields` sets both.
+ * - A key pays up to twice the base fee and the tip. It adds `Tx.GasMargin` to the gas it needs,
+ *   a fifth by default. `fields` sets both.
  * - The node is asked whether the first call has a contract: once, or three times when it has none.
  *
  * Calls are planned first, as {@link SubmitCallsOptions} `batch` says, and have to be one step.
@@ -203,8 +206,10 @@ export const submit: <
     Effect.gen(function* () {
       const signer = yield* Sender;
       const account = step ? Effect.succeed(step.from) : sender(signer, options.from);
-      if (!options.isChecked) yield* checked(signer, options, account, "sent");
-      step ??= yield* together(input as Input, options);
+      const from = given?.[wasChecked]
+        ? undefined
+        : yield* checked(signer, options, account, "sent");
+      step ??= yield* together(input as Input, from === undefined ? options : { ...options, from });
       return yield* submitting(step, options);
     }),
     options.timeout,

@@ -327,7 +327,7 @@ export class TxLost extends Data.TaggedError("TxLost")<{
     | { readonly _tag: "TimedOut" }
     | {
         readonly _tag: "Unreadable";
-        /** The first characters of the text, and never the whole of it: it may hold what was signed. */
+        /** Up to the first 24 characters of the text: it may hold what was signed. */
         readonly begins: string;
       };
   /**
@@ -336,7 +336,7 @@ export class TxLost extends Data.TaggedError("TxLost")<{
    * it sent a transaction.
    */
   readonly pending?: Pending;
-  /** Its hash. Absent for a batch, which has none. */
+  /** The hash of the lost transaction, when known. A batch may name one. */
   readonly transaction?: Hash.Hash;
   /** The receipts of the others, for a list: all that is in a block. */
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
@@ -529,7 +529,8 @@ export class TxNoContract extends Data.TaggedError("TxNoContract")<{
 }> {}
 
 /**
- * Error: a list was stopped half way. The calls before `failedAt` went out, and that one did not.
+ * Error: a list was stopped half way. The call at `failedAt` did not go out. Those before it did,
+ * except that a timeout may have cut the last one before it was answered.
  * Wait for `sent`, then send the calls from `failedAt` on.
  *
  * After `Tx.speedUp` or `Tx.cancel`, a part of the transactions were replaced, and one was not.
@@ -541,7 +542,7 @@ export class TxNoContract extends Data.TaggedError("TxNoContract")<{
 export class TxPartial extends Data.TaggedError("TxPartial")<{
   /** All that went out: it can be waited for. */
   readonly sent: Transactions;
-  /** The receipts of those that are in a block already. A key sends several before any is. */
+  /** The receipts of those in a block already. A key may send several before any is. */
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
   /** The first call that did not go out: its index among the calls given, or their number. */
   readonly failedAt: number;

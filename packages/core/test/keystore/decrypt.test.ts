@@ -216,6 +216,17 @@ describe("Keystore.decrypt", () => {
     }),
   );
 
+  it.effect("an address cannot be hidden by another spelling of the field", () =>
+    Effect.gen(function* () {
+      const address = "70997970c51812dc3a010c7d01b50e0d17dc79c8";
+      for (const other of ["", ADDRESS]) {
+        const error = yield* refused(JSON.stringify({ ...written(), address, Address: other }));
+        assert.strictEqual(error.reason._tag, "InvalidFile");
+        assert.include(error.message, "`address`");
+      }
+    }),
+  );
+
   it.effect("what is encrypted and is no key is refused", () =>
     Effect.gen(function* () {
       const order = "0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141";

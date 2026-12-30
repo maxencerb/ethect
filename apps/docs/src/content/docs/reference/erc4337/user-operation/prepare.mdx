@@ -50,7 +50,9 @@ another account: `const account = yield* SmartAccount.coinbase()`.
 ### prepareSponsored
 
 The same, for an operation that a [`Paymaster`](/reference/erc4337/paymaster/) pays for. It needs
-the service, and takes the same parameters. The paymaster signs the result: do not change it.
+the service, and takes the same parameters. The paymaster is asked before the gas estimate and
+again with the gas limits unless the first answer was final. It may have signed the result.
+Keep those fields as they are.
 
 ### sign
 
@@ -61,8 +63,8 @@ When the operation upgrades the account of a key, the key signs its authorizatio
 what `sign` gives: the operation of `prepare` only has a stand-in for it.
 
 An operation can come from elsewhere, as from a server that prepares it. `sign` refuses one of another
-account, and one that delegates the account to another contract than its own: `Signer.Error`, reason
-`Unauthorized`. The rest is yours to check before you sign, the `callData` first.
+account or an authorization for a contract the account does not delegate to. An account with no
+delegation refuses every authorization. The error is `Signer.Error`, reason `Unauthorized`. The rest is yours to check before you sign, the `callData` first.
 
 ### pending
 
@@ -178,8 +180,8 @@ types these two are a `Tx.Unsupported`, with the reasons `Read` and `Creation`.
 - **Type:** `bigint`
 - **Default:** the first key of the account
 
-Which series of nonces it takes. Two operations with two keys do not wait for each other. Two
-with one key need two nonces: prepare the second once the first is in a block.
+Which series of nonces it takes. Once the account is there, operations on two keys can run side
+by side. Two with one key need two nonces. Prepare the second once the first is in a block.
 
 ### options.fees (optional)
 

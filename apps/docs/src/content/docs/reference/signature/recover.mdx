@@ -103,8 +103,8 @@ const publicKey = Effect.gen(function* () {
 - **Returns:** `Effect<Hex.Hex, Signature.Error>`: 65 bytes, uncompressed, the byte `04` then the two
   coordinates. Its address is the end of the hash of the coordinates.
 
-It works with a key, a wallet or a KMS, since each signs a message. Any signature gives some key: compare
-the address first, as above.
+Recovery needs the parity, as `recover` does. A signature of another digest can give
+a key too. Compare the address first, as above.
 
 ## recoverPublicKeyResult
 

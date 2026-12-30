@@ -184,7 +184,7 @@ const hashOf = (pending: Tx.Pending) =>
 | `safeTxHash` | `Hash.Hash` | what the owners sign. No node knows it |
 | `nonce` | `number`, optional | its place in the queue. Absent when sending the transaction also approved it. Another transaction may get in first |
 | `since` | `{ block: bigint, nonce: number }` | the nonce of the Safe at the block it was made at. What the Safe ran since is counted from there |
-| `execution` | [`Tx.Pending`](/reference/tx/wait/#txpending), optional | what the owner sent, when one signature was enough |
+| `execution` | [`Tx.Pending`](/reference/tx/wait/#txpending), optional | what the payer sent to execute it at once |
 | `signedBy` | `Address.Address`, optional | the owner who signed what was sent at once. Absent when sending it was the approval |
 
 ## Behavior
@@ -194,8 +194,8 @@ const hashOf = (pending: Tx.Pending) =>
 - **One submit at a time.** Two at once, through the same layer, take two nonces in a row.
 - **The owner sends, and pays the gas.** When no account of the `Sender` is an owner, its first one
   sends and pays.
-- **A send at once may run at a later nonce**, when another transaction gets in just before. It is
-  still yours. Give a nonce for that one or none.
+- **When sending is the approval, the transaction can run at a later nonce** if another one gets
+  in first. Give a nonce for that one or none.
 - **A revert has its call and its reason.** The one of the call that fails inside, typed as with any
   signer, when the owner sends at once.
 - **`Signer.signMessage` and `Signer.signTypedData` sign as the Safe**, with a threshold of one. The

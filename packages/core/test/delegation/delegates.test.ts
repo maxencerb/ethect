@@ -202,6 +202,19 @@ const failure = (verb: Verb, layer: ReturnType<typeof written>["layer"]) =>
   ) as Effect.Effect<any>;
 
 describe("a signer of a program", () => {
+  it.effect("one that leaves delegates out is not asked for its accounts", () => {
+    const { layer } = written();
+    return Effect.gen(function* () {
+      const sender = yield* Signer.Sender;
+      const silent = { ...sender, accounts: Effect.die("asked for accounts") };
+      for (const send of [Delegation.set(delegate), Delegation.revoke]) {
+        const error = yield* Effect.flip(Effect.provideService(send, Signer.Sender, silent));
+        assert.instanceOf(error, Tx.Unsupported);
+        assert.strictEqual(error.reason._tag, "Signing");
+      }
+    }).pipe(Effect.provide(layer), pool().provide);
+  });
+
   for (const verb of Object.keys(verbs(alice.address)) as ReadonlyArray<Verb>) {
     it.effect(`that leaves \`delegates\` out is not asked for ${verb}`, () => {
       const node = pool();

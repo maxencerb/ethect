@@ -78,8 +78,8 @@ export interface Progress {
   /** What the owners sign. It is no transaction hash: a node has never heard of it. */
   readonly safeTxHash: Hash.Hash;
   /**
-   * Its place in the queue: a Safe executes its transactions in the order of their nonces. One sent
-   * at once with no nonce given was made for this one, and may run at a later one.
+   * Its place in the queue: a Safe executes its transactions in the order of their nonces. When
+   * sending was the approval, it was made for this nonce and may run at a later one.
    */
   readonly nonce: number;
   /** How many owners have to sign it. */
@@ -114,8 +114,8 @@ export type Status =
 
 /**
  * Where a transaction stands that nobody has: the Safe did not run it, and the queue does not know
- * it. Its answer was lost when it was proposed, or an owner deleted it. The same calls at the same
- * nonce are the same transaction: propose it again, and it can run once.
+ * it. Its answer was lost when it was proposed, or an owner deleted it. Propose it again with the same
+ * fields, nonce included. It can run once.
  */
 export interface Missing extends Progress {
   readonly _tag: "Missing";
@@ -425,13 +425,13 @@ export interface Submitted {
   /** What the owners sign: for a link to Safe{Wallet}, or to find it in the queue. */
   readonly safeTxHash: Hash.Hash;
   /**
-   * Its place in the queue. Absent when it was sent at once and you gave no nonce: another
-   * transaction may get in before it.
+   * Its place in the queue. Absent when sending was the approval. Another transaction
+   * may get in before it.
    */
   readonly nonce?: number;
   /** The Safe when it was made: its nonce, at a block. What it ran since is counted from there. */
   readonly since: { readonly block: bigint; readonly nonce: number };
-  /** What the owner sent, when one signature was enough: its hash is the transaction's. */
+  /** What the payer sent to execute it at once. */
   readonly execution?: Tx.Pending;
   /**
    * The owner who signed what was sent at once. Absent when sending it was the approval. Whoever
@@ -486,11 +486,12 @@ export interface SignerOptions {
  * A Safe as the signer of a program: `Signer.address` is the Safe, and `Tx.submit` signs as one of
  * its owners, the signer this layer is given.
  *
- * - One signature is enough: the owner sends the transaction, and pays for it.
- * - More are needed: it is signed, and left in the `SafeQueue` for the other owners.
+ * - One signature is enough and the nonce is next: the owner sends and pays, or the first
+ *   account of the sender does when it holds no such owner.
+ * - More signatures are needed or the nonce is later: the owner signs and the queue keeps it.
  *
- * Several calls are always one transaction, all or nothing. Its nonce is the one after the last
- * transaction that waits. `Tx.fields({ nonce })` takes the place of one that waits.
+ * Several calls in one submit are all or nothing. `Tx.send` can send them one by one. The nonce
+ * follows the last transaction that waits. `Tx.fields({ nonce })` takes the place of one that waits.
  */
 export const signer: (
   safe: Address.Address,
@@ -581,7 +582,10 @@ export interface Setup {
   readonly init?: { readonly to: Address.Address; readonly data: Hex.Hex };
 }
 
-/** The address a new Safe has: the same on every chain, before it is there. It asks nothing. */
+/**
+ * The address a new Safe has on chains with Safe's factory and Ethereum's CREATE2. It asks nothing.
+ * Check the chain before sending funds there.
+ */
 export const predict: (setup: Setup) => Effect.Effect<Address.Address, SafeError> = Create.predict;
 
 /** The call that puts a new Safe on the chain, at {@link predict}. Any account may send it. */

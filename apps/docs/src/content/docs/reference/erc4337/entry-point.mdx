@@ -25,7 +25,7 @@ operations you send yourself.
 | `EntryPoint.v07` | constant | Entry point 0.7. |
 | `EntryPoint.v08` | constant | Entry point 0.8, the first that knows EIP-7702. |
 | `EntryPoint.v09` | constant | Entry point 0.9. |
-| [`EntryPoint.Contract`](#contract) | contract | What every version has. |
+| [`EntryPoint.Contract`](#contract) | contract | The entry points as a contract. |
 | [`EntryPoint.handleOps(options)`](#handleops) | function | Operations as a call you can send. |
 | `EntryPoint.EntryPoint` | type | `{ version, address }`. |
 | `EntryPoint.Version` | type | `"0.6" \| "0.7" \| "0.8" \| "0.9"`. |
@@ -48,7 +48,7 @@ written and hashed.
 | `EntryPoint.Contract.UserOperationEvent` | event: an operation ran, with its cost |
 | `EntryPoint.Contract.UserOperationRevertReason` | event: its calls reverted, with what |
 | `EntryPoint.Contract.AccountDeployed` | event: it was the first of its account |
-| `EntryPoint.Contract.FailedOp`, `EntryPoint.Contract.FailedOpWithRevert` | errors: an operation of a bundle was refused |
+| `EntryPoint.Contract.FailedOp`, `EntryPoint.Contract.FailedOpWithRevert` | errors: an operation of a bundle was refused. `FailedOpWithRevert` starts with 0.7 |
 
 ## handleOps
 

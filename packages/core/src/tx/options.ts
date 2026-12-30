@@ -20,8 +20,8 @@ const none: SendOptions = {};
  * Reference: what was said of sending, around whoever sends, for a sending verb of one's own over
  * `Signer.Sender`. The verbs of `Tx` read it themselves, each the keys of its step.
  *
- * It holds what was piped, and gives none of it to a signer. A `maxGasPrice` and a `maxFee` go to one
- * whose `capsFees` says yes: another one would send at any price.
+ * A signer can read it too. The request it gets carries `maxGasPrice` and `maxFee` only when its
+ * `capsFees` says yes: another one would send at any price.
  */
 export const Options: Context.Reference<SendOptions> = Context.Reference<SendOptions>(
   "@ethect/core/Tx/Options",
@@ -154,13 +154,14 @@ export const Delegating: Context.Reference<
 /**
  * Has the account that sends take the code of the contract at `address` in the same transaction,
  * before its calls run (EIP-7702). It replaces the contract the account runs, whatever it is, and
- * stays until `Delegation.revoke`, also when the calls revert. It is piped after one send or one
- * submit: of several transactions, the first carries it. Piped after
+ * stays even when the calls revert, until replaced or revoked. It is piped after one send or
+ * one submit: of several transactions, the first carries it. Piped after
  * `Signer.signTransaction`, it is in the transaction that is signed, and after `Tx.simulate`, the
  * calls run on an account that has the code.
  *
- * With no contract at `address`, a send fails with `Tx.NoContract` before anything is signed: the
- * account would run nothing. The zero address is how it stops, `Delegation.revoke`.
+ * If the node reports no contract at `address`, a send fails with `Tx.NoContract` before anything
+ * is signed. If the node does not answer, the send goes on. The zero address stops delegation,
+ * as `Delegation.revoke` does.
  *
  * Without a call there is no transaction, and nothing carries it: `Delegation.set` sends one that
  * does nothing else.

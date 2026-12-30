@@ -42,6 +42,28 @@ const isGiven = (node: ReturnType<typeof pool>, pending: Tx.Pending) => {
   assert.lengthOf(node.sends, 1);
 };
 
+it.effect("by default the other nineteen sends wait for the node to take the first", () => {
+  const node = pool();
+  node.state.answersIn = 1_000;
+  return Effect.gen(function* () {
+    const all = yield* Effect.forkChild(
+      Effect.forEach(
+        Array.from({ length: 20 }, (_, i) => BigInt(i + 1)),
+        (value) => send(set, value),
+        { concurrency: 20 },
+      ),
+    );
+    yield* TestClock.adjust("999 millis");
+    assert.deepStrictEqual(node.sends.map(nonceOf), [0]);
+    yield* TestClock.adjust("20 seconds");
+    yield* Fiber.join(all);
+    assert.deepStrictEqual(
+      node.sends.map(nonceOf),
+      Array.from({ length: 20 }, (_, i) => i),
+    );
+  }).pipe(node.provide, Effect.provide(Signer.privateKey(keyOf(alice))));
+});
+
 describe("a strategy of the program that fails", () => {
   it.effect("before it sends: a SignerError that has what it said, and nothing left", () => {
     const node = pool();

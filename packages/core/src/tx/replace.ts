@@ -336,8 +336,8 @@ const replacing = (
  * Sends what waits to be mined again, with more fees, at the same nonce: one of the two is mined.
  * What is mined already is left alone.
  *
- * Each fee is an eighth higher, or what the node suggests now if that is more, and never above
- * `maxGasPrice` or `maxFee`. `fees` of your own that are above one fail with a `Signer.Error`, and so
+ * By default each fee rises by an eighth plus one wei, or to what the node suggests if higher,
+ * within `maxGasPrice` and `maxFee`. `fees` of your own that are above one fail with a `Signer.Error`, and so
  * does a raise that has no room under `maxFee`: nothing is signed, and what was sent stands. Since one
  * of the two is mined, `maxFee` is for the new one alone, with what is mined of a list. After a
  * {@link cancel}, it is the cancellation that is sped up.

@@ -16,7 +16,7 @@
  * for the program's while it unwinds.
  */
 import { Cause, type Context, Effect } from "effect";
-import type * as Address from "../primitives/Address.ts";
+import * as Address from "../primitives/Address.ts";
 import { SignerError } from "../signer/errors.ts";
 import type { Sender } from "../signer/service.ts";
 import { delegable } from "../signer/undelegated.ts";
@@ -74,7 +74,7 @@ export const raised = <A, E, R>(sending: Effect.Effect<A, E, R>): Effect.Effect<
  */
 export const checked = Effect.fnUntraced(function* (
   signer: Sender["Service"],
-  options: Maxima & { readonly onSigned?: Given | undefined },
+  options: Maxima & { readonly onSigned?: unknown },
   account: Effect.Effect<Address.Address, SignerError>,
   verb?: "sent" | "signed",
 ) {
@@ -82,10 +82,15 @@ export const checked = Effect.fnUntraced(function* (
   if (wrong !== undefined) return yield* wrong;
   const { onSigned, maxGasPrice, maxFee } = options;
   const most = maxFee === undefined ? maxGasPrice !== undefined && "`maxGasPrice`" : "`maxFee`";
+  // The first account may change between two questions, or before the calls are planned.
+  let from: Address.Address | undefined;
+  const selected = Effect.gen(function* () {
+    return (from ??= yield* account);
+  });
   let lacks: string | undefined;
-  if (onSigned !== undefined && !(yield* signer.signsHere?.(yield* account) ?? no)) {
+  if (onSigned !== undefined && !(yield* signer.signsHere?.(yield* selected) ?? no)) {
     lacks = "it sends what it signs by itself, and `onSigned` would never run";
-  } else if (most && !(yield* signer.capsFees?.(yield* account) ?? no)) {
+  } else if (most && !(yield* signer.capsFees?.(yield* selected) ?? no)) {
     lacks = `it holds no ${most}`;
   }
   if (lacks !== undefined) {
@@ -96,7 +101,9 @@ export const checked = Effect.fnUntraced(function* (
   }
   const delegating = verb && (yield* Delegating);
   if (delegating) {
-    const from = yield* account;
-    yield* delegable(signer, from, delegating(from, 0).address, verb);
+    // With no delegates method, only the address of the contract is needed for the refusal.
+    const address = signer.delegates === undefined ? Address.zero : yield* selected;
+    yield* delegable(signer, address, delegating(address, 0).address, verb);
   }
+  return from;
 });

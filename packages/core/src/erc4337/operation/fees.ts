@@ -58,14 +58,11 @@ export const feesOf = (set: Set, maxGasPrice: bigint | undefined) =>
 const gasOf = (operation: Unsigned, { version }: EntryPoint): bigint => {
   const { paymaster, callGasLimit, verificationGasLimit, preVerificationGas } = operation;
   const { paymasterVerificationGasLimit = 0n, paymasterPostOpGasLimit = 0n } = operation;
-  const checks = version === "0.6" && paymaster !== undefined ? 3n : 1n;
-  return (
-    callGasLimit +
-    verificationGasLimit * checks +
-    preVerificationGas +
-    paymasterVerificationGasLimit +
-    paymasterPostOpGasLimit
-  );
+  const own = callGasLimit + verificationGasLimit + preVerificationGas;
+  if (paymaster === undefined) return own;
+  return version === "0.6"
+    ? own + 2n * verificationGasLimit
+    : own + paymasterVerificationGasLimit + paymasterPostOpGasLimit;
 };
 
 /** An operation under the `maxFee` of its send. With `isSigned`, a paymaster signed over its fees. */
