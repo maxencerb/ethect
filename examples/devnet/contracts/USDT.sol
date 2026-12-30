@@ -2,8 +2,8 @@
 pragma solidity ^0.8.24;
 
 /// A dollar that is hard to use in the ways USDT is: `approve`, `transfer` and `transferFrom` return
-/// nothing, an allowance goes back to zero before it changes, there is no permit, and what it
-/// refuses reverts without data. Written for the examples: anyone mints.
+/// nothing, an allowance goes back to zero before it changes, and what it refuses reverts without
+/// data. Written for the examples: anyone mints.
 contract USDT {
     string public constant name = "Tether USD";
     string public constant symbol = "USDT";
