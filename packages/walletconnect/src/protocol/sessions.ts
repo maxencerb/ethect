@@ -461,7 +461,7 @@ export const make = <A extends Kept>(options: {
         return yield* new WalletConnectError({
           reason: { _tag: "Ended" },
           message:
-            "This WalletConnect session was made under another identity at the relay, and hears nothing under this one. The identity is kept in the KeyValueStore given to the relay: give it the one the sessions are in. Then disconnect this session, and connect again",
+            "This WalletConnect session was made on another relay, or under another identity at the relay, and hears nothing here. The identity is kept in the KeyValueStore given to the relay: give it the one the sessions are in. Then disconnect this session, and connect again",
         });
       }
     });

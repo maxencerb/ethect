@@ -1203,7 +1203,39 @@ describe("the identity", () => {
       const id = yield* one.id;
       assert.strictEqual(yield* (yield* client(live, { store: kept })).id, id);
       assert.notStrictEqual(yield* (yield* client(live)).id, id);
-      assert.deepStrictEqual(yield* Effect.orDie(kept.keys), ["walletconnect/relay"]);
+      assert.lengthOf(yield* Effect.orDie(kept.keys), 1);
+    }),
+  );
+
+  it.effect("is another one at each relay, and the same however one relay is written", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const kept = yield* store;
+      const idAt = (url: string | URL | Redacted.Redacted<string>) =>
+        Effect.flatMap(client(live, { store: kept, url }), ({ id }) => id);
+      const id = yield* idAt("wss://relay.example.com");
+      assert.notStrictEqual(yield* idAt("wss://relay.example.org"), id);
+      assert.notStrictEqual(yield* idAt("wss://relay.example.com:8443"), id);
+      for (const same of [
+        new URL("wss://relay.example.com:443/"),
+        "wss://relay.example.com/v1?key=one",
+        // a key that is changed for another one ends no session
+        Redacted.make("wss://user:secret@relay.example.com/secret?key=two"),
+      ]) {
+        assert.strictEqual(yield* idAt(same), id);
+      }
+      const reown = yield* Layer.build(
+        Relay.reown({ projectId: "abc" }).pipe(
+          Layer.provide([live.layer, Layer.succeed(KeyValueStore.KeyValueStore)(kept)]),
+        ),
+      );
+      assert.notStrictEqual(yield* Context.get(reown, Relay.Relay).id, id);
+      const names = yield* Effect.orDie(kept.keys);
+      assert.lengthOf(names, 4);
+      // where it was before there was a name for each: the sessions on Reown's relay go on
+      assert.include(names, "walletconnect/relay");
+      // a store says the name of what it could not keep, and a URL may be a secret
+      assert.notMatch(names.join(), /example|secret|one|two/);
     }),
   );
 

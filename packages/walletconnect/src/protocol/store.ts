@@ -2,7 +2,8 @@
  * What is kept in the `KeyValueStore` of a program, as JSON, each record under a key of its own:
  *
  * ```text
- * walletconnect/relay                          the identity at the relay
+ * walletconnect/relay                          the identity at Reown's relay
+ * walletconnect/relay/<hash>                   the identity at another one, by the hash of its host
  * walletconnect/app/session/<topic>            a session of an app
  * walletconnect/app/leaving/<topic>            one that is over, whose wallet was not told yet
  * walletconnect/app/code/<topic>               a code that waits for a wallet, or that was given up,
@@ -32,11 +33,11 @@ import * as Read from "./read.ts";
 export const Key = Schema.RedactedFromValue(Schema.Uint8ArrayFromHex, { label: "key" });
 
 /**
- * The name of what an app gave an id, among the records of a session. It may be any text: its hash
- * is the name.
+ * The name of what an app gave an id, among the records of a session, or of what is of one relay. The
+ * id may be any text: its hash is the name.
  */
-export const nameIn = (topic: string, id: string): string =>
-  `${topic}/${bytesToHex(sha256(utf8ToBytes(id)))}`;
+export const nameIn = (folder: string, id: string): string =>
+  `${folder}/${bytesToHex(sha256(utf8ToBytes(id)))}`;
 
 export interface Collection<A> {
   /** The lock of a record: see `alone`. */
