@@ -16,8 +16,8 @@ export interface Browser {
   readonly document: Document;
   /** The text of the page. */
   readonly text: () => string;
-  /** Clicks the button that has this text, once it is there. */
-  readonly click: (label: string) => Effect.Effect<void>;
+  /** Clicks the button that has this text, once it is there. Two `times` is a double click. */
+  readonly click: (label: string, times?: number) => Effect.Effect<void>;
   /** Waits until the page has this text. */
   readonly shows: (text: string) => Effect.Effect<void>;
   /** The page is left as it is: what it runs goes on in the test, and the locks it held are free. */
@@ -103,12 +103,18 @@ export const browser = (options: {
             orElse: () => Effect.die(new Error(`It says "${text()}", and not "${expected}"`)),
           }),
         ),
-      click: (label) =>
+      click: (label, times = 1) =>
         Effect.gen(function* () {
           const button = () =>
             [...document.querySelectorAll("button")].find((one) => one.textContent.includes(label));
-          yield* eventually(() => button() !== undefined);
-          button()!.click();
+          yield* eventually(() => button() !== undefined).pipe(
+            Effect.timeoutOrElse({
+              duration: "8 seconds",
+              orElse: () => Effect.die(new Error(`No button "${label}" in "${text()}"`)),
+            }),
+          );
+          const found = button()!;
+          for (let time = 0; time < times; time++) found.click();
         }),
       render: (node, how = "render") =>
         Effect.gen(function* () {

@@ -108,7 +108,7 @@ A key can send it. A wallet has [no place for an authorization](/reference/tx/su
 | `factory` | `Address.Address`, or `undefined` | ERC-6492: the contract to call, so that the account is there |
 | `factoryData` | `Hex.Hex`, or `undefined` | what to call it with |
 | `authorization` | [`Authorization`](/rpc/types/authorization/), or `undefined` | ERC-8010: what gives the account its code |
-| `to` | `Address.Address`, or `undefined` | whom to call then, so that the account is ready |
+| `to` | `Address.Address`, or `undefined` | whom to call then, so that the account is ready. With `data`, the zero address stands for the account itself |
 | `data` | `Hex.Hex`, or `undefined` | what to call it with. `0x` when it needs nothing more |
 
 `factory` and `factoryData` are there together, or not at all. So are the last three.

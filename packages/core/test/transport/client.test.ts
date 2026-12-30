@@ -108,6 +108,29 @@ describe.each(clients)("a node asked with %s", (_, client) => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("may have read the answer before, to log it: its text is the one it has", () =>
+    Effect.gen(function* () {
+      const said: Array<string> = [];
+      const logging = Layer.effect(HttpClient.HttpClient)(
+        Effect.map(
+          HttpClient.HttpClient,
+          HttpClient.tap(({ text }) => Effect.map(text, (text) => void said.push(text))),
+        ),
+      ).pipe(Layer.provide(client));
+      const asked = (url: string) =>
+        Eth.chainId().pipe(
+          Effect.provide(alone(Transport.http(url)).pipe(Layer.provide(logging))),
+          Effect.timeout("4 seconds"),
+        );
+      assert.strictEqual(yield* asked((yield* node).url), 1);
+      assert.strictEqual(JSON.parse(said[0]!).result, "0x1");
+      // one that is empty is still told as such
+      const empty = yield* serve((_, response) => void response.writeHead(200).end());
+      const error = yield* Effect.flip(asked(empty.url));
+      assert.strictEqual(error.message, "The answer is empty, and not JSON-RPC");
+    }).pipe(Effect.scoped),
+  );
+
   it.live("has one span for a request, which does not hold the URL", () =>
     Effect.gen(function* () {
       const { url } = yield* node;

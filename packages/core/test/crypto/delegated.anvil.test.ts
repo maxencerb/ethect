@@ -157,6 +157,16 @@ anvil("Signature.verify of a signature that carries a delegation", (it) => {
     }),
   );
 
+  it.effect("makes the call on the account itself when nobody else is named", () =>
+    Effect.gen(function* () {
+      const { authorization, ofBob, ofCarol } = yield* world;
+      const signature = carrying(authorization, ofBob, ready(bob.address), Address.zero);
+      assert.isTrue(yield* Signature.verifyMessage({ ...claim, signature }));
+      const theirs = carrying(authorization, ofCarol, ready(bob.address), Address.zero);
+      assert.isFalse(yield* Signature.verifyMessage({ ...claim, signature: theirs }));
+    }),
+  );
+
   it.effect("takes the key's own signature with no request", () =>
     Effect.gen(function* () {
       const { authorization, ofAlice } = yield* world;

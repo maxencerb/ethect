@@ -45,7 +45,10 @@ const saved = ({ file }: { readonly file: string }) =>
 /** The keeper sees each block, and this long after the last one it has done what it does. */
 const calm = Effect.sleep("2 seconds");
 
-/** A node that keeps the raw transactions it is given, and may lose its answer to them. */
+/**
+ * A node that keeps the raw transactions it is given, and may lose its answer to them. It is slow to
+ * say who borrowed.
+ */
 const recorded = Effect.fnUntraced(function* (losesAnswers = false) {
   const raws: Array<Hex.Hex> = [];
   const { httpUrl } = yield* AnvilNode.AnvilNode;
@@ -58,6 +61,7 @@ const recorded = Effect.fnUntraced(function* (losesAnswers = false) {
       Transport.http(httpUrl),
       Transport.wrap({
         request: (request, next) => {
+          if (request.method === "eth_getLogs") return Effect.delay(next(request), "500 millis");
           if (request.method !== "eth_sendRawTransaction") return next(request);
           raws.push((request.params as [Hex.Hex])[0]);
           const isFirst = raws.filter((raw) => raw === raws.at(-1)).length === 1;

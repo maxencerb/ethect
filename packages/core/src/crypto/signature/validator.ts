@@ -30,7 +30,7 @@ import { TransportError } from "../../errors/TransportError.ts";
 import { unknown } from "../../contract/internal/revert.ts";
 import { ask as askNode } from "../../internal/ask.ts";
 import { creation } from "../../internal/bytecode/ValidateSigOffchain.ts";
-import type * as Address from "../../primitives/Address.ts";
+import * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { call } from "../../rpc/namespaces/eth/execution.ts";
@@ -83,7 +83,9 @@ const askDelegated = (
   { authorization, to, data, signature }: Delegating,
   block: Request["block"],
 ) => {
-  const code = deployment(address, digest, wrapped(to, data, signature));
+  // With a call and nobody to make it to, the account makes itself ready.
+  const maker = to === Address.zero && data !== "0x" ? address : to;
+  const code = deployment(address, digest, wrapped(maker, data, signature));
   return askNode(
     call({ to: PLACE, authorizationList: [authorization] }, block, { [PLACE]: { code } }),
   ).pipe(

@@ -92,8 +92,7 @@ const batches = Effect.gen(function* () {
   const { first, page, prompts, shares, steps } = yield* open({ atomic: "supported" });
   yield* first;
   yield* steps(BOTH);
-  yield* page.click(BOTH);
-  yield* page.click(BOTH);
+  yield* page.click(BOTH, 2);
   yield* steps(`${BOTH}: done`);
   assert.deepStrictEqual([yield* prompts, yield* shares], [1, 40n]);
   yield* page.click("New deposit");
