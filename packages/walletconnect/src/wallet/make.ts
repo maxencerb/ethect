@@ -25,6 +25,7 @@ import {
   SubscriptionRef,
 } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import * as Address from "@ethect/core/Address";
 import * as Channel from "../protocol/channel.ts";
 import { unsupported, type WalletConnectError } from "../protocol/errors.ts";
 import * as Messages from "../protocol/messages.ts";
@@ -208,7 +209,7 @@ export const make = ({
             if (!isSame && grant.events.includes("accountsChanged")) {
               yield* emit(session, {
                 name: "accountsChanged",
-                data: Namespaces.checksummed(addresses),
+                data: addresses.map(Address.checksum),
                 chainId: first.chainId,
               });
             }

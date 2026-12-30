@@ -137,10 +137,6 @@ export const allows = (grants: ReadonlyArray<Grant>, chainId: number, method: st
 export const tells = (grants: ReadonlyArray<Grant>, chainId: number, event: string): boolean =>
   on(grants, chainId).some(({ events }) => events.includes(event));
 
-/** Addresses as they are written: in their EIP-55 form. */
-export const checksummed = (addresses: ReadonlyArray<Address.Address>): ReadonlyArray<string> =>
-  addresses.map(Address.checksum);
-
 /** What an app asks for: one namespace with all of it, none of which the wallet has to approve. */
 export const proposed = (
   chainIds: ReadonlyArray<number>,
