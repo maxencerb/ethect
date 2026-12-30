@@ -8,7 +8,8 @@
  *   the receipts, together               eth_getTransactionReceipt, one per transaction. None for
  *                                        one whose receipt came as `Tx.send` submitted it
  *   does the chain have their blocks?    eth_getBlockByNumber(number), one per block. Some nodes give
- *                                        a receipt while its block is being built: it is none yet
+ *                                        a receipt while its block is being built: it is none yet.
+ *                                        None for one that a signer has just read with its block
  *   all there: how deep are they?        1: nothing to ask.  n: eth_blockNumber.
  *                                        "safe", "finalized": eth_getBlockByNumber(tag)
  *   all there, and deep enough           → the receipts. No block was watched
@@ -30,7 +31,7 @@
  * ```
  */
 import { Effect, Stream } from "effect";
-import { saidOf } from "../../internal/inChain.ts";
+import { isReadWithBlock, saidOf } from "../../internal/inChain.ts";
 import { AT_ONCE } from "../../internal/atOnce.ts";
 import { mined } from "../../internal/limit.ts";
 import * as Lookout from "../../internal/lookout.ts";
@@ -195,7 +196,10 @@ const followed = Effect.fnUntraced(function* (
   );
   const isThere = asked.every((tx) => tx.receipt !== undefined);
   const [txs, reach] = yield* Effect.all(
-    [Effect.tap(inBlocks(asked, 0), seen), isThere ? reachOf(confirmations) : Effect.undefined],
+    [
+      Effect.tap(inBlocks(asked, 0, isReadWithBlock), seen),
+      isThere ? reachOf(confirmations) : Effect.undefined,
+    ],
     { concurrency: "unbounded" },
   );
   const receipts = txs.flatMap((tx) => tx.receipt ?? []);

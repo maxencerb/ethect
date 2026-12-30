@@ -17,8 +17,8 @@
  * ```
  */
 import { Effect } from "effect";
+import { givenFor } from "../chain/heads.ts";
 import type * as Hash from "../primitives/Hash.ts";
-import { getBlockByNumber } from "../rpc/namespaces/eth/blocks.ts";
 import { getTransactionReceipt } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../transport/service.ts";
@@ -39,7 +39,16 @@ export const saidOf = (
 
 /** The hash that the chain has at a height. None when it has no block there. */
 export const hashAt = (number: bigint): Effect.Effect<Hash.Hash | undefined, Error, Transport> =>
-  Effect.map(ask(getBlockByNumber(number, false)), (block) => block?.hash ?? undefined);
+  Effect.map(givenFor(number), (block) => block?.hash ?? undefined);
+
+const withBlock = new WeakSet<Receipt.Receipt>();
+
+/**
+ * Whether {@link receiptOf} gave this very receipt: its block was asked for with it. A signer that has
+ * just read one hands it to the wait, which does not ask for the block again. A receipt from anywhere
+ * else says nothing of the chain.
+ */
+export const isReadWithBlock = (receipt: Receipt.Receipt): boolean => withBlock.has(receipt);
 
 /** The receipt of a transaction, once the chain has its block. None before that. */
 export const receiptOf: (
@@ -47,11 +56,13 @@ export const receiptOf: (
 ) => Effect.Effect<Receipt.Receipt | undefined, Error, Transport> = Effect.fnUntraced(
   function* (hash) {
     const read = saidOf(hash);
-    const receipt = yield* read;
+    let receipt = yield* read;
     if (receipt === undefined) return undefined;
     const block = yield* hashAt(receipt.blockNumber);
-    if (block === undefined || block === receipt.blockHash) return block && receipt;
-    const again = yield* read;
-    return again?.blockHash === block ? again : undefined;
+    if (block === undefined) return undefined;
+    if (block !== receipt.blockHash) receipt = yield* read;
+    if (receipt?.blockHash !== block) return undefined;
+    withBlock.add(receipt);
+    return receipt;
   },
 );

@@ -5,14 +5,12 @@
 import { Cause, Effect, identity, Order, Queue, Stream } from "effect";
 import * as Block from "../chain/Block.ts";
 import { remembered as followed } from "../chain/follow.ts";
-import { byNumber } from "../chain/heads.ts";
+import { byNumber, givenFor } from "../chain/heads.ts";
 import { again } from "../chain/retry.ts";
 import { TransportError } from "../errors/TransportError.ts";
-import { ask } from "../internal/ask.ts";
 import { smaller } from "../internal/bigint.ts";
 import { noBlock } from "../internal/noBlock.ts";
 import type * as Hash from "../primitives/Hash.ts";
-import { getBlockByNumber } from "../rpc/namespaces/eth/blocks.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import { refusesAll } from "../transport/failures.ts";
 import type { Error, Transport } from "../transport/service.ts";
@@ -72,7 +70,7 @@ const taggedBy = (
             cause,
           }),
         );
-  return Effect.matchEffect(ask(getBlockByNumber(tag, false)), {
+  return Effect.matchEffect(givenFor(tag), {
     onFailure: (error) =>
       error._tag === "RpcError" && !refusesAll(error) ? none(error) : Effect.fail(error),
     onSuccess: (block) =>

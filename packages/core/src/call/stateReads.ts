@@ -7,7 +7,7 @@ import { Effect, Exit } from "effect";
 import { unknown } from "../contract/internal/revert.ts";
 import type * as Revert from "../contract/Revert.ts";
 import { ask } from "../internal/ask.ts";
-import { blockAt, headerByNumber, numberOf } from "../internal/blockAt.ts";
+import { blockAt, byNumber, numberOf } from "../internal/blockAt.ts";
 import { chainId } from "../internal/chainId.ts";
 import { word } from "../internal/integer.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -88,7 +88,7 @@ const plain: StateReads["plain"] = (state, block) => {
     case "Balance":
       return Effect.map(ask(getBalance(state.account, block)), returned);
     case "BlockHash":
-      return Effect.map(ask(headerByNumber(state.block, false)), (found) => found?.hash ?? noHash);
+      return Effect.map(ask(byNumber(state.block, false)), (found) => found?.hash ?? noHash);
     case "Timestamp":
       return Effect.map(blockAt(block), (found) => returned(found.timestamp));
     case "GasLimit":
