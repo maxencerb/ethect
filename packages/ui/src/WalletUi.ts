@@ -27,6 +27,7 @@ import type { WalletButtonProps } from "./internal/button/def.ts";
 import type { GetCapabilities } from "./internal/capabilities.ts";
 import type { Panel, State } from "./internal/data.ts";
 import * as Built from "./internal/layer.ts";
+import { schemeOf } from "./internal/phone.ts";
 import type { Look } from "./internal/props.ts";
 import { WalletUi } from "./internal/service.ts";
 import type { Language } from "./internal/text/language.ts";
@@ -147,9 +148,12 @@ export const changes: Stream.Stream<State, never, WalletUi> = Stream.unwrap(
   WalletUi.useSync((ui) => ui.changes),
 );
 
+/** Whether a page shows a picture that is at this address: one over `http:` is read by who is between. */
+const isPicture = (href: string) => ["https:", "data:"].includes(schemeOf(href));
+
 /**
  * For `profile`: the ENS name of an account and its avatar. A name that does not point back to the
- * account is none.
+ * account is none, and so is a picture that is not in the record itself or at an `https:` address.
  *
  * ```ts
  * WalletUi.element({ profile: WalletUi.ens }).pipe(
@@ -167,6 +171,7 @@ export const ens: (
 > = Effect.fnUntraced(function* (address) {
   const name = yield* Ens.name(address);
   if (Option.isNone(name)) return {};
-  const picture = yield* Effect.orElseSucceed(Ens.avatar(name.value), () => Option.none<string>());
+  const avatar = yield* Effect.orElseSucceed(Ens.avatar(name.value), () => Option.none<string>());
+  const picture = Option.filter(avatar, isPicture);
   return { name: name.value, ...(Option.isSome(picture) && { picture: picture.value }) };
 });

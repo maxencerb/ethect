@@ -88,6 +88,13 @@ it("a wallet that says no name is called by its id", () => {
   assert.strictEqual(nameOf({ id: "com.example", name: "Example" }), "Example");
 });
 
+it("a name of any length leaves the screen of its wallet its button", () => {
+  const long = nameOf({ id: "io.long", name: "🦊".repeat(100_000) });
+  assert.strictEqual(long, `${"🦊".repeat(63)}…`);
+  assert.strictEqual(nameOf({ id: "io.long".repeat(100), name: " " }).length, 64);
+  assert.strictEqual(nameOf({ id: "io.long", name: "a".repeat(64) }), "a".repeat(64));
+});
+
 describe("a press on a wallet", () => {
   it.effect("asks an extension, whose screen comes if it does not answer at once", () =>
     Effect.gen(function* () {
