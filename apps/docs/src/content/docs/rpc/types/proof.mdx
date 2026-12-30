@@ -34,7 +34,8 @@ what the proof proves.
 Checks a proof against the state root of a block, and gives it back. It asks no node.
 
 The state root has to come from someone else than the proof: a second node, best your own. Both
-would then have to tell the same lie.
+would then have to tell the same lie. Who has the hash of the block needs one node alone:
+[`Block.verify`](/rpc/types/block/#verify) shows that the state root is the one of that hash.
 
 ```ts
 import { Effect, Layer } from "effect";
@@ -92,7 +93,7 @@ node.
   other slots than you asked. For a proof that comes from elsewhere, compare its `address` and
   each `key` yourself. A node may write a slot short: compare `BigInt(key)`.
 - **It does not check the block.** Nothing here shows that a state root belongs to a block hash
-  you know: that is for the node you trust to say.
+  you know. [`Block.verify`](/rpc/types/block/#verify) does, with a block from any node.
 
 It fails with one error:
 
