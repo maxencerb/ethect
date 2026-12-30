@@ -189,6 +189,10 @@ headers. The call fails with `HttpStatus`, and the message names that host: give
 To follow it anyway with `FetchHttpClient.layer`, set the options of its `fetch`:
 `Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "follow" })`.
 
+A client made with `HttpClient.followRedirects` follows it too. The other host is then sent the call
+and the headers, a key in `X-Api-Key` with them: only `Authorization` and `Cookie` are left out. For a
+node that needs a key, give the transport a client that does not follow.
+
 ### Retries
 
 The layer of the chain [asks a read again](/reference/transport/retries/).
