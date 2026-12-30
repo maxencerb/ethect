@@ -4,6 +4,7 @@ import type { Reason } from "../../errors/TransportError.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { type Http, jsonOf, MAX_URL, send, TOO_LONG } from "../../internal/http.ts";
+import { plainly } from "../../internal/quoted.ts";
 
 /** What a contract asks of gateways: who asks, where, and what. */
 export interface Query {
@@ -52,13 +53,9 @@ export const isRefusal = ({ reason }: Unanswered): boolean =>
 /** The longest text of a contract or of a gateway that a message repeats. */
 const MAX_TEXT = 200;
 
-/**
- * That text, as a message repeats it: cut when it is long, and with a space for each control
- * character, which a terminal would obey. These are words to read, and no value that was refused:
- * `quoted` of `internal/quoted.ts` would write their line breaks as codes.
- */
+/** That text, as a message repeats it: cut when it is long, and on one line. */
 const quoted = (text: string): string =>
-  (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}…` : text).replace(/\p{Cc}/gu, " ");
+  plainly(text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}…` : text).replace(/[\n\t]/g, " ");
 
 /** A gateway as a message names it: its URL as the contract wrote it. */
 const named = (url: string): string => `The gateway ${quoted(url)}`;

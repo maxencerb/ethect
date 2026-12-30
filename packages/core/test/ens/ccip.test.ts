@@ -287,19 +287,21 @@ describe("an offchain lookup", () => {
     }),
   );
 
-  it.effect("the text of a server and of a contract is cut, and its control characters go", () =>
-    Effect.gen(function* () {
-      const escape = String.fromCharCode(27);
-      const http = FakeHttp.make(() =>
-        FakeHttp.json({ message: `${escape}[31mred\n${"x".repeat(300)}` }, 500),
-      );
-      const ens = names(lookup([`https://gateway.test/{data}?${escape}[2J`]), http);
-      const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer));
-      assert.strictEqual(
-        error.message,
-        `The gateway https://gateway.test/{data}?${" "}[2J answered with HTTP status 500:  [31mred ${"x".repeat(191)}…`,
-      );
-    }),
+  it.effect(
+    "the text of a server and of a contract is cut, on one line, its controls as codes",
+    () =>
+      Effect.gen(function* () {
+        const [escape, turn] = [String.fromCharCode(27), String.fromCodePoint(0x202e)];
+        const http = FakeHttp.make(() =>
+          FakeHttp.json({ message: `${escape}[31mred\n${turn}${"x".repeat(300)}` }, 500),
+        );
+        const ens = names(lookup([`https://gateway.test/{data}?${escape}[2J`]), http);
+        const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer));
+        assert.strictEqual(
+          error.message,
+          `The gateway https://gateway.test/{data}?<U+001B>[2J answered with HTTP status 500: <U+001B>[31mred <U+202E>${"x".repeat(190)}…`,
+        );
+      }),
   );
 
   it.effect("a gateway is told nothing of the program: no trace header goes with the request", () =>

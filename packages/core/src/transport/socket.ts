@@ -14,6 +14,7 @@ import { identity } from "effect/Function";
 import * as Socket from "effect/socket/Socket";
 import { TransportError } from "../errors/TransportError.ts";
 import { growing } from "../internal/growing.ts";
+import { plainly } from "../internal/quoted.ts";
 import { closed } from "./closed.ts";
 import type { Framing } from "./framing.ts";
 import * as JsonRpc from "./jsonRpc.ts";
@@ -63,7 +64,9 @@ const whyNot = (cause: unknown): string => {
       return reason.kind === "Timeout" ? "it did not open in time" : whyOf(reason.cause);
     case "SocketCloseError":
       // what the server says as it closes, such as `1008: rate limited`
-      return reason.closeReason || !uncoded.has(reason.code) ? `closed with ${reason.message}` : "";
+      return reason.closeReason || !uncoded.has(reason.code)
+        ? `closed with ${plainly(reason.message)}`
+        : "";
     default:
       return whyOf(reason.cause);
   }

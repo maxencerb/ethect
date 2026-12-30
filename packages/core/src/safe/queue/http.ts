@@ -54,6 +54,7 @@ import {
   requestOf,
   type Sent,
 } from "../../internal/client.ts";
+import { plainly } from "../../internal/quoted.ts";
 import { SafeQueueError } from "../../internal/safeError.ts";
 import { nullish } from "../../internal/schema.ts";
 import * as Address from "../../primitives/Address.ts";
@@ -205,7 +206,8 @@ interface Answer {
 const WORDS = 200;
 const DETAILS = 1000;
 
-const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}…` : text);
+const cut = (text: string, most: number) =>
+  plainly(text.length > most ? `${text.slice(0, most)}…` : text);
 
 /**
  * What the service says went wrong: a text, or one per field. A proxy before it answers with a
