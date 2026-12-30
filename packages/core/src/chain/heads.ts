@@ -1,12 +1,11 @@
 /** The blocks a watcher follows, as they are read from a node. */
 import { Effect, Schema } from "effect";
 import { ask } from "../internal/ask.ts";
-import type { _ } from "../internal/names.ts";
+import { headerByHash, headerByNumber } from "../internal/headers.ts";
 import { nullish } from "../internal/schema.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Quantity from "../primitives/Quantity.ts";
-import * as Method from "../rpc/Method.ts";
-import * as BlockId from "../rpc/shapes/BlockId.ts";
+import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type { Head } from "./Block.ts";
 
 // Declared in the file of its module, `Block`.
@@ -21,25 +20,15 @@ const fields = Schema.Struct({
 });
 
 /**
- * What is read of a block to know where the chain is. The fields are those of `Block.headerSchema`;
- * the rest of the block is left unread: the hashes of its transactions alone are hundreds.
+ * What is read of a block to know where the chain is. The fields are those of `Block.headerSchema`.
  */
 export interface Header extends Schema.Schema.Type<typeof fields> {}
 
-const header = Schema.NullOr(fields);
-const headerByHash = Method.make<[blockHash: _, full: _]>()(
-  "eth_getBlockByHash",
-  [Hash.schema, Schema.Literal(false)],
-  header,
-);
-const headerByNumber = Method.make<[block: _, full: _]>()(
-  "eth_getBlockByNumber",
-  [BlockId.numberOrTagSchema, Schema.Literal(false)],
-  header,
-);
+const ofHash = headerByHash(fields);
+const ofNumber = headerByNumber(fields);
 
 /** The block that a node gives for a number or a tag, whatever its number: `eth_getBlockByNumber`. */
-export const givenFor = (block: BlockId.NumberOrTag) => ask(headerByNumber(block, false));
+export const givenFor = (block: BlockId.NumberOrTag) => ask(ofNumber(block, false));
 
 /** A block as a watcher gets it. A pending block has no hash yet: it is none. */
 export const fromBlock = (block: Header | null): Head | undefined =>
@@ -71,7 +60,7 @@ export const byNumber = (number: bigint) =>
  * answers with another one.
  */
 export const byHash = (hash: Hash.Hash) =>
-  Effect.map(ask(headerByHash(hash, false)), (block) => {
+  Effect.map(ask(ofHash(hash, false)), (block) => {
     const head = fromBlock(block);
     return head?.hash === hash ? head : undefined;
   });

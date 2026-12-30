@@ -5,7 +5,7 @@
 import { BigInt as BigInts, Context, Effect } from "effect";
 import { ask } from "../../internal/ask.ts";
 import { smaller } from "../../internal/bigint.ts";
-import { headerByNumber } from "../../internal/blockAt.ts";
+import { byNumber } from "../../internal/blockAt.ts";
 import type { Marks } from "../../internal/mark.ts";
 import { unserved } from "../../internal/unserved.ts";
 import { gasPrice, maxPriorityFeePerGas } from "../../rpc/namespaces/eth/fees.ts";
@@ -50,7 +50,7 @@ export interface Market {
 /** The suggestions of the node in context, none of them asked yet. */
 export const market: Effect.Effect<Market> = Effect.gen(function* () {
   const price = yield* Effect.cached(ask(gasPrice()));
-  const latest = yield* Effect.cached(ask(headerByNumber("latest", false)));
+  const latest = yield* Effect.cached(ask(byNumber("latest", false)));
   const base = Effect.map(latest, (block) => block?.baseFeePerGas);
   const blockGas = Effect.map(latest, (block) => block ?? undefined);
   const aboveBase = Effect.zipWith(price, base, (price, base = 0n) =>
