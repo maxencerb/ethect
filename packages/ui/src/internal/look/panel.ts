@@ -1,5 +1,6 @@
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
+import { schemeOf } from "../phone.ts";
 import type { Look, Placed } from "../props.ts";
 import type { Language } from "../text/language.ts";
 import { Icon, type IconName } from "./icons.ts";
@@ -62,7 +63,7 @@ export const Quiet = <M extends Tagged, C extends View.Input<M, any>>(
 export const Link = <M>(h: Html.H<M>, href: string) =>
   h.a.attrs({
     href,
-    ...(href.startsWith("https:") && { target: "_blank", rel: "noopener noreferrer" }),
+    ...(schemeOf(href) === "https:" && { target: "_blank", rel: "noopener noreferrer" }),
   });
 
 /** View: the link that opens a wallet, as the one thing to do. */

@@ -29,9 +29,13 @@ class NotFollowed extends Data.TaggedError("NotFollowed")<{ readonly message: st
 const listParams = Effect.gen(function* () {
   const { chain, before, ...params } = yield* HttpRouter.schemaParams(ListParams);
   const indexer = yield* Indexer;
-  const sources = yield* indexer.status;
-  if (!sources.some(({ chainId }) => chainId === chain)) {
+  const followed = (yield* indexer.status).filter(({ chainId }) => chainId === chain);
+  if (followed.length === 0) {
     return yield* new NotFollowed({ message: `Nothing is followed on chain ${chain}` });
+  }
+  const { contract } = params;
+  if (contract !== undefined && !followed.some(({ address }) => address === contract)) {
+    return yield* new NotFollowed({ message: `${contract} is not followed on chain ${chain}` });
   }
   return {
     ...params,
@@ -50,7 +54,11 @@ const page = (
 };
 
 /** What the caller can get wrong, told in words. What we got wrong is logged, and is a 500. */
-const wrong: Record<string, number | undefined> = { SchemaError: 400, NotFollowed: 404 };
+const wrong: Record<string, number | undefined> = {
+  SchemaError: 400,
+  NotFollowed: 404,
+  TooMany: 422,
+};
 
 const answer = <E extends { readonly _tag: string; readonly message: string }, R>(
   handler: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,

@@ -131,6 +131,20 @@ describe("a WebSocket that closes", () => {
       );
     }),
   );
+
+  it.effect("says no character that a terminal obeys", () =>
+    Effect.gen(function* () {
+      const reason = `${String.fromCharCode(27)}[2Jgone`;
+      const [first] = yield* failingTwice(
+        (socket) => socket.dispatchEvent(new Event("open")),
+        (socket) => socket.dispatchEvent(event("close", { code: 1008, reason })),
+      );
+      assert.strictEqual(
+        message(first),
+        "The socket closed before the node answered: closed with 1008: <U+001B>[2Jgone",
+      );
+    }),
+  );
 });
 
 describe("a WebSocket URL with a user and a password", () => {

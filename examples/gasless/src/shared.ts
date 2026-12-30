@@ -31,16 +31,22 @@ export const Invitation = Schema.Struct({ address: Address.schema });
 
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // none that looks like another
 
+/** How many letters a code has. With ten, somebody could look for a passkey that has the same. */
+export const LENGTH = 15;
+
+/** Letters as the page shows them: `ABCDE-FGHJK-MNPQR`. */
+export const inGroups = (letters: string) => (letters.match(/.{1,5}/g) ?? []).join("-");
+
 /**
- * The code a person reads on one device and types on the other. It comes from the public key, so it
- * cannot be the one of another passkey: not even the server can put its own in between.
+ * The code a person reads on one device and types on the other. It comes from the public key, so the
+ * server cannot put a passkey of its own in between: that one has another code.
  */
 export const codeOf = (publicKey: Hex.Hex): string => {
   let number = BigInt(Hash.keccak256Utf8(publicKey));
   let code = "";
-  for (let index = 0; index < 10; index++) {
+  for (let index = 0; index < LENGTH; index++) {
     code += LETTERS[Number(number % BigInt(LETTERS.length))];
     number /= BigInt(LETTERS.length);
   }
-  return `${code.slice(0, 5)}-${code.slice(5)}`;
+  return inGroups(code);
 };

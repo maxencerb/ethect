@@ -13,6 +13,7 @@
 import { Data, Option, Predicate } from "effect";
 import type * as Chain from "../../chain/Chain.ts";
 import type { RpcError } from "../../errors/RpcError.ts";
+import { plainly } from "../../internal/quoted.ts";
 import { unserved } from "../../internal/unserved.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { SignerError } from "../../signer/errors.ts";
@@ -147,7 +148,7 @@ const tagOf = (
 /** The words of the bundler. Some say what is wrong in the data, and "Invalid params" before it. */
 const wordsOf = ({ message, data }: RpcError): string =>
   Predicate.isString(data) && !Hex.isHex(data) && !message.includes(data)
-    ? `${message}: ${data}`
+    ? `${message}: ${plainly(data)}`
     : message;
 
 /** What a contract reverted with, as Rundler gives it, or as the data itself. */

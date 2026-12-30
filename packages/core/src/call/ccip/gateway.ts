@@ -3,7 +3,8 @@ import { Effect, Predicate, Result } from "effect";
 import type { Reason } from "../../errors/TransportError.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
-import { type Http, jsonOf, send } from "../../internal/http.ts";
+import { type Http, jsonOf, MAX_URL, send, TOO_LONG } from "../../internal/http.ts";
+import { plainly } from "../../internal/quoted.ts";
 
 /** What a contract asks of gateways: who asks, where, and what. */
 export interface Query {
@@ -52,13 +53,9 @@ export const isRefusal = ({ reason }: Unanswered): boolean =>
 /** The longest text of a contract or of a gateway that a message repeats. */
 const MAX_TEXT = 200;
 
-/**
- * That text, as a message repeats it: cut when it is long, and with a space for each control
- * character, which a terminal would obey. These are words to read, and no value that was refused:
- * `quoted` of `internal/quoted.ts` would write their line breaks as codes.
- */
+/** That text, as a message repeats it: cut when it is long, and on one line. */
 const quoted = (text: string): string =>
-  (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}…` : text).replace(/\p{Cc}/gu, " ");
+  plainly(text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}…` : text).replace(/[\n\t]/g, " ");
 
 /** A gateway as a message names it: its URL as the contract wrote it. */
 const named = (url: string): string => `The gateway ${quoted(url)}`;
@@ -80,18 +77,32 @@ const dataOf = (json: boolean, body: string): Hex.Hex | undefined => {
 };
 
 /**
+ * A template with the values of a query in it, or nothing when that is longer than a URL that is
+ * asked. A contract writes both: a thousand places for a long text would fill the memory.
+ */
+const filled = (url: string, { sender, data }: Query): string | undefined => {
+  if (url.length > MAX_URL) return undefined;
+  const places = url.split("{data}").length - 1;
+  return url.length + places * data.length > MAX_URL
+    ? undefined
+    : url.replaceAll("{sender}", sender).replaceAll("{data}", data);
+};
+
+/**
  * One gateway. A template with `{data}` is a GET, with `{sender}` and `{data}`
  * replaced. Any other is a POST of `{ data, sender }`.
  */
 const askOne = Effect.fnUntraced(function* (
   http: Http,
   url: string,
-  { sender, data }: Query,
+  query: Query,
 ): Effect.fn.Return<Hex.Hex, Unanswered> {
-  const target = url.replaceAll("{sender}", sender).replaceAll("{data}", data);
+  const { sender, data } = query;
+  const target = filled(url, query);
   const posted = url.includes("{data}") ? {} : { body: { data, sender } };
-  const { status, json, body } = yield* Effect.mapError(send(http, target, posted), (reason) =>
-    unanswered(`${named(url)} gave no answer: ${reason}`),
+  const { status, json, body } = yield* Effect.mapError(
+    target === undefined ? Effect.fail(TOO_LONG) : send(http, target, posted),
+    (reason) => unanswered(`${named(url)} gave no answer: ${reason}`),
   );
   const start = body.slice(0, MAX_TEXT);
   if (status < 200 || status >= 300) {

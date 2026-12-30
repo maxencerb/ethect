@@ -66,14 +66,24 @@ jobs:
   # wallet its behaviour was read in, at the commit of a release. Each file is fetched again at the
   # wallet's latest release: a file that differs fails the job, and its summary says which, and
   # whether the lines cited are still there.
+  #
+  # Before that, it says which wallet has a newer version than the one the tests run: that is news, for
+  # the summary and for the issue of a job that failed, and it fails nothing.
   drift:
     name: Wallet profiles against the latest releases
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      news: ${{ steps.latest.outputs.news }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - id: latest
+        name: Say which wallets have a newer version than the one the tests run
+        run: node packages/wallet-tests/scripts/latest.ts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - name: Fetch each cited file at the latest release, and compare
         run: node packages/core/scripts/wallet-drift.ts
         env:

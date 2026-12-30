@@ -22,6 +22,7 @@
  */
 import { Data, Option, Result } from "effect";
 import * as Read from "./read.ts";
+import { visible } from "./visible.ts";
 
 /** How a message is handed to the relay. */
 export interface Posting {
@@ -142,7 +143,7 @@ const refusalOf = (error: unknown): Refusal => {
   const { code, message, data } = Read.fields(error);
   const read = Read.count(code);
   return new Refusal({
-    message: Read.text(message),
+    message: visible(Read.text(message)),
     ...(read === undefined ? {} : { code: read }),
     ...(data === undefined ? {} : { data }),
   });

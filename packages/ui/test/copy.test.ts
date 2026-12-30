@@ -3,10 +3,11 @@
 import { afterEach, assert, beforeEach, describe, it, vi } from "@effect/vitest";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
+import { Connection } from "@ethect/core";
 import { WalletAccount } from "../src/WalletAccount.ts";
 import { WalletList } from "../src/WalletList.ts";
 import * as WalletUi from "../src/WalletUi.ts";
-import { alice, page, showing, turn } from "./app.ts";
+import { alice, page, showing, turn, wallet } from "./app.ts";
 import { draw } from "./drawn.ts";
 
 const uri = "wc:1743646e@2?symKey=8f01";
@@ -68,12 +69,13 @@ const shop = <A, E, R>(test: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const phone = yield* showing("phone");
     yield* Effect.gen(function* () {
+      yield* Connection.reconnect;
       yield* WalletUi.WalletUi.use((ui) => ui.pick("phone"));
       yield* phone.code(undefined, uri);
       return yield* test;
     }).pipe(
       page({
-        wallets: [phone.wallet],
+        wallets: [phone.wallet, wallet("one", { isKnown: true }).wallet],
         initial: { _tag: "Connected", wallet: "one", accounts: [alice], chainId: 1 },
       }),
     );

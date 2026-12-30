@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { assert, describe, layer } from "@effect/vitest";
-import { Effect, Layer, Logger, Redacted } from "effect";
+import { Effect, Layer, Logger, Redacted, Tracer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Address, Erc20, Hash, Signer, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -63,6 +63,7 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("the keeper", 
       const Down = Transport.layer(anvil.pipe(Transport.http(secret))).pipe(
         Layer.provide(FetchHttpClient.layer),
       );
+      const spans: Array<Tracer.NativeSpan> = [];
       const failure = yield* Effect.gen(function* () {
         const alerts = yield* Alerts;
         yield* alerts.send("test", "Something needs a look");
@@ -70,6 +71,15 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("the keeper", 
       }).pipe(
         Effect.provide(Alerts.layer(secret).pipe(Layer.provide(FetchHttpClient.layer))),
         Effect.provide(Lines),
+        Effect.withTracer(
+          Tracer.make({
+            span: (options) => {
+              const span = new Tracer.NativeSpan(options);
+              spans.push(span);
+              return span;
+            },
+          }),
+        ),
       );
       const badKey = yield* Effect.flip(
         Layer.build(Signer.privateKey(Redacted.make("0xmarker-of-a-secret"))),
@@ -81,8 +91,10 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("the keeper", 
         failure,
         failure.message,
         String(failure),
+        spans.map(({ name, attributes }) => [name, ...attributes]),
       ]);
       assert.include(written, "Something needs a look");
+      assert.include(written, "Alerts.send");
       assert.include(written, "was not posted");
       assert.notInclude(written, "marker");
     }),

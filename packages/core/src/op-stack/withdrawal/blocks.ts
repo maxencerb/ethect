@@ -15,19 +15,22 @@ export interface Point {
   readonly timestamp: bigint;
 }
 
-/** The time of a block. */
+/** The time of a block. A node that gives another block than the one asked for has none. */
 export const pointAt = Effect.fnUntraced(function* (at: BlockId.NumberOrTag) {
   const block = yield* ask(getBlockByNumber(at, false));
   if (block === null || block.number === null) return yield* Effect.fail(noBlock(at));
+  if (typeof at === "bigint" && block.number !== at) return yield* Effect.fail(noBlock(at));
   const point: Point = { number: block.number, timestamp: block.timestamp };
   return point;
 });
 
 /**
- * The number of the last block made at `time` or before it, given an earlier block. None while
- * the latest block is not past that time: a later one could still be the last.
+ * The number of the last block made at `time` or before it, given an earlier block. None when that
+ * block is a later one, and while the latest block is not past that time: a later one could still
+ * be the last.
  */
 export const lastBlockAt = Effect.fnUntraced(function* (time: bigint, from: Point) {
+  if (time < from.timestamp) return undefined;
   let low = from;
   let high = yield* pointAt("latest");
   if (high.timestamp <= time) return undefined;

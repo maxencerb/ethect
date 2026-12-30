@@ -363,6 +363,10 @@ A withdrawal as text, for a database or local storage. It cannot fail.
 The withdrawal a text holds. Nothing stored, and text that holds no withdrawal, give none. So does
 one whose call was edited: `hash` is computed again, and has to be the same.
 
+The `portal`, the two chains, the block and its time are not in the hash. Read a text that you wrote. In
+one that a stranger gave, compare `portal` with the one of your chain, `base.opStack.portal`, before you
+send a step.
+
 ### Withdrawal.schema
 
 The schema of a withdrawal, for a field of data of your own. Encoded, a `bigint` is a hex

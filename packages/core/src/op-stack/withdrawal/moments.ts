@@ -10,6 +10,3 @@ export const at = (seconds: bigint): DateTime.Utc =>
 
 /** Whether a contract says never. */
 export const isNever = (seconds: bigint): boolean => seconds >= LAST;
-
-export const latest = (first: bigint, ...others: ReadonlyArray<bigint>): bigint =>
-  others.reduce((max, seconds) => (seconds > max ? seconds : max), first);
