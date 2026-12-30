@@ -52,7 +52,10 @@ const found = (known: Known | undefined, message: string) =>
 const code = Effect.map(HttpRouter.params, ({ code = "" }) => code);
 const NO_CODE = "No device shows this code. Look at it again: it has 15 letters";
 
-/** Keeps the passkey of a device, before anybody sees the address that comes from it. */
+/**
+ * Keeps the passkey of a device, before anybody sees the address that comes from it. Anybody can make
+ * accounts here: online, limit how many a visitor makes, with `HttpMiddleware.rateLimit`.
+ */
 const add = Effect.gen(function* () {
   const store = yield* Store;
   const device = yield* HttpServerRequest.schemaBodyJson(NewDevice);
@@ -61,6 +64,7 @@ const add = Effect.gen(function* () {
     SmartAccount.coinbasePasskey(passkey).pipe(Effect.provide(Passkey.browser)), // it asks nobody
     () => refuse(400, "This is no passkey"),
   );
+  // The address is made from this passkey as the first owner: there is nothing to ask the chain.
   yield* store.add(device, joins ? null : { address: account.address, ownerIndex: 0 });
   const kept = yield* found(yield* store.byId(passkey.id), "This passkey is known already");
   if (kept.passkey.publicKey !== passkey.publicKey) {

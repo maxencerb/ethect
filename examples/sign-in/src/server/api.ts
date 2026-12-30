@@ -61,6 +61,8 @@ export const Api = (site: URL, chainId: number) => {
       return yield* answer(account);
     });
 
+  // Each one is a row for ten minutes, and anybody can ask: online, limit how often a visitor does,
+  // here and at `signIn`, with `HttpMiddleware.rateLimit`.
   const nonce = Effect.gen(function* () {
     // A contract account is asked on the chain this server reads: the page signs for that one.
     // The id is not read from the node: a key signs in while the node is away.

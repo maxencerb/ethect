@@ -84,6 +84,7 @@ const isOurs =
       if (call.value !== 0n) return false;
       if (isSame(call.target, USDC)) {
         const { name, args } = yield* Fn.decodeCall([Erc20.approve, Erc20.transfer], call.data);
+        // A transfer goes to whom the person says: "Send" is a button of the page.
         return name === "transfer" || isSame(args[0], VAULT);
       }
       if (isSame(call.target, VAULT)) {
@@ -122,6 +123,7 @@ export const gas = Effect.gen(function* () {
       return yield* new Refused({ message: "This account was not made here" });
     }
     const entryPoint = EntryPoint.v06.address;
+    // Sent as it is: who pays was settled before, by a signature over these very calls.
     if (!method.startsWith("pm_")) return [asked[0], entryPoint];
 
     const terms = (context: object) => [asked[0], entryPoint, `0x${chainId.toString(16)}`, context];
