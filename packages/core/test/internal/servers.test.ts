@@ -167,6 +167,34 @@ describe.each(clients)("a server of a lookup, asked with %s", (_, client) => {
   );
 });
 
+describe("the text of an answer", () => {
+  it.effect("is whole wherever its bytes are cut, and says when its last letter is not", () =>
+    Effect.gen(function* () {
+      const bytes = new TextEncoder().encode('{"name":"zoé 🔑"}');
+      const inPieces = (all: Uint8Array) =>
+        MockFetch.make(() =>
+          Effect.sync(
+            () =>
+              new Response(
+                new ReadableStream({
+                  start: (controller) => {
+                    for (const byte of all) controller.enqueue(Uint8Array.of(byte));
+                    controller.close();
+                  },
+                }),
+              ),
+          ),
+        );
+      const whole = yield* asking("https://gateway.test/").pipe(Effect.provide(inPieces(bytes)));
+      assert.strictEqual(whole.body, '{"name":"zoé 🔑"}');
+      const cut = yield* asking("https://gateway.test/").pipe(
+        Effect.provide(inPieces(bytes.slice(0, -4))),
+      );
+      assert.strictEqual(cut.body, '{"name":"zoé \ufffd');
+    }),
+  );
+});
+
 describe("what fetch is told of a server of a lookup", () => {
   const options = {
     redirect: "follow",

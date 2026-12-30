@@ -1,7 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { encodeEventTopics, keccak256, parseAbi, type Log as ViemLog } from "viem";
+import {
+  encodeEventTopics,
+  encodeFunctionData,
+  keccak256,
+  parseAbi,
+  type Log as ViemLog,
+} from "viem";
 import { extractTransactionDepositedLogs, getL2TransactionHash } from "viem/op-stack";
 import { base } from "../../src/chains.ts";
 import { Address, type Hash, Transport, Tx } from "../../src/index.ts";
@@ -133,11 +139,15 @@ describe("Deposit.erc20 and Withdrawal.erc20", () => {
 });
 
 describe("Deposit.retry", () => {
-  const messageHash = `0x${"11".repeat(32)}` as Hash.Hash;
   const messenger = "0x4200000000000000000000000000000000000007" as Address.Address;
-  /** The gas a retry is sent with, of a deposit that had `gas`. */
-  const gasAfter = (gas: bigint) => {
-    const [{ receipt }] = recorded as [(typeof recorded)[number]];
+  // a call of `relayMessage`, as the messenger of the L1 writes it: the message is known by its hash
+  const input = encodeFunctionData({
+    abi: parseAbi(["function relayMessage(uint256, address, address, uint256, uint256, bytes)"]),
+    args: [1n << 240n, ALICE, BOB, 0n, 200_000n, "0x1234"],
+  });
+  const [{ receipt }] = recorded as [(typeof recorded)[number]];
+  /** The retry of a deposit, from a node that says `fields` of the transaction that failed. */
+  const retried = (fields: Readonly<Record<string, string>>, messageHash = keccak256(input)) => {
     const [event] = encodeEventTopics({
       abi: parseAbi(["event FailedRelayedMessage(bytes32 indexed msgHash)"]),
       eventName: "FailedRelayedMessage",
@@ -150,17 +160,17 @@ describe("Deposit.retry", () => {
       hash: receipt.transactionHash,
       from: ALICE,
       to: messenger,
-      input: "0x1234",
+      input,
       value: "0x0",
       nonce: "0x0",
-      gas: `0x${gas.toString(16)}`,
+      gas: "0x30d40",
       gasPrice: "0x0",
       transactionIndex: "0x0",
       blockHash: receipt.blockHash,
       blockNumber: "0x1",
+      ...fields,
     };
     return Deposit.retry(new Deposit.Undelivered({ messageHash, receipts })).pipe(
-      Effect.map(({ fields }) => fields.gas),
       Effect.provideService(
         Transport.Transport,
         Transport.Transport.of({ request: () => Effect.succeed(transaction) }),
@@ -170,10 +180,33 @@ describe("Deposit.retry", () => {
 
   it.effect("asks for twice the gas, and never for more than a transaction may have", () =>
     Effect.gen(function* () {
+      const gasAfter = (gas: bigint) =>
+        Effect.map(retried({ gas: `0x${gas.toString(16)}` }), ({ fields }) => fields.gas);
       assert.strictEqual(yield* gasAfter(200_000n), 400_000n);
       // a deposit can buy 20,000,000 on Ethereum, and no other transaction of the L2 has as much
       assert.strictEqual(yield* gasAfter(8_388_609n), 16_777_216n);
       assert.strictEqual(yield* gasAfter(20_000_000n), 16_777_216n);
+    }),
+  );
+
+  it.effect("gives the call of that message to the messenger, and no other call", () =>
+    Effect.gen(function* () {
+      const { call } = yield* retried({});
+      assert.deepStrictEqual(call, { to: messenger, data: input });
+      const transfer = encodeFunctionData({
+        abi: parseAbi(["function transfer(address, uint256)"]),
+        args: [BOB, 1n],
+      });
+      for (const [fields, messageHash] of [
+        [{ to: BOB }],
+        [{ input: transfer }],
+        // the hash that the log says is the node's own too
+        [{ input: transfer }, keccak256(transfer)],
+        [{ hash: `0x${"22".repeat(32)}` }],
+      ] as const) {
+        const error = yield* Effect.flip(retried(fields, messageHash));
+        assert.strictEqual(error.reason._tag, "MalformedResponse");
+      }
     }),
   );
 });

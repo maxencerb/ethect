@@ -9,11 +9,12 @@
  * The revert of a read says which read it was, and what to look at when the contract gave nothing:
  * `symbol() at 0x… reverted without data: there may be no such function there`. Of a read among
  * others in a multicall, it says that they may have had the gas.
- * `Call.callOf` gives it as data. A `Revert.Reason` keeps the contract's own words.
+ * `Call.callOf` gives it as data. A `Revert.Reason` keeps the contract's own words, with
+ * what a terminal would obey written as its code: `<U+001B>`.
  */
 import { Data } from "effect";
 import type * as Hex from "../primitives/Hex.ts";
-import { hint, said, unread } from "./internal/asked.ts";
+import { hint, said, unread } from "./internal/failedCall.ts";
 import type { Error } from "../transport/service.ts";
 
 /** `Error(string)`: a `require` or `revert` with a message. */

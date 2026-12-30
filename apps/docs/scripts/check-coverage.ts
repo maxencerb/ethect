@@ -1078,6 +1078,7 @@ const VARIABLES: Record<string, ReadonlyArray<string>> = {
   Erc20: ["token", "usdc", "weth"],
   Erc721: ["token", "nft"],
   Erc1155: ["token"],
+  Erc6909: ["tokens", "claims"],
   Erc4626: ["token", "vault"],
 };
 /** The fields of the objects of a type, which a Schema declares with no name of their own. */

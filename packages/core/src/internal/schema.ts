@@ -63,10 +63,6 @@ export const absent = <S extends Schema.Top>(schema: S) =>
     ),
   );
 
-/** A field nothing depends on: an absent key when it is in another shape, and no failure. */
-export const unread = <S extends Schema.Top>(schema: S) =>
-  Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)));
-
 /**
  * A list some nodes leave out, or send as `null`, when it has nothing in it:
  * both decode to an empty one.
@@ -135,15 +131,11 @@ const unpadded = (wire: string) => wire.replace(/^0x0+(?=[0-9a-fA-F])/, "0x");
 export const named = <const Names extends { readonly [wire: string]: string }>(
   names: Names,
 ): Schema.Codec<Names[keyof Names], string> => {
-  const wires = Object.fromEntries(Object.entries(names).map(([wire, name]) => [name, wire]));
+  const literals = Schema.Literals(Object.keys(names)).transform(Object.values(names));
   return Schema.String.pipe(
-    Schema.decodeTo(Schema.Literals(Object.keys(names)), {
+    Schema.decodeTo(literals, {
       decode: SchemaGetter.transform(unpadded),
       encode: SchemaGetter.passthrough(),
-    }),
-    Schema.decodeTo(Schema.Literals(Object.values(names)), {
-      decode: SchemaGetter.transform((wire) => names[wire]!),
-      encode: SchemaGetter.transform((name) => wires[name]!),
     }),
   ) as Schema.Codec<any, any>;
 };

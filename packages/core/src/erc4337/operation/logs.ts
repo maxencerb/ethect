@@ -19,6 +19,7 @@ import { bytes } from "../../abi/types/hex.ts";
 import { uint256 } from "../../abi/types/integers.ts";
 import { bytesOf } from "../../abi/codec/hex.ts";
 import { decodeParameters } from "../../abi/codec/parameters.ts";
+import { wordOf } from "../../internal/integer.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
@@ -34,12 +35,15 @@ export const RAN = Hash.keccak256Utf8(
 /** The topic of the one it logs when an operation deployed its account. Its hash is the next one. */
 export const DEPLOYED = Hash.keccak256Utf8("AccountDeployed(bytes32,address,address,address)");
 
-/** The words of the data of {@link RAN}: the nonce, whether the calls succeeded, the cost, the gas. */
+/**
+ * The words of the data of {@link RAN}: the nonce, whether the calls succeeded, the cost, the gas.
+ * None where a node cut the data, or wrote what is no digit.
+ */
 const word = (data: Hex.Hex, index: number) =>
-  BigInt(`0x${data.slice(2 + index * 64, 66 + index * 64)}`);
+  wordOf(`0x${data.slice(2 + index * 64, 66 + index * 64)}`);
 
 /** The nonce an event {@link RAN} says is used. */
-export const nonceIn = (data: Hex.Hex): bigint => word(data, 0);
+export const nonceIn = (data: Hex.Hex): bigint | undefined => word(data, 0);
 
 const BEFORE = Hash.keccak256Utf8("BeforeExecution()");
 const REVERTED = Hash.keccak256Utf8("UserOperationRevertReason(bytes32,address,uint256,bytes)");
@@ -115,7 +119,7 @@ export const outcomeOf = (
   if (range === undefined) return undefined;
   // UserOperationEvent(hash, sender, paymaster; nonce, success, cost, gas)
   const { topics, data } = logs[range.to - 1]!;
-  const success = word(data, 1) !== 0n;
+  const success = word(data, 1) === 1n;
   const own = logs.slice(range.from, range.to);
   const said = (event: Hash.Hash) =>
     reasonIn(
