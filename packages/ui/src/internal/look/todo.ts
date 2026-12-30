@@ -17,17 +17,19 @@ export const ToDo = <M>(
   h: Html.H<M>,
   press: View.OptionalPart<"button", []>,
   { _tag, action, link }: Asking,
-  autofocus?: "",
+  {
+    autofocus,
+    look = "ethect-action",
+  }: { readonly autofocus?: ""; readonly look?: "ethect-action" | "ethect-link" } = {},
 ) => {
   const words = [h.span(said(h, action?.text ?? "")), link !== undefined && Icon(h, "external")];
-  const button = press(h.button.key(_tag).class("ethect-action").attr("autofocus", autofocus));
+  const button = press(h.button.key(_tag).class(look).attr("autofocus", autofocus));
   if (button === undefined) return undefined;
   const drawn = button.children(words);
   if (link === undefined) return drawn;
   return WalletCode(h, {
-    key: _tag,
     props: link,
     view: ({ link }) =>
-      link(h.a.class("ethect-action").attr("autofocus", autofocus))?.children(words) ?? drawn,
+      link(h.a.class(look).attr("autofocus", autofocus))?.children(words) ?? drawn,
   });
 };

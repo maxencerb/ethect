@@ -13,8 +13,9 @@ import { WalletButtonDef, type WalletButtonModel } from "../src/internal/button/
 import { walletButtonView } from "../src/internal/button/view.ts";
 import { GetCapabilities } from "../src/internal/capabilities.ts";
 import type { Device } from "../src/internal/data.ts";
-import { Step, WalletListDef, type WalletListModel } from "../src/internal/list/def.ts";
-import { walletListView } from "../src/internal/list/view.ts";
+import { Step, WalletListDef, type WalletListModel } from "../src/headless/list.def.ts";
+import { walletListParts } from "../src/headless/list.parts.ts";
+import { walletListOver } from "../src/internal/list/view.ts";
 import { WalletNetworksDef, type WalletNetworksModel } from "../src/headless/networks.def.ts";
 import { walletNetworksParts } from "../src/headless/networks.parts.ts";
 import { walletNetworksOver } from "../src/internal/networks/view.ts";
@@ -485,23 +486,25 @@ export const button = ({ model }: Button, device: Device = data.computer) =>
 
 export const list = ({ model }: List, device: Device = data.computer) => {
   const { state = data.away } = model;
-  return WalletListDef.make({
-    init: () => ({
-      state,
-      device,
-      step: Step.Wallets(),
-      from: "Wallets",
-      isBack: false,
-      search: "",
-      order: state.wallets.map(({ id }) => id),
-      pressed: null,
-      isLong: false,
-      isCopied: false,
-      ...model,
+  return walletListOver(
+    WalletListDef.make({
+      init: () => ({
+        state,
+        device,
+        step: Step.Wallets(),
+        from: "Wallets",
+        isBack: false,
+        search: "",
+        order: state.wallets.map(({ id }) => id),
+        pressed: null,
+        isLong: false,
+        isCopied: false,
+        ...model,
+      }),
+      update: ($) => $.model,
+      parts: walletListParts,
     }),
-    update: ($) => $.model,
-    view: walletListView,
-  });
+  );
 };
 
 export const account = ({ model, reads: { balance, can } = {} }: Account) => {

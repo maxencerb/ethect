@@ -74,7 +74,7 @@ const prompt = Def.fragment((h, parts: Parts, request: RequestScreen) => {
           .attrs({ id: h.id("title"), tabindex: "-1" })
           .children(said(h, title)),
         text !== undefined && h.p.class("ethect-description").children(said(h, text)),
-        ToDo(h, parts.action, request, ""),
+        ToDo(h, parts.action, request, { autofocus: "" }),
       ),
     );
 });

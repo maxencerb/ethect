@@ -6,9 +6,9 @@ import { HtmlCommand } from "effect/ui/html";
 import { Story } from "effect/ui/testing";
 import { CopyCode, Pick, Tell } from "../src/internal/commands.ts";
 import type { State } from "../src/internal/data.ts";
-import { Step, WalletListMessage as Message } from "../src/internal/list/def.ts";
+import { Step, WalletListMessage as Message } from "../src/headless/list.def.ts";
 import { nameOf } from "../src/internal/look/wallets.ts";
-import { WalletList, WalletListEvents as Events } from "../src/WalletList.ts";
+import { WalletList, WalletListEvents as Events } from "../src/headless/WalletList.ts";
 import { alice } from "./app.ts";
 import {
   aPhone,
@@ -45,8 +45,8 @@ const inPage = (state: Partial<State> = {}) =>
   Effect.map(Story.make(WalletList, {}), (s) => s.send(says(state)));
 /** The list in a dialog, which takes the focus as it comes. */
 const inDialog = (state: Partial<State> = {}) =>
-  Effect.map(Story.make(WalletList, { titleId: "title" }), (s) =>
-    s.resolve(Focus, focused).send(says(state)),
+  Effect.map(Story.make(WalletList, { inDialog: true }), (s) =>
+    s.send(says(state)).resolve(Focus, focused),
   );
 
 describe("as the list opens", () => {
@@ -265,7 +265,7 @@ describe("the screen of a wallet", () => {
     Effect.gen(function* () {
       const s = yield* onScreen("key");
       s.send(says(asked("key", { shows: refusedWindow }))).expectNone();
-      s.send(Message.ClickedOpenWindow())
+      s.send(Message.ClickedOpenWallet())
         .expectExact(Tell.make({ what: "openWallet" }), Focus)
         .resolve(Tell, done)
         .resolve(Focus, focused);
