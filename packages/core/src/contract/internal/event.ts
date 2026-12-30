@@ -139,7 +139,7 @@ export const decode = <Place>(
       if (definition.indexed.names.length + named(definition) !== log.topics.length) continue;
       const fields = fieldsIn(definition, log);
       if (fields === undefined) continue;
-      // last, as it always came: it takes the place of a field named `log`
+      // last: it takes the place of a field named `log`
       fields.log = where;
       emit(place, new Event(fields));
       break;
