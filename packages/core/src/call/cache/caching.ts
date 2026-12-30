@@ -13,6 +13,7 @@ import {
   Layer,
   Result,
   type Scope,
+  type Types,
 } from "effect";
 import { unwrap } from "../../abi/codec/parameters.ts";
 import * as Internal from "../../contract/internal/call.ts";
@@ -323,9 +324,9 @@ const requestOf = (blockless: boolean, key: string, weight: bigint | undefined):
  * RPC       none
  * ```
  */
-export const cacheKey = <A, E, F>(
+export const cacheKey = <A, E, F, O extends Types.NoExcessProperties<ReadOptions, O> = ReadOptions>(
   call: View<A, E, F>,
-  options?: ReadOptions,
+  options?: O,
 ): Effect.Effect<string, AbiError | F> =>
   Effect.withFiber((fiber) => {
     const { timeToLive } = ruleOf(fiber.getRef(Configured), call.data.fn);
@@ -374,9 +375,9 @@ const requestIn = <A, E, F>(
  * RPC       none
  * ```
  */
-export const forget = <A, E, F>(
+export const forget = <A, E, F, O extends Types.NoExcessProperties<ReadOptions, O> = ReadOptions>(
   call: View<A, E, F>,
-  options?: ReadOptions,
+  options?: O,
 ): Effect.Effect<void, AbiError | F, Transport.Transport> =>
   Effect.withFiber((fiber) =>
     Effect.flatMap(requestIn(fiber, call, options), (request) => {

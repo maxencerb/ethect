@@ -17,7 +17,7 @@ const DETAILS = [
   `${SITE_TITLE} has one entry point per part of the library. A wallet button for any page is a package of its own, \`@ethect/ui\`. There are no React hooks.`,
   [
     `- \`${PACKAGE_NAME}\`: the main APIs, below`,
-    `- \`${PACKAGE_NAME}/chains\`: more than thirty chains as plain data, with testnets and anvil: mainnet, base, optimism, unichain, arbitrum, polygon, bsc, avalanche, gnosis, linea, scroll, celo, monad and others`,
+    `- \`${PACKAGE_NAME}/chains\`: more than seventy chains as plain data, with testnets and anvil: mainnet, base, optimism, unichain, arbitrum, polygon, bsc, avalanche, gnosis, linea, celo, monad and others`,
     `- \`${PACKAGE_NAME}/coinbase\`: Coinbase Wallet with a passkey, in a popup`,
     `- \`${PACKAGE_NAME}/ens\`: ENS names`,
     `- \`${PACKAGE_NAME}/erc4337\`: smart accounts. SmartAccount.signer makes one the signer of a program, Bundler and Paymaster are layers given a URL as a node is, and Passkey owns an account in a browser`,
@@ -26,7 +26,7 @@ const DETAILS = [
     `- \`${PACKAGE_NAME}/safe\`: Safe, a multisig account. Safe makes one the signer of a program, SafeQueue holds the transactions that wait for its owners, and SafeApp connects an app to the Safe{Wallet} page it is opened in, and says which owners have signed`,
     `- \`${PACKAGE_NAME}/siwe\`: Sign in with Ethereum. Siwe has a wallet sign the message in a browser and verifies it on a server, and Recap says what a sign-in grants`,
     `- \`${PACKAGE_NAME}/rpc\`: the low-level JSON-RPC layer. The eth, anvil, evm, txpool, debug, net, web3, wallet, bundler and paymaster methods are functions that return an Effect, checked by Schema in both directions, with the wire types`,
-    `- \`${PACKAGE_NAME}/testing\`: AnvilNode, MockProvider, TestWallet, TestSafe, TestCoinbase, TestSigner, TestBundler and TestPasskey`,
+    `- \`${PACKAGE_NAME}/testing\`: AnvilNode, MockProvider, TestWallet, TestSafe, TestCoinbase, TestSigner, TestEns, TestBundler and TestPasskey`,
     "- `@ethect/walletconnect`: a package of its own. WalletConnect connects the wallet of a phone with a code to scan, with no WalletConnect SDK. Wallet (`@ethect/walletconnect/wallet`) makes a wallet that any app with a WalletConnect button can connect to, Relay carries the messages, and RelayServer (`@ethect/walletconnect/server`) is a relay to run yourself",
     "- `@ethect/ui`: a package of its own. The tag `<ethect-wallet>` is a wallet button for HTML, React, Vue or Svelte: people pick a wallet, see their account and switch network. `WalletUi.element` defines it over `Connection.page` and `Transport.chains`, with nothing to configure twice, and `WalletUi.connect` gives a program the connection. The components it is made of, for effect/ui, are exported too",
   ].join("\n"),

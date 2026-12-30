@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, type Types } from "effect";
 import * as Ev from "../contract/Ev.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type * as Transport from "../transport/service.ts";
@@ -10,9 +10,12 @@ import * as Range from "./range.ts";
  * Past events, in one array. It is one `eth_getLogs` when the node reads the range. A range it
  * refuses is asked in pieces it accepts, one request each, or as wide as `maxRange` says.
  */
-export const logs: <const E extends Ev.Events>(
+export const logs: <
+  const E extends Ev.Events,
+  O extends Types.NoExcessProperties<Ev.Filter<E>, O> = Ev.Filter<E>,
+>(
   events: E,
-  filter?: Ev.Filter<E>,
+  filter?: O,
 ) => Effect.Effect<
   ReadonlyArray<Ev.Of<E>>,
   Transport.Error | AbiError | Ev.FilterError<E>,

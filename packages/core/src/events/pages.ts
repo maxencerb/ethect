@@ -1,4 +1,4 @@
-import { Effect, Stream } from "effect";
+import { Effect, Stream, type Types } from "effect";
 import * as Ev from "../contract/Ev.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type * as Transport from "../transport/service.ts";
@@ -19,14 +19,17 @@ const names = {
  * The past is one `eth_getLogs` for each range the node accepts, then each new block is one more, when
  * `Block.watch` shows it. A failure ends the stream, unless `retry` says to go on.
  */
-export const pages: <const E extends Ev.Events>(
+export const pages: <
+  const E extends Ev.Events,
+  O extends Types.NoExcessProperties<Ev.PagesOptions<E>, O> = Ev.PagesOptions<E>,
+>(
   events: E,
-  options?: Ev.PagesOptions<E>,
+  options?: O,
 ) => Stream.Stream<
   Ev.Page<E>,
   Transport.Error | Ev.Replaced | AbiError | Ev.FilterError<E>,
   Transport.Transport
-> = (events, options = {}) => {
+> = <const E extends Ev.Events>(events: E, options: Ev.PagesOptions<E> = {}) => {
   const { maxRange, after = [] } = options;
   const stream = Stream.unwrap(
     Effect.map(criteriaFor(events, options), (criteria) =>

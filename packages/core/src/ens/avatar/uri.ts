@@ -29,6 +29,9 @@ const DATA_HEAD = /^data:([a-zA-Z\-/+]*)?(;[a-zA-Z0-9].*?)?(,)/;
 
 const HTTP = /^https?:\/\//;
 
+/** What a page can show as an image, wherever it is itself (ENSIP-12). */
+const IMAGE = /^(?:https:\/\/|data:image\/)/;
+
 /** A gateway as it was given, without a slash at its end. */
 const gatewayOf = (custom: string | undefined, standard: string): string =>
   custom ? custom.replace(/\/$/, "") : standard;
@@ -43,13 +46,14 @@ export interface Located {
 }
 
 /**
- * Where an image is: what {@link locate} gives, unless that is JSON written
- * out, which is metadata and no image.
+ * Where an image is: what {@link locate} gives, when that is an `https` URL or a `data:` URI of an
+ * image. An `http` URL is one only on a gateway of the program, such as a node of IPFS on the same
+ * machine: written in a record, it could name any device on the network of who looks at it.
  */
 export const imageAt = (uri: string, gateways: Gateways): Option.Option<string> =>
   Option.filter(
     Option.map(locate(uri, gateways), (located) => located.uri),
-    (location) => !location.startsWith("{"),
+    (location) => IMAGE.test(location) || (HTTP.test(location) && location !== uri),
   );
 
 /**
