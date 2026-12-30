@@ -65,7 +65,10 @@ describe("Deposit.transactions", () => {
       const deposits = Deposit.transactions(chain, receipt);
       const quantity = (value: bigint) => `0x${value.toString(16)}`;
       assert.lengthOf(deposits, arrived.length);
-      for (const [index, { serialized, mint, value, gas, ...rest }] of deposits.entries()) {
+      for (const [
+        index,
+        { serialized, mint, value, gas, isSystemTx, ...rest },
+      ] of deposits.entries()) {
         const wire = {
           ...rest,
           mint: quantity(mint),
@@ -74,6 +77,7 @@ describe("Deposit.transactions", () => {
         };
         assert.deepStrictEqual(wire, arrived[index] as never);
         assert.strictEqual(keccak256(serialized), rest.hash);
+        assert.isFalse(isSystemTx);
       }
       assert.deepStrictEqual(
         Deposit.of(chain, receipt).hashes,

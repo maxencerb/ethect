@@ -389,6 +389,7 @@ A transport is a layer, given once: see [Choose a node](/guides/transports/).
 | `buildDepositTransaction`, `depositTransaction` | [`Deposit.ether(base, { to, value })`](/reference/op-stack/deposit/#ether), then `Tx.send`<br />`to` is asked for. The gas of the L2 has a default, except for a call |
 | an ABI of the bridge, written by hand | [`Deposit.erc20`](/reference/op-stack/deposit/#erc20), [`Withdrawal.erc20`](/reference/op-stack/withdrawal/#erc20) |
 | `getL2TransactionHashes` | [`Deposit.of(base, receipt)`](/reference/op-stack/deposit/#of)<br />It keeps the logs of the portal of that chain only |
+| `parseTransaction` of `viem/op-stack`, for a deposit | [`Deposit.parse(raw)`](/reference/op-stack/deposit/#parse)<br />Fields that are zero are kept |
 | `buildInitiateWithdrawal`, `initiateWithdrawal` | [`Withdrawal.ether({ to, value })`](/reference/op-stack/withdrawal/#ether) |
 | `getWithdrawals` | [`Withdrawal.of(base, receipt)`](/reference/op-stack/withdrawal/#of)<br />Data that holds all the later steps need, and that can be stored |
 | `getWithdrawalStatus`, `waitToProve`, `waitToFinalize`, `getTimeToProve`, `getTimeToFinalize`, `getGame`, `getGames` | [`Withdrawal.status`](/reference/op-stack/withdrawal/status/), [`Withdrawal.changes`](/reference/op-stack/withdrawal/status/#changes)<br />One answer, with the games, the proof or the moment to come back |
