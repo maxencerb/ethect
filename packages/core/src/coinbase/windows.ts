@@ -40,6 +40,7 @@ import {
 import type * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { type Ask, asking } from "../internal/client.ts";
+import { asDuration } from "../internal/duration.ts";
 import { now } from "../internal/now.ts";
 import { failureOf } from "../internal/rejection.ts";
 import { notSent } from "../signer/refusals.ts";
@@ -234,6 +235,10 @@ export const make = Effect.fnUntraced(function* (options: {
     // In the click: nothing here waits.
     yield* Sealing.available;
     const url = yield* addressOf(options.url);
+    const timeout = asDuration(options.loadTimeout);
+    if (Option.isNone(timeout)) {
+      return yield* Effect.fail(unopened("The loadTimeout of the wallet is not a duration"));
+    }
     const loaded = Deferred.makeUnsafe<string>();
     const ready = Deferred.makeUnsafe<void>();
     const over = Deferred.makeUnsafe<never, Failure>();
@@ -315,7 +320,7 @@ export const make = Effect.fnUntraced(function* (options: {
       Effect.flatMap((id) => page.post(Protocol.introduction(id, options.app))),
       Effect.andThen(Deferred.succeed(ready, undefined)),
       Effect.timeoutOrElse({
-        duration: options.loadTimeout,
+        duration: timeout.value,
         orElse: () => end(unopened(`The wallet did not load in its popup: ${url.origin}`)),
       }),
     );

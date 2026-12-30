@@ -44,7 +44,10 @@ export interface Options {
    * localhost may do without. Default: `https://keys.coinbase.com/connect`.
    */
   readonly url?: string;
-  /** How long the popup may take to load before the request fails. Default: 30 seconds. */
+  /**
+   * How long the popup may take to load before the request fails. Default: 30 seconds.
+   * An invalid duration fails the request before the popup opens.
+   */
   readonly loadTimeout?: Duration.Input;
 }
 

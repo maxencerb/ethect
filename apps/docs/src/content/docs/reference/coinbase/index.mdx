@@ -87,7 +87,8 @@ const Coinbase = CoinbaseWallet.layer({
 | `loadTimeout` | `Duration.Input`, optional | `"30 seconds"` |
 
 `url` has to be on `https`, or on localhost: over `http`, anyone on the network could answer in place of
-the wallet. A request to another address fails, and opens nothing.
+the wallet. A request to another address fails, and opens nothing. So does one that needs a popup
+when `loadTimeout` is no duration.
 
 It needs these services.
 
