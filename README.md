@@ -281,11 +281,11 @@ Two checks are run apart:
 they run what `vp run ready` and `vp run examples` run. The apps need Chromium:
 `bunx playwright install chromium`.
 
-| When                       | Workflow                                       | What it does                                                                  |
-| -------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------- |
-| A pull request             | [`ci.yml`](.github/workflows/ci.yml)           | The checks. A task whose files did not change is replayed from an earlier run |
-| A push to `main`           | [`release.yml`](.github/workflows/release.yml) | The checks, all of them run, then the version pull request or the publish     |
-| Every night, or when asked | [`night.yml`](.github/workflows/night.yml)     | The checks, and the real wallets. An issue is opened for each job that fails  |
+| When                       | Workflow                                       | What it does                                                                                    |
+| -------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| A pull request             | [`ci.yml`](.github/workflows/ci.yml)           | The checks. A task whose files did not change is replayed from an earlier run                   |
+| A push to `main`           | [`release.yml`](.github/workflows/release.yml) | The checks, all of them run, then the version pull request or the publish                       |
+| Every night, or when asked | [`night.yml`](.github/workflows/night.yml)     | The checks, the real wallets, and the newest Effect. An issue is opened for each job that fails |
 
 ## Releasing
 
