@@ -6,8 +6,27 @@
 import { Data } from "effect";
 
 /**
- * An ABI failure. `message` says which value or which bytes, and why. It is no
+ * An ABI failure. `reason` is what a program matches on, with `Effect.catchReason`. It is no
  * Schema, so that a program that only encodes ships none: `Err.schema(AbiError)`
  * is its Schema.
  */
-export class AbiError extends Data.TaggedError("AbiError")<{ readonly message: string }> {}
+export class AbiError extends Data.TaggedError("AbiError")<{
+  /**
+   * - `OutOfRange`: a number that its type does not hold, such as 256 for a `uint8`
+   * - `InvalidValue`: any other value that is not one of its type: of another kind, of another
+   *   length, with a field missing, or refused by a type of your own
+   * - `InvalidData`: bytes that are not the encoding of the types: cut short, or changed
+   * - `NoData`: a call that gave no bytes back: there may be no contract at the address
+   * - `InvalidDefinition`: a type, a signature or an item of a JSON ABI that is not one of Solidity
+   * - `NotFound`: a field, a function or an operation that is none of those there are
+   */
+  readonly reason:
+    | { readonly _tag: "OutOfRange" }
+    | { readonly _tag: "InvalidValue" }
+    | { readonly _tag: "InvalidData" }
+    | { readonly _tag: "NoData" }
+    | { readonly _tag: "InvalidDefinition" }
+    | { readonly _tag: "NotFound" };
+  /** Which value or which bytes, and why. */
+  readonly message: string;
+}> {}

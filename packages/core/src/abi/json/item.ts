@@ -10,7 +10,7 @@ import type * as Fn from "../../contract/Fn.ts";
 import { define } from "../../contract/internal/define.ts";
 import { nothing, one, type Outputs, several } from "../../contract/internal/function.ts";
 import { written } from "../../contract/internal/text.ts";
-import { AbiError } from "../../errors/AbiError.ts";
+import { abiError } from "../../internal/abiError.ts";
 import { refused } from "../types/make.ts";
 import type { Type } from "../Type.ts";
 import type { Fields } from "../types/struct.ts";
@@ -106,7 +106,7 @@ export const failingFunction = (name: string, reason: string): Define => {
     types: [],
     result: () => undefined,
     values: () => [],
-    refused: new AbiError({ message: reason }),
+    refused: abiError("InvalidDefinition", reason),
   };
   return (errors) => define("view", name, { inputs: [refused(reason)], outputs, errors });
 };

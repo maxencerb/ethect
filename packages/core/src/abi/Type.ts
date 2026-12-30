@@ -4,6 +4,7 @@
  * Schema of a type is built when it is asked for, by `Abi.schema`.
  */
 import { Pipeable } from "effect";
+import type { Tag } from "../internal/abiError.ts";
 import type { Reference, Type, Value } from "./Abi.ts";
 
 // The four types a program names are declared in the file of their module, `Abi`: a
@@ -34,11 +35,13 @@ abstract class Stop {
  */
 export class Refusal extends Stop {
   readonly reason: string;
-  readonly path: Array<string | number>;
-  constructor(reason: string, path: Array<string | number> = []) {
+  /** The tag of the `reason` of the `AbiError` it becomes. */
+  readonly tag: Tag;
+  readonly path: Array<string | number> = [];
+  constructor(reason: string, tag: Tag = "InvalidValue") {
     super();
     this.reason = reason;
-    this.path = path;
+    this.tag = tag;
   }
   get message(): string {
     if (this.path.length === 0) return this.reason;

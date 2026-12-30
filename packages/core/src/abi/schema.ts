@@ -50,6 +50,9 @@ const messageOf = (error: unknown): string =>
 const reasonOf = (stop: Refusal | Failure<unknown>): string =>
   isFailure(stop) ? messageOf(stop.error) : stop.message;
 
+/** The checks that {@link fits} made: a value one of them refuses is out of the range of its type. */
+const ranges = new WeakSet<object>();
+
 /**
  * A whole number within bounds, which Schema's arbitraries read, and the JSON Schema of a `number`:
  * JSON has none for a `bigint`, which is written as text.
@@ -59,8 +62,8 @@ const fits = <N extends bigint | number>(
   order: Order.Order<N>,
   minimum: N,
   maximum: N,
-) =>
-  Schema.makeFilter<N>(
+) => {
+  const check = Schema.makeFilter<N>(
     (value) => (value >= minimum && value <= maximum) || `${value} does not fit in ${name}`,
     {
       expected: name,
@@ -70,6 +73,24 @@ const fits = <N extends bigint | number>(
       }),
     },
   );
+  ranges.add(check);
+  return check;
+};
+
+/** Whether an issue is a number out of the range of its type, wherever it is in the value. */
+const isOutOfRange = (issue: SchemaIssue.Issue): boolean => {
+  switch (issue._tag) {
+    case "Filter":
+      return ranges.has(issue.filter) || isOutOfRange(issue.issue);
+    case "Encoding":
+    case "Pointer":
+      return isOutOfRange(issue.issue);
+    case "Composite":
+      return issue.issues.some(isOutOfRange);
+    default:
+      return false;
+  }
+};
 
 /**
  * `0x`, then hex digits: `digits` says how many. The digits are lowercase when `lower`, and
@@ -257,9 +278,13 @@ export const schema = <T, E>(type: Type<T, E>): Schema.Codec<T, Value> => {
 const schemaOf = schema;
 
 /** What a Schema refused a value for: its issue, or what a transformation threw. */
-const causeOf = (cause: Cause.Cause<unknown>): string => {
+const refusalOf = (cause: Cause.Cause<unknown>): Refusal => {
   const error = Cause.squash(cause);
-  return error instanceof Error ? error.message : String(error);
+  const tooLarge = Schema.isSchemaError(error) && isOutOfRange(error.issue);
+  return new Refusal(
+    error instanceof Error ? error.message : String(error),
+    tooLarge ? "OutOfRange" : "InvalidValue",
+  );
 };
 
 /**
@@ -288,14 +313,14 @@ export const fromSchema = <T>(schema: Schema.Codec<T, any, never, never>): Type<
     layout,
     toPlain: (value) => {
       const exit = encode(value);
-      if (Exit.isFailure(exit)) return new Refusal(causeOf(exit.cause));
+      if (Exit.isFailure(exit)) return refusalOf(exit.cause);
       return isPlain(exit.value)
         ? (exit.value as Value)
         : new Refusal(`The Schema does not encode to a plain value of ${layout.signature}`);
     },
     fromPlain: (plain) => {
       const exit = decode(plain);
-      return Exit.isFailure(exit) ? new Refusal(causeOf(exit.cause)) : exit.value;
+      return Exit.isFailure(exit) ? refusalOf(exit.cause) : exit.value;
     },
     same: false,
     source: { kind: "schema", schema },

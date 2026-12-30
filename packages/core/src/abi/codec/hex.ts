@@ -1,5 +1,6 @@
 import { Result } from "effect";
-import { AbiError } from "../../errors/AbiError.ts";
+import type { AbiError } from "../../errors/AbiError.ts";
+import { abiError, failed } from "../../internal/abiError.ts";
 import { digitAt } from "../../internal/digits.ts";
 import { quoted } from "../../internal/quoted.ts";
 import * as Hex from "../../primitives/Hex.ts";
@@ -7,8 +8,8 @@ import * as Hex from "../../primitives/Hex.ts";
 /** The bytes ABI data is, when its hex is whole bytes. */
 export const bytesOf = (data: Hex.Hex): Result.Result<Uint8Array, AbiError> =>
   typeof data === "string" && data.length % 2 !== 0
-    ? Result.fail(new AbiError({ message: `Expected whole bytes of hex, got ${quoted(data)}` }))
-    : Result.mapError(Hex.toBytesResult(data), ({ message }) => new AbiError({ message }));
+    ? failed("InvalidData", `Expected whole bytes of hex, got ${quoted(data)}`)
+    : Result.mapError(Hex.toBytesResult(data), ({ message }) => abiError("InvalidData", message));
 
 /**
  * The words of the topics from `from` on, one after the other, read into one

@@ -6,6 +6,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { DateTime, Effect, Equal, Schema } from "effect";
 import {
+  Abi,
   Address,
   Amount,
   Blob,
@@ -85,6 +86,18 @@ const batch = {
 const other = `0x${"cd".repeat(32)}` as const;
 const at = "2026-12-24T09:30:00.000Z";
 
+failure<Abi.Error>(
+  (reason) => new Abi.Error({ reason, message }),
+  {
+    OutOfRange: bare,
+    InvalidValue: bare,
+    InvalidData: bare,
+    NoData: bare,
+    InvalidDefinition: bare,
+    NotFound: bare,
+  },
+  Err.schema(Abi.Error),
+);
 failure<Signer.Error>(
   (reason) => new Signer.Error({ reason, message }),
   {

@@ -14,7 +14,8 @@
  * is a defect.
  */
 import { Effect, Result } from "effect";
-import { AbiError } from "../../errors/AbiError.ts";
+import type { AbiError } from "../../errors/AbiError.ts";
+import { failed } from "../../internal/abiError.ts";
 import { placeOf } from "../../internal/place.ts";
 import type { Value } from "../Abi.ts";
 import {
@@ -35,8 +36,6 @@ type Types = ReadonlyArray<Type<any, any>>;
 
 /** What encoding and decoding fail with: an `AbiError`, or the failure of a type of your own. */
 export type Failed = AbiError | Failure<unknown>;
-
-const fail = (message: string) => Result.fail(new AbiError({ message }));
 
 /**
  * What a failure of the codec is to its user: an `AbiError`, or the error a type of your own gave.
@@ -93,7 +92,7 @@ const partOf = (type: Type<any, any>): Part => {
 const tupleOf = (types: Types): Result.Result<ReadonlyArray<Part>, AbiError> => {
   const parts = types.map(partOf);
   const reason = reasonAmong(parts);
-  return reason === undefined ? Result.succeed(parts) : fail(reason);
+  return reason === undefined ? Result.succeed(parts) : failed("InvalidDefinition", reason);
 };
 
 /** `uint256, the second of (address,uint256)`: one of the types, and where it is among them. */
@@ -117,7 +116,7 @@ export const plainOf = (
   if (Result.isFailure(parts)) return Result.fail(parts.failure);
   if (values.length !== types.length) {
     const taken = types.length === 1 ? "1 value" : `${types.length} values`;
-    return fail(`${signatureOf(types)} takes ${taken}, not ${values.length}`);
+    return failed("InvalidValue", `${signatureOf(types)} takes ${taken}, not ${values.length}`);
   }
   const plain: Array<Value> = [];
   for (let index = 0; index < types.length; index++) {
@@ -125,7 +124,7 @@ export const plainOf = (
     if (isStop(value)) {
       return isFailure(value)
         ? Result.fail(value)
-        : fail(`Cannot encode ${valueAt(types, index)}: ${value.message}`);
+        : failed(value.tag, `Cannot encode ${valueAt(types, index)}: ${value.message}`);
     }
     plain.push(value);
   }
@@ -151,7 +150,8 @@ export const decodeParameters = (
   const parts = tupleOf(types);
   if (Result.isFailure(parts)) return Result.fail(parts.failure);
   const plain = decode(parts.success, data, reads);
-  if (Result.isFailure(plain)) return fail(`Cannot decode ${named(types)}: ${plain.failure}`);
+  if (Result.isFailure(plain))
+    return failed("InvalidData", `Cannot decode ${named(types)}: ${plain.failure}`);
   // a new array, made by the layout decoder: each value takes the place of its plain one
   const values = plain.success as Array<unknown>;
   for (let index = 0; index < types.length; index++) {
@@ -161,7 +161,7 @@ export const decodeParameters = (
     if (isStop(value)) {
       return isFailure(value)
         ? Result.fail(value)
-        : fail(`Cannot decode ${valueAt(types, index)}: ${value.message}`);
+        : failed(value.tag, `Cannot decode ${valueAt(types, index)}: ${value.message}`);
     }
     values[index] = value;
   }

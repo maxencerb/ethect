@@ -45,7 +45,8 @@ const same = (data: Signer.TypedData, expected: Signer.TypedData) => {
 
 const Failing = Abi.uint256.pipe(
   Abi.mapOrFail({
-    decode: (value) => Result.fail(new Abi.Error({ message: `${value}` })),
+    decode: (value) =>
+      Result.fail(new Abi.Error({ reason: { _tag: "InvalidValue" }, message: `${value}` })),
     encode: () => Result.succeed(1n),
   }),
 );

@@ -18,8 +18,8 @@ export const elementary = <T>(
 export const refused = (reason: string): Type<never> =>
   make<never>({
     layout: invalid(reason),
-    toPlain: () => new Refusal(reason),
-    fromPlain: () => new Refusal(reason),
+    toPlain: () => new Refusal(reason, "InvalidDefinition"),
+    fromPlain: () => new Refusal(reason, "InvalidDefinition"),
     same: false,
     source: { kind: "invalid" },
   });

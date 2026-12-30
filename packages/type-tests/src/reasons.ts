@@ -1,5 +1,13 @@
 /** Why something failed, as an application catches it: by the reason of the failure. */
-import { type Address, Delegation, type Hash, type RpcError, type Signer, Tx } from "@ethect/core";
+import {
+  Abi,
+  type Address,
+  Delegation,
+  type Hash,
+  type RpcError,
+  type Signer,
+  Tx,
+} from "@ethect/core";
 import { Ens } from "@ethect/core/ens";
 import { Safe, type SafeQueue } from "@ethect/core/safe";
 import { type DateTime, Effect } from "effect";
@@ -9,6 +17,18 @@ declare const call: { readonly to: Address.Address; readonly value: bigint };
 declare const pending: Tx.Pending;
 declare const hash: Hash.Hash;
 declare const signed: Safe.Transaction;
+
+// --- a value that its Solidity type does not hold ---
+export const shares = (amount: bigint) =>
+  Abi.encode(Abi.uint128, amount).pipe(
+    Effect.catchReason("AbiError", "OutOfRange", (reason, error) => {
+      expectType<Same<typeof reason, { readonly _tag: "OutOfRange" }>>();
+      expectType<Same<typeof error.message, string>>();
+      return Effect.succeed("too big" as const);
+    }),
+  );
+// @ts-expect-error a reason that does not exist
+shares(1n).pipe(Effect.catchReason("AbiError", "TooLarge", () => Effect.void));
 
 // --- a send: the wallet or the network refused ---
 export const sent = Tx.send(call).pipe(
