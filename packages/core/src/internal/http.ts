@@ -5,6 +5,7 @@
  */
 import { Clock, Context, Deferred, Effect, Ref, Result, Semaphore } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
+import * as Host from "effect/net/Host";
 import { attributesOf } from "../transport/url.ts";
 import { type Ask, askingInSpan, requestOf, textOf, type Told } from "./client.ts";
 import * as Now from "./now.ts";
@@ -211,16 +212,14 @@ interface Answer {
 /** The machine the program runs on, as a URL names it. */
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
 
-/**
- * A name with a dot, as DNS has them, and no address: the last part of an IPv4 is a number, an
- * IPv6 has no dot. The parser of URLs has already written `0x7f.1` as `127.0.0.1`.
- */
-const DOMAIN = /[^.]\.[^.]*[^.\d][^.]*\.?$/;
+/** A name with a dot in it, as DNS has them, and no address: `localhost` and `intranet` are none. */
+const isDomain = (hostname: string): boolean =>
+  Host.isDomainName(hostname) && Host.toRelative(hostname).includes(".");
 
 /**
  * The end of a name that no public DNS has: reserved for the machine or for its network
  * (RFC 6761, 6762 and 8375, and `internal` by ICANN), or taken by private networks for so long that
- * ICANN gives it to nobody. `localhost` alone has no dot, and is no {@link DOMAIN}.
+ * ICANN gives it to nobody. `localhost` alone has no dot, and is no domain for {@link isDomain}.
  */
 const PRIVATE =
   /\.(?:localhost|localdomain|local|internal|intranet|private|corp|home|lan|arpa)\.?$/;
@@ -245,7 +244,7 @@ const refused = (url: string, hosts: Servers["hosts"]): string | undefined => {
   if (username !== "" || password !== "") return "it holds a user or a password";
   if (named === false) return `${host} is not one of the hosts the program allows`;
   if (named) return undefined;
-  const what = !DOMAIN.test(hostname)
+  const what = !isDomain(hostname)
     ? "not a domain name"
     : PRIVATE.test(hostname)
       ? "a name of a private network"
