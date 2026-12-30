@@ -680,7 +680,7 @@ describe("Ev.subscription", () => {
           push();
           yield* has(31);
           const asked = socket.sent.length;
-          yield* TestClock.adjust("1 minute");
+          yield* TestClock.adjust("15 seconds");
           assert.strictEqual(socket.sent.length, asked);
           assert.deepStrictEqual(
             seen,

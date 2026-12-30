@@ -15,6 +15,7 @@ import { Source } from "./Source.ts";
  *
  * A transport that can push has the node send each log. Otherwise a filter is installed on the node
  * and asked at each new block, and a node with no filters is asked for the logs of each block.
+ * A node that takes the subscription is asked too, now and then, while it sends nothing: see `Ev.Source`.
  * `Ev.Source` forces one of them. A failure ends the stream, unless `retry` says to go on.
  */
 export const watch: <
