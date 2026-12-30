@@ -13,6 +13,7 @@ import {
 } from "../../src/index.ts";
 import { dateSet, ways } from "../harness/dateSet.ts";
 import { contentOf } from "../../src/internal/content.ts";
+import { receiptOf } from "../../src/internal/inChain.ts";
 import * as Lookout from "../../src/internal/lookout.ts";
 import { within } from "../../src/transport/timeout.ts";
 import { once } from "../../src/tx/wait/shared.ts";
@@ -91,6 +92,8 @@ const scriptedNode = (blockTime = 12) => {
     gate: Effect.void as Effect.Effect<void, Transport.Error>,
     /** What happens on the chain right after a receipt is answered. */
     answered: Effect.void as Effect.Effect<void>,
+    /** What happens on the chain right before the node says how far it is: its answer is late. */
+    late: Effect.void as Effect.Effect<void>,
   };
   /** The blocks the count of the account was asked at, in order. */
   const countedAt: Array<number> = [];
@@ -136,7 +139,12 @@ const scriptedNode = (blockTime = 12) => {
         return state.blockReceiptsRefusal === undefined
           ? Effect.succeed(state.blockReceipts(first))
           : Effect.fail(state.blockReceiptsRefusal);
+      case "eth_blockNumber":
+        return Effect.map(state.late, () => chain.answer(method, params));
       case "eth_getBlockByNumber": {
+        if (first === "latest") {
+          return Effect.map(state.late, () => chain.answer(method, params));
+        }
         if (state.tags.has(String(first))) {
           const tagged = state.tags.get(String(first));
           return tagged instanceof RpcError.RpcError ? Effect.fail(tagged) : Effect.succeed(tagged);
@@ -234,8 +242,8 @@ describe("Tx.wait: what is asked before any head", { concurrent: true }, () => {
       assert.strictEqual(got.transactionHash, A);
       assert.deepStrictEqual(node.asked, [
         "eth_getTransactionReceipt",
-        "eth_getBlockByNumber",
         "eth_blockNumber",
+        "eth_getBlockByNumber",
       ]);
     }),
   );
@@ -248,8 +256,8 @@ describe("Tx.wait: what is asked before any head", { concurrent: true }, () => {
       yield* Tx.wait(A).pipe(Tx.confirmations(3), node.provide);
       assert.deepStrictEqual(node.asked, [
         "eth_getTransactionReceipt",
-        "eth_getBlockByNumber",
         "eth_blockNumber",
+        "eth_getBlockByNumber",
       ]);
       // the key says one: the receipt is enough, with its block
       node.asked.length = 0;
@@ -267,7 +275,7 @@ describe("Tx.wait: what is asked before any head", { concurrent: true }, () => {
         node.state.tags.set(tag, mined);
         const got = yield* Tx.wait(A, { confirmations: tag }).pipe(node.provide);
         assert.strictEqual(got.blockHash, mined.hash);
-        // the block of the receipt, and the one of the tag
+        // the block of the tag, and the one of the receipt
         assert.deepStrictEqual(node.asked, [
           "eth_getTransactionReceipt",
           "eth_getBlockByNumber",
@@ -289,8 +297,8 @@ describe("Tx.wait: what is asked before any head", { concurrent: true }, () => {
         // At the first head, what was read a moment ago stands: nothing is asked again.
         assert.deepStrictEqual(node.asked, [
           "eth_getTransactionReceipt",
-          "eth_getBlockByNumber",
           "eth_blockNumber",
+          "eth_getBlockByNumber",
           "eth_getBlockByNumber",
         ]);
         yield* nextHead(node, () => node.count("eth_getBlockByNumber") === 3);
@@ -435,6 +443,110 @@ describe("Tx.wait: what is asked before any head", { concurrent: true }, () => {
           "eth_getTransactionReceipt",
         ]);
       }).pipe(node.provide);
+    }),
+  );
+});
+
+describe("Tx.wait: a reorg while the node says how far it is", { concurrent: true }, () => {
+  const B = hashOf(0xbb);
+
+  /** Once, before the next answer: the last block is replaced, and three come on top. */
+  const replacedMeanwhile = (node: Node) => {
+    node.state.late = Effect.sync(() => {
+      node.state.late = Effect.void;
+      node.chain.reorg(1, 4);
+      node.state.receipts.delete(A);
+    });
+  };
+
+  /** The transaction is mined again, on the chain there is now. */
+  const minedAgain = (node: Node) => {
+    node.chain.mine();
+    const block = node.chain.wireAt();
+    node.state.receipts.set(A, receipt(A, block));
+    return block.hash;
+  };
+
+  it.effect("the blocks of the new chain are not counted on the block that is gone", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
+      node.state.transactions.set(A, transaction(A, 5));
+      replacedMeanwhile(node);
+      yield* Effect.gen(function* () {
+        const waiting = yield* Effect.forkChild(Tx.wait(A, { confirmations: 3 }));
+        yield* until(() => node.count("eth_blockNumber") === 1);
+        yield* settle;
+        assert.isUndefined(waiting.pollUnsafe());
+        const again = minedAgain(node);
+        yield* untilOver(node, waiting);
+        assert.strictEqual((yield* Fiber.join(waiting)).blockHash, again);
+      }).pipe(node.provide);
+    }),
+  );
+
+  it.effect("nor on that of one transaction of several, at the first head", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
+      for (const [hash, nonce] of [
+        [A, 5],
+        [B, 6],
+      ] as const) {
+        node.state.transactions.set(hash, transaction(hash, nonce));
+      }
+      replacedMeanwhile(node);
+      yield* Effect.gen(function* () {
+        const pending: Tx.Transactions = {
+          _tag: "Transactions",
+          hashes: [A, B],
+          from: alice,
+          chainId: 1,
+        };
+        const waiting = yield* Effect.forkChild(Tx.wait(pending, { confirmations: 2 }));
+        yield* until(() => node.atHead.count > 0);
+        yield* settle;
+        const again = minedAgain(node);
+        node.state.receipts.set(B, receipt(B, node.chain.wireAt()));
+        yield* untilOver(node, waiting);
+        const receipts = yield* Fiber.join(waiting);
+        assert.deepStrictEqual(
+          receipts.map(({ blockHash }) => blockHash),
+          [again, again],
+        );
+      }).pipe(node.provide);
+    }),
+  );
+
+  it.effect("nor on that of a batch whose signer has just read its receipt with its block", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
+      replacedMeanwhile(node);
+      const signer = scripted({
+        status: () =>
+          Effect.map(receiptOf(A).pipe(node.provide, Effect.orDie), (receipt): Tx.Handle.Status =>
+            receipt === undefined
+              ? { _tag: "Pending" }
+              : { _tag: "Included", hashes: [A], receipts: [receipt] },
+          ),
+      });
+      const handle: Tx.Handle = {
+        _tag: "Handle",
+        kind: "test",
+        id: "0x01",
+        from: alice,
+        chainId: 1,
+      };
+      yield* Effect.gen(function* () {
+        const waiting = yield* Effect.forkChild(Tx.wait(handle, { confirmations: 3 }));
+        yield* until(() => node.count("eth_blockNumber") === 1);
+        yield* settle;
+        assert.isUndefined(waiting.pollUnsafe());
+        const again = minedAgain(node);
+        yield* untilOver(node, waiting);
+        assert.strictEqual((yield* Fiber.join(waiting))[0]!.blockHash, again);
+      }).pipe(node.provide, signer.provide);
     }),
   );
 });
@@ -3064,17 +3176,26 @@ describe(
       ["the node refuses the tag", { refused: true }],
       ["it is not as deep as asked", { final: 2, confirmations: 102 }],
       ["a reorg took its block", { final: 2, reorged: true }],
+      ["a reorg takes it as the node says which one is final", { final: 2, late: true }],
     ] as ReadonlyArray<
       readonly [
         string,
-        { final?: number; confirmations?: number; reorged?: boolean; refused?: boolean },
+        Partial<Record<"final" | "confirmations", number>> &
+          Partial<Record<"reorged" | "refused" | "late", boolean>>,
       ]
     >)("a hundred blocks deep, and %s: the signer is asked again", ([, given]) =>
       Effect.gen(function* () {
-        const { final, confirmations = 1, reorged = false, refused = false } = given;
+        const { final, confirmations = 1, reorged, refused, late } = given;
         const { isOver, after } = yield* waitingFor({ confirmations }, () => {
           const node = below(100, final);
           if (reorged) node.chain.reorg(101);
+          if (late) {
+            node.state.final = () => {
+              node.state.final = () => final!;
+              node.chain.reorg(101);
+              return final!;
+            };
+          }
           if (refused) {
             const refusal = RpcError.fromWire({ code: -32000, message: "invalid block tag" });
             node.state.tags.set("finalized", refusal);

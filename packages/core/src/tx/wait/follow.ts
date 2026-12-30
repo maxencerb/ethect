@@ -7,11 +7,12 @@
  * first, with no head
  *   the receipts, together               eth_getTransactionReceipt, one per transaction. None for
  *                                        one whose receipt came as `Tx.send` submitted it
- *   does the chain have their blocks?    eth_getBlockByNumber(number), one per block. Some nodes give
- *                                        a receipt while its block is being built: it is none yet.
- *                                        None for one that a signer has just read with its block
- *   all there: how deep are they?        1: nothing to ask.  n: eth_blockNumber.
+ *   all there: how far is the chain?     1 confirmation: nothing to ask.  n: eth_blockNumber.
  *                                        "safe", "finalized": eth_getBlockByNumber(tag)
+ *   does that chain have their blocks?   eth_getBlockByNumber(number), one per block. Some nodes give
+ *                                        a receipt while its block is being built: it is none yet.
+ *                                        1 confirmation: none for one that a signer has just read
+ *                                        with its block
  *   all there, and deep enough           → the receipts. No block was watched
  *
  * then, at each head, and after 15 seconds without one
@@ -182,7 +183,7 @@ const watched = (
 /** The transactions, once none is on its way. */
 const followed = Effect.fnUntraced(function* (
   transactions: ReadonlyArray<Followed>,
-  confirmations: Confirmations,
+  confirmations: Confirmations = 1,
 ): Effect.fn.Return<ReadonlyArray<Followed>, Error, Transport> {
   const asked = yield* Effect.forEach(
     transactions,
@@ -195,23 +196,24 @@ const followed = Effect.fnUntraced(function* (
     transactions.length === 1 ? undefined : AT_ONCE,
   );
   const isThere = asked.every((tx) => tx.receipt !== undefined);
-  const [txs, reach] = yield* Effect.all(
-    [
-      Effect.tap(inBlocks(asked, 0, isReadWithBlock), seen),
-      isThere ? reachOf(confirmations) : Effect.undefined,
-    ],
-    { concurrency: "unbounded" },
-  );
+  const isCounted = confirmations !== 1;
+  // Before the blocks: when a reorg takes one out in between, the chain that is that far does not have
+  // it.
+  const reach = isThere ? yield* reachOf(confirmations) : undefined;
+  const placed = inBlocks(asked, 0, isCounted ? undefined : isReadWithBlock);
+  const txs = yield* Effect.tap(placed, seen);
   const receipts = txs.flatMap((tx) => tx.receipt ?? []);
-  // One is in no block yet: the heads say when. What was read stands at the first of them.
-  if (receipts.length < txs.length) return yield* watched(txs, confirmations);
-  if (receipts.every((receipt) => isDeep(confirmations, receipt, reach))) {
+  if (
+    receipts.length === txs.length &&
+    receipts.every((receipt) => isDeep(confirmations, receipt, reach))
+  ) {
     return txs.map((tx) => ({ ...tx, settled: true }));
   }
-  // Not deep enough: the heads say when. The receipts are held as any that was read at an
-  // earlier head, and each is asked for once more at the head that makes it deep enough.
+  // One is in no block yet, or not deep enough: the heads say when. What was read stands at the first
+  // of them, but for a receipt that blocks are counted on. That one is held as any that was read at an
+  // earlier head, and is asked for once more at the head that makes it deep enough.
   return yield* watched(
-    txs.map((tx) => ({ ...tx, fresh: false })),
+    txs.map((tx) => (isCounted && tx.receipt !== undefined ? { ...tx, fresh: false } : tx)),
     confirmations,
   );
 });

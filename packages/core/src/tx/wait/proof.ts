@@ -180,18 +180,15 @@ export const isFinal: (
     if (receipt === undefined) return false;
     // what is final is "safe" too
     const depth = typeof confirmations === "string" ? "finalized" : confirmations;
-    const [block, final, reach] = yield* Effect.all(
-      [
-        hashAt(receipt.blockNumber),
-        reachOf("finalized"),
-        depth === "finalized" ? Effect.undefined : reachOf(depth),
-      ],
+    const [final, reach] = yield* Effect.all(
+      [reachOf("finalized"), depth === "finalized" ? Effect.undefined : reachOf(depth)],
       { concurrency: "unbounded" },
     );
     return (
-      block === receipt.blockHash &&
       isDeep("finalized", receipt, final) &&
-      (depth === "finalized" || isDeep(depth, receipt, reach))
+      (depth === "finalized" || isDeep(depth, receipt, reach)) &&
+      // the last thing asked: the chain that is that far has its block
+      (yield* hashAt(receipt.blockNumber)) === receipt.blockHash
     );
   },
   Effect.orElseSucceed(() => false),

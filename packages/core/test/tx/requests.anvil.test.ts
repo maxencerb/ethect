@@ -80,6 +80,8 @@ anvil("Tx.wait: what it asks, where blocks are polled", (it) => {
     }).pipe(once),
   );
 
+  // Where the chain is comes first: were the block read before it, a reorg in between would count the
+  // blocks of the new chain on one that is gone.
   it.effect("with confirmations: 3: one more request, for where the chain is", () =>
     Effect.gen(function* () {
       const requests = Counting.make();
@@ -91,8 +93,8 @@ anvil("Tx.wait: what it asks, where blocks are polled", (it) => {
       assert.deepStrictEqual(receipt, mined);
       assert.deepStrictEqual(methods(requests), [
         "eth_getTransactionReceipt",
-        "eth_getBlockByNumber",
         "eth_blockNumber",
+        "eth_getBlockByNumber",
       ]);
     }).pipe(once),
   );
@@ -109,8 +111,8 @@ anvil("Tx.wait: what it asks, where blocks are polled", (it) => {
       assert.deepStrictEqual(receipt, mined);
       assert.deepStrictEqual(asked(requests.requests), [
         ["eth_getTransactionReceipt", mined.transactionHash],
-        ["eth_getBlockByNumber", `0x${mined.blockNumber.toString(16)}`],
         ["eth_getBlockByNumber", "finalized"],
+        ["eth_getBlockByNumber", `0x${mined.blockNumber.toString(16)}`],
       ]);
     }).pipe(once),
   );
@@ -250,8 +252,8 @@ everyPushTransport("Tx.wait: what it asks, where blocks are pushed", (it) => {
       assert.instanceOf(yield* Tx.wait(hash).pipe(Effect.flip, provide), Tx.Reverted);
       assert.deepStrictEqual(methods(requests), [
         "eth_getTransactionReceipt",
-        "eth_getBlockByNumber",
         "eth_blockNumber",
+        "eth_getBlockByNumber",
         "eth_getTransactionReceipt",
         // the block that holds it is one of the chain: what is over is signed again
         "eth_getBlockByNumber",
