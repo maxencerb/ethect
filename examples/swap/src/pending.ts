@@ -16,8 +16,9 @@ export type Attempt = typeof Attempt.Type;
 
 const Text = Schema.fromJsonString(Schema.toCodecJson(Attempt));
 
-// One entry for each attempt: two tabs do not write over each other.
-const PREFIX = "attempt:";
+// One entry for each attempt: two tabs do not write over each other. With the name of the app, since
+// others may be served at the same address.
+const PREFIX = "swap:";
 export const isAttempt = (key: string | null) => key?.startsWith(PREFIX) ?? false;
 
 /** The browser has no room left, or lets the page keep nothing. */
