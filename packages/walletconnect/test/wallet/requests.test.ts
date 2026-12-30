@@ -531,6 +531,30 @@ describe("a wallet of an earlier version, next to a newer one", () => {
       assert.strictEqual(yield* store.get(`walletconnect/wallet/code/${"0a".repeat(32)}`), newer);
     }),
   );
+
+  it.effect("keeps what was asked and paid in a session of the other one", () =>
+    Effect.gen(function* () {
+      const { app, close, relay, session, store, wallet } = yield* Phone.reached();
+      yield* Effect.forkChild(yield* app.ask("eth_sendTransaction", [{ to: bob }]));
+      const request = yield* Phone.next(wallet.requests);
+      assert.isTrue(yield* request.answerWith(Effect.succeed("0x01")));
+      yield* wallet.batches.set(session, { id: "1", chainId: 1, atomic: true, whole: true });
+      yield* close;
+      const name = `walletconnect/wallet/session/${session.topic}`;
+      const newer = JSON.stringify({ ...JSON.parse((yield* store.get(name))!), v: 2 });
+      yield* store.set(name, newer);
+      const before = yield* store.keys;
+      assert.lengthOf(
+        before.filter((key) => /\/(?:request|batch)\//.test(key)),
+        2,
+      );
+      const again = yield* Phone.open(relay, store);
+      assert.deepStrictEqual(yield* again.sessions, []);
+      yield* settled;
+      assert.deepStrictEqual(yield* store.keys, before);
+      assert.strictEqual(yield* store.get(name), newer);
+    }),
+  );
 });
 
 describe("an answer that waits for another tab", () => {

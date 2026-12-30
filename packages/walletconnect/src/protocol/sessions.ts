@@ -88,6 +88,11 @@ export interface Session<A> extends Room {
 export interface Sessions<A> {
   /** Those of the store, read again: another tab may have made one, or ended one. */
   readonly all: Effect.Effect<ReadonlyArray<Session<A>>, WalletConnectError>;
+  /**
+   * The topics of those of the store, one that another version of this package wrote included: it is
+   * not of `all`, and what is kept of it is not to be forgotten.
+   */
+  readonly topics: Effect.Effect<ReadonlySet<string>, WalletConnectError>;
   /** Those of the last time the store was read, and what happened since. */
   readonly known: () => ReadonlyArray<Session<A>>;
   /** What is kept of a session, or why nothing more can be asked of it. */
@@ -468,6 +473,10 @@ export const make = <A extends Kept>(options: {
 
     return {
       all,
+      topics: Effect.map(
+        records.names,
+        (names) => new Set(names.filter((topic) => !gone.has(topic))),
+      ),
       known: listed,
       current,
       stored: ({ topic }) => records.get(topic),
