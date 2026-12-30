@@ -52,7 +52,7 @@ describe("the workflows", () => {
     assert.deepEqual([...linesWith("pull_request_target"), ...linesWith("workflow_run:")], []);
   });
 
-  it("give the right to publish to one job, which restores no cache", () => {
+  it("give the right to publish to one job, in its environment, which restores no cache", () => {
     const able = files.flatMap(({ path, text }) =>
       jobsOf(text)
         .filter(([, job]) => /^ *id-token: write/m.test(job))
@@ -64,6 +64,7 @@ describe("the workflows", () => {
     );
     assert.strictEqual(linesWith("id-token: write").length, 1);
     const { job } = able[0]!;
+    assert.match(job, /^ {4}environment: npm$/m);
     // The action `setup` keeps and restores what `vp run` did when it is given a name for it.
     assert.notMatch(job, /actions\/cache|^ *tasks:/m);
   });
