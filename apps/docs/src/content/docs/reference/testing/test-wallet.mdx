@@ -56,7 +56,10 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
     it.effect("is sent when the user approves", () =>
       Effect.gen(function* () {
         const [alice, bob] = TestSigner.accounts;
-        const wallet = yield* TestWallet.make({ accounts: [alice] });
+        const wallet = yield* TestWallet.make({
+          accounts: [alice],
+          permitted: true, // the page was connected before
+        });
         // the app talks to the wallet, as it does to `window.ethereum`
         const App = Eip1193.layer(wallet.provider);
         const hash = yield* Wallet.sendTransaction({ to: bob, value: 1n }).pipe(
@@ -74,6 +77,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
         const [alice, bob] = TestSigner.accounts;
         const wallet = yield* TestWallet.make({
           accounts: [alice],
+          permitted: true,
           approve: ({ method }) =>
             Effect.succeed(method !== "eth_sendTransaction"),
         });

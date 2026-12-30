@@ -52,7 +52,10 @@ import {
   twice,
 } from "./nodes.ts";
 
-/** The chains whose pace follows the traffic: a day of blocks is half, or twice, as long as another. */
+/**
+ * The chains whose pace is not steady: a day of blocks is half, or twice, as long as another. It follows
+ * the traffic, or the validators of a testnet miss the time of a block, which is 12 s on Sepolia.
+ */
 const MOVING: ReadonlySet<number> = new Set(
   [
     chains.apeChain,
@@ -65,6 +68,7 @@ const MOVING: ReadonlySet<number> = new Set(
     chains.lineaSepolia,
     chains.robinhood,
     chains.robinhoodTestnet,
+    chains.sepolia,
     chains.sonic,
     chains.sonicTestnet,
   ].map((chain) => chain.id),
