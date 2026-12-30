@@ -303,7 +303,7 @@ describe("retry", () => {
         for (let second = 0; second < 10; second++) yield* poll;
         assert.isUndefined(fiber.pollUnsafe());
         assert.deepStrictEqual(spans.slice(0, 3), [985, 492, 246]);
-        assert.isTrue(spans.slice(2).every((span) => span <= 300 || span < 492));
+        assert.isTrue(spans.slice(2).every((span) => span < 492));
       }).pipe(over({ transport } as never));
     }),
   );
