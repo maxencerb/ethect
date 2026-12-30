@@ -226,6 +226,6 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
 
 The validator is the reference implementation of
 [ERC-6492](https://eips.ethereum.org/EIPS/eip-6492), from the text of the standard, compiled
-into the library: 3.4 kB that only a program that calls `verify*` ships. The call is sent to
+into the library: 2 kB, gzipped, that only a program that calls `verify*` ships. The call is sent to
 the node by the transport itself, alone, with no reader: a [`Call.Reader`](/reference/call/reader/)
 never sees it.

@@ -219,10 +219,9 @@ and its buckets double from 0.5 ms.
   name `Transport.measured` ships neither the metrics nor the wrap. Around `Transport.http` it
   adds 6.6 kB to a minified bundle, 2.4 kB gzipped: 0.9 kB are
   [the wrap](/reference/transport/wrap/#behavior), and the rest is Effect's `Metric`. Around a
-  `Transport.fallback` it adds 6.3 kB, 2.4 kB gzipped.
-- **It measures requests, and ships nothing of streams.** A program over HTTP that names it
-  ships no code for subscriptions: those have
-  [a wrap of their own](/reference/transport/measured-subscriptions/).
+  `Transport.fallback` it adds 6.3 kB, 2.3 kB gzipped.
+- **It measures requests alone.** What a subscription pushes has
+  [a wrap of its own](/reference/transport/measured-subscriptions/).
 - **Neither the URL nor the params are written.** `transport` is the host of a URL, and
   `<redacted>` for a [secret URL](/reference/transport/http/#url), or `<redacted:label>` when
   it has a label. An address, an amount or a signed transaction is in no attribute. The failure of

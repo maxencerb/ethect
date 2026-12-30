@@ -1,7 +1,6 @@
 /**
  * A transport around another one, for its requests: `Transport.wrap`. What a transport pushes
- * has a wrap of its own, `Transport.wrapSubscriptions`: a program that wraps requests ships
- * nothing of streams.
+ * has a wrap of its own, `Transport.wrapSubscriptions`.
  *
  * ```text
  * built            the transport it wraps, then `init`, once: in the scope of the layer
