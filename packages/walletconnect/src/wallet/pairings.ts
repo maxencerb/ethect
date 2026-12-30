@@ -243,6 +243,19 @@ export const make = ({
         yield* close(code);
         return yield* unsupported(why);
       }
+      const { scopedProperties, sessionProperties } = offer;
+      // of CAIP-25: the specification does not name them, and the SDK sends and reads them
+      const properties = {
+        ...(sessionProperties === undefined ? {} : { sessionProperties }),
+        ...(scopedProperties === undefined ? {} : { scopedProperties }),
+      };
+      // Before anything is kept: the store writes them as JSON too.
+      if (Messages.request(0, "wc_sessionSettle", properties) === undefined) {
+        return yield* new Messages.Refusal({
+          message:
+            "The properties of this session hold what JSON cannot write, such as a bigint. Write it as text",
+        });
+      }
       const since = yield* Clock.currentTimeMillis;
       const expiry = Math.floor(since / 1000) + Messages.SESSION_TTL;
       const session = yield* sessions.join({ topic: Keys.topicOf(key), key });
@@ -254,13 +267,7 @@ export const make = ({
           controller: { publicKey: own.public, metadata },
           namespaces: Namespaces.written(grant),
           expiry,
-          // of CAIP-25: the specification does not name them, and the SDK sends and reads them
-          ...(offer.sessionProperties === undefined
-            ? {}
-            : { sessionProperties: offer.sessionProperties }),
-          ...(offer.scopedProperties === undefined
-            ? {}
-            : { scopedProperties: offer.scopedProperties }),
+          ...properties,
         },
       };
       const settled = yield* Effect.gen(function* () {
