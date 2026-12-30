@@ -234,12 +234,15 @@ interface At {
 /** Each step in turn: one is signed once the one before it is in a block. */
 const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
   const signer = yield* Sender;
-  yield* checked(signer, options, sender(signer, options.from), "sent");
+  const from = yield* checked(signer, options, sender(signer, options.from), "sent");
   const { receipts } = at;
   const of = isCalls(input) ? input.length : 1;
   const miscounts = miscounted(options.fields, of);
   if (miscounts !== undefined) return yield* miscounts;
-  let steps: ReadonlyArray<Step<unknown, unknown>> = yield* plan(input, options);
+  let steps: ReadonlyArray<Step<unknown, unknown>> = yield* plan(
+    input,
+    from === undefined ? options : { ...options, from },
+  );
   const several = shared(options.fields, steps.length);
   if (several !== undefined) return yield* several;
   // An argument that is no value of its type is found before anything is signed.

@@ -200,8 +200,8 @@ export const signTransaction: <const C extends Tx.Sendable>(
     });
   }
   const signer = yield* Sender;
-  const from = yield* sender(signer, options.from);
-  yield* checked(signer, options, Effect.succeed(from), "signed");
+  const account = sender(signer, options.from);
+  const from = (yield* checked(signer, options, account, "signed")) ?? (yield* account);
   const { fields: set, maxGasPrice, maxFee } = options;
   const maxima: Tx.Maxima = {
     ...(maxGasPrice !== undefined && { maxGasPrice }),

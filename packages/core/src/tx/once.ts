@@ -106,7 +106,7 @@ import { checked } from "./onSigned.ts";
 import { Options } from "./options.ts";
 import type { send } from "./send.ts";
 import { fromSigned } from "./signed.ts";
-import { submit, together } from "./submit.ts";
+import { submit, together, wasChecked } from "./submit.ts";
 import type {
   Failure,
   Handle,
@@ -352,10 +352,10 @@ const asking = Effect.fnUntraced(function* (
   const told: typeof besideSend = there[0] === mark ? identity : besideSend;
 
   // nobody was asked for a signature yet
-  const planned: Effect.Effect<Step<unknown, unknown>, Failure<unknown>, Needs> = Effect.andThen(
+  const planned: Effect.Effect<Step<unknown, unknown>, Failure<unknown>, Needs> = Effect.flatMap(
     // a wallet that keeps no limit is asked nothing, not even what it can do
     Sender.use((signer) => checked(signer, options, sender(signer, options.from), "sent")),
-    asOne(key, input, options),
+    (from) => asOne(key, input, from === undefined ? options : { ...options, from }),
   );
   const step = yield* limited(planned, yield* left, (reached) =>
     Effect.fail(timedOut(reached)),
@@ -443,7 +443,9 @@ const asking = Effect.fnUntraced(function* (
   const submitted = submit(step, {
     ...options,
     id,
-    ...(signsHere ? { onSigned, isChecked: true } : { once: { keeps, hears }, isChecked: true }),
+    ...(signsHere
+      ? { onSigned, [wasChecked]: true }
+      : { once: { keeps, hears }, [wasChecked]: true }),
     ...(timeout && { timeout }),
   }) as Effect.Effect<Pending, Failure<unknown> | TxOnceError | Overtaken, Needs>;
   const pending = yield* restore(submitted).pipe(
@@ -477,13 +479,25 @@ const under = Effect.fnUntraced(function* (
 ): Effect.fn.Return<Sent, Refusal | Overtaken, Needs> {
   const signer = yield* Sender;
   // a signer that cannot say it says why once it is asked to sign
-  const signsHere =
-    signer.signsHere !== undefined &&
-    (yield* Effect.flatMap(sender(signer, options.from), signer.signsHere).pipe(
-      Effect.orElseSucceed(() => false),
+  const { signsHere } = signer;
+  const from =
+    signsHere &&
+    (yield* sender(signer, options.from).pipe(
+      Effect.flatMap((account) =>
+        Effect.map(signsHere(account), (here) => (here ? account : undefined)),
+      ),
+      Effect.orElseSucceed(() => undefined),
     ));
   return yield* Effect.uninterruptibleMask((restore) =>
-    Effect.scoped(asking(once, options, input, signsHere, restore)),
+    Effect.scoped(
+      asking(
+        once,
+        from === undefined ? options : { ...options, from },
+        input,
+        from !== undefined,
+        restore,
+      ),
+    ),
   );
 });
 

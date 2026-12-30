@@ -54,13 +54,16 @@ import type {
 } from "./Tx.ts";
 import { measured } from "./why.ts";
 
+/** Only a step planned by `Tx.sendOnce` has already been checked. */
+export const wasChecked = Symbol();
+
 /** The options of a submit, whatever its `onSigned` fails with and needs. */
 type Asked = SubmitCallsOptions &
   OnSigned<unknown, any> & {
     /** How `Tx.sendOnce` listens to the signer. */
     readonly once?: Pick<Listener, "keeps" | "hears">;
     /** `Tx.sendOnce` asked the signer already what it can do. */
-    readonly isChecked?: boolean;
+    readonly [wasChecked]?: boolean;
   };
 
 const isStep = (input: Input | Step<unknown, unknown>): input is Step<unknown, unknown> =>
@@ -203,8 +206,10 @@ export const submit: <
     Effect.gen(function* () {
       const signer = yield* Sender;
       const account = step ? Effect.succeed(step.from) : sender(signer, options.from);
-      if (!options.isChecked) yield* checked(signer, options, account, "sent");
-      step ??= yield* together(input as Input, options);
+      const from = given?.[wasChecked]
+        ? undefined
+        : yield* checked(signer, options, account, "sent");
+      step ??= yield* together(input as Input, from === undefined ? options : { ...options, from });
       return yield* submitting(step, options);
     }),
     options.timeout,
