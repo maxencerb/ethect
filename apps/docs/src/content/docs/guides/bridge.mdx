@@ -5,7 +5,7 @@ description: Move ether from Ethereum to Base in one call, and bring it back. A 
 
 import { Files, Trace, WithdrawalDays } from '~/components/docs';
 
-Move ether from Ethereum to Base with one transaction. It arrives in one to three minutes.
+Move ether from Ethereum to Base with one transaction. Allow one to three minutes for it to arrive.
 [The way back](#withdraw) takes about 5 days.
 
 Every [chain of the OP Stack](/reference/chains/#the-op-stack) works the same, OP Mainnet and Unichain among them. You
@@ -37,7 +37,7 @@ export const deposit = (to: Address.Address, value: bigint) =>
 
 :::caution[Two ways to lose the ether]
 From a smart account, give an address that you know is yours on Base: the same address there may belong to nobody. And
-send the deposit with `Transport.on(mainnet)`, as here: on another chain, there is no bridge at that address.
+send the deposit with `Transport.on(mainnet)`, as here: the same address on another chain may have no bridge.
 :::
 
 ## 2. Wire it
@@ -72,7 +72,8 @@ export const App = Layer.merge(
 ```
 </Files>
 
-To try it with no real ether, write `sepolia` for `mainnet` and `baseSepolia` for `base` in each file.
+**Running this spends real ether.** To try it with test ether, use `sepolia` and `baseSepolia` in both files
+and give the program nodes on those networks.
 
 ## Run it
 
@@ -107,7 +108,7 @@ export const start = (value: bigint) =>
     // for a smart account, an address you have on Ethereum instead
     const to = yield* Signer.address;
     yield* Tx.send(Withdrawal.ether({ to, value }), {
-      // before it leaves: the hash cannot be lost
+      // print the hash before the node is asked to send it
       onSigned: ({ hash }) => Console.log(`Go on with: node back.ts ${hash}`),
     });
   }).pipe(Transport.on(base));
@@ -297,11 +298,11 @@ last two steps, with a key that has ether on Ethereum.
 
 | Failure | What happened | What to do |
 | --- | --- | --- |
-| `TxNoContract`, or `TxReverted` on Base | a step was sent on the other chain. Nothing left the account | correct `Transport.on` |
+| `TxNoContract`, or `TxReverted` on Base | check the chain and the contract. A mined revert costs gas | correct `Transport.on` |
 | `TransportUnknownChain` | the same, for a step that only reads | correct `Transport.on` |
 | `DepositUndelivered` | Base did not give the token. The bridge still holds it | [ask for it again](/reference/op-stack/deposit/#retry) |
 | `WithdrawalNoGame` | the claims are false, or your node of Base is behind | nothing: the next turn asks again |
-| `WithdrawalUndone` | Base took back the block of the withdrawal. The ether is still there | [start again](/reference/op-stack/withdrawal/prove/#when-the-l2-took-it-back) |
+| `WithdrawalUndone` | Base took back the block. Check whether the withdrawal was mined again | [start again](/reference/op-stack/withdrawal/prove/#when-the-l2-took-it-back) |
 | `ProofInvalid`, or an `RpcError` from `prove` | the node of Base cannot prove it | use [another node](/reference/op-stack/withdrawal/prove/#the-node-it-needs) |
 | `Finalized`, with `undelivered` | Ethereum could not hand over the token | [ask again](/reference/op-stack/withdrawal/#retry) |
 

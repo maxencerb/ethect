@@ -68,8 +68,8 @@ it.effect("a balance is shown with its decimals", () => {
 });
 ```
 
-**A send.** `MockProvider.node()` keeps balances and nonces, and mines each transaction. `TestSigner` has ten
-accounts, with 10,000 ether each:
+**A send.** `MockProvider.node()` keeps balances and nonces, and mines each transaction. By default it funds the ten
+`TestSigner` accounts with 10,000 ether each.
 
 ```ts title="tip.test.ts"
 import { assert, it } from "@effect/vitest";
@@ -234,8 +234,8 @@ const said = await program.pipe(
 console.log(said); // Thank you
 ```
 
-**A node that goes away.** A [wrap](/reference/transport/wrap/) around the node of the test fails when you say so. A read that fails is
-asked again after a pause, and the clock of `it.effect` stands still: this test turns that off.
+**A node that goes away.** A [wrap](/reference/transport/wrap/) around the node of the test fails when you say so. A transient read failure can trigger
+a retry, and the clock of `it.effect` stands still: this test turns that off.
 
 ```ts title="away.test.ts"
 import { assert, it } from "@effect/vitest";
@@ -354,7 +354,7 @@ layer(Fork, { excludeTestServices: true })("on a fork", (it) => {
 The ten accounts have a past on public chains: some delegate to a contract. A test of
 [a batch from a key](/guides/batch-from-a-key/) takes a fresh key there.
 
-**Every wallet.** Give `like: TestWallet.profiles.rabby` to `TestWallet.make`, and it answers as Rabby does. One test
+**Every wallet.** Give `like: TestWallet.profiles.rabby` to `TestWallet.make`, to model the behavior of Rabby. One test
 can [run for each of them](/reference/testing/profiles/#a-test-for-each).
 
 **An app on wagmi or viem.** `TestWallet.make` also gives a `provider`. It is a plain EIP-1193 provider, so code

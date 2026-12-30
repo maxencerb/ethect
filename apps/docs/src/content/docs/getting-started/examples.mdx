@@ -4,7 +4,7 @@ description: Fourteen whole apps to run on your machine and copy. Eleven pages, 
 ---
 
 Whole apps, to run on your machine and copy. One command starts a local chain, its contracts, test
-wallets and the app. Nothing you do there leaves your machine.
+wallets and the app. The test wallets send to that chain.
 
 ```sh
 git clone https://github.com/maxencerb/ethect && cd ethect
@@ -40,7 +40,7 @@ in [`apps/app`](https://github.com/maxencerb/ethect/tree/main/apps/app).
 
 ## Copy one
 
-Copy the folder, then:
+For a page like `weth`, copy the folder and make these changes.
 
 1. In `package.json`, replace `workspace:*` and `catalog:` by versions, and remove
    `@ethect/examples-devnet` and the script `predev`.
@@ -50,7 +50,8 @@ Copy the folder, then:
    its `paths`.
 4. In `src/ethect.ts`, or `src/main.ts` of `pay`, name your chain. Give your node to the build as `VITE_RPC_URL`.
 
-What is in `src/` runs as it is.
+A `VITE_` variable is visible in the browser. Keep private URLs on your server.
+For apps with a server, several chains or a relay, follow the README in the app.
 
 ## Where each thing is explained
 

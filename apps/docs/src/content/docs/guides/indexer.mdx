@@ -86,8 +86,8 @@ export const index = (vault: Address.Address, fromBlock: bigint) =>
   );
 ```
 
-A reorg replaces the last blocks of the chain. The next page then starts at the first block that changed, and `save`
-puts it in the place of the old ones. It works the same for a reorg that came while the program was stopped.
+After a reorg, the next page starts after the last saved end still on the chain, or at `fromBlock` if none remain.
+`save` replaces the old rows. This works across restarts too.
 
 <IndexerPages />
 
@@ -130,8 +130,8 @@ Stop it with Ctrl+C and run it again: it goes on after the last page.
 
 ## Variations
 
-**Only blocks that stay.** With more confirmations than any reorg of your chain, nothing you saved is ever replaced.
-The table is that many blocks late: 64 are 13 minutes on Ethereum.
+**Wait for confirmations.** A deeper reorg can still replace saved blocks. Waiting 64 blocks puts the table about
+13 minutes behind on Ethereum.
 
 ```ts
 import { Erc4626, Ev, type Address } from "@ethect/core";
