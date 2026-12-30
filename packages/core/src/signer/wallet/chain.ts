@@ -78,8 +78,8 @@ export interface Chain {
   ) => Effect.Effect<A, E | SignerRejected | SignerError>;
   /**
    * Has the wallet leave the chain it is known to be on, `before`, by what `move` asks it, and gives
-   * the chain it is on afterwards. It is asked nothing while it shows a prompt for another chain: each request of `move` goes through
-   * `prompting`, which sees to that and notes it as open.
+   * the chain it is on afterwards. It is asked nothing while it shows a prompt for another chain:
+   * each request of `move` goes through `prompting`, which sees to that and notes it as open.
    */
   readonly moved: <E>(
     chainId: number,

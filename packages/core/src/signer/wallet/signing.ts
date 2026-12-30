@@ -18,7 +18,7 @@ import * as Hash from "../../primitives/Hash.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
-import { SignerError } from "../errors.ts";
+import { SignerError, unknown } from "../errors.ts";
 import type { Sender, Signer } from "../service.ts";
 import { failure, refusal, refusedToSend } from "./failures.ts";
 import type { Link, Prompt } from "./link.ts";
@@ -28,8 +28,6 @@ import * as TypedData from "./typedData.ts";
 import { noted } from "./waiting.ts";
 
 const TRANSACTION = "sign the transaction";
-
-const unknown = (message: string) => new SignerError({ reason: { _tag: "Unknown" }, message });
 
 /** What a wallet signs without sending, for its `Signer`: a message and typed data. */
 export const messages = (

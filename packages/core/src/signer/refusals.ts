@@ -410,7 +410,8 @@ const unsent: ReadonlySet<string> = new Set(["Unserializable", "Closed", "WrongC
  * isUnknown      -32000, -32003, -32010 or 3, in words that nobody knows. It is a refusal once the
  *                same bytes are refused so again, for about three seconds
  * no answer      the same four, in words of `LOST`: "timeout", "502 Bad Gateway", "EOF"
- *                any other code: -32603, -32002, -32005 and its words, -32011 to -32020, and those nobody knows
+ *                any other code: -32603, -32002, -32005 and its words, -32011 to -32020, and those
+ *                nobody knows
  *                the node was not reached, or what came back is no JSON-RPC
  * ```
  *

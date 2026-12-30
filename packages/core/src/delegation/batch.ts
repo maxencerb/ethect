@@ -24,7 +24,7 @@ import * as Hex from "../primitives/Hex.ts";
 import type { Delegate, Execution } from "./Delegation.ts";
 
 /** `executeBatch((address target, uint256 value, bytes data)[])`, of `Simple7702Account`. */
-export const EXECUTE_BATCH = "0x34fcd5be";
+const EXECUTE_BATCH = "0x34fcd5be";
 /** `execute(bytes32 mode, bytes executionData)`, of ERC-7821. */
 const EXECUTE = "0xe9ae5c53";
 /** The mode of ERC-7821 for calls that all succeed or all fail. */
@@ -38,7 +38,7 @@ const BATCHES = "01000000000078210002".padEnd(64, "0");
  */
 export const SUPPORTS = { function: EXECUTE, data: `0xd03c7914${TOGETHER}` } as const;
 /** `true`, as a contract answers it. */
-export const YES = `0x${"1".padStart(64, "0")}`;
+export const YES = `0x${word(1)}`;
 /**
  * `execute(((address to, uint256 value, bytes data)[] calls, bool revertOnFailure))`, of Calibur.
  */

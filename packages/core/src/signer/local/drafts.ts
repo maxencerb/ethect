@@ -10,11 +10,11 @@ import { blobbed, set, uncreatable } from "../../internal/fields.ts";
 import type { Marks } from "../../internal/mark.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
+import { unknown } from "../errors.ts";
 import type { Sender } from "../service.ts";
 import type { Unsigned } from "./account.ts";
 import * as Fees from "./fees.ts";
 import * as Gas from "./gas.ts";
-import { failed } from "./signs.ts";
 
 /** A transaction with every field decided but its nonce, which is taken last. */
 export type Prepared = Omit<Unsigned, "nonce"> & Pick<Tx.Fields, "nonce" | "sidecar">;
@@ -44,7 +44,7 @@ const signable = (transaction: Unsigned, trial: Trial) => {
   const refused = uncreatable(transaction, transaction);
   if (refused !== undefined) return Effect.fail(refused);
   return Effect.mapError(Effect.fromResult(trial(transaction)), ({ reason, message }) =>
-    reason._tag === "UnsupportedType" ? unsendable(message) : failed({ _tag: "Unknown" }, message),
+    reason._tag === "UnsupportedType" ? unsendable(message) : unknown(message),
   );
 };
 

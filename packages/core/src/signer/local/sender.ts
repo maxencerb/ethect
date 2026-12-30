@@ -3,8 +3,8 @@ import type * as Address from "../../primitives/Address.ts";
 import { SignerError } from "../errors.ts";
 import { Signer } from "../service.ts";
 
-/** What holds accounts: a `Signer`, or a `Sender`. */
-interface Holds {
+/** What holds accounts: any of the services of a signer. */
+export interface Holds {
   readonly accounts: Effect.Effect<ReadonlyArray<Address.Address>, SignerError>;
 }
 

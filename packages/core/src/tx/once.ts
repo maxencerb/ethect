@@ -90,7 +90,7 @@ import type * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
 import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
-import { SignerError } from "../signer/errors.ts";
+import { SignerError, unknown } from "../signer/errors.ts";
 import { Broadcast } from "../signer/local/broadcast.ts";
 import { sender } from "../signer/local/sender.ts";
 import { Sender, type Signed } from "../signer/service.ts";
@@ -179,11 +179,8 @@ const later = (key: string, write: Effect.Effect<boolean, TxOnceError>): Effect.
       ),
   });
 
-/** Somebody has to look: nothing says whether it was sent. */
-const unsure = (message: string) => new SignerError({ reason: { _tag: "Unknown" }, message });
-
 const unheard = (key: string) => {
-  const cause = unsure(
+  const cause = unknown(
     `The wallet was asked for "${key}" already, and no answer of it is there: its prompt may still be open, or the program stopped before it answered. Once somebody looked and it was not sent, Tx.forget frees that key`,
   );
   return new TxLost({ reason: { _tag: "Unanswered" }, receipts: [], cause });
@@ -192,7 +189,7 @@ const unheard = (key: string) => {
 const unread = (key: string, text: string) =>
   unreadable(
     text,
-    unsure(
+    unknown(
       `What is under "${key}" cannot be read here, so nothing was signed: a newer version of ethect may have written it, or another program. Run the version that wrote it. Tx.forget leaves it there`,
     ),
   );

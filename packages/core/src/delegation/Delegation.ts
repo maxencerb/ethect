@@ -135,7 +135,8 @@ export interface Execution extends Call.Encoded {
 
 /**
  * A contract an account can delegate to, and how the account is told to run several calls. For one
- * with a batch function of its own, `Fn.encodeCall` writes the data: `(calls) => Fn.encodeCall(run(calls))`.
+ * with a batch function of its own, `Fn.encodeCall` writes the data:
+ * `(calls) => Fn.encodeCall(run(calls))`.
  */
 export interface Delegate {
   readonly address: Address.Address;
@@ -239,9 +240,10 @@ export const calibur: Known = {
  *
  * ```text
  * service   those of the signer
- * RPC       eth_getCode of the account at each batch and each such call, and its eth_getTransactionCount at "latest"
- *           while a delegation this signer sent may not be mined. With the first batch on a
- *           chain, eth_call of supportsExecutionMode, or eth_getCode, of the delegate
+ * RPC       eth_getCode of the account at each batch and each such call, and its
+ *           eth_getTransactionCount at "latest" while a delegation this signer sent may not be mined.
+ *           With the first batch on a chain, eth_call of supportsExecutionMode, or eth_getCode, of
+ *           the delegate
  * ```
  */
 export const batching: (

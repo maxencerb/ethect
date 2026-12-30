@@ -35,7 +35,10 @@ const failed = (message: string, cause?: Cause.Cause<unknown>) =>
     }),
   });
 
-/** What a send fails with by itself: it says what happened, and a strategy that gives it on adds nothing. */
+/**
+ * What a send fails with by itself: it says what happened, and a strategy that gives it on adds
+ * nothing.
+ */
 const isSaid = (error: unknown): error is RpcError | TransportError | SignerError =>
   error instanceof RpcError || error instanceof TransportError || error instanceof SignerError;
 
