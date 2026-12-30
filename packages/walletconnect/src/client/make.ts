@@ -47,6 +47,7 @@ import * as Keys from "../protocol/keys.ts";
 import { lasting as lastingOf } from "../protocol/lasting.ts";
 import * as Messages from "../protocol/messages.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
+import * as Params from "../protocol/params.ts";
 import * as Read from "../protocol/read.ts";
 import * as Sessions from "../protocol/sessions.ts";
 import * as Store from "../protocol/store.ts";
@@ -129,9 +130,6 @@ const lasting = (timeout: Duration.Input): Effect.Effect<number, WalletConnectEr
 type Waiting = typeof Waiting.Type;
 type Note = (more: Pick<Waiting, "wallet" | "givenUp">) => Effect.Effect<void>;
 
-/** The public key in what a wallet answers a proposal it approves. */
-const walletOf = (answer: unknown) => Read.text(Read.fields(answer)["responderPublicKey"]);
-
 type Kept = Sessions.Session<Record.Record>;
 type Failure = InstanceType<typeof Signer.Rejected> | WalletConnectError | RelayError;
 /** What a code comes to. The person, or the page, may end it before the wallet does. */
@@ -203,7 +201,6 @@ export const make = (
     const receive = (session: Kept, request: Messages.Request): Effect.Effect<void> =>
       Effect.suspend(() => {
         const record = SubscriptionRef.getUnsafe(session.record);
-        const params = Read.fields(request.params);
         switch (request.method) {
           case "wc_sessionSettle":
             return record === undefined
@@ -219,7 +216,7 @@ export const make = (
             if (record.applied["update"] === order) {
               return sessions.reply(session, request, Result.succeed(true));
             }
-            const grants = Namespaces.read(params["namespaces"]);
+            const grants = Namespaces.read(Params.update(request.params).namespaces);
             const why = Sessions.isLate(record, "update", order)
               ? { code: 1003, message: "Invalid update request: a later one was applied." }
               : grants.length === 0
@@ -234,17 +231,13 @@ export const make = (
             );
           }
           case "wc_sessionEvent": {
-            const { name, data } = Read.fields(params["event"]);
-            const event = Read.text(name);
-            if (EVENTS.includes(event)) {
-              return sessions.change(
-                session,
-                Record.heard(request.id, event, data, params["chainId"]),
-              );
+            const { chainId, event: { name = "", data } = {} } = Params.event(request.params);
+            if (EVENTS.includes(name)) {
+              return sessions.change(session, Record.heard(request.id, name, data, chainId));
             }
             // an event the app asked for, for its own listeners
-            if (record?.grants.some(({ events }) => events.includes(event)) === true) {
-              lives.get(session)?.emit(event, data);
+            if (record?.grants.some(({ events }) => events.includes(name)) === true) {
+              lives.get(session)?.emit(name, data);
             }
             return Effect.void;
           }
@@ -301,11 +294,10 @@ export const make = (
       params: unknown,
       { app: picked, chains: asked, relay }: Waiting,
     ) {
-      const { controller, expiry, namespaces, scopedProperties, sessionProperties } =
-        Read.fields(params);
+      const said = Params.settle(params);
       const since = yield* Clock.currentTimeMillis;
       const now = Math.floor(since / 1000);
-      const grants = Namespaces.read(namespaces);
+      const grants = Namespaces.read(said.namespaces);
       const chains = Namespaces.chainsOf(grants);
       const chainId = asked.find((chain) => chains.includes(chain));
       if (chainId === undefined) {
@@ -315,7 +307,7 @@ export const make = (
         });
       }
       const latest = now + Messages.SESSION_TTL;
-      const lasts = Math.min(Read.count(expiry) ?? latest, latest);
+      const lasts = Math.min(said.expiry ?? latest, latest);
       if (lasts <= now) {
         return yield* new Messages.Refusal({
           code: 1005,
@@ -326,14 +318,14 @@ export const make = (
         topic: session.topic,
         key: session.key,
         relay,
-        peer: Read.metadata(Read.fields(controller)["metadata"]),
+        peer: Read.metadata(said.controller?.metadata),
         grants,
         expiry: lasts,
         since,
         chainId,
         selected: [],
-        properties: Read.fields(sessionProperties),
-        scoped: Read.fields(scopedProperties),
+        properties: said.sessionProperties ?? {},
+        scoped: said.scopedProperties ?? {},
         applied: {},
         ...(picked === undefined ? {} : { app: picked }),
       });
@@ -406,7 +398,7 @@ export const make = (
               })
             : refusal(error),
         );
-        const theirs = bytes32(walletOf(result));
+        const theirs = bytes32(Params.approval(result).responderPublicKey ?? "");
         const key = theirs === undefined ? undefined : Keys.agree(waiting.secret, theirs);
         if (key === undefined) {
           return yield* unsupported("The wallet approved without giving a public key to agree on");
@@ -444,7 +436,10 @@ export const make = (
           if (request.method !== "wc_pairingPing") return Effect.void;
           return Effect.ignore(channel.answer(room, request, Result.succeed(true)));
         },
-        { expected: waiting.proposal, noted: (answer) => note({ wallet: walletOf(answer) }) },
+        {
+          expected: waiting.proposal,
+          noted: (answer) => note({ wallet: Params.approval(answer).responderPublicKey ?? "" }),
+        },
       );
     };
 
