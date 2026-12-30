@@ -245,6 +245,10 @@ const given = (fields: Fields): Result.Result<Address.Address, SiweMalformed> =>
   );
 };
 
+/** An empty response where the page expected the fields of a sign-in. */
+export const missingFields = () =>
+  new SiweMalformed({ field: "message", message: "The fields of the sign-in message are missing" });
+
 /**
  * Makes a sign-in message of its fields. The address is written with its
  * EIP-55 checksum, and `issuedAt` is the time of the `Clock` when it is left out.
@@ -254,6 +258,7 @@ const given = (fields: Fields): Result.Result<Address.Address, SiweMalformed> =>
  */
 export const make: (fields: Fields) => Effect.Effect<Message, SiweMalformed> = Effect.fnUntraced(
   function* (fields) {
+    if (fields == null) return yield* missingFields();
     const address = yield* Effect.fromResult(given(fields));
     return yield* parse(write(fields, address, fields.issuedAt ?? (yield* DateTime.now)));
   },

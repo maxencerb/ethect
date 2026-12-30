@@ -10,8 +10,8 @@ import type { Wallet } from "./service.ts";
 const PATIENCE = "1 second";
 
 /**
- * The same wallet, which also forgets the page when `Connection.disconnect` ends its connection:
- * the next `Connection.connect` asks the user again. It is the `forget` of the wallet, which
+ * The same wallet, asked to forget the page when `Connection.disconnect` ends its connection.
+ * If it does, the next `Connection.connect` asks the user again. It is the `forget` of the wallet, which
  * another wallet picked in its place does not run. For `Wallets.map`:
  *
  * ```ts

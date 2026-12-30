@@ -132,7 +132,7 @@ export const walletButtonParts = (p: P, model: typeof WalletButtonModel.Type) =>
         network: View.wrapPart(network, <B extends View.PartTarget<"button">>(element: B) =>
           isByNetwork ? finalFocus(network(element)) : network(element),
         ),
-        /** What a screen reader is told, once it happened: "Connected to MetaMask". */
+        /** What a screen reader is told, once it happened: "Connected with MetaMask". */
         status: p.part(["span", "div", "p"], (b) => b.attr("role", "status").children(status)),
         portal,
         backdrop,
@@ -168,7 +168,7 @@ export const walletButtonParts = (p: P, model: typeof WalletButtonModel.Type) =>
               ? ("back" as const)
               : ("on" as const),
         canGoBack: from !== null,
-        /** Whether the networks and the wallets are known: a server cannot know them. */
+        /** Whether a network, a wallet or a list with more to load has come from the service. */
         isKnown: isKnown(state),
         hasNetworks: state.networks.length > 1,
         isNarrow: device.isNarrow,

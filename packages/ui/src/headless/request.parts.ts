@@ -45,7 +45,7 @@ export const walletRequestParts = (
       request?.action !== undefined,
       press(p, Message.ClickedOpenWallet(), request?.action?.text ?? ""),
     ),
-    /** The wallet still waits: the button has its mark. */
+    /** Hides it. A blocked window with no button to open it is given up. */
     close: press(p, Message.ClickedClose(), texts["nav.close"]),
     /** One that holds the page, for what has to be pressed. Its Escape is the same as `close`. */
     dialog: p.part("dialog", (b) => b.modal(true).on("cancel", Message.ClickedClose())),

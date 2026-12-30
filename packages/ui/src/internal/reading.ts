@@ -2,11 +2,9 @@
 import type { Connection, Wallets } from "@ethect/core";
 import type { Device, State, Waiting } from "./data.ts";
 
-/**
- * Whether the service has said it. The first drawing starts from nothing, and an app has one network at
- * least.
- */
-export const isKnown = ({ networks }: State): boolean => networks.length > 0;
+/** Whether any network or wallet list has come from the service. */
+export const isKnown = ({ networks, wallets, more }: State): boolean =>
+  networks.length > 0 || wallets.length > 0 || more !== "none";
 
 /** The connection whose account is shown: also the one before, while another wallet is asked. */
 export const heldOf = (

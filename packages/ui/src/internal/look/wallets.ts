@@ -29,6 +29,13 @@ export const lastUsed = (connection: Connection.State): string | undefined => {
   }
 };
 
+/** The last wallet they used first, then the others in the order of the app. */
+export const ordered = ({ connection, wallets }: State): State["wallets"] => {
+  const last = lastUsed(connection);
+  const at = last === undefined ? -1 : wallets.findIndex(({ id }) => id === last);
+  return at <= 0 ? wallets : [wallets[at]!, ...wallets.slice(0, at), ...wallets.slice(at + 1)];
+};
+
 /** The one thing to say of a wallet in the list, if there is one. */
 export const tagOf = (state: State, device: Device, wallet: Wallets.Info): Tag | undefined => {
   if (wallet.id === askedOf(state)) return "waiting";

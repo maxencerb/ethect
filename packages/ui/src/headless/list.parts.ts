@@ -154,7 +154,7 @@ export const walletListParts = (p: P, model: typeof WalletListModel.Type) => {
 
     /** All the wallets, in the order to offer them: for a list of your own. */
     wallets: walletsOf(texts, device, state, wallets, pressed),
-    /** Whether the wallets are known: a server cannot know them. */
+    /** Whether a network, a wallet or a list with more to load has come from the service. */
     isKnown: isKnown(state),
     isPhone: device.system !== "other",
     /** The link was just copied. */

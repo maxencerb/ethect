@@ -608,6 +608,14 @@ describe("the functions of the state", () => {
     );
   });
 
+  it("offer the last wallet first, in the list and on its first screen", () => {
+    const state = known({ connection: { _tag: "Disconnected", left: "phone" } });
+    const first = ["Phone", "One", "Two", "Key", "WalletConnect"];
+    assert.deepStrictEqual(names(walletsOf(state)), first);
+    assert.deepStrictEqual(names(screenOf(state).wallets), first);
+    assert.strictEqual(state.wallets[0]?.id, "one");
+  });
+
   it("show the account and the networks", () => {
     assert.isUndefined(accountOf(known()));
     const state = known({ connection: connected() });

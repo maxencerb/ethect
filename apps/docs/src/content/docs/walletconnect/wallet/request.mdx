@@ -37,7 +37,7 @@ The guide has [the text to show](/walletconnect/guides/show-a-request/) for each
 | `expiresAt` | `DateTime.Utc` | When the wallet stops taking an answer. The app can stop waiting sooner. |
 | `answerWith` | function | [Does the work once](#answerwith), and tells the app. |
 | `reject` | `Effect<void>` | The user said no: `4001`. |
-| `over` | `Effect<void>` | Done once nobody waits: it was answered, the session ended, or the time is over. |
+| `over` | `Effect<void>` | Done when answered, or when the session or time ends before the answer begins. |
 
 Which function to take:
 
@@ -100,11 +100,12 @@ The rest is taken out or written out, and the request goes on:
 
 - **Type:** `(request: Wallet.Request) => Effect<{ fee, maxFee, request }, Tx.Reverted | Tx.Unsupported | Signer.Error | AbiError | Transport.Error | Transport.UnknownChain, Transport.Chains>`
 
-What the request costs in wei, beside the ether it sends. Show it, then answer the `request` it gives.
+What the calls cost in gas, in wei. Show it, then answer the `request` it gives.
+This example puts [`Tx.maxFee`](#answer) around the answer when it shows a limit.
 
 ```ts
 import { Effect } from "effect";
-import { Amount } from "@ethect/core";
+import { Amount, Tx } from "@ethect/core";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
 declare const confirm: (
@@ -117,24 +118,33 @@ const onRequest = Effect.fnUntraced(function* (asked: Wallet.Request) {
     Effect.timeout("10 seconds"),
     Effect.orElseSucceed(() => ({ maxFee: undefined, request: asked })),
   );
+  const { ask } = request;
+  const held = ask._tag === "Transaction" && maxFee !== undefined;
   const fee =
     maxFee === undefined
       ? "not known"
-      : `at most ${Amount.format(maxFee, 18)} ETH`;
-  const yes = yield* confirm(request.ask, fee);
-  yield* yes === true ? Wallet.answer(request) : request.reject;
+      : `${held ? "at most" : "about"} ${Amount.format(maxFee, 18)} ETH`;
+  const yes = yield* confirm(ask, fee);
+  if (!yes) return yield* request.reject;
+  const answer = Wallet.answer(request);
+  yield* held ? answer.pipe(Tx.maxFee(maxFee)) : answer;
 });
 ```
 
+For a local key, before any limit of your own:
+
 | `ask._tag` | `maxFee` | `request` |
 | --- | --- | --- |
-| `Transaction` | The most it can cost. | Has the gas and the highest fee in `ask.fields`: your signer goes no higher. |
-| `Transaction`, on a chain with no base fee | The most it would cost now. | Has the gas. Your signer asks the price again when it sends, and may pass `maxFee`. |
+| `Transaction` | The most it can cost. | Has the gas and the highest fee in `ask.fields`: the key goes no higher. |
+| `Transaction`, when the wallet sends on a chain with no base fee | The most it would cost now. | Has the gas. Your signer asks the price again when it sends, and may pass `maxFee`. |
 | `Calls` | The most they would cost now. Your signer finds the fee of each when it sends it, and may pass it. | The one you gave. |
 | any other | `0n` | The one you gave. |
 
 `fee` is what it would cost at the price of the latest block.
 
+- **A smart account also pays for verification and may pay for deployment.** Its `gas` here covers
+  only the call. With `Tx.maxFee` the account refuses an operation that does not fit.
+  Another wallet may set its own fees and is refused when it cannot keep the limit.
 - **The gas an app sets is kept.** A large one makes a large `maxFee`.
 - **An estimate can fail** if a call reverts or the node is down. The example still asks the user.
   Setting `gas` skips the gas estimate for that transaction, so a revert can go undetected.
@@ -175,8 +185,9 @@ gives `null`.
 - **Once.** ethect writes down that the work begins, then does it. A wallet that closes in the middle does not
   start it again. Until the work is done it keeps no hash: [keep a list](#keep-a-list-of-what-was-done)
   for the user to look at.
-- **First answer wins.** A second answer here gives `false` at once. Another tab with Web Locks waits for the lock
-  or for the request to end. Without Web Locks the tabs can check the same store at the same time.
+- **First answer wins.** A second answer here gives `false` at once. With Web Locks and a shared store, another tab waits
+  for the lock or for the request to end. Without them both tabs may do the work.
+- **A `Read` is never written down.** Each tab may answer it. Do nothing that signs or sends in such an answer.
 - **While the app waits.** Once the request is over, or the session no longer allows it, nothing is done.
 - **Delivery.** After 5 seconds the caller can continue while the wallet keeps trying to reach the relay.
 
@@ -188,8 +199,8 @@ answers the same question in another tab.
 
 | It gives | When | Your work |
 | --- | --- | --- |
-| `true` | this call answered the app, at once or [when the relay is back](#answer) | was done, or was refused. To know which, listen to the work, as below |
-| `true` | the store takes or reads nothing, and the app was told so | was not done |
+| `true` | this call answered. The app may never hear it if the [relay stays away](#answer) | was done, or was refused. To know which, listen to the work, as below |
+| `true` | the store takes or reads nothing, and the answer says so | was not done |
 | `false` | somebody else is answering, or the request or session ended | was not done |
 
 ```ts

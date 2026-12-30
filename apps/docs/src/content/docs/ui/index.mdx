@@ -44,7 +44,7 @@ const signature = await runtime.runPromise(hello);
 | [`WalletUi.Options`](#layer) | type | What both layers take: [the name and the picture](#a-name-and-a-picture) of an account, and a look. |
 | [`WalletUi.Needs`](#layer) | type | The services both are made over. |
 | [`WalletUi.Services`](#layer) | type | The services both give. |
-| [`WalletUi.connect`](#connect) | effect | The connection. It opens the list when there is none. |
+| [`WalletUi.connect`](#connect) | effect | The connection. It opens the list when nobody is connected. |
 | [`WalletUi.open(panel)`](#open) | function | Opens the wallets, the account or the networks. |
 | [`WalletUi.Panel`](#open) | schema, type | Which one. |
 | [`WalletUi.close`](#close) | effect | Closes what is open. |
@@ -108,7 +108,7 @@ A runtime builds its layers with its first program. On a page that has only the 
 
 What the components need, for [an app made with effect/ui](/ui/guides/components/). It draws nothing by itself.
 
-When a program asks for a panel and the page has no button to open it, the panel is added at the end of the page.
+With no button to open a panel for a program, the panel is added at the end of the page or its open modal dialog.
 `language`, `theme` and `mascot` of `WalletUi.Options` are the look of that one. Each component has its own, in its props.
 
 `WalletUi.Services` is what both layers give: [the service](#the-service), its two queries and
@@ -144,7 +144,7 @@ It runs once for each account. [`WalletUi.ens`](#ens) is one that is ready made.
 
 - **Type:** `Effect<Connection.Connected, Signer.Rejected, WalletUi>`
 
-The connection. With nobody connected, it opens the list and waits for the person.
+The connection. With nobody connected, it asks the wallet that hosts the page or opens the list.
 
 ```ts
 import { Effect } from "effect";
@@ -167,7 +167,8 @@ const tip = (to: Address.Address) =>
 | nobody is connected | opens the list, and gives the connection once a wallet said yes |
 | they close the list, and no wallet is asked | fails with `Signer.Rejected` |
 | they close the list while an extension is asked | goes on waiting: they may still say yes there |
-| the program is interrupted | closes the list that it opened |
+| they close the list on a code whose link was neither opened nor copied | gives up the code and fails with `Signer.Rejected` |
+| the program is interrupted | closes the list that it opened unless another program waits for it |
 
 A failure of a wallet is said in the list, where the person can try again. Your program hears of it only when they
 give up.
@@ -176,8 +177,8 @@ give up.
 
 - **Type:** `(panel: WalletUi.Panel) => Effect<void, never, WalletUi>`
 
-Opens a panel, as a press on the button does. `WalletUi.Panel` is `"wallets"`, `"account"` or `"networks"`. With nobody
-connected it is the list of wallets, whichever was asked.
+Opens a panel, as a press on the button does. `WalletUi.Panel` is `"wallets"`, `"account"` or `"networks"`. With no account
+to show it asks the wallet that hosts the page or opens the list of wallets, whichever panel was asked for.
 
 ```ts
 import { WalletUi } from "@ethect/ui";
@@ -190,7 +191,8 @@ const changeNetwork = WalletUi.open("networks");
 
 - **Type:** `Effect<void, never, WalletUi>`
 
-Closes the panel that is open, as a person does. A code to scan is given up. A request that waits in a wallet stays there.
+Closes the panel that is open, as a person does. A code whose link was neither opened
+nor copied is given up. A request that waits in a wallet stays there.
 
 ## changes
 
@@ -374,13 +376,13 @@ The others are each an `Effect<void>`:
 | Member | Does |
 | --- | --- |
 | `pick(wallet)` | asks a wallet to connect, by its `id`. `picked` says how it goes |
-| `leave` | the list was closed: gives up a code that no app has, and forgets a failure |
+| `leave` | the list was closed: gives up a code whose link was neither opened nor copied, and forgets a failure |
 | `handOver` | says that the code has left the page, by its link or a copy. `leave` does not give it up then |
 | `openApp` | on a phone, opens the app of the wallet that is asked, once for each request |
 | `move(chainId)` | asks the wallet to go to a network. `moving` says how it goes |
 | `settle` | the networks were closed: forgets a failure |
 | `openWallet` | opens the wallet that waits: the window that the browser refused, or the app of a phone. Run it in a click |
-| `dismiss` | the [reminder](/ui/wallet-request/) of what waits was closed: the button keeps its mark |
+| `dismiss` | the [reminder](/ui/wallet-request/) of what waits was closed. A blocked window with no button to open it is given up |
 | `remind` | shows that reminder again |
 | `disconnect` | [`Connection.disconnect`](/reference/connection/connect/#disconnect) |
 | `loadMore` | loads the wallets that the list does not have yet |

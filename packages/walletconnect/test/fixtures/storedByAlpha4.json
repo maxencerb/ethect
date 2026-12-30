@@ -1,0 +1,170 @@
+{
+  "wallet": {
+    "walletconnect/wallet/batch/f5582d4c84c9cb7a07bfb46733bcb22f034ffa33d484a3becb217dd90e7babde/6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b": {
+      "id": "1",
+      "chainId": 1,
+      "atomic": true,
+      "whole": true,
+      "pending": {
+        "_tag": "Transactions",
+        "hashes": ["0x1111111111111111111111111111111111111111111111111111111111111111"],
+        "nonces": [4],
+        "from": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+        "chainId": 1
+      }
+    },
+    "walletconnect/wallet/code/4aa9bd9f6b9fdb769a33e8bf59f92c55d89bd9941947c351686b264968cd023c": {
+      "key": "a12bcc903805ce6ad92eba67d16d0f90cd8cb45680bb8a6f29d042432cfafd37",
+      "relay": "memory",
+      "expiry": 300,
+      "proposal": {
+        "id": 428,
+        "params": {
+          "relays": [
+            {
+              "protocol": "irn"
+            }
+          ],
+          "proposer": {
+            "publicKey": "960dc37d0be9437e2dead2cdd4c1d813adec14c4b9ebb2c6a3bece33449cbe26",
+            "metadata": {
+              "name": "Test dapp",
+              "description": "",
+              "url": "https://example.com",
+              "icons": []
+            }
+          },
+          "requiredNamespaces": {},
+          "optionalNamespaces": {
+            "eip155": {
+              "chains": ["eip155:1", "eip155:8453"],
+              "methods": ["personal_sign", "eth_sendTransaction"],
+              "events": ["chainChanged", "accountsChanged"]
+            }
+          }
+        }
+      }
+    },
+    "walletconnect/wallet/request/f5582d4c84c9cb7a07bfb46733bcb22f034ffa33d484a3becb217dd90e7babde/339": {
+      "topic": "f5582d4c84c9cb7a07bfb46733bcb22f034ffa33d484a3becb217dd90e7babde",
+      "id": 339,
+      "chainId": 1,
+      "method": "eth_sendTransaction",
+      "params": null,
+      "expiry": 900,
+      "since": 0,
+      "state": "done"
+    },
+    "walletconnect/wallet/request/f5582d4c84c9cb7a07bfb46733bcb22f034ffa33d484a3becb217dd90e7babde/340": {
+      "topic": "f5582d4c84c9cb7a07bfb46733bcb22f034ffa33d484a3becb217dd90e7babde",
+      "id": 340,
+      "chainId": 1,
+      "method": "eth_sendTransaction",
+      "params": [
+        {
+          "to": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+          "value": "0x2"
+        }
+      ],
+      "expiry": 900,
+      "since": 0,
+      "state": "waiting"
+    },
+    "walletconnect/wallet/session/f5582d4c84c9cb7a07bfb46733bcb22f034ffa33d484a3becb217dd90e7babde": {
+      "topic": "f5582d4c84c9cb7a07bfb46733bcb22f034ffa33d484a3becb217dd90e7babde",
+      "key": "11151556367303b8a0d8ae0af994eb07e6ee03b4b2168f91d0cfab77722b8f5f",
+      "relay": "memory",
+      "peer": {
+        "name": "Test dapp",
+        "description": "",
+        "url": "https://example.com",
+        "icons": []
+      },
+      "grants": [
+        {
+          "accounts": [
+            {
+              "address": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+              "chainId": 1
+            },
+            {
+              "address": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+              "chainId": 8453
+            }
+          ],
+          "methods": [
+            "eth_accounts",
+            "eth_requestAccounts",
+            "eth_chainId",
+            "personal_sign",
+            "eth_signTypedData_v4",
+            "eth_signTransaction",
+            "eth_sendTransaction",
+            "wallet_sendCalls",
+            "wallet_getCallsStatus",
+            "wallet_getCapabilities"
+          ],
+          "events": ["chainChanged", "accountsChanged"]
+        }
+      ],
+      "expiry": 604800,
+      "since": 0,
+      "applied": {}
+    }
+  },
+  "app": {
+    "walletconnect/app/code/f90438aa87df1848a1a8f8e12bb7ddf1fd629269d7b9caddbe4586a7cd36ae60": {
+      "key": "45eabdfb18fda1c81d8104b92f0a9c6cf1afe682195eb063f6a2427de2b1473b",
+      "secret": "838e5774773396db3dc0aaf7e1a1ca95ce54195f787ae5d1c167ae70fb7e7ba0",
+      "relay": "memory",
+      "proposal": 570,
+      "expiry": 300,
+      "chains": [1, 8453],
+      "wallet": "9613c481fea5fbf461b6f83dc74a8dd22358e224b6b72c55864fc0662ad1f93d"
+    },
+    "walletconnect/app/session/8af89f24e49721d2553f7ef78eb862d6055c158a1fafacb8edb26b7424369a02": {
+      "topic": "8af89f24e49721d2553f7ef78eb862d6055c158a1fafacb8edb26b7424369a02",
+      "key": "e42dc1b9b977063d6b60eb07b6514df4f72aa43619a4093041ea92c079a503db",
+      "relay": "memory",
+      "peer": {
+        "name": "Test wallet",
+        "description": "",
+        "url": "https://wallet.example.com",
+        "icons": ["https://wallet.example.com/icon.png"]
+      },
+      "grants": [
+        {
+          "accounts": [
+            {
+              "address": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+              "chainId": 1
+            },
+            {
+              "address": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+              "chainId": 8453
+            }
+          ],
+          "methods": [
+            "eth_accounts",
+            "eth_requestAccounts",
+            "eth_sendTransaction",
+            "eth_signTransaction",
+            "eth_signTypedData_v4",
+            "personal_sign",
+            "wallet_getCallsStatus",
+            "wallet_getCapabilities",
+            "wallet_sendCalls"
+          ],
+          "events": ["chainChanged", "accountsChanged"]
+        }
+      ],
+      "expiry": 604800,
+      "since": 0,
+      "applied": {},
+      "chainId": 1,
+      "selected": [],
+      "properties": {},
+      "scoped": {}
+    }
+  }
+}

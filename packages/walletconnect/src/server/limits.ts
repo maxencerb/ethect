@@ -13,8 +13,8 @@ export interface Limits {
   /** How long a message is kept at most, whatever it asks for. Default seven days. */
   readonly keptFor?: Duration.Input;
   /**
-   * How long the token of a client is good for at most, from now. A client writes its end itself, and
-   * those of WalletConnect are good for a day. Default seven days.
+   * How far ahead a token may expire. The relay allows a minute more for clocks that disagree.
+   * A client writes its end itself: a day for WalletConnect. Default seven days.
    */
   readonly tokenLife?: Duration.Input;
   /** How many messages wait in a topic. Default 100. */

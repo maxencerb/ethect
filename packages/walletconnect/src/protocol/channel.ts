@@ -44,9 +44,10 @@ export interface Channel {
     options?: Listening,
   ) => Effect.Effect<void, RelayError, Scope.Scope>;
   /**
-   * Done once the relay has the question, or the other side answered it. What it gives waits for
-   * the answer: it fails with `late` when the question is over, and with `over` when the topic is
-   * no longer listened to. A failure of `ask` itself is of a question nobody got.
+   * Done once the relay confirms the question, the other side answers or the relay gives up
+   * confirming it. What it gives waits for the answer: it fails with `late` when the question is
+   * over, and with `over` when the topic is no longer listened to. A failure of `ask` itself is of
+   * a question nobody got.
    */
   readonly ask: (
     room: Room,

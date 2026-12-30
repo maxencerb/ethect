@@ -17,9 +17,9 @@ export class WalletUi extends Context.Service<
   {
     // --- for a program ----------------------------------------------------------
 
-    /** The connection: the one there is, else the one made in the list, which this opens. */
+    /** The connection, from the host or the list when there is none. */
     readonly connect: Effect.Effect<Connection.Connected, Signer.Rejected>;
-    /** Opens a panel of the button. With nobody connected, it is the list of wallets. */
+    /** Opens a panel. With no account to show, it asks the host or opens the list of wallets. */
     readonly open: (panel: Panel) => Effect.Effect<void>;
     /** Closes what is open, as its person would. */
     readonly close: Effect.Effect<void>;
@@ -38,11 +38,14 @@ export class WalletUi extends Context.Service<
     // --- what they do -------------------------------------------------------------
 
     /**
-     * Asks a wallet for its accounts. It goes on when the list is closed: an extension may still say
-     * yes. `picked` says how it goes.
+     * Asks a wallet for its accounts. An extension may still say yes when the list closes.
+     * `picked` says how it goes.
      */
     readonly pick: (wallet: string) => Effect.Effect<void>;
-    /** The list is closed: a code is given up, nothing else is, and a failure is forgotten. */
+    /**
+     * The list is closed. A code is given up, unless its link was opened or copied, and a failure is
+     * forgotten.
+     */
     readonly leave: Effect.Effect<void>;
     /**
      * The code has left the page, by its link or by a copy of it: an app may say yes once the list is
