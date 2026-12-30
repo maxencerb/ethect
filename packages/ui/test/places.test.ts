@@ -265,6 +265,39 @@ describe("what says that the wallet waits", () => {
   );
 });
 
+describe("the place that says it", () => {
+  it.effect("is another one, once it goes from the page", () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const first = yield* Scope.provide(place("Request"), scope);
+      const second = yield* place("Request");
+      assert.deepStrictEqual([first.leads, second.leads], [true, false]);
+      yield* Scope.close(scope, Exit.void);
+      yield* turn;
+      assert.isTrue(second.leads);
+    }).pipe(page({ wallets: [] })),
+  );
+
+  it.effect("is none that nobody sees, for what has to be pressed", () =>
+    withWindow((one) =>
+      Effect.gen(function* () {
+        const [header, menu] = [section(), section()];
+        yield* place("Request", header.element);
+        yield* menu.hide;
+        const hidden = yield* place("Request", menu.element);
+        yield* WalletUi.WalletUi.use((ui) => ui.pick("one"));
+        yield* turn;
+        yield* one.yes;
+        yield* signing;
+        yield* header.hide;
+        yield* one.window;
+        // a dialog that opens in there would hold the page, and show nothing
+        assert.deepStrictEqual(hidden.told, []);
+      }),
+    ),
+  );
+});
+
 describe("a button that has a panel open", () => {
   it.effect("is the one that says what waits", () => {
     const one = wallet("one");

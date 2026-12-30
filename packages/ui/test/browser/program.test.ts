@@ -62,6 +62,28 @@ describe("a page with no button", () => {
     await expect.poll(() => focused(page)).toBe("Pay");
   });
 
+  test("has the list until it has faded", async ({ open }) => {
+    const { hand, page } = await open({ body });
+    await hand((hand) => void hand.connect());
+    // closed as it comes, it has nothing to fade from
+    await expect(page.locator(".ethect-popup")).toHaveCSS("opacity", "1");
+    // an element that goes in the middle of a transition is never told that it ended
+    await page.evaluate(() => {
+      const ended: Array<string> = [];
+      Object.assign(window, { ended });
+      const { shadowRoot } = document.querySelector("body > div")!;
+      const popup = shadowRoot!.querySelector<HTMLElement>(".ethect-popup")!;
+      popup.addEventListener("transitionend", (event) => {
+        if (event.target === popup) ended.push(event.propertyName);
+      });
+    });
+    await page.keyboard.press("Escape");
+    await expect.poll(() => page.evaluate(() => document.body.children.length)).toBe(1);
+    expect(
+      await page.evaluate(() => (window as unknown as { ended: Array<string> }).ended),
+    ).toContain("opacity");
+  });
+
   test("a program that is interrupted takes its list away", async ({ open }) => {
     const { hand, page } = await open({ body });
     await hand((hand) => {

@@ -367,17 +367,22 @@ describe("WalletUi.open", () => {
         document.body.append(element);
         return element;
       };
-      const [seen, closed, inert] = [section(), section(), section()];
+      const [seen, closed, faded, inert] = [section(), section(), section(), section()];
       closed.style.display = "none";
+      faded.style.opacity = "0";
       inert.setAttribute("inert", "");
       const first = yield* place("Button", seen);
       const second = yield* place("Button", seen);
-      const others = [yield* place("Button", closed), yield* place("Button", inert)];
+      const others = [
+        yield* place("Button", closed),
+        yield* place("Button", faded),
+        yield* place("Button", inert),
+      ];
       yield* WalletUi.open("wallets");
       yield* turn;
       assert.deepStrictEqual(
         [first, second, ...others].map(({ panel }) => panel),
-        [null, "wallets", null, null],
+        [null, "wallets", null, null, null],
       );
       // one that is open is the one, whichever is last
       yield* second.close;
@@ -404,6 +409,25 @@ describe("WalletUi.open", () => {
       yield* WalletUi.open("wallets");
       yield* turn;
       assert.deepStrictEqual([inside.panel, behind.panel], [null, "wallets"]);
+    }).pipe(page({ wallets: [] })),
+  );
+
+  it.effect("opens the button of the dialog that has the focus, when two are open", () =>
+    Effect.gen(function* () {
+      const dialog = () => {
+        const element = document.createElement("div");
+        element.setAttribute("aria-modal", "true");
+        element.tabIndex = -1;
+        document.body.append(element);
+        return element;
+      };
+      const [front, back] = [dialog(), dialog()];
+      const inFront = yield* place("Button", front);
+      const inBack = yield* place("Button", back);
+      front.focus();
+      yield* WalletUi.open("wallets");
+      yield* turn;
+      assert.deepStrictEqual([inFront.panel, inBack.panel], ["wallets", null]);
     }).pipe(page({ wallets: [] })),
   );
 
@@ -501,6 +525,18 @@ describe("a button that draws later than it is told", () => {
       assert.strictEqual(told(program), "waits");
       yield* button.says(null);
       isRefusal(told(program));
+    }).pipe(page({ wallets: [] })),
+  );
+
+  it.effect("keeps the list that was opened before a program asked for it", () =>
+    Effect.gen(function* () {
+      const button = yield* slow;
+      yield* WalletUi.open("wallets");
+      const program = yield* waiting;
+      yield* button.says("wallets");
+      yield* Fiber.interrupt(program);
+      yield* turn;
+      assert.notInclude(button.told, "Close");
     }).pipe(page({ wallets: [] })),
   );
 
