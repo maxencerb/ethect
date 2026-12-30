@@ -12,6 +12,7 @@ import {
   type Revert,
   type RpcError,
   type Signer,
+  type Transaction,
   type Transport,
   type TransportError,
   Tx,
@@ -245,6 +246,39 @@ describe("types of Tx.send", () => {
     void Tx.send(deposit, { batch: "always" });
     // @ts-expect-error a hash is not a call
     void Tx.send(hash);
+  });
+});
+
+describe("types of Tx.prepare", () => {
+  type Whole<E, A, R = Env> = Effect.Effect<
+    A,
+    Tx.Reverted<E> | Tx.Unsupported | Tx.NoContract | Signer.Error | Abi.Error | Node,
+    R
+  >;
+
+  it("gives one transaction for a call, and one for each of a list", () => {
+    expectTypeOf(Tx.prepare(deposit)).toEqualTypeOf<Whole<OfVault, Tx.Prepared>>();
+    expectTypeOf(Tx.prepare(deposit, { from: me })).toEqualTypeOf<
+      Whole<OfVault, Tx.Prepared, Transport.Transport>
+    >();
+    expectTypeOf(Tx.prepare([approve, raw], { from: me })).toEqualTypeOf<
+      Whole<OfToken, ReadonlyArray<Tx.Prepared>, Transport.Transport>
+    >();
+    expectTypeOf(Token(TOKEN).transfer(me, 1n).pipe(Tx.prepare)).toEqualTypeOf<
+      Whole<OfToken, Tx.Prepared>
+    >();
+  });
+
+  it("gives what serialises, with the nonce, the chain and the gas always there", () => {
+    expectTypeOf<Tx.Prepared>().toExtend<Transaction.Unsigned>();
+    expectTypeOf<Pick<Tx.Prepared, "nonce" | "chainId" | "gas">>().toEqualTypeOf<{
+      readonly nonce: number;
+      readonly chainId: number;
+      readonly gas: bigint;
+    }>();
+    const read = Token(TOKEN).balanceOf(me);
+    // @ts-expect-error a call that only reads is not sent
+    void Tx.prepare(read, { from: me });
   });
 });
 

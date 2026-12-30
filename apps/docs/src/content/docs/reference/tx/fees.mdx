@@ -3,7 +3,7 @@ title: Tx.Fees
 description: The rule for the fees of every transaction of a program. Twice the base fee and the tip by default, and one function changes it.
 ---
 
-import { Case, Request, Requests } from '~/components/docs';
+import { Case, Request, Requests, Trace } from '~/components/docs';
 
 The rule for the fees of every transaction of a program. Twice the base fee and the tip by
 default, and one function changes it.
@@ -119,6 +119,8 @@ Nothing is signed when no node would take what the rule gives.
 To wait for a lower base fee, use [`Tx.limit`](/reference/tx/options/#limit): it fails with the fee of now.
 
 ## Under the hood
+
+<Trace />
 
 The rule asks nothing, and adds no request. What it is given is asked once for all the calls of a send:
 

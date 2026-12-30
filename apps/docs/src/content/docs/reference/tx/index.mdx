@@ -54,6 +54,8 @@ const atOnce = Tx.send(calls);
 | [`Tx.value(wei)`](/reference/tx/options/#value) | function | The call of a payable function, with ether. Piped before the verb. |
 | [`Tx.simulate(calls, options?)`](/reference/tx/simulate/) | function | Runs the calls in order, each seeing the ones before it, from the account that would send them. Sends nothing. |
 | [`Tx.estimate(calls, options?)`](/reference/tx/estimate/) | function | What the calls cost to send. It works even when the account cannot pay. Sends nothing. |
+| [`Tx.prepare(calls, options?)`](/reference/tx/prepare/) | function | The whole transaction of a call, for somebody else to sign. Signs nothing, sends nothing. |
+| [`Tx.Prepared`](/reference/tx/prepare/#txprepared) | type | What it gives: a `Transaction.Unsigned` with its nonce, its chain and its gas. |
 | [`Tx.preview(calls, options?)`](/reference/tx/preview/) | function | What the calls give an account and take from it, and what others may take afterwards. Sends nothing. |
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | reference | How the bytes a local signer signed reach the network. |
 | [`Tx.Fees`](/reference/tx/fees/) | reference and type | The rule for the fees of every transaction of a program. Twice the base fee and the tip by default. |

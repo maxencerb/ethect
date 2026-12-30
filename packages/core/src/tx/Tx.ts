@@ -3,6 +3,7 @@
  * steps the calls take, {@link submit} has the signer do one, {@link wait} follows
  * what was submitted into a block, and {@link send} is the three together.
  * {@link estimate} says what they cost, before anything is sent.
+ * {@link prepare} gives the whole transaction, for somebody else to sign.
  * {@link speedUp} and {@link cancel} send something in the place of what is not mined yet.
  * {@link sendOnce} sends once under a key, whatever happens to the program.
  * {@link receipt} says where one transaction stands now, without waiting,
@@ -19,6 +20,7 @@ import type { CodecError } from "../errors/CodecError.ts";
 import type * as RpcError from "../errors/RpcError.ts";
 import type { Constructors } from "../internal/calls.ts";
 import type * as Address from "../primitives/Address.ts";
+import type { Unsigned } from "../crypto/Transaction.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
@@ -57,6 +59,7 @@ export {
   TxUnsupported as Unsupported,
 } from "./errors.ts";
 export { estimate } from "./estimate.ts";
+export { prepare } from "./prepare.ts";
 export { fromJson, id, toJson } from "./json.ts";
 export type { Receipt } from "../rpc/shapes/chain/Receipt.ts";
 export {
@@ -148,6 +151,16 @@ export interface EstimateOptions {
 
 /** The {@link Fields} an estimate gives for one call: the gas limit is always there. */
 export interface EstimatedFields extends Fields {
+  readonly gas: bigint;
+}
+
+/**
+ * The whole of a transaction that is not signed, as `Tx.prepare` gives it: what `Transaction.digest`
+ * and `Transaction.serialize` take. Every number is in wei, or in units of gas.
+ */
+export interface Prepared extends Unsigned {
+  readonly nonce: number;
+  readonly chainId: number;
   readonly gas: bigint;
 }
 

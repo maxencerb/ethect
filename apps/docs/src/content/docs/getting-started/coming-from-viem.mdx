@@ -137,9 +137,9 @@ A receipt here is always a success: a transaction that reverts is a failure.
 | `getTransactionReceipt({ hash })` | [`Tx.receipt(hash)`](/reference/tx/receipt/)<br />An `Option`: none when it is in no block, where viem throws. A reverted transaction is `TxReverted` |
 | its `timeout`, 180 seconds by default | `Tx.wait(hash, { timeout: "3 minutes" })`, and the same on `Tx.send`<br />There is none by default |
 | its `onReplaced` | [how the wait ends](/reference/tx/wait/#when-another-transaction-takes-the-nonce)<br />Sped up: the receipt of the new one. Cancelled or replaced: a failure, `TxDropped` |
-| `prepareTransactionRequest` | nothing to call<br />`Tx.submit` estimates what you did not set in [`fields`](/reference/tx/submit/#txfields) |
+| `prepareTransactionRequest` | nothing to call before a send<br />`Tx.submit` estimates what you did not set in [`fields`](/reference/tx/submit/#txfields). For another process that signs, [`Tx.prepare`](/reference/tx/prepare/) |
 | `estimateGas` or `estimateContractGas`, then `estimateFeesPerGas` | [`Tx.estimate(calls)`](/reference/tx/estimate/)<br />The cost in wei, and the `fields` to send with. It takes several calls, and works when the account cannot pay |
-| `chain.fees`: `baseFeeMultiplier`, `maxPriorityFeePerGas`, `estimateFeesPerGas` | [`Tx.Fees`](/reference/tx/fees/)<br />One rule for every transaction of a program, `Tx.speedUp` included |
+| the `fees` of a chain: `baseFeeMultiplier`, `estimateFeesPerGas` | [`Tx.Fees`](/reference/tx/fees/)<br />One rule for every transaction of a program, `Tx.speedUp` included |
 | `gas` left out: the estimate as it is | the estimate and a fifth more, from a key<br />[`Tx.GasMargin`](/reference/tx/gas-margin/) changes it, and `0` is what viem does |
 | `nonceManager` | [`Signer.Nonces`](/reference/signer/nonces/)<br />On by default for a key |
 | `signTransaction` | [`Signer.signTransaction`](/reference/signer/sign-transaction/)<br />Send its `raw` when you want, and wait for [`Tx.fromSigned(signed)`](/reference/tx/storing/#txfromsigned) |

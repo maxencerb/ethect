@@ -1191,6 +1191,106 @@ export const operations = {
       },
     ],
   },
+  "reference/tx/fees": {
+    question: "Who decides what a unit of gas is worth?",
+    paths: [
+      {
+        label: "By default",
+        summary: "Twice the base fee, and the tip of the node.",
+        demo: {
+          api: "Tx.send(transfer)",
+          moves: [
+            ["Node", "base · tip", "Now", "10 · 1 gwei"],
+            ["pack", ["10 · 1 gwei", "2 × base"], "Cap", "21 gwei"],
+            ["sign", "21 gwei", "Signed", "0x02…ab"],
+          ],
+        },
+        names: ["Ask", "Rule", "Sign"],
+        steps: [
+          ["Node", "Say the base fee of the latest block, and a tip.", "Base fee and tip"],
+          ["Program", "The default of `Tx.Fees` doubles the base fee and adds the tip.", "Cap"],
+          ["Signer", "Sign with that cap. What is above base fee and tip is not paid.", "Fees"],
+        ],
+      },
+      {
+        label: "A rule of yours",
+        summary: "The same questions, and another answer for every send inside.",
+        demo: {
+          api: "Effect.provideService(Tx.Fees, rule)",
+          moves: [
+            ["Node", "base · tip", "Now", "10 · 1 gwei"],
+            ["pack", ["10 · 1 gwei", "1.2 × base"], "Cap", "13 gwei"],
+            ["sign", "13 gwei", "Signed", "0x02…cd"],
+          ],
+        },
+        names: ["Ask", "Rule", "Sign"],
+        steps: [
+          ["Node", "Say the base fee of the latest block, and a tip.", "Base fee and tip"],
+          ["Program", "Your function gives the cap and the tip.", "maxFeePerGas and tip"],
+          ["Signer", "Sign with what the rule gave.", "Fees"],
+        ],
+      },
+      {
+        label: "Too low",
+        summary: "No block takes less than its base fee: nothing is signed.",
+        demo: {
+          api: "Effect.provideService(Tx.Fees, rule)",
+          moves: [
+            ["Node", "base · tip", "Now", "10 · 1 gwei"],
+            ["pack", ["10 · 1 gwei", "fixed 9"], "Cap", "9 gwei"],
+            ["store", "9 gwei", "Result", "FeeTooLow", true],
+          ],
+        },
+        names: ["Ask", "Rule", "Refused"],
+        steps: [
+          ["Node", "Say the base fee of the latest block, and a tip.", "Base fee and tip"],
+          ["Program", "Your function gives less than the base fee.", "maxFeePerGas"],
+          ["Program", "Fail with both numbers in the message. Nothing is signed.", "FeeTooLow"],
+        ],
+      },
+    ],
+  },
+  "reference/tx/prepare": {
+    question: "How does a key that is elsewhere sign a call?",
+    paths: [
+      {
+        label: "In time",
+        summary: "Nothing else sends from the account: the nonce is still free.",
+        demo: {
+          api: "Tx.prepare(transfer, { from })",
+          moves: [
+            ["Node", "gas · fees · nonce", "Unsigned", "nonce 7"],
+            ["sign", "nonce 7", "Signed", "0x02…ab"],
+            ["Node", "0x02…ab", "Receipt", "Success"],
+          ],
+        },
+        names: ["Prepare", "Sign", "Mined"],
+        steps: [
+          ["Node", "Say the gas, the fees and the next nonce of the account.", "Tx.Prepared"],
+          ["Signer", "Another process signs its digest.", "Transaction.digest"],
+          ["Node", "Take the bytes, and mine them at nonce 7.", "Receipt"],
+        ],
+      },
+      {
+        label: "Too late",
+        summary: "The account sent something else meanwhile, and took the nonce.",
+        demo: {
+          api: "Tx.prepare(transfer, { from })",
+          moves: [
+            ["Node", "gas · fees · nonce", "Unsigned", "nonce 7"],
+            ["Node", "another at 7", "Next nonce", "8"],
+            ["Node", "nonce 7", "Result", "Too low", true],
+          ],
+        },
+        names: ["Prepare", "Taken", "Refused"],
+        steps: [
+          ["Node", "Say the gas, the fees and the next nonce of the account.", "Tx.Prepared"],
+          ["Node", "Mine another transaction of the account at nonce 7.", "Nonce taken"],
+          ["Node", "Refuse the one that was prepared. Prepare it again.", "nonce too low"],
+        ],
+      },
+    ],
+  },
   "reference/tx/gas-margin": {
     question: "Why ask for more gas than was measured?",
     paths: [
