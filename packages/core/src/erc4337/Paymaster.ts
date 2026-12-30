@@ -2,7 +2,7 @@
  * Who pays for the gas of an operation, when it is not the account: a service that sponsors it
  * (ERC-7677), or a contract of your own.
  *
- * `SmartAccount.sponsored` asks it for each operation, twice:
+ * `SmartAccount.sponsored` asks it for each operation, twice unless the stub is final:
  *
  * ```text
  * stub   before the gas is estimated     fields of the length of the real ones

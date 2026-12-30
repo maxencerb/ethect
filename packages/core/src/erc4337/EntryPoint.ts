@@ -63,14 +63,14 @@ const FailedOpWithRevert = Err.make("FailedOpWithRevert", {
 });
 
 /**
- * What every version has, as a contract: `EntryPoint.Contract(account.entryPoint.address)`.
+ * The entry points as a contract: `EntryPoint.Contract(account.entryPoint.address)`.
  *
  * - `getNonce(sender, key)`: the nonce of the next operation of an account, on one of its keys.
  * - `balanceOf(account)`, `depositTo(account)`, `withdrawTo(to, amount)`: what an account or a
  *   paymaster left here to pay for its operations.
  * - `UserOperationEvent`: an operation ran, with its cost. `UserOperationRevertReason`: its calls
  *   reverted. `AccountDeployed`: it was the first of its account.
- * - `FailedOp`, `FailedOpWithRevert`: the entry point refused an operation of a bundle.
+ * - `FailedOp`, `FailedOpWithRevert` from 0.7: the entry point refused an operation of a bundle.
  */
 export const Contract = Definitions.make({
   getNonce,

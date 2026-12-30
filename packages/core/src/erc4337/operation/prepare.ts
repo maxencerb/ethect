@@ -391,15 +391,14 @@ export const prepare: <const C extends ReadonlyArray<Sendable>>(
   ofCalls(account, calls, options)) as never;
 
 /**
- * An operation somebody else pays for: `prepare`, with the paymaster asked twice, before the gas
- * is estimated and once it is known. Its fields are signed by the paymaster: an operation that
- * is changed after is refused. A `maxFee` holds whoever pays, and counts the gas of the paymaster: what
- * does not fit fails before the paymaster signs, unless it asks for more gas as it signs.
+ * An operation somebody else pays for. The paymaster is asked before the estimate and, unless
+ * that answer was final, once the gas is known. A `maxFee` counts the gas of the paymaster too.
+ * It is checked before the second request and again with the final fields, before the account signs.
  *
  * ```text
  * service   Bundler, Paymaster, Transport
  * RPC       those of prepare, and to the paymaster service: pm_getPaymasterStubData,
- *           pm_getPaymasterData
+ *           pm_getPaymasterData unless the first answer was final
  * ```
  */
 export const prepareSponsored: <const C extends ReadonlyArray<Sendable>>(

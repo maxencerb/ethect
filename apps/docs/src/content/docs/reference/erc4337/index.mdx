@@ -81,8 +81,8 @@ of the `gasless` example does the three steps.
 
 ## What your bundle holds
 
-The entry point is separate from `@ethect/core`: an app with no smart account ships nothing of
-it. A program ships the one account it names.
+The entry point is separate from `@ethect/core`. A program ships the account it names.
+A wait for a wallet also knows the entry point addresses.
 
 A program that sends from a sponsored account weighs 3.5 kB more than one that sends with a key,
 minified and gzipped with rolldown. That is with an owner that only signs, from
