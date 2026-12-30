@@ -10,7 +10,8 @@ import { type Answer, collector } from "./batching/collect.ts";
 import type { Error as ReadError, Raw, Reader as ReaderOf, View, ReadOptions } from "./Call.ts";
 import { ofNode, type Sink } from "./cache/memory.ts";
 import { moving } from "../internal/chain.ts";
-import { stayingHere } from "../internal/onChain.ts";
+import { hereNow } from "../internal/onChain.ts";
+import { Staying } from "../transport/staying.ts";
 import { aroundOf, canBatch, moves, plan, run } from "./read.ts";
 import { batching, Reader } from "./Reader.ts";
 import { merge } from "../internal/merge.ts";
@@ -47,6 +48,13 @@ const sinkOf = (reader: ReaderOf): Sink => {
     );
 };
 
+/** Share the chain of the first request. When every call is kept, the wallet hears nothing. */
+const onOneChain = (sink: Sink): Sink => {
+  const chain = Effect.runSync(Effect.cached(hereNow));
+  return (request) =>
+    Effect.flatMap(chain, (at) => Effect.provideService(sink(request), Staying, at));
+};
+
 /** Whether a call reads the state of the chain itself, as `Call.blockNumber` does. */
 const ofState = (call: Internal.Any) => "state" in call;
 
@@ -64,10 +72,20 @@ const outcomesOf = (
 > =>
   Effect.flatMap(Reader, (reader) =>
     Effect.withFiber((fiber) => {
-      const sink = sinkOf(reader);
       const said = aroundOf(fiber);
       // what was piped and what was given, merged once for every call
       const around = { ...said, options: merge(said.options, options) };
+      // A wallet can move between requests. A batch that has to split checks the chain
+      // itself. Where calls can leave separately, hold the chain here for them all.
+      const separate =
+        calls.length > 1 &&
+        moving(around.transport) &&
+        (!(batching in reader) ||
+          !canBatch(around.options) ||
+          calls.some(
+            ({ to, data }) => to === undefined || (typeof data === "object" && data.fn[TypeId].ask),
+          ));
+      const sink = separate ? onOneChain(sinkOf(reader)) : sinkOf(reader);
       // the state of the chain rides in the call: at a tag that moves, what has a block is asked
       const block = around.options.block ?? "latest";
       const fresh = moves(block) && calls.some(ofState) ? "atBlock" : undefined;
@@ -80,17 +98,7 @@ const outcomesOf = (
         never,
         Transport.Transport
       >;
-      // A wallet can move between requests. A batch that has to split checks the chain
-      // itself. Where calls can leave separately, hold the chain here for them all.
-      const separate =
-        calls.length > 1 &&
-        moving(around.transport) &&
-        (!(batching in reader) ||
-          !canBatch(around.options) ||
-          calls.some(
-            ({ to, data }) => to === undefined || (typeof data === "object" && data.fn[TypeId].ask),
-          ));
-      return Effect.flatMap(separate ? stayingHere(read) : read, (exits) => {
+      return Effect.flatMap(read, (exits) => {
         const failed = exits.find(ofNode);
         if (failed !== undefined) return failed as Exit.Exit<never, Transport.Error>;
         // what is left failed for the call alone: it has an error

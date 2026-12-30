@@ -76,3 +76,21 @@ it.effect("Call.all keeps the chain when Fn.firstOf asks another function in tur
     });
   }),
 );
+
+it.effect("a Call.all kept by hash asks the wallet nothing, even on Call.direct", () =>
+  Effect.gen(function* () {
+    const provider = MockProvider.make([
+      { method: "eth_chainId", respond: () => Effect.succeed("0x1") },
+      { method: "eth_call", respond: () => Effect.succeed(FakeNode.word(6)) },
+    ]);
+    const block = { blockHash: `0x${"b1".repeat(32)}` as const };
+    const token = Erc20(TOKEN);
+    const read = Call.all([token.balanceOf(alice), token.balanceOf(bob)], { block });
+    yield* Effect.gen(function* () {
+      assert.deepStrictEqual(yield* read, [6n, 6n]);
+      const sent = provider.requests.length;
+      assert.deepStrictEqual(yield* read, [6n, 6n]);
+      assert.deepStrictEqual(provider.requests.slice(sent), []);
+    }).pipe(Effect.provide(Layer.merge(Eip1193.bare(provider), Call.direct)));
+  }),
+);
