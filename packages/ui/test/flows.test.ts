@@ -9,11 +9,12 @@ import { WalletAccount } from "../src/WalletAccount.ts";
 import { WalletButton, type WalletButtonProps } from "../src/WalletButton.ts";
 import { WalletList } from "../src/WalletList.ts";
 import * as WalletUi from "../src/WalletUi.ts";
-import { alice, bob, nodes, page, showing, turn, wallet } from "./app.ts";
+import { alice, bob, nodes, page, reaches, sees, showing, turn, wallet } from "./app.ts";
 import { draw } from "./drawn.ts";
 
 afterEach(() => {
   document.body.replaceChildren();
+  vi.restoreAllMocks();
 });
 
 const button = (props: WalletButtonProps = {}) => draw(WalletButton, props);
@@ -62,32 +63,47 @@ describe("a balance", () => {
     }).pipe(page({ wallets: [one.wallet], nodes: layer }));
   });
 
-  it.effect("is not read while nobody sees the page, and is read as they come back", () => {
+  for (const [when, leaves, isBack] of [
+    ["nobody sees the page", sees("hidden"), sees("visible")],
+    ["they are offline", reaches(false), reaches(true)],
+  ] as const) {
+    it.effect(`is not read while ${when}, and is read as they come back`, () => {
+      const one = wallet("one");
+      const { asked, layer } = nodes();
+      return Effect.gen(function* () {
+        const app = yield* button({ show: ["balance"] });
+        yield* app.press("Connect wallet");
+        yield* app.press("one");
+        yield* one.yes;
+        for (const time of ["10 minutes", "1 second"] as const) {
+          const before = asked.length;
+          yield* leaves;
+          yield* after(time);
+          assert.lengthOf(asked, before);
+          yield* isBack;
+          assert.lengthOf(asked, before + 1);
+        }
+      }).pipe(page({ wallets: [one.wallet], nodes: layer }));
+    });
+  }
+
+  it.effect("is read as they are back from the app of their wallet, and not behind it", () => {
     const one = wallet("one");
-    const { asked, layer } = nodes();
-    const sees = (what: DocumentVisibilityState) =>
-      Effect.andThen(
-        Effect.sync(() => {
-          vi.spyOn(document, "visibilityState", "get").mockReturnValue(what);
-          document.dispatchEvent(new Event("visibilitychange"));
-        }),
-        turn,
-      );
+    const { asked, layer } = nodes(Effect.succeed(7n * 10n ** 18n));
     return Effect.gen(function* () {
       const app = yield* button({ show: ["balance"] });
       yield* app.press("Connect wallet");
       yield* app.press("one");
-      yield* one.yes;
+      // a phone may drop what the page asks from here on, and not say it
       yield* sees("hidden");
-      const before = asked.length;
+      yield* one.yes;
+      yield* one.goes(8453);
       yield* after("10 minutes");
-      assert.lengthOf(asked, before);
+      assert.deepStrictEqual(asked, []);
       yield* sees("visible");
-      assert.lengthOf(asked, before + 1);
-    }).pipe(
-      page({ wallets: [one.wallet], nodes: layer }),
-      Effect.ensuring(Effect.sync(() => vi.restoreAllMocks())),
-    );
+      assert.include(app.text(), "7 ETH");
+      assert.deepStrictEqual(asked, [8453]);
+    }).pipe(page({ wallets: [one.wallet], nodes: layer }));
   });
 });
 

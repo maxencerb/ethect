@@ -42,11 +42,11 @@ The JavaScript of a build, minified and gzipped. React is in it.
 
 | The page                           | Gzipped  |
 | ---------------------------------- | -------- |
-| with extensions alone              | 314.0 kB |
-| with every wallet                  | 374.5 kB |
-| of which the button                | 108.7 kB |
-| of which the Safe                  | 6.7 kB   |
-| of which Coinbase Wallet (passkey) | 6.8 kB   |
+| with extensions alone              | 334.9 kB |
+| with every wallet                  | 395.4 kB |
+| of which the button                | 129.7 kB |
+| of which the Safe                  | 6.6 kB   |
+| of which Coinbase Wallet (passkey) | 6.4 kB   |
 | of which WalletConnect             | 46.1 kB  |
 
 Remove the lines of a wallet from `src/ethect.ts`, and it is no longer in the build. WalletConnect has

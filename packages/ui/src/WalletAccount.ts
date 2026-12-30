@@ -7,7 +7,7 @@ import {
 import { walletAccountView } from "./internal/account/view.ts";
 import { commands, Copy, focusIn, Tell } from "./internal/commands.ts";
 import { start } from "./internal/data.ts";
-import { after, onBalance, onCapabilities, onState } from "./internal/following.ts";
+import { after, onState } from "./internal/following.ts";
 import { accountOf } from "./internal/look/account.ts";
 import { isKnown } from "./internal/reading.ts";
 
@@ -18,13 +18,7 @@ export { WalletAccountEvents, WalletAccountProps } from "./internal/account/def.
  * and what that can do, with the ways to change each and to leave.
  */
 export const WalletAccount = WalletAccountDef.make({
-  init: () => ({
-    state: start(),
-    left: null,
-    balance: null,
-    capabilities: null,
-    isCopied: false,
-  }),
+  init: () => ({ state: start(), left: null, isCopied: false }),
   update: {
     ChangedState: ($, { state }) => {
       const { state: before } = $.model;
@@ -43,8 +37,6 @@ export const WalletAccount = WalletAccountDef.make({
         Events.Disconnected(),
       );
     },
-    ReadBalance: ($, { balance }) => $.evolve({ balance }),
-    ReadCapabilities: ($, { capabilities }) => $.evolve({ capabilities }),
     ClickedCopyAddress: ($) => {
       const account = accountOf($.model.state);
       return account === undefined
@@ -64,10 +56,8 @@ export const WalletAccount = WalletAccountDef.make({
     ClickedClose: ($) => $.emit(Events.RequestedClose()),
     ClickedBack: ($) => $.emit(Events.RequestedBack()),
   },
-  subscriptions: ({ model: { isCopied, left, state } }) => [
+  subscriptions: ({ model: { isCopied, left } }) => [
     onState((state) => Message.ChangedState({ state })),
-    onBalance(state, (balance) => Message.ReadBalance({ balance })),
-    onCapabilities(state, (capabilities) => Message.ReadCapabilities({ capabilities })),
     isCopied && Subscription.make("copied", after("2 seconds", Message.PassedCopied())),
     left !== null && Subscription.make("left", after("1 second", Message.PassedLeft())),
   ],

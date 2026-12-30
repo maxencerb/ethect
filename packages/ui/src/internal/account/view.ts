@@ -1,3 +1,5 @@
+import { weiOf } from "../balances.ts";
+import { canOf } from "../capabilities.ts";
 import { type Account, Avatar, accountOf } from "../look/account.ts";
 import { Chain, hasLeft, labelled, Unsupported } from "../look/chain.ts";
 import { Head, Title } from "../look/head.ts";
@@ -38,36 +40,31 @@ const user = WalletAccountDef.fragment((h, account: Account, isCopied: boolean) 
 });
 
 /** The balance has a place of one height, whatever is known of it. It is never a zero that nobody read. */
-const balanceLine = WalletAccountDef.fragment((h, { balance, state }: Model, account: Account) => {
+const balanceLine = WalletAccountDef.fragment((h, { state }: Model, account: Account) => {
   const { language = en } = h.props;
   const network = state.networks.find((network) => network.id === account.chainId);
-  const read =
-    balance?.address === account.address && balance.chainId === account.chainId
-      ? balance.wei
-      : undefined;
+  const wei = weiOf(h.queries.balance);
   return (
     network &&
     h.div
       .class("ethect-line")
       .children(
         h.span.class("ethect-label").children(language["account.balance"]),
-        read === undefined
+        wei === undefined
           ? h.span.class("ethect-coming").attr("aria-busy", "true").children()
-          : read === null
+          : wei === null
             ? h.span.class("ethect-unread").children(language["account.unread"])
-            : h.bdi.attr("dir", "ltr").children(amount(language, read, network)),
+            : h.bdi.attr("dir", "ltr").children(amount(language, wei, network)),
       )
   );
 });
 
 /** What the wallet can do for the account where it is, under its name. */
-const abilities = WalletAccountDef.fragment((h, { capabilities }: Model, account: Account) => {
+const abilities = WalletAccountDef.fragment((h, account: Account) => {
   const { language = en } = h.props;
-  const isRead =
-    capabilities?.address === account.address && capabilities.chainId === account.chainId;
+  const can = canOf(h.queries.capabilities);
   return (
-    isRead &&
-    capabilities.can.length > 0 &&
+    can.length > 0 &&
     h.ul
       .class("ethect-can")
       .attrs({
@@ -76,7 +73,7 @@ const abilities = WalletAccountDef.fragment((h, { capabilities }: Model, account
         "aria-label": tell(language, "account.can", { wallet: nameOf(account.wallet) }),
       })
       .children(
-        capabilities.can.map((name) =>
+        can.map((name) =>
           h.li.key(name).children(Icon(h, "check"), h.span(language[`account.${name}`])),
         ),
       )
@@ -115,7 +112,7 @@ const details = WalletAccountDef.fragment((h, model: Model, account: Account) =>
             .class("ethect-held")
             .children(Logo(h, account.wallet), h.bdi(nameOf(account.wallet))),
         ),
-      abilities(h, model, account),
+      abilities(h, account),
     );
 });
 

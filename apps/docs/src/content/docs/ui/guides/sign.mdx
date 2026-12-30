@@ -113,6 +113,24 @@ Run them from a click, with the runtime of your page. The files go in `src/`, be
 Press "Sign" before you connect. The list opens, you pick a wallet, and it asks you twice: to connect, then to sign. Press
 it again: it asks you to sign at once.
 
+## Variations
+
+**The button shows the balance.** It is read again every 15 seconds. Have it read at once when a payment is over:
+
+```ts
+import { Effect } from "effect";
+import { Amount, type Address, Transport, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { WalletUi } from "@ethect/ui";
+
+const send = (to: Address.Address) =>
+  Effect.gen(function* () {
+    const receipt = yield* Tx.send({ to, value: Amount.ether / 1000n });
+    yield* WalletUi.GetBalance.invalidate();
+    return receipt;
+  }).pipe(Transport.on(base));
+```
+
 ## What the person sees
 
 Many people miss the window of their wallet. Your page says which wallet to look at, with nothing to write for it:

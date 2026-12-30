@@ -1,5 +1,5 @@
 /** The wallet interface as an application uses it: over its wallets and its chains, with nothing said twice. */
-import { type Address, type Call, Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { Address, type Call, Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 import { WalletAccount, WalletButton, WalletList, WalletNetworks, WalletUi } from "@ethect/ui";
@@ -7,7 +7,8 @@ import * as Entry from "@ethect/ui";
 import { en, type Language } from "@ethect/ui/locales";
 import { Context, Effect, Layer, ManagedRuntime, Schema, type Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { type Component, UiSchema } from "effect/ui";
+import { AsyncResult } from "effect/reactivity";
+import { Command, type Component, type Query, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
 // an app that has no types for a style sheet still imports ours
 import "@ethect/ui/styles.css";
@@ -49,12 +50,13 @@ const App = Tag.pipe(
 );
 export const runtime = ManagedRuntime.make(App);
 
-// What it is made over, by name, in the error of an app that forgot one.
+// What it is made over, by name, in the error of an app that forgot one. What the tags read is there
+// for a program too, with the cache that they share.
 expectType<
   Same<
     typeof Tag,
     Layer.Layer<
-      WalletUi.WalletUi,
+      WalletUi.WalletUi | WalletUi.GetBalance | WalletUi.GetCapabilities | Query.Cache,
       never,
       Connection.Connection | Wallets.Wallets | Transport.Chains | Call.Reader
     >
@@ -127,6 +129,24 @@ runtime.runPromise(WalletUi.close);
 void (() => WalletUi.open("wallet"));
 expectType<Same<Stream.Success<typeof WalletUi.changes>, WalletUi.State>>();
 
+// a payment is over: the tags show what is left
+runtime.runPromise(WalletUi.GetBalance.invalidate());
+const balance = WalletUi.GetBalance.get({ address: Address.zero, chainId: base.id });
+expectType<Same<Effect.Success<typeof balance>, bigint>>();
+expectType<Same<Effect.Error<typeof balance>, WalletUi.Unavailable>>();
+runtime.runPromise(balance);
+const can = WalletUi.GetCapabilities.get({
+  wallet: "injected",
+  address: Address.zero,
+  chainId: base.id,
+});
+expectType<Same<Effect.Success<typeof can>, ReadonlyArray<WalletUi.Capability>>>();
+runtime.runPromise(can);
+// @ts-expect-error a wallet can do something for an account of its own: it is named
+WalletUi.GetCapabilities.get({ address: Address.zero, chainId: base.id });
+// @ts-expect-error an account has an address
+WalletUi.GetBalance.get({ address: "alice", chainId: base.id });
+
 // --- a language ----------------------------------------------------------------
 
 export const mine: Language = { ...en, "button.connect": "Sign in" };
@@ -173,10 +193,55 @@ const Header = Html.component({
       WalletNetworks(h, {}),
     ),
 });
-// Every component needs one service, which the layer of the app gives.
-expectType<Same<Component.Requirements<typeof Header>, WalletUi.WalletUi>>();
+// What the components need, which the layer of the app gives.
+expectType<
+  Same<
+    Component.Requirements<typeof Header>,
+    WalletUi.WalletUi | WalletUi.GetBalance | WalletUi.GetCapabilities
+  >
+>();
 export const mounted = BrowserHost.mount(Header, {}, document.body).pipe(
   Layer.provide(WalletUi.layer()),
+  Layer.provide(Wallet),
+  Layer.provide(Chains),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+// The balance in a part of its own, which has the button read it again too.
+class Pay extends Command.Service<Pay>()("test/Pay", {
+  args: { wei: Schema.BigInt },
+  invalidates: () => [WalletUi.GetBalance],
+}) {}
+const Payment = Html.component({
+  name: "Payment",
+  props: Schema.Struct({ payer: Address.wireSchema }),
+  model: Schema.Null,
+  message: UiSchema.TaggedEnum({ ClickedPay: {} }),
+  queries: {
+    balance: {
+      query: WalletUi.GetBalance,
+      args: ({ props }) => ({ address: props.payer, chainId: base.id }),
+    },
+  },
+}).make({
+  init: () => null,
+  update: { ClickedPay: ($) => $.run(Pay.make({ wei: 1n })) },
+  view: (h) =>
+    h.p(
+      AsyncResult.builder(h.queries.balance)
+        .onSuccess((wei) => {
+          expectType<Same<typeof wei, bigint>>();
+          return `You have ${wei} wei`;
+        })
+        .onErrorTag("WalletUiUnavailable", ({ message }) => `Not read: ${message}`)
+        .orNull(),
+      h.button.on("click", { _tag: "ClickedPay" }).children("Pay"),
+    ),
+});
+expectType<Same<Component.Requirements<typeof Payment>, WalletUi.GetBalance | Pay>>();
+export const paying = BrowserHost.mount(Payment, { payer: Address.zero }, document.body).pipe(
+  Layer.provide(WalletUi.layer()),
+  Layer.provide(Pay.toLayer(() => Effect.void)),
   Layer.provide(Wallet),
   Layer.provide(Chains),
   Layer.provide(FetchHttpClient.layer),

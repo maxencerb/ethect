@@ -2,15 +2,7 @@
 import { type Duration, Effect, Schema, Stream } from "effect";
 import { Mount, Subscription } from "effect/ui";
 import { HtmlSubscription } from "effect/ui/html";
-import {
-  type Balance,
-  type Capabilities,
-  type Code,
-  type Device,
-  Panel,
-  type State,
-} from "./data.ts";
-import { accountOf } from "./look/account.ts";
+import { type Code, type Device, Panel, type State } from "./data.ts";
 import { systemOf } from "./phone.ts";
 import { WalletUi } from "./service.ts";
 
@@ -27,38 +19,6 @@ export const onCode = <M>(to: (code: Code | null) => M) =>
     "code",
     Stream.unwrap(WalletUi.useSync((ui) => Stream.map(ui.code, (code) => to(code)))),
   );
-
-/** The account that is there, on a network of the app: nothing is read on the others. */
-const readOf = (state: State) => {
-  const account = accountOf(state);
-  return state.networks.some(({ id }) => id === account?.chainId) ? account : undefined;
-};
-
-/** The balance of the account that is there. */
-export const onBalance = <M>(state: State, to: (balance: Balance) => M) => {
-  const account = readOf(state);
-  if (account === undefined) return undefined;
-  const { address, chainId } = account;
-  return Subscription.make("balance", [address, chainId], () =>
-    Stream.unwrap(
-      WalletUi.useSync((ui) => Stream.map(ui.balance(address, chainId), (balance) => to(balance))),
-    ),
-  );
-};
-
-/** What its wallet can do for it, once that wallet is back. */
-export const onCapabilities = <M>(state: State, to: (capabilities: Capabilities) => M) => {
-  const account = readOf(state);
-  if (account === undefined || state.connection._tag === "Reconnecting") return undefined;
-  const { address, chainId, wallet } = account;
-  return Subscription.make("capabilities", [wallet.id, address, chainId], () =>
-    Stream.unwrap(
-      WalletUi.useSync((ui) =>
-        Stream.map(ui.capabilities(address, chainId), (capabilities) => to(capabilities)),
-      ),
-    ),
-  );
-};
 
 /** Up to here a panel is a sheet. `styles.css` says the same. */
 const NARROW = "(max-width: 580px)";

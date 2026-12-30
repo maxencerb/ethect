@@ -102,8 +102,8 @@ You pay for a feature when you name it, and there is nothing to turn off. What e
 | the word list, `english` | does so | 13.2 kB | 7.0 kB |
 | [`@ethect/walletconnect`](/walletconnect/guides/connect/) | connects browser wallets and sends | 119.8 kB | 45.4 kB |
 | `@ethect/walletconnect` | only connects browser wallets | 170.3 kB | 63.4 kB |
-| [the wallet button](/ui/guides/button/), as a tag | connects browser wallets and sends, on two networks | 312.2 kB | 106.9 kB |
-| [the wallet button](/ui/guides/components/), as a component | does so in a page made with effect/ui | 191.0 kB | 65.9 kB |
+| [the wallet button](/ui/guides/button/), as a tag | connects browser wallets and sends, on two networks | 375.4 kB | 128.2 kB |
+| [the wallet button](/ui/guides/components/), as a component | does so in a page made with effect/ui | 253.9 kB | 87.1 kB |
 | [`Transport.fallback`](/reference/transport/fallback/) over two URLs | uses `Transport.http` | 21.7 kB | 7.6 kB |
 | a [`Transport.wrap`](/reference/transport/wrap/) | uses `Transport.http` | 0.9 kB | 0.4 kB |
 | [`Transport.measured`](/reference/transport/measured/) | uses `Transport.http` | 6.4 kB | 2.4 kB |
@@ -112,8 +112,8 @@ You pay for a feature when you name it, and there is nothing to turn off. What e
 
 A program on `Transport.webSocket` already has the code of subscriptions: there, the last two add 1.2 kB and 4.4 kB.
 
-Most of the button is effect/ui, which draws it. Its list is lighter or heavier with
-[the wallets that you give it](/ui/guides/wallets/).
+Most of the button is effect/ui, which draws it and reads its balance. A page that has a query of effect/ui has 26 kB of
+it already, gzipped. The list is lighter or heavier with [the wallets that you give it](/ui/guides/wallets/).
 
 [A wallet](/walletconnect/guides/wallet/) that sends with a key is 144.6 kB gzipped, and 200.9 kB once apps can
 connect to it: 56.3 kB more.

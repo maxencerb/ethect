@@ -115,6 +115,9 @@ const header = <M>(h: Html.H<M>) =>
   h.header(h.h1("My app"), WalletButton(h, { props: { show: ["avatar", "name", "balance"] } }));
 ```
 
+The balance is a query, `WalletUi.GetBalance`. Your own components can show it too, and a Command that
+pays has it read again with `invalidates: () => [WalletUi.GetBalance]`.
+
 ## Read more
 
 - [Add the button](https://ethect.dev/ui/guides/button/), step by step

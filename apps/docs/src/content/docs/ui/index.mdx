@@ -50,9 +50,12 @@ const signature = await runtime.runPromise(hello);
 | [`WalletUi.changes`](#changes) | stream | What the button shows, now and each time it changes. |
 | [`WalletUi.State`](#state) | schema, type | One value of that stream. |
 | [`WalletUi.ens`](#ens) | function | The ENS name and the avatar of an account. |
+| [`WalletUi.GetBalance`](#getbalance) | query | What an account has: for a part of your own, and to have it read again. |
+| [`WalletUi.GetCapabilities`](#getcapabilities) | query | What the connected wallet can do. |
+| [`WalletUi.Unavailable`](#unavailable) | error, schema | Why one of the two could not be read. |
 | [`WalletUi.WalletUi`](#the-service) | service | What the layers give, for a component of your own. |
 
-The tag adds 107 kB to a page that connects a wallet and pays, gzipped. Most of it is effect/ui:
+The tag adds 128 kB to a page that connects a wallet and pays, gzipped. Most of it is effect/ui:
 [Bundle size](/getting-started/bundle-size/#leave-out-what-you-do-not-use) has the whole table.
 
 The components are exports of the package beside `WalletUi`: [`WalletButton`](/ui/wallet-button/),
@@ -68,7 +71,7 @@ The components are exports of the package beside `WalletUi`: [`WalletButton`](/u
 
 ## element
 
-- **Type:** `(options?: WalletUi.ElementOptions<R>) => Layer<WalletUi, never, WalletUi.Needs | R>`
+- **Type:** `(options?: WalletUi.ElementOptions<R>) => Layer<WalletUi | GetBalance | GetCapabilities | Query.Cache, never, WalletUi.Needs | R>`
 
 Defines the tag [`<ethect-wallet>`](/ui/element/), for as long as the layer is there. A tag that was in the page
 before is drawn then, and one that comes later is drawn as it comes.
@@ -99,7 +102,7 @@ A runtime builds its layers with its first program. On a page that has only the 
 
 ## layer
 
-- **Type:** `(options?: WalletUi.Options<R>) => Layer<WalletUi, never, WalletUi.Needs | R>`
+- **Type:** `(options?: WalletUi.Options<R>) => Layer<WalletUi | GetBalance | GetCapabilities, never, WalletUi.Needs | R>`
 
 What the components need, for [an app made with effect/ui](/ui/guides/components/). It draws nothing by itself.
 
@@ -253,18 +256,108 @@ const Button = WalletUi.element({ profile: WalletUi.ens }).pipe(
 
 The whole page is in [Names and pictures](/ui/guides/names/).
 
+## GetBalance
+
+- **Type:** a query of effect/ui, from `{ address, chainId }` to a `bigint`. It fails with [`WalletUi.Unavailable`](#unavailable)
+
+What an account has on a chain of your app, in wei. The button shows it with `show: ["balance"]`, and so does the
+[panel of the account](/ui/wallet-account/).
+
+Have it read again once your program has paid:
+
+```ts
+import { Effect } from "effect";
+import { Amount, type Address, Transport, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { WalletUi } from "@ethect/ui";
+
+const pay = (to: Address.Address) =>
+  Effect.gen(function* () {
+    const receipt = yield* Tx.send({ to, value: Amount.ether / 1000n });
+    // the button shows what is left
+    yield* WalletUi.GetBalance.invalidate();
+    return receipt;
+  }).pipe(Transport.on(base));
+```
+
+`invalidate` works on the cache that `WalletUi.element()` gives, which all the tags of a page share. Put no
+`Query.layer()` of your own in its place: the tags would not hear of it.
+
+An app made with effect/ui has one cache for each mount. There, [the Command that pays](/ui/guides/components/#variations)
+has the balance read again, and a part of your own can show it.
+
+| When | The balance is |
+| --- | --- |
+| a part of the page begins to show it | read at once, unless another part shows it already. The last one known is there meanwhile |
+| it stays on the page | read again every 15 seconds |
+| the page is hidden | not read, whoever asks for it. It is read as the page is seen again |
+| the browser is offline | not read again until that is over, then at once |
+| `invalidate` runs | read at once |
+| the node does not answer | the last one known. With none, the query fails |
+| the page is drawn on a server | not read there: the browser reads it |
+
+It is for what a page shows. A program that decides something from a balance reads it with
+[`Call.balance`](/reference/call/state/#balance), which asks the node on a hidden page too.
+
+## GetCapabilities
+
+- **Type:** a query of effect/ui, from `{ wallet, address, chainId }` to a list of `WalletUi.Capability`. It fails with [`WalletUi.Unavailable`](#unavailable)
+
+What the connected wallet can do for an account on a chain. The panel of the account
+[lists it](/ui/wallet-account/#what-the-wallet-can-do). For a list of your own, follow the connection:
+
+```ts
+import { Effect, Stream } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Connection } from "@ethect/core";
+import { WalletUi } from "@ethect/ui";
+
+const followAbilities = (
+  render: (can: ReadonlyArray<WalletUi.Capability>) => void,
+) =>
+  Connection.changes.pipe(
+    Stream.switchMap((state) =>
+      state._tag === "Connected"
+        ? WalletUi.GetCapabilities.changes({
+            wallet: state.wallet,
+            address: state.accounts[0],
+            chainId: state.chainId,
+          })
+        : Stream.succeed(AsyncResult.initial()),
+    ),
+    Stream.map(AsyncResult.getOrElse(() => [])),
+    Stream.runForEach((can) => Effect.sync(() => render(can))),
+  );
+```
+
+| When | The wallet is |
+| --- | --- |
+| a part of the page begins to show it | asked, unless another part shows it already. Its last answer is there meanwhile |
+| the page was hidden, and is seen again | not asked: some wallets open a window to answer |
+| it has not answered yet | not asked a second time |
+| it is locked, or another one is connected | not asked, and the query fails |
+| it has no such method (`wallet_getCapabilities`, EIP-5792) | asked, and the query fails |
+
+It is for what a page shows. A program that decides something from it uses
+[`Signer.capabilities`](/reference/signer/accounts/#capabilities).
+
+## Unavailable
+
+- **Type:** `Schema.TaggedError`, with the tag `"WalletUiUnavailable"`
+
+Why a balance could not be read, or a wallet did not say what it can do. `message` has the reason, in English, for a log.
+The components show "Not available" for a balance, and no list for a wallet.
+
 ## The service
 
 `WalletUi.WalletUi` is what the components are made with. Take it for a component of your own: it does what they do. It
 has `connect`, `open`, `close` and `changes`, as above, and `get`, an effect that gives the state now.
 
-Four more are streams:
+Two more are streams:
 
 | Member | Stream of | Is |
 | --- | --- | --- |
 | `code` | `WalletUi.Code \| null` | the code to scan, now and as it changes. There is a key in it: draw it, and keep it nowhere |
-| `balance(address, chainId)` | `WalletUi.Balance` | what an account has on a chain, read again every 15 seconds while somebody follows it |
-| `capabilities(address, chainId)` | `WalletUi.Capabilities` | [what the wallet can do](#what-the-wallet-can-do) for an account on a chain: its last answer, then the one of now. Nothing from a wallet that gives none |
 | `place(element, what, open)` | `WalletUi.Told` | says that a button, a list or a reminder is on the page. A program opens the last button or list that a person can reach |
 
 The others are each an `Effect<void>`:
@@ -288,38 +381,6 @@ Their types:
 | Type | Holds |
 | --- | --- |
 | `WalletUi.Code` | `id`, the request it is for, `uri`, what the code says, and `link`, which opens the app of the wallet on it. Both are `Redacted` |
-| `WalletUi.Balance` | `address`, `chainId`, and `wei`, which is `null` when it could not be read |
-| `WalletUi.Capabilities` | `address`, `chainId`, and `can`, a list of `WalletUi.Capability` |
 | `WalletUi.Capability` | `"atomic"`, `"paymasterService"` or `"auxiliaryFunds"`: [what a person gets](/ui/wallet-account/#what-the-wallet-can-do) from each |
 | `WalletUi.Told` | what each of them is told: `Open` with a `panel`, `Close`, or `Leads`, whether it is the one that shows what waits |
 | `WalletUi.Device` | the browser that draws, in the model of a component: `system`, one of `"ios"`, `"android"` and `"other"`, and `isNarrow` |
-
-### What the wallet can do
-
-The panel of the account [lists it](/ui/wallet-account/#what-the-wallet-can-do). For a list of your own, follow the
-connection, and ask for each account and network:
-
-```ts
-import { Effect, Stream } from "effect";
-import { Connection } from "@ethect/core";
-import { WalletUi } from "@ethect/ui";
-
-const followAbilities = (render: (found: WalletUi.Capabilities) => void) =>
-  Effect.gen(function* () {
-    const ui = yield* WalletUi.WalletUi;
-    yield* Connection.changes.pipe(
-      Stream.switchMap((state) =>
-        state._tag === "Connected"
-          ? ui.capabilities(state.accounts[0], state.chainId)
-          : Stream.empty,
-      ),
-      Stream.runForEach((found) => Effect.sync(() => render(found))),
-    );
-  });
-```
-
-A wallet that says nothing calls nothing. Show a list only where its `address` and its `chainId` are those of the
-connection.
-
-It is for what a page shows. A program that decides something from it uses
-[`Signer.capabilities`](/reference/signer/accounts/#capabilities).

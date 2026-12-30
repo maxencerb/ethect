@@ -1,68 +1,69 @@
+import { Effect, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Query } from "effect/ui";
+import { Address, Call, Transport } from "@ethect/core";
+import type { State } from "./data.ts";
+import { readOf } from "./look/account.ts";
+import { orUnavailable, Unavailable } from "./unavailable.ts";
+
 /**
- * What the accounts have, read again and again for as long as somebody looks at it.
- *
- * ```text
- * followed        the last one known, then one read now, then one every 15 seconds
- * two who follow  one read for both
- * a hidden page   reads nothing. It reads at once when it is shown again
- * a failure       the last one known stays. With none known, it is said that it cannot be read
- * ```
+ * Waits until the page is seen. While somebody says yes in the app of their wallet, a phone may drop what the
+ * page asks and not say it: it would then wait for that answer as they are back.
  */
-import { Effect, Option, Queue, RcMap, Schedule, Stream, SubscriptionRef } from "effect";
-import type { Address } from "@ethect/core";
-import type { Balance } from "./data.ts";
+const seen = Effect.flatMap(Query.Visibility, (page) =>
+  Effect.callback<void>((resume) => {
+    if (page.get()) return resume(Effect.void);
+    const stop = page.subscribe((isSeen) => {
+      if (!isSeen) return;
+      stop();
+      resume(Effect.void);
+    });
+    return Effect.sync(stop);
+  }),
+);
 
-const EVERY = "15 seconds";
-
-/** Whether the person sees the page, now and each time that changes. */
-const isSeen: Stream.Stream<boolean> = Stream.callback<boolean>((queue) => {
-  const page = globalThis.document as Document | undefined;
-  const say = () => void Queue.offerUnsafe(queue, page?.visibilityState !== "hidden");
-  return Effect.acquireRelease(
-    Effect.sync(() => {
-      say();
-      page?.addEventListener("visibilitychange", say);
-    }),
-    () => Effect.sync(() => page?.removeEventListener("visibilitychange", say)),
+/**
+ * What an account has on a network of the app, in wei, of the currency that pays for gas. It is read while a
+ * component shows it and the page is seen: as either begins, and every 15 seconds. The components of a mount
+ * share one answer, those of your own too:
+ *
+ * ```ts
+ * queries: {
+ *   balance: {
+ *     query: WalletUi.GetBalance,
+ *     args: ({ props }) => ({ address: props.payer, chainId: 1 }),
+ *     dropPrevious: true, // shows no balance of another account
+ *   },
+ * },
+ * ```
+ *
+ * To read it as a payment is over: `invalidates: () => [WalletUi.GetBalance]` in the Command that pays. A
+ * program on a page with the tag runs `WalletUi.GetBalance.invalidate()`.
+ */
+export class GetBalance extends Query.Service<GetBalance>()("@ethect/ui/GetBalance", {
+  args: { address: Address.wireSchema, chainId: Schema.Number },
+  success: Schema.BigInt,
+  error: Unavailable,
+  // the last one is shown, and another one is read at once
+  staleTime: 0,
+  refetchInterval: "15 seconds",
+  // no node is asked on a server, for the first HTML
+  server: false,
+}) {
+  static readonly layer = this.toLayer(({ address, chainId }) =>
+    Effect.andThen(seen, Call.balance(address)).pipe(Transport.on(chainId), orUnavailable),
   );
-}).pipe(Stream.changes);
+}
 
-export const make = Effect.fnUntraced(function* (
-  read: (address: Address.Address, chainId: number) => Effect.Effect<bigint, unknown>,
-) {
-  const known = new Map<string, Balance>();
-  const balances = yield* RcMap.make({
-    lookup: (key: string) =>
-      Effect.gen(function* () {
-        const [address, chain] = key.split("@") as [Address.Address, string];
-        const chainId = Number(chain);
-        const last = yield* SubscriptionRef.make(known.get(key));
-        const again = Effect.option(read(address, chainId)).pipe(
-          Effect.flatMap((wei) => {
-            const before = known.get(key);
-            if (Option.isNone(wei) && before !== undefined && before.wei !== null) {
-              return Effect.void;
-            }
-            const balance: Balance = { address, chainId, wei: Option.getOrNull(wei) };
-            known.set(key, balance);
-            return SubscriptionRef.set(last, balance);
-          }),
-        );
-        yield* isSeen.pipe(
-          Stream.switchMap((seen) =>
-            seen ? Stream.fromEffectSchedule(again, Schedule.spaced(EVERY)) : Stream.empty,
-          ),
-          Stream.runDrain,
-          Effect.forkScoped,
-        );
-        return last;
-      }),
-  });
-  return (address: Address.Address, chainId: number): Stream.Stream<Balance> =>
-    Stream.unwrap(
-      Effect.map(RcMap.get(balances, `${address}@${chainId}`), SubscriptionRef.changes),
-    ).pipe(
-      Stream.filter((balance) => balance !== undefined),
-      Stream.changesWith((one, other) => one.wei === other.wei),
-    );
-});
+/** What it is read with, for the account that is shown. */
+export const balanceArgs = (state: State) => {
+  const account = readOf(state);
+  return account && { address: account.address, chainId: account.chainId };
+};
+
+/**
+ * What is known of it: the last one that was read, also once a node fails. `undefined` before the first
+ * answer, and `null` when that is a failure.
+ */
+export const weiOf = (balance: Query.Result<typeof GetBalance>): bigint | null | undefined =>
+  AsyncResult.getOrElse(balance, () => (AsyncResult.isFailure(balance) ? null : undefined));

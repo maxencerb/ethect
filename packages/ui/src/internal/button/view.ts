@@ -5,6 +5,7 @@ import { WalletAccount } from "../../WalletAccount.ts";
 import { WalletList } from "../../WalletList.ts";
 import { WalletNetworks } from "../../WalletNetworks.ts";
 import { WalletRequest } from "../../WalletRequest.ts";
+import { weiOf } from "../balances.ts";
 import type { Panel } from "../data.ts";
 import { Place } from "../following.ts";
 import { type Account, accountOf, Avatar } from "../look/account.ts";
@@ -48,18 +49,17 @@ const isUnsure = ({ connection }: Model["state"]) =>
   connection._tag === "Reconnecting" ? "" : undefined;
 
 /** The account, as `show` says. */
-const shownOf = WalletButtonDef.fragment((h, { balance, state }: Model, account: Account) => {
+const shownOf = WalletButtonDef.fragment((h, { state }: Model, account: Account) => {
   const { language = en, show = ["avatar", "name"] } = h.props;
   const { address, chainId, profile } = account;
   const network = state.networks.find((network) => network.id === chainId);
-  const isRead = balance?.address === address && balance.chainId === chainId;
+  const wei = weiOf(h.queries.balance);
   const amounts =
     show.includes("balance") &&
     network !== undefined &&
-    (isRead
-      ? balance.wei !== null &&
-        h.bdi.attr("dir", "ltr").children(amount(language, balance.wei, network))
-      : h.span.class("ethect-coming").children());
+    (wei === undefined
+      ? h.span.class("ethect-coming").children()
+      : wei !== null && h.bdi.attr("dir", "ltr").children(amount(language, wei, network)));
   const Divider = h.span.class("ethect-divider").children();
   const isNamed = show.includes("avatar") || show.includes("name");
   return [

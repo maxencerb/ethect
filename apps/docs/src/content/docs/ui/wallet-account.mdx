@@ -64,7 +64,8 @@ It opens nothing by itself: it says what they asked for, and your page shows it.
 
 With several accounts, one more line says that another one is chosen in the wallet. With nobody connected, it is empty.
 
-The balance is read again every 15 seconds while the panel is seen, and not while the page is hidden.
+The balance is read again every 15 seconds while the panel is seen, and not while the page is hidden. After a payment,
+[have it read at once](/ui/#getbalance).
 
 ### What the wallet can do
 
@@ -81,7 +82,8 @@ A wallet that says nothing has no list, and a network that your app does not hav
 on [connect.ethect.dev](https://connect.ethect.dev), under "Ask what the wallet can do".
 
 `Tx.send` reads `atomic` by itself. A program that decides something else from it uses
-[`Signer.capabilities`](/reference/signer/accounts/#capabilities).
+[`Signer.capabilities`](/reference/signer/accounts/#capabilities), and a list of your own
+[`WalletUi.GetCapabilities`](/ui/#getcapabilities).
 
 ## WalletAccountProps
 

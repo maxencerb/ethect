@@ -1,7 +1,9 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Balance, Capabilities, State } from "../data.ts";
+import { balanceArgs, GetBalance } from "../balances.ts";
+import { capabilitiesArgs, GetCapabilities } from "../capabilities.ts";
+import { State } from "../data.ts";
 import { type Look, look, type Placed, placed } from "../props.ts";
 
 /** What `WalletAccount` is given. All of it can be left out. */
@@ -28,8 +30,6 @@ export type WalletAccountEvents = typeof WalletAccountEvents.Type;
 
 export const WalletAccountMessage = UiSchema.TaggedEnum({
   ChangedState: { state: State },
-  ReadBalance: { balance: Balance },
-  ReadCapabilities: { capabilities: Capabilities },
   ClickedCopyAddress: {},
   CopiedAddress: {},
   /** "Address copied" was there long enough. */
@@ -51,9 +51,6 @@ export const WalletAccountModel = Schema.Struct({
    * goes. In a page the account is gone at once.
    */
   left: Schema.NullOr(State),
-  balance: Schema.NullOr(Balance),
-  /** None until the wallet says it, and for one that does not. */
-  capabilities: Schema.NullOr(Capabilities),
   isCopied: Schema.Boolean,
 });
 
@@ -63,6 +60,19 @@ export const WalletAccountDef = Html.component({
   model: WalletAccountModel,
   message: WalletAccountMessage,
   events: WalletAccountEvents,
+  queries: {
+    // what is of another account, or of another network, is not shown while this one's is read
+    balance: {
+      query: GetBalance,
+      args: ({ model }) => balanceArgs(model.left ?? model.state),
+      dropPrevious: true,
+    },
+    capabilities: {
+      query: GetCapabilities,
+      args: ({ model }) => capabilitiesArgs(model.left ?? model.state),
+      dropPrevious: true,
+    },
+  },
   // after a way back in the history it starts again: what it showed is over
   restore: false,
 });

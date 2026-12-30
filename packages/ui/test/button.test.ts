@@ -319,11 +319,11 @@ describe("the panels", () => {
 
 it.effect("the balance is read while the button shows it", () =>
   Effect.gen(function* () {
-    const follows = (s: { readonly subscriptions: ReadonlyArray<string> }) =>
-      s.subscriptions.filter((key) => key.startsWith("balance"));
-    assert.deepStrictEqual(follows(yield* withAccount()), []);
-    assert.lengthOf(follows(yield* withAccount({ show: ["balance"] })), 1);
-    assert.deepStrictEqual(follows(yield* button({ show: ["balance"] })), []);
+    const reads = ({ queryInfo }: Effect.Success<typeof back>) => queryInfo.map(({ args }) => args);
+    assert.deepStrictEqual(reads(yield* withAccount()), [undefined]);
+    const s = yield* withAccount({ show: ["balance"] });
+    assert.deepStrictEqual(reads(s.loaded("balance", 1n)), [{ address: alice, chainId: 1 }]);
+    assert.deepStrictEqual(reads(yield* button({ show: ["balance"] })), [undefined]);
   }),
 );
 

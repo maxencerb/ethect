@@ -1,10 +1,11 @@
-import { type Context, Effect, Layer, Option, Schedule, Schema, Stream } from "effect";
-import { Command, Component, Subscription, UiSchema, Validation } from "effect/ui";
+import { type Context, Effect, Layer, Option, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Component, Query, UiSchema, Validation } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button, Field, fieldValidationProps, Form, Input } from "effect/ui/kit";
 import { Address, Tx } from "@ethect/core";
-import { WalletButton } from "@ethect/ui";
-import { balances, check, dollars, inWords, Payment, settle, sign, Typed } from "./usdc.ts";
+import { WalletButton, WalletUi } from "@ethect/ui";
+import { balanceOf, check, dollars, inWords, Payment, settle, sign, Typed } from "./usdc.ts";
 
 /** The payment, as the person types it. */
 const PaymentForm = Validation.make({
@@ -19,11 +20,9 @@ const PaymentForm = Validation.make({
 });
 const empty = PaymentForm.init({ to: "", amount: "" });
 
-/** What happened. The person, the wallet button, the chain and the commands below all say it so. */
+/** What happened. The person, the wallet button and the commands below all say it so. */
 export const PayMessage = UiSchema.TaggedEnum({
   ChangedAccount: { account: Schema.NullOr(Address.schema) },
-  ReadBalance: { balance: Schema.BigInt },
-  LostNetwork: {},
   UpdatedField: { name: Schema.Literals(["to", "amount"]), value: Schema.String },
   SubmittedForm: {},
   SucceededCheck: { payment: Payment },
@@ -32,11 +31,30 @@ export const PayMessage = UiSchema.TaggedEnum({
   FailedPayment: { reason: Schema.String },
 });
 
-/** The body of a command, with the services its layer is built with. */
-const using = <Args, A, R>(body: (args: Args) => Effect.Effect<A, never, R>) =>
+/** The body of a query or a command, with the services its layer is built with. */
+const using = <Args, A, E, R>(body: (args: Args) => Effect.Effect<A, E, R>) =>
   Effect.contextWith((services: Context.Context<R>) =>
     Effect.succeed((args: Args) => Effect.provideContext(body(args), services)),
   );
+
+/** What an account holds: read every 5 seconds while the page shows it, and once a payment is over. */
+export class GetBalance extends Query.Service<GetBalance>()("pay/GetBalance", {
+  args: { account: Address.schema },
+  success: Schema.BigInt,
+  error: Schema.String,
+  staleTime: 0,
+  refetchInterval: "5 seconds",
+}) {
+  static readonly layer = this.toLayer(
+    using(({ account }) =>
+      Effect.mapError(balanceOf(account), () => "The network does not answer. Trying again…"),
+    ),
+  );
+}
+
+/** The last balance that was read: it stays while the network is away. */
+const held = (balance: Query.Result<typeof GetBalance>) =>
+  AsyncResult.getOrElse(balance, () => null);
 
 const failed = (error: Parameters<typeof inWords>[0]) =>
   PayMessage.FailedPayment({ reason: inWords(error) });
@@ -73,6 +91,8 @@ export class SignPayment extends Command.Service<SignPayment>()("pay/SignPayment
 export class SettlePayment extends Command.Service<SettlePayment>()("pay/SettlePayment", {
   args: { pending: Tx.Pending },
   success: PayMessage,
+  // what is left of the USDC, and of the ether that paid for the gas
+  invalidates: () => [GetBalance, WalletUi.GetBalance],
 }) {
   static readonly layer = this.toLayer(
     using(({ pending }) =>
@@ -131,51 +151,33 @@ export const PayNoDeps = Html.component({
   name: "Pay",
   model: Schema.Struct({
     account: Schema.NullOr(Address.schema),
-    /** `null` until the node answered. */
-    balance: Schema.NullOr(Schema.BigInt),
-    isOffline: Schema.Boolean,
     form: PaymentForm.State,
     /** The payment on its way, or the last one. */
     progress: Schema.NullOr(Progress),
   }),
   message: PayMessage,
+  queries: {
+    balance: {
+      query: GetBalance,
+      args: ({ model: { account } }) => (account === null ? undefined : { account }),
+      dropPrevious: true, // shows no balance of another account
+    },
+  },
 }).make({
-  init: () => ({
-    account: null,
-    balance: null,
-    isOffline: false,
-    form: empty,
-    progress: null,
-  }),
-
-  // It runs while it is listed: a connected account is followed until it is another one.
-  subscriptions: ({ model: { account } }) => [
-    account &&
-      Subscription.make("balance", account, () =>
-        balances(account).pipe(
-          Stream.map((balance) => PayMessage.ReadBalance({ balance })),
-          Stream.catch(() => Stream.make(PayMessage.LostNetwork())),
-          Stream.repeat(Schedule.spaced("2 seconds")), // it ends when the node does not answer
-        ),
-      ),
-  ],
+  init: () => ({ account: null, form: empty, progress: null }),
 
   update: {
-    ChangedAccount: ($, { account }) =>
-      account === $.model.account
-        ? $.model // the wallet shares one more account, and this one keeps its balance
-        : $.evolve({ account, balance: null, isOffline: false }),
-    ReadBalance: ($, { balance }) => $.evolve({ balance, isOffline: false }),
-    LostNetwork: ($) => $.evolve({ isOffline: true }),
+    ChangedAccount: ($, { account }) => $.evolve({ account }),
 
     UpdatedField: ($, { name, value }) => $.evolve({ form: PaymentForm.change(name, value) }),
     SubmittedForm: ($) => {
-      const { account, balance, progress } = $.model;
+      const { account, progress } = $.model;
       if (account === null || isOnItsWay(progress)) return $.model;
       const form = PaymentForm.submit($.model.form);
       const typed = Option.flatMap(PaymentForm.validate(form).value, Schema.decodeOption(Typed));
       if (Option.isNone(typed)) return $.evolve({ form });
       const payment = { from: account, ...typed.value };
+      const balance = held($.queries.balance);
       if (balance !== null && payment.amount > balance) {
         const tooMuch = { amount: [`You have ${dollars(balance)}`] };
         return $.evolve({ form: PaymentForm.reject(form, tooMuch) });
@@ -193,8 +195,9 @@ export const PayNoDeps = Html.component({
       $.evolve({ progress: (last) => last && { ...last, problem: reason } }),
   },
 
-  view: (h, { account, balance, isOffline, form, progress }) => {
+  view: (h, { account, form, progress }) => {
     const { fields } = PaymentForm.validate(form);
+    const balance = held(h.queries.balance);
     const isBusy = isOnItsWay(progress);
 
     const field = (name: "to" | "amount", label: string, hints: Record<string, string>) => {
@@ -264,12 +267,14 @@ export const PayNoDeps = Html.component({
         .attr("role", "status")
         .class(progress?.problem != null && "problem")
         .children(progress && says(progress)),
-      h.p.attr("role", "alert").children(isOffline && "The network does not answer. Trying again…"),
+      h.p.attr("role", "alert").children(Option.getOrNull(AsyncResult.error(h.queries.balance))),
     );
   },
 });
 
 /** The page. What is left to provide is a chain, a signer, and what the wallet button needs. */
 export const Pay = PayNoDeps.pipe(
-  Component.provide(Layer.mergeAll(CheckPayment.layer, SignPayment.layer, SettlePayment.layer)),
+  Component.provide(
+    Layer.mergeAll(GetBalance.layer, CheckPayment.layer, SignPayment.layer, SettlePayment.layer),
+  ),
 );

@@ -2,21 +2,8 @@
 import { Effect } from "effect";
 import type { Component } from "effect/ui";
 import { BrowserHost } from "effect/ui/html";
-import type { WalletCode } from "../src/internal/list/code.ts";
-import type { WalletAccount } from "../src/WalletAccount.ts";
 import type { WalletButton } from "../src/WalletButton.ts";
-import type { WalletList } from "../src/WalletList.ts";
-import type { WalletNetworks } from "../src/WalletNetworks.ts";
-import type { WalletRequest } from "../src/WalletRequest.ts";
 import { turn } from "./app.ts";
-
-type Drawn =
-  | typeof WalletAccount
-  | typeof WalletButton
-  | typeof WalletCode
-  | typeof WalletList
-  | typeof WalletNetworks
-  | typeof WalletRequest;
 
 /**
  * Whether the person can press it. A panel that closes is still drawn, and is inert. What is behind a
@@ -29,8 +16,11 @@ const isThere = (element: Element) =>
 const named = (element: Element, name: string) =>
   element.getAttribute("aria-label") === name || element.textContent?.includes(name) === true;
 
-/** Draws a component at the end of an element of the page, until the test is over. */
-export const draw = Effect.fnUntraced(function* <C extends Drawn>(
+/**
+ * Draws a component at the end of an element of the page, until the test is over: one of ours, or one of
+ * an app that has some of ours in it.
+ */
+export const draw = Effect.fnUntraced(function* <C extends Component.Any>(
   component: C,
   props: Component.Props<C>,
   around: Element = document.body,
@@ -41,10 +31,15 @@ export const draw = Effect.fnUntraced(function* <C extends Drawn>(
     () => Effect.sync(() => container.remove()),
   );
   const events: Array<Component.Events<C>> = [];
-  const root = yield* BrowserHost.mountEffect(component as typeof WalletButton, props, container, {
-    onEmit: (event) => void events.push(event as Component.Events<C>),
-    head: false,
-  });
+  const root = yield* BrowserHost.mountEffect(
+    component as unknown as typeof WalletButton,
+    props as {},
+    container,
+    {
+      onEmit: (event) => void events.push(event as Component.Events<C>),
+      head: false,
+    },
+  );
   yield* turn;
   const buttons = (name: string) =>
     [...container.querySelectorAll("button, a")].filter(
