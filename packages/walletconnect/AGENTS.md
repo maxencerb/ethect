@@ -57,7 +57,7 @@ export const runtime = ManagedRuntime.make(
 
 /**
  * The phone of the last visit, or the one that scans the code.
- * After a reload it can wait five seconds for an approval that is still on its way.
+ * After a reload it waits up to five seconds for a pending approval.
  */
 export const connect = (showCode: (text: string | undefined) => void) =>
   Effect.gen(function* () {
