@@ -87,6 +87,7 @@ runtime.runFork(Connection.reconnect);
 | `Connecting`, then given up or refused | the wallet that was connected, if one was |
 | `Disconnected` by the user, whether the wallet had answered or not | no wallet to ask, and the one the user `left` |
 | `Disconnected` since the wallet did not answer, or was locked | what it had before: it is asked again at the next one |
+| `Disconnected` since the page opened, and the user connected nothing | what it had before. A visitor with no cookie gets none |
 
 At the next visit, `reconnect` asks `asked` first, without a prompt. A user who approved on their
 phone once the page was closed is connected. If that wallet has no connection to give within
@@ -130,6 +131,8 @@ Every one is optional. Those of the cookie are `Connection.CookieOptions`, which
   `sameSite` as `"lax"` or `"strict"`. Such a cookie needs HTTPS, or localhost. Safari has them since 26.2.
 - **An app can move to `partitioned: true`.** The usual cookie it had is read once, then deleted: a
   browser keeps the two apart, and would read the old one first.
+- **A cookie of another version of the package is left as it is**, until the user connects a wallet or leaves one. The
+  state starts as `Disconnected`. So a release that you take back does not lose what the next one wrote.
 - **In a sandboxed frame without `allow-same-origin`, nothing is remembered.** The page has no cookies
   there. It connects all the same.
 - **Two tabs share one cookie.** A tab writes what its user does there. What its wallet says is written
