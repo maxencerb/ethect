@@ -142,28 +142,19 @@ const PolledHeads = Layer.effect(Transport.Subscriptions)(
         transport.request("eth_getBlockByNumber", [number, false]),
       ),
     );
-    /**
-     * One kind is served. Any other is refused,
-     * as a node refuses a kind it does not have.
-     */
-    const served = <A>(
-      [kind]: ReadonlyArray<unknown>,
-      stream: Stream.Stream<A, Transport.Error>,
-    ): Stream.Stream<A, Transport.Error> =>
-      kind === "newHeads"
-        ? stream
-        : Stream.fail(
-            RpcError.fromWire({
-              code: -32601,
-              message: `Cannot poll ${String(kind)}`,
-            }),
-          );
     return {
-      subscribe: (params) => served(params, heads),
-      // no node takes anything here: a subscription
-      // is in place as soon as it is asked for
-      opened: (params) =>
-        served(params, Stream.make({ id: "polled", items: heads })),
+      opened: ([kind]) =>
+        kind === "newHeads"
+          ? // no node takes anything here: a subscription
+            // is in place as soon as it is asked for
+            Stream.make({ id: "polled", items: heads })
+          : // refused, as a node refuses a kind it does not have
+            Stream.fail(
+              RpcError.fromWire({
+                code: -32601,
+                message: `Cannot poll ${String(kind)}`,
+              }),
+            ),
     };
   }),
 );
@@ -177,19 +168,16 @@ const Http = Transport.layer(anvil.pipe(Transport.http())).pipe(
 const HttpWithHeads = Layer.provideMerge(PolledHeads, Http);
 ```
 
-A `Subscriptions` you write by hand has two members.
+A `Subscriptions` you write by hand has one member, [`opened`](/reference/transport/#opened). It
+emits one `{ id, items }` each time the subscription is in place.
 
-| Member | What to write |
+| Who takes the subscription | When to emit |
 | --- | --- |
-| `subscribe` | the items, as a stream |
-| [`opened`](/reference/transport/#opened) | one `{ id, items }` each time the subscription is in place. Where a node answers `eth_subscribe`, emit it when it has answered, and again on each connection. Where nothing is taken by a node, as here, emit it once, at once. |
+| a node, with `eth_subscribe` | when it has answered, and again on each connection |
+| nobody, as here | once, at once |
 
-`Block.watch` and `Ev.watch` read `opened`: they read the node when it emits, then take its
-`items`. `Transport.subscriptionsOver` writes both
-for a connection that pushes.
-
-The typed kinds decode what `subscribe` emits, so the items must have the wire shape of the
-kind: here a block, whose header fields `newHeads` keeps.
+`Eth.subscribe`, `Block.watch` and `Ev.watch` all read `opened`. The typed kinds decode its `items`,
+so they must have the wire shape of the kind: here a block, whose header fields `newHeads` keeps.
 
 For new blocks you do not need this: [`Block.watch`](/reference/block/) polls a transport that
 cannot push by itself.
@@ -198,8 +186,8 @@ cannot push by itself.
 
 `Transport.Subscriptions["Service"]`
 
-The service itself, not a layer: an object with `subscribe(params)` and `opened(params)`. Put
-it in the context your layer builds, next to `Transport`.
+The service itself, not a layer: an object with `opened(params)`. Put it in the context your layer
+builds, next to `Transport`.
 
 Its [`opened`](/reference/transport/#opened) says each time the node took a subscription: when
 it answers the `eth_subscribe` this sends through `request`, on each connection your

@@ -13,6 +13,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { Transport } from "../../src/index.ts";
+import { pushed } from "../harness/pushed.ts";
 import * as MockSocket from "../harness/mockSocket.ts";
 import { alone } from "../harness/transports.ts";
 
@@ -280,8 +281,7 @@ describe("the subscriptions a node took", () => {
     Effect.gen(function* () {
       const { socket, sent, answer, push } = node();
       yield* Effect.gen(function* () {
-        const { subscribe } = yield* Transport.Subscriptions;
-        const items = yield* subscribe(["newHeads"]).pipe(
+        const items = yield* pushed(["newHeads"]).pipe(
           Stream.take(2),
           Stream.runCollect,
           Effect.forkChild,

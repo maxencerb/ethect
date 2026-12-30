@@ -146,10 +146,7 @@ const staying = (
       }),
     );
   return Liveness.mark(
-    remaking(
-      { opened, subscribe: (params) => Stream.switchMap(opened(params), ({ items }) => items) },
-      (through) => staying(remade(pusher, through), here),
-    ),
+    remaking({ opened }, (through) => staying(remade(pusher, through), here)),
     Liveness.of(pusher),
   );
 };

@@ -52,7 +52,6 @@ export const subscriptions = () => {
     /** Runs an effect with its subscriptions recorded. */
     provide: Effect.updateService(Transport.Subscriptions, (inner) =>
       Transport.Subscriptions.of({
-        subscribe: recorded(inner.subscribe),
         opened: recorded(inner.opened),
       }),
     ),

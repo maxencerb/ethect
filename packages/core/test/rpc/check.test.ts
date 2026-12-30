@@ -75,8 +75,7 @@ describe("how the hex of an answer is checked", () => {
   it.effect("for what a subscription pushes, as the stream or who runs it says", () =>
     Effect.gen(function* () {
       const pushing = Effect.provideService(Transport.Subscriptions, {
-        subscribe: () => Stream.make(noDigits),
-        opened: () => Stream.empty,
+        opened: () => Stream.make({ id: "0x1", items: Stream.make(noDigits) }),
       });
       const hashes = Eth.subscribe.newPendingTransactions();
       assert.deepStrictEqual(yield* Stream.runCollect(hashes).pipe(pushing), [

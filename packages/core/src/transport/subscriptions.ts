@@ -135,7 +135,6 @@ export const over = (connection: Listened): Subscriptions["Service"] => {
   return remaking(
     {
       opened,
-      subscribe: (params) => Stream.switchMap(opened(params), ({ items }) => items),
     },
     // Over the same connection, with `eth_subscribe` and `eth_unsubscribe` sent another way.
     (through) => over({ ...connection, request: through(request) }),

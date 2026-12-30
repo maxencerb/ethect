@@ -771,7 +771,6 @@ describe("a wallet given for a chain, which its user moves with no word", () => 
           Layer.mergeAll(
             Layer.succeed(Transport.Transport)({ request: () => Effect.succeed("0xa") }),
             Layer.succeed(Transport.Subscriptions)({
-              subscribe: () => Stream.make(NEXT),
               opened: () =>
                 Stream.concat(Stream.make({ id: "0x2", items: Stream.make(NEXT) }), Stream.never),
             }),

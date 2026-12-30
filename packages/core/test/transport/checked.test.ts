@@ -481,7 +481,6 @@ describe("the chain of a transport that pushes", () => {
               Effect.suspend(() => (left-- > 0 ? Effect.fail(lost) : Effect.succeed("0x1"))),
           }),
           Layer.succeed(Transport.Subscriptions)({
-            subscribe: () => Stream.make(header(7)),
             opened: () => Stream.make({ id: "0x1", items: Stream.make(header(7)) }),
           }),
         ),
@@ -535,7 +534,6 @@ describe("the chain of a transport that pushes", () => {
         Layer.mergeAll(
           Layer.succeed(Transport.Transport)({ request: () => Effect.succeed("0x1") }),
           Layer.succeed(Transport.Subscriptions)({
-            subscribe: () => Stream.make({ number: "0x1" }),
             opened: () => Stream.make({ id: "0x1", items: Stream.make({ number: "0x1" }) }),
           }),
         ),
