@@ -9,7 +9,7 @@ import { about, read as revertOf } from "../contract/internal/error.ts";
 import type * as Fn from "../contract/Fn.ts";
 import type * as Revert from "../contract/Revert.ts";
 import { asked, functionOf, TypeId } from "../contract/internal/function.ts";
-import * as Transport from "../transport/service.ts";
+import type * as Transport from "../transport/service.ts";
 import type { Reader, ReadOptions, Request } from "./Call.ts";
 import { moving } from "../internal/chain.ts";
 import { merge } from "../internal/merge.ts";
@@ -23,6 +23,7 @@ import {
   memoryOf,
   Pending,
   type Sink,
+  transportOf,
   under,
 } from "./cache/memory.ts";
 import { alike, patienceOf } from "./patience.ts";
@@ -188,10 +189,7 @@ export interface Around {
 export const aroundOf = (fiber: Fiber.Fiber<unknown, unknown>): Around => ({
   options: fiber.getRef(Options),
   caching: fiber.getRef(Caching),
-  transport: Context.getUnsafe(
-    fiber.context as Context.Context<Transport.Transport>,
-    Transport.Transport,
-  ),
+  transport: transportOf(fiber),
 });
 
 /**
