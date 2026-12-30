@@ -1,5 +1,6 @@
 /** What a relay keeps, for whom, and for how long: with no socket and no clock. */
 import { assert, describe, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import { cases } from "../../../core/test/harness/night.ts";
 import * as Exchange from "../../src/server/exchange.ts";
 
@@ -48,7 +49,7 @@ const start = (more: Partial<typeof limits> = {}) => {
       /** Says that it read the next `count` messages it was given. */
       read: (count = 1) =>
         numbers.splice(0, count).map((number) => exchange.read(peer, number, clock.now)),
-      leave: (topic = T) => exchange.leave(peer, topic, clock.now),
+      leave: (topic = T) => exchange.leave(peer, [topic], clock.now),
       close: () => exchange.close(peer, clock.now),
     };
   };
@@ -289,6 +290,25 @@ describe("what a relay keeps", () => {
     assert.notInclude(tab.heard, "more");
     tab.leave(T);
     assert.include(tab.heard, "more");
+  });
+
+  it("looks through what waits for a socket once a request, however many topics it names", () => {
+    const { clock, exchange, join } = start();
+    const [app, wallet, tab] = [join("app"), join("wallet"), join("wallet")];
+    const names = Array.from({ length: 60 }, (_, index) => nameOf(index));
+    wallet.follow(T, ...names);
+    // the second one waits: the socket is behind
+    app.publish("m".repeat(400_000));
+    app.publish("m".repeat(900_000));
+    const looked = vi.spyOn(wallet.peer.topics, Symbol.iterator);
+    exchange.leave(wallet.peer, names.slice(0, 30), clock.now);
+    assert.isAtMost(looked.mock.calls.length, 1);
+    looked.mockClear();
+    tab.follow(...names.slice(30));
+    assert.isAtMost(looked.mock.calls.length, 1);
+    assert.lengthOf(wallet.heard, 1);
+    wallet.read();
+    assert.lengthOf(wallet.heard, 2);
   });
 
   it("takes back what was not read of the topic that is left, and nothing of the others", () => {

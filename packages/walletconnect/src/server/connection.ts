@@ -199,7 +199,7 @@ export const serve = ({
     const done = { result: true };
     const follow = (names: ReadonlyArray<string>) => exchange.follow(peer, names, now());
     const leave = (names: ReadonlyArray<string>) => {
-      for (const name of names) exchange.leave(peer, name, now());
+      exchange.leave(peer, names, now());
       return done;
     };
     // what waits comes to who follows a topic, so there is nothing to fetch
