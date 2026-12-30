@@ -7,7 +7,9 @@
  *   pending  = Tx.submit(step, options), which looks at the first call of the later steps
  *   receipts = Tx.wait(pending, { confirmations, calls: step.calls })
  *              without its check of the chain: the step was submitted on this transport
- *              nobody answers → TxLost Unanswered, with the pending
+ *              nobody answers → TxLost Unanswered, with the pending. With steps after it, TxPartial:
+ *              who waits for that pending would take it for the whole list. A handle is in no
+ *              TxPartial: with steps after it, its TxLost has `failedAt`
  *   a failure that says nothing was sent, after other steps were mined → TxPartial
  * with a `timeout`, all of it within that: limited.ts
  *
@@ -83,26 +85,43 @@ const fieldsOf = (
   { calls }: Step<unknown, unknown>,
 ) => (Array.isArray(fields) ? fields.slice(first, first + calls.length) : fields);
 
+/** What a signer with a key says of each transaction beside its hash: what takes its place needs it. */
+const KNOWN = ["nonces", "fields", "contents", "calls"] as const;
+
+/** What it said of all the transactions, one of each per hash. Nothing, when one of them has none. */
+const known = (sent: ReadonlyArray<Pending>, count: number) =>
+  Object.fromEntries(
+    KNOWN.map((key) => [
+      key,
+      sent.flatMap((each): ReadonlyArray<unknown> =>
+        each._tag === "Handle" ? [] : (each[key] ?? []),
+      ),
+    ]).filter(([, said]) => said?.length === count),
+  );
+
 /**
  * The failure of one signature, as a failure of the whole send: its call is counted from the
  * first call sent, and the receipts of the signatures before it come first. Three failures say
  * what became of what was sent. Any other says that nothing was, which is no longer true once a
  * signature before it went out: it is the cause of a `TxPartial`. A revert names the call at its
- * place in the `step`, also where a signer of your own made the failure.
+ * place in the `step`, also where a signer of your own made the failure. What is lost names the first
+ * call after it that was never signed.
  */
 const placed =
   (
     { calls, from, chainId }: Step<unknown, unknown>,
     { first, of }: Place,
-    before: ReadonlyArray<Receipt.Receipt>,
+    { receipts: before, sent }: Pick<At, "receipts" | "sent">,
   ) =>
   (error: Failure<unknown>): Failure<unknown> => {
     // by their tags: a signer of a second copy of this package has classes of its own
     if (error._tag === "TxReverted" || error._tag === "TxDropped" || error._tag === "TxLost") {
       const call = error._tag === "TxReverted" ? error.call : undefined;
+      const failedAt = error._tag === "TxLost" ? first + (error.failedAt ?? calls.length) : of;
       const failure = changed<TxReverted | TxDropped | TxLost>(error, {
         receipts: [...before, ...error.receipts],
         ...(call !== undefined && { call: first + call }),
+        ...(failedAt < of && { failedAt }),
       });
       return failure._tag === "TxReverted"
         ? about(lone(failure, of === 1), calls[call ?? -1])
@@ -111,11 +130,13 @@ const placed =
     if (first === 0) return error;
     // a signer that sends several in a row may have stopped among them
     const [own, cause] = error._tag === "TxPartial" ? [error, error.cause] : [undefined, error];
-    const hashes = before.map(({ transactionHash }) => transactionHash);
+    const mined = before.map(({ transactionHash }) => transactionHash);
+    const hashes = [...mined, ...(own?.sent.hashes ?? [])];
     return new TxPartial({
       sent: {
         _tag: "Transactions",
-        hashes: [...hashes, ...(own?.sent.hashes ?? [])],
+        hashes,
+        ...known(own ? [...sent, own.sent] : sent, hashes.length),
         from,
         chainId,
       },
@@ -165,7 +186,7 @@ const handing = <A, E, R>(sending: Effect.Effect<A, E, R>, { sync }: SendOptions
 const sign = Effect.fnUntraced(function* (
   { confirmations, fields: set, onSigned, maxFee, ...options }: Asked,
   step: Step<unknown, unknown>,
-  first: number,
+  { first, of }: Place,
   at: At,
 ): Effect.fn.Return<ReadonlyArray<Receipt.Receipt>, Failure<unknown>, Needs> {
   // an empty one of the signature before that came later would take what this one has
@@ -193,13 +214,17 @@ const sign = Effect.fnUntraced(function* (
   // on the transport it was just submitted on: the chain is not compared again
   const receipts = yield* settled(pending, { calls: step.calls }, depth).pipe(
     // it was sent, and nobody answers any more: not a failure that says nothing was
-    Effect.mapError((error) =>
-      error._tag === "RpcError" || error._tag === "TransportError" || error._tag === "SignerError"
-        ? new TxLost({ reason: { _tag: "Unanswered" }, pending, receipts: [], cause: error })
-        : error,
-    ),
+    Effect.mapError((error) => {
+      const { _tag } = error;
+      if (_tag !== "RpcError" && _tag !== "TransportError" && _tag !== "SignerError") return error;
+      const failedAt = step.calls.length;
+      return first + failedAt < of && pending._tag === "Transactions"
+        ? new TxPartial({ sent: pending, receipts: [], failedAt, cause: error })
+        : new TxLost({ reason: { _tag: "Unanswered" }, pending, receipts: [], cause: error });
+    }),
   );
   if (maxFee !== undefined) at.paid += paidFor(pending, receipts);
+  at.sent.push(pending);
   return receipts;
 }, handing);
 
@@ -229,6 +254,8 @@ interface At {
   /** What the empty transactions of the signature that goes now took. */
   empties: Taken;
   readonly receipts: Array<Receipt.Receipt>;
+  /** What the signer answered for them. */
+  readonly sent: Array<Pending>;
 }
 
 /** Each step in turn: one is signed once the one before it is in a block. */
@@ -255,12 +282,12 @@ const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
     at.step = step;
     // The one rule: calls that cannot go together go one by one.
     const splits = (options.batch ?? "auto") === "auto" && step.calls.length > 1;
-    const signed = yield* sign(options, step, first, at).pipe(
+    const signed = yield* sign(options, step, { first, of }, at).pipe(
       Effect.catchIf(
         (error) => splits && error._tag === "TxUnsupported" && APART.has(error.reason._tag),
         (error) => Effect.succeed(error as TxUnsupported),
       ),
-      Effect.mapError(placed(step, { first, of }, receipts)),
+      Effect.mapError(placed(step, { first, of }, at)),
     );
     // Of what is signed next, nothing left yet. One of a program may have sent what it refuses.
     const refused = "_tag" in signed;
@@ -348,14 +375,16 @@ export const send: <
     paid: 0n,
     empties: { taken: 0n, isOver: false },
     receipts: [],
+    sent: [],
   };
   const sending = limited(run(options, input, at), options.timeout, (reached) => {
     const { step, first, receipts } = at;
     const of = isCalls(input) ? input.length : 1;
     // the last one was mined as the time was over
     if (step !== undefined && first >= of) return Effect.succeed(receipts);
-    const failure = timedOut(reached, step, first > 0);
-    return Effect.fail(step ? placed(step, { first, of }, receipts)(failure) : failure);
+    const before = step !== undefined && first + step.calls.length < of;
+    const failure = timedOut(reached, step, { after: first > 0, before });
+    return Effect.fail(step ? placed(step, { first, of }, at)(failure) : failure);
   });
   const receipts = yield* raised(sending);
   return isCalls(input) ? receipts : receipts[0];

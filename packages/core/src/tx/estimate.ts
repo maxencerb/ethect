@@ -227,6 +227,9 @@ export const summed = (each: ReadonlyArray<Costing>): Cost => ({
  * yield* Tx.send(call, { maxFee });
  * ```
  *
+ * It is the cost of a transaction that a key signs. The operation of a smart account takes more: neither
+ * the number nor the `fields` are for one.
+ *
  * Several calls are priced as a transaction each. For a batch from a key, price the call of the
  * account to itself, with `Delegation.simple7702.encode(calls)` as its data.
  *

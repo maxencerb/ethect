@@ -11353,6 +11353,7 @@ export declare class TxLost extends TxLost_base<{
   readonly pending?: Pending;
   readonly transaction?: Hash;
   readonly receipts: ReadonlyArray<Receipt>;
+  readonly failedAt?: number;
   readonly cause?: RpcError | TransportError | SignerError;
 }> {
   get message(): string;

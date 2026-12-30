@@ -1247,6 +1247,17 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     const back = acrossJson(Err.schema(Tx.Lost), waited) as Tx.Lost;
     assert.deepStrictEqual(back.pending, handle);
     assert.include(back.message, "Nobody said how the batch 0x01 ended: Too poor");
+    assert.notProperty(back, "failedAt");
+    // of a list that went one by one, the first call that was never signed
+    const part = new Tx.Lost({
+      reason: { _tag: "TimedOut" },
+      pending: handle,
+      receipts: [],
+      failedAt: 1,
+    });
+    const read = acrossJson(Err.schema(Tx.Lost), part) as Tx.Lost;
+    assert.strictEqual(read.failedAt, 1);
+    assert.isTrue(Equal.equals(read, part));
   });
 
   it("the id a wallet gave to a batch shows in a message, whatever is in it", () => {
