@@ -99,8 +99,9 @@ describe("Signer.wallet: where a batch stands", () => {
     }).pipe(node()),
   );
 
-  for (const status of [500, 599, 600, 699]) {
-    it.effect(`${status} is reverted, with the hashes`, () =>
+  // Uniswap says 400 of a batch that was mined and reverted, where EIP-5792 has 500
+  for (const status of [400, 499, 500, 599, 600, 699]) {
+    it.effect(`${status} with a receipt is reverted, with the hashes`, () =>
       Effect.gen(function* () {
         assert.deepStrictEqual(yield* standing(status, [receipt(HASH, "0x0")]), {
           _tag: "Reverted",

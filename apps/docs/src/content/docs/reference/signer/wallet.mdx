@@ -278,9 +278,8 @@ receipt has the same shape whatever sent the transaction.
 | --- | --- |
 | a status from 100 to 199 | `{ _tag: "Pending" }` |
 | 200 to 299 | `{ _tag: "Included", hashes }`, the transaction hashes of its receipts, each once |
-| 500 to 699, with receipts | `{ _tag: "Reverted", hashes }`. A wait fails with `TxReverted` when one of them reverted on your node, and with `TxLost` when none did |
-| 500 to 699, with none | none: it fails with `SignerError` `UnknownBatch`, a [`TxLost`](/reference/tx/failures/#txlost) from a wait |
-| 400 to 499 | the same |
+| 400 to 699, with receipts | `{ _tag: "Reverted", hashes }`. A wait fails with `TxReverted` when one of them reverted on your node, and with `TxLost` when none did |
+| 400 to 699, with none | none: it fails with `SignerError` `UnknownBatch`, a [`TxLost`](/reference/tx/failures/#txlost) from a wait |
 | another status | none: it fails with `SignerError` `Unknown` |
 | the error 5730, or -32602: it does not know the id | none: it fails with `SignerError` `UnknownBatch`, a `TxLost` from a wait |
 | -32601, -32004 or 4200: it has no such method | the same |
@@ -295,7 +294,7 @@ numbers. An answer without a `status`, or with a receipt that lacks one of
 A wallet that does not know the batch proves nothing: it is not the wallet that took it,
 or it has forgotten it, and the batch may still be mined.
 
-A wallet that says it gave up proves nothing either. Ambire answers 400 for a batch that was not
+A wallet that says it gave up, and names no transaction, proves nothing either. Ambire answers 400 for a batch that was not
 mined in 30 minutes. MetaMask answers 500 for one whose transaction was sped up, and mined under
 another hash. A person who signs again on that answer may pay twice. See
 [Tx.Lost](/reference/tx/failures/#txlost).

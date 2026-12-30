@@ -5,9 +5,8 @@
  * | ------------------------- | ----------------------------------------------------- |
  * | 100 to 199                | pending                                               |
  * | 200 to 299                | included, with the transaction hashes of its receipts |
- * | 500 to 699, with receipts | reverted, with the hashes                             |
- * | 500 to 699, with none     | none: `SignerError` `UnknownBatch`                    |
- * | 400 to 499                | none: `SignerError` `UnknownBatch`                    |
+ * | 400 to 699, with receipts | reverted, with the hashes                             |
+ * | 400 to 699, with none     | none: `SignerError` `UnknownBatch`                    |
  * | any other                 | none: `SignerError` `Unknown`                         |
  * | 5730, unknown id          | none: `SignerError` `UnknownBatch`                    |
  * | -32602, for an id it gave | none: `SignerError` `UnknownBatch`                    |
@@ -19,11 +18,13 @@
  * read as `CallsStatus.schema` reads it: what it means, whenever that is
  * unambiguous. The `CodecError` of one that is not holds it as it was sent.
  *
- * Only the hashes are passed on: the receipts are the node's to give.
+ * Only the hashes are passed on: the receipts are the node's to give. A wait reads them there
+ * before it says that a batch reverted.
  *
  * A wallet that says it gave up on a batch proves nothing. Ambire says 400 of one that was not
  * mined for 30 minutes, and MetaMask 500 of one whose transaction was sped up and mined under
- * another hash. Whoever signed again on such a word would pay twice.
+ * another hash. Whoever signed again on such a word would pay twice. A receipt is something else
+ * than a word: Uniswap says 400, and not 500, of a batch that was mined and reverted.
  *
  * A wallet answers 5730 when it is not the wallet that took the batch, or when
  * it has forgotten it, and Ambire -32602. One without EIP-5792 (-32601, -32004 or 4200) did not
@@ -92,7 +93,6 @@ const standing = (
     case 2:
       return Effect.succeed({ _tag: "Included", hashes });
     case 4:
-      return Effect.fail(gaveUp(id, status));
     case 5:
     case 6:
       return hashes.length === 0
