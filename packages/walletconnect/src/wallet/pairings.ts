@@ -49,7 +49,12 @@ import { noted } from "../protocol/noted.ts";
 import * as Params from "../protocol/params.ts";
 import * as Read from "../protocol/read.ts";
 import { seconds } from "../protocol/seconds.ts";
-import { closed, type Session as KeptSession, type Sessions } from "../protocol/sessions.ts";
+import {
+  approvedOf,
+  closed,
+  type Session as KeptSession,
+  type Sessions,
+} from "../protocol/sessions.ts";
 import type { Kept as Record } from "../protocol/sessions.ts";
 import * as Store from "../protocol/store.ts";
 import * as Uri from "../protocol/uri.ts";
@@ -389,9 +394,7 @@ export const make = ({
           const grant = agreed(asked.success, offer);
           unfit = Option.getOrUndefined(Result.getFailure(grant));
           if (Result.isFailure(grant)) return yield* unsupported(grant.failure.message);
-          const expiresAt = DateTime.makeUnsafe((now + Messages.SESSION_TTL) * 1000);
-          const { accounts, events, methods } = grant.success;
-          return { accounts, methods, events, expiresAt };
+          return approvedOf({ grants: [grant.success], expiry: now + Messages.SESSION_TTL });
         }),
         approve: (offer) =>
           once(approving(code, kept, request, app, asked.success, offer), Effect.fail(ended)),

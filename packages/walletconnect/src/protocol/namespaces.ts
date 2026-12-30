@@ -113,6 +113,13 @@ export const accountsOf = (grants: ReadonlyArray<Grant>): ReadonlyArray<Account>
     ({ address, chainId }) => `${chainId}:${address}`,
   );
 
+/** All that the grants of a session allow, as one. */
+export const whole = (grants: ReadonlyArray<Grant>): Grant => ({
+  accounts: accountsOf(grants),
+  methods: [...new Set(grants.flatMap(({ methods }) => methods))],
+  events: [...new Set(grants.flatMap(({ events }) => events))],
+});
+
 /** The chains approved: those with an account. */
 export const chainsOf = (grants: ReadonlyArray<Grant>): ReadonlyArray<number> => [
   ...new Set(accountsOf(grants).map(({ chainId }) => chainId)),

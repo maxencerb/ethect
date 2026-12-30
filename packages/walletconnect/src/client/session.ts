@@ -29,7 +29,6 @@ import {
   Cache,
   Clock,
   type Context,
-  DateTime,
   Duration,
   Effect,
   Exit,
@@ -323,12 +322,7 @@ export const make = Effect.fnUntraced(function* (
     topic: live.topic,
     peer,
     ...(app === undefined ? {} : { app }),
-    get: Effect.sync(() => {
-      const record = SubscriptionRef.getUnsafe(live.record);
-      return record === undefined
-        ? { accounts: [], methods: [], events: [], expiresAt: DateTime.makeUnsafe(0) }
-        : Record.approvedOf(record);
-    }),
+    get: Effect.sync(() => Sessions.approvedOf(SubscriptionRef.getUnsafe(live.record))),
     signer: Signer.wallet(provider),
     disconnect: sessions.end(live),
   };

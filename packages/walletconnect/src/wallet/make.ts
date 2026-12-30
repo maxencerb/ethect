@@ -14,7 +14,6 @@
  * ```
  */
 import {
-  DateTime,
   Deferred,
   Effect,
   PubSub,
@@ -42,13 +41,6 @@ import { disconnected } from "./codes.ts";
 import type { Ended, Session, Wallet } from "./service.ts";
 
 type Kept = Sessions.Session<Sessions.Kept>;
-
-/** All that a session allows, as one grant. */
-const grantOf = (grants: ReadonlyArray<Namespaces.Grant>): Namespaces.Grant => ({
-  accounts: Namespaces.accountsOf(grants),
-  methods: [...new Set(grants.flatMap(({ methods }) => methods))],
-  events: [...new Set(grants.flatMap(({ events }) => events))],
-});
 
 const addressesOf = (grants: ReadonlyArray<Namespaces.Grant>) => [
   ...new Set(Namespaces.accountsOf(grants).map(({ address }) => address)),
@@ -182,16 +174,11 @@ export const make = ({
       const live: Session = {
         topic: session.topic,
         app: peer,
-        get: Effect.sync(() => {
-          const record = SubscriptionRef.getUnsafe(session.record);
-          const { accounts, events, methods } = grantOf(record?.grants ?? []);
-          const expiresAt = DateTime.makeUnsafe((record?.expiry ?? 0) * 1000);
-          return { accounts, methods, events, expiresAt };
-        }),
+        get: Effect.sync(() => Sessions.approvedOf(SubscriptionRef.getUnsafe(session.record))),
         update: ({ accounts, chains }) =>
           Effect.gen(function* () {
             const { grants } = yield* sessions.current(session);
-            const { events, methods } = grantOf(grants);
+            const { events, methods } = Namespaces.whole(grants);
             const ids = chains.map(({ id }) => id);
             const grant = { accounts: Namespaces.across(ids, accounts), methods, events };
             const [first] = grant.accounts;
