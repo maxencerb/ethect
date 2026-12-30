@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Layer, Option, Schedule, Stream } from "effect";
+import { Effect, Fiber, Layer, Option, Schedule, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Address, Connection, Wallets } from "../../src/index.ts";
 import { CoinbaseWallet } from "../../src/coinbase.ts";
@@ -600,12 +600,15 @@ describe("CoinbaseWallet.blocked", { concurrent: true }, () => {
     return { seen, fiber };
   });
 
-  it.live("nobody shows it within a second: the request fails", () =>
+  it.effect("nobody shows it within a second: the request fails", () =>
     Effect.gen(function* () {
       const { app, coinbase } = yield* connected();
       yield* coinbase.block(true);
-      const [waited, refused] = yield* Effect.timed(Effect.flip(app.ask("personal_sign", hello)));
-      assert.isAtLeast(Duration.toMillis(waited), 990);
+      const signing = yield* Effect.forkChild(Effect.flip(app.ask("personal_sign", hello)));
+      yield* TestClock.adjust("999 millis");
+      assert.isUndefined(signing.pollUnsafe());
+      yield* TestClock.adjust("1 millis");
+      const refused = yield* Fiber.join(signing);
       assert.strictEqual(refused.code, -32603);
       assert.include(refused.message, "The browser blocked the popup");
       // a signer reads there that a payment was not sent, and a page why
@@ -658,22 +661,22 @@ describe("CoinbaseWallet.blocked", { concurrent: true }, () => {
     }),
   );
 
-  it.live("shown once the request waits, or by another part of the page: in time", () =>
+  it.effect("shown once the request waits, or by another part of the page: in time", () =>
     Effect.gen(function* () {
       const { app, coinbase } = yield* connected();
       yield* coinbase.block(true);
       const signing = yield* Effect.forkChild(app.ask("personal_sign", hello));
       // a dialog that is drawn because a wallet is asked
-      yield* Effect.sleep(100);
+      yield* TestClock.adjust(100);
       const first = yield* showing(app);
       assert.strictEqual(first.seen[0]?.method, "personal_sign");
-      yield* Effect.sleep(1_100); // past the second: somebody listens
+      yield* TestClock.adjust(1_100); // past the second: somebody listens
       yield* Fiber.interrupt(first.fiber);
-      yield* Effect.sleep(700);
+      yield* TestClock.adjust(700);
       const second = yield* showing(app);
       yield* Fiber.interrupt(second.fiber);
       // each time nobody does, there is a second: this is past the end of the first one
-      yield* Effect.sleep(700);
+      yield* TestClock.adjust(700);
       const third = yield* showing(app);
       yield* coinbase.block(false);
       yield* third.seen[0]!.open;
