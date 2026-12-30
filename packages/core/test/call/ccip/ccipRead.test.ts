@@ -227,6 +227,20 @@ describe("a server with no answer, in a read by Call.ccipRead", () => {
     }),
   );
 
+  it.effect.each([
+    [400, 1],
+    [500, 2],
+  ] as const)("a status of %i, with the hex of an answer, is none: %i asked", ([status, asked]) =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(({ url }) =>
+        FakeHttp.json({ data: "0x12" }, url.includes("first.test") ? status : 200),
+      );
+      const urls = ["https://first.test/{data}", "https://second.test/{data}"];
+      yield* Effect.exit(raw(at(1)).pipe(reads(asking(...urls), http)));
+      assert.lengthOf(http.requests, asked);
+    }),
+  );
+
   it.effect("says its status: a 4xx stops the lookup, a 5xx goes on to the next", () =>
     Effect.gen(function* () {
       const http = FakeHttp.make(({ url }) =>
