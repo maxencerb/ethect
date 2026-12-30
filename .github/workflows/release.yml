@@ -98,6 +98,9 @@ jobs:
     if: needs.next.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The trusted publisher of a package can name it, and its rules say which branch may publish and who
+    # has to agree: https://github.com/maxencerb/ethect/settings/environments
+    environment: npm
     permissions:
       contents: write # push the tag of the release and create the GitHub release
       id-token: write # npm trusted publishing (OIDC)
