@@ -24,9 +24,22 @@ export const fromBlock = (block: Block.Header | null): Head | undefined =>
 /** The block at the head of the chain: `eth_getBlockByNumber("latest")`. */
 export const latest = Effect.map(ask(getBlockByNumber("latest", false)), fromBlock);
 
-/** The block at a height: `eth_getBlockByNumber`. None when the node has no block there. */
+/**
+ * The block at a height: `eth_getBlockByNumber`. None when the node has no block there, and when it
+ * answers with the block of another height.
+ */
 export const byNumber = (number: bigint) =>
-  Effect.map(ask(getBlockByNumber(number, false)), fromBlock);
+  Effect.map(ask(getBlockByNumber(number, false)), (block) => {
+    const head = fromBlock(block);
+    return head?.number === number ? head : undefined;
+  });
 
-/** A block by its hash: `eth_getBlockByHash`. None when the node does not know it. */
-export const byHash = (hash: Hash.Hash) => Effect.map(ask(getBlockByHash(hash, false)), fromBlock);
+/**
+ * A block by its hash: `eth_getBlockByHash`. None when the node does not know it, and when it
+ * answers with another one.
+ */
+export const byHash = (hash: Hash.Hash) =>
+  Effect.map(ask(getBlockByHash(hash, false)), (block) => {
+    const head = fromBlock(block);
+    return head?.hash === hash ? head : undefined;
+  });

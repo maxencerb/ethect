@@ -29,11 +29,14 @@ const soon = Schedule.max([Schedule.exponential("250 millis"), Schedule.recurs(3
  * The block that a block follows. Behind one URL there are often several nodes, and the one that is
  * asked may not have it yet. One that gives no block by a hash it did not mine on may give it by its
  * number.
+ *
+ * It is lower than its child, or the way back would have no end. How much lower is not said: a chain
+ * may have no block at a height, as Filecoin has none for a round that nobody won.
  */
 const parentOf = ({ number, parentHash }: Head) =>
   Effect.gen(function* () {
     const parent = (yield* byHash(parentHash)) ?? (yield* byNumber(number - 1n));
-    return parent?.hash === parentHash ? parent : undefined;
+    return parent?.hash === parentHash && parent.number < number ? parent : undefined;
   }).pipe(Effect.repeat({ while: Predicate.isUndefined, schedule: soon }));
 
 /** The heights after `last` and before `tip`, a stretch of them at most. */
@@ -109,11 +112,15 @@ export const advance = Effect.fnUntraced(function* (
     const { parentHash } = first;
     const ancestor = chain.findLastIndex((head) => head.hash === parentHash);
     if (ancestor !== -1) {
+      // no block follows one that is as high as it is
+      if (chain[ancestor]!.number >= first.number) return [chain, []];
       return [[...chain.slice(0, ancestor + 1), ...fresh].slice(-remembered), fresh];
     }
     // A parent at the height of the oldest block remembered, and not it, is past the memory.
     if (first.number - 1n <= oldest.number) return [fresh.slice(-remembered), fresh];
-    const parent = byParent.get(parentHash) ?? (yield* parentOf(first));
+    const between = byParent.get(parentHash);
+    const parent =
+      between !== undefined && between.number < first.number ? between : yield* parentOf(first);
     if (parent === undefined) {
       return tip.number - last.number > stretch ? [fresh.slice(-remembered), fresh] : [chain, []];
     }
