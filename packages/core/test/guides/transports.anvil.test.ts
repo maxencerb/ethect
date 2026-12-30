@@ -189,13 +189,14 @@ anvil("guides/transports", (it) => {
             yield* gateways((url) => (isDown && url.startsWith(FIRST) ? "away" : "answers")),
             Effect.provide(Logger.layer([log])),
           );
-          return said.splice(0).at(-1);
+          // the chain is checked beside the first request, and either may be answered first
+          return said.splice(0).filter((line) => line.endsWith("eth_blockNumber"));
         });
       assert.deepStrictEqual(
         [yield* read(false), yield* read(true)],
         [
-          "<redacted:RPC_URL> answered eth_blockNumber",
-          "<redacted:BACKUP_RPC_URL> answered eth_blockNumber",
+          ["<redacted:RPC_URL> answered eth_blockNumber"],
+          ["<redacted:BACKUP_RPC_URL> answered eth_blockNumber"],
         ],
       );
     }),
