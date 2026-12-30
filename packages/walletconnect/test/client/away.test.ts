@@ -10,17 +10,12 @@ import type { WalletConnect } from "../../src/index.ts";
 import { Relay } from "../../src/relay.ts";
 import { chains, start, store } from "../harness/app.ts";
 import { requested } from "../harness/ask.ts";
-import { drowsy } from "../harness/clock.ts";
+import { drowsy, settled } from "../harness/clock.ts";
 import * as LiveRelay from "../harness/liveRelay.ts";
 import * as Phone from "../harness/phone.ts";
 import { alice, approving, bob, scan } from "../harness/wallet.ts";
 
 const paying = { method: "eth_sendTransaction", params: [{ from: alice, value: "0x1" }] };
-
-/** Lets everything that waits for no clock happen. */
-const settled = Effect.forEach(Array.from({ length: 100 }), () => Effect.yieldNow, {
-  discard: true,
-});
 
 const relayOf = (live: LiveRelay.LiveRelay, kept: KeyValueStore.KeyValueStore) =>
   Effect.map(

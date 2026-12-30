@@ -30,7 +30,7 @@
  *
  * Whoever is told that a transaction is over, or lost, signs it again, and pays twice when it is
  * mined after all. Receipts that all say a success ask for nothing more: their block was seen when
- * they were read, by the head (standing.ts) or by its number (follow.ts).
+ * they were read. It is the head, or is asked for by its number (standing.ts, follow.ts).
  */
 import { Effect, Schedule } from "effect";
 import { TransportError } from "../../errors/TransportError.ts";

@@ -406,8 +406,8 @@ export const raw = (call: Raw): RawRead => new Bound(call.to, call.data) as neve
 export interface RawRead extends Raw, Effect.Effect<Hex.Hex, Error, Reader | Transport.Transport> {}
 
 /**
- * Option: every read inside is made at `block`: a number, a tag or a hash. The key `block` of
- * `Call.all` says the same, and wins.
+ * Option: every read inside is made at `block`: a number, a hash, or a tag, as `"pending"` for the
+ * flashblocks of a node that has them. The key `block` of `Call.all` says the same, and wins.
  */
 export const block = (
   at: BlockId.BlockId,

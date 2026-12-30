@@ -47,8 +47,8 @@ export interface Options {
 const phraseOf = (phrase: string) => Redacted.make(phrase, { label: "mnemonic" }) as Mnemonic;
 
 /**
- * A new phrase each time it is run, of 12 words or as many as asked. Its random bytes are those
- * of Effect's `WebCrypto` reference, `globalThis.crypto` unless a program replaces it.
+ * A new seed phrase each time it is run, of 12 words or as many as asked. Its random bytes are
+ * those of Effect's `WebCrypto` reference, `globalThis.crypto` unless a program replaces it.
  */
 export const generate = (
   wordlist: Wordlist,
@@ -62,8 +62,8 @@ export const generate = (
     : Effect.die(new Error(wrongCount(words)));
 
 /**
- * Checks a phrase someone gives: how many words it has, that each is of the list, and that the
- * checksum holds. Capitals and extra spaces are put right, nothing else is.
+ * Checks a seed phrase someone gives: how many words it has, that each is of the list, and that
+ * the checksum holds. Capitals and extra spaces are put right, nothing else is.
  */
 export const make = (
   phrase: Redacted.Redacted<string>,
@@ -144,8 +144,8 @@ export const xpub = (xprv: Redacted.Redacted<string>): Effect.Effect<string, Mne
   Effect.suspend(() => Effect.fromResult(xpubOf(revealText(xprv))));
 
 /**
- * The address of the account at `index` under an extended public key. No secret is needed. Under the
- * one of `m/44'/60'/0'/0`, it is the address of `Mnemonic.path(index)`.
+ * The address of the account at `index` under an extended public key, an `xpub…`. No secret is
+ * needed. Under the one of `m/44'/60'/0'/0`, it is the address of `Mnemonic.path(index)`.
  *
  * Fails with `InvalidExtendedKey` on what is no `xpub…`, and with `InvalidPath` on an index that is not
  * a whole number from 0 to 2^31 - 1.

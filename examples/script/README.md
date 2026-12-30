@@ -61,6 +61,8 @@ one nonce, and are mined once. While it waits, they are sent again every 15 seco
 | after its block                        | reads the block, and says what was paid                                |
 | by nothing, and another run starts     | one of the two creates the file and pays. The other says so, and stops |
 
+A file that is there and cannot be read stops the run: the payroll may be paid already.
+
 The file ends with the block and the cost of the gas. It says who earns what, so only you can read it.
 
 A transaction can succeed and pay nothing: a token that says yes and moves nothing, or an account whose

@@ -8,10 +8,7 @@ import { cut } from "../harness/cut.ts";
 import * as MockChain from "../harness/mockChain.ts";
 import * as MockSocket from "../harness/mockSocket.ts";
 import { alone } from "../harness/transports.ts";
-
-/** Lets the other fibers run until `condition` holds. Everything here is in memory. */
-const until = (condition: () => boolean) =>
-  Effect.repeat(Effect.yieldNow, { until: () => condition() });
+import { until, settled } from "../harness/waits.ts";
 
 /** Watches the blocks in a fiber of its own, and notes each one. */
 const watching = Effect.gen(function* () {
@@ -24,11 +21,6 @@ const watching = Effect.gen(function* () {
 });
 
 const numbers = (heads: ReadonlyArray<Block.Head>) => heads.map((head) => Number(head.number));
-
-/** Lets the other fibers run for a while: long enough for anything that is not waiting to be done. */
-const settled = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, {
-  discard: true,
-});
 
 /** Runs over a node that cannot push, asked every second unless told otherwise. */
 const polling = (node: MockChain.MockChain, every: Duration.Input | "auto" = "1 second") =>

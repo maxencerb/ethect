@@ -1,5 +1,5 @@
 ---
-"@ethect/core": patch
+"@ethect/core": minor
 ---
 
 An `AbiError` has a `reason`: `Effect.catchReason("AbiError", "OutOfRange", () => tooBig)` handles an amount that its type does not hold, and nothing else. [Six reasons](https://ethect.dev/reference/abi/error/#reasons) say why a value or bytes are refused. The messages are the same.

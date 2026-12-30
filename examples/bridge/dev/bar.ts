@@ -1,4 +1,6 @@
 // Runs in the page under `vp dev`: moves the time of both chains, and does what goes wrong.
+import { addToBar } from "../../devnet/src/bar.ts";
+
 const buttons = {
   hour: "An hour later",
   day: "A day later",
@@ -7,9 +9,6 @@ const buttons = {
   pause: "Pause, or open again",
 };
 
-const bar = document.createElement("div");
-bar.style.cssText =
-  "position: fixed; bottom: 1rem; left: 1rem; display: flex; flex-wrap: wrap; gap: .5rem; max-width: 60vw";
 for (const [path, text] of Object.entries(buttons)) {
   const button = document.createElement("button");
   button.textContent = text;
@@ -18,7 +17,5 @@ for (const [path, text] of Object.entries(buttons)) {
     await fetch(`/__chains/${path}`, { method: "POST" });
     button.disabled = false;
   });
-  bar.append(button);
+  addToBar(button);
 }
-document.body.append(bar);
-export {};

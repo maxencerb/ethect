@@ -50,7 +50,9 @@ anvil("Tx.send", (it) => {
 ```
 
 [`harness/counting.ts`](harness/counting.ts) records what a program asked, [`harness/refusing.ts`](harness/refusing.ts) has a node refuse
-some of it, and [`harness/deploy.ts`](harness/deploy.ts) deploys a contract of `fixtures/contracts/`.
+some of it, and [`harness/deploy.ts`](harness/deploy.ts) deploys a contract of `fixtures/contracts/`. [`harness/user.ts`](harness/user.ts)
+is a person at a wallet, who says no to what you name. [`harness/bundled.ts`](harness/bundled.ts) gives
+what a bundler keeps of a program: `bundle.test.ts` of a folder says what its modules ship, and when.
 
 ## What makes it hold on a slow machine
 
@@ -58,6 +60,8 @@ some of it, and [`harness/deploy.ts`](harness/deploy.ts) deploys a contract of `
   because the node is a process.
 - **A block.** Anvil gives the hash of a transaction before it mines it. Wait with `Tx.wait`, or with `mined` of
   [`harness/chain.ts`](harness/chain.ts), and never with a sleep.
+- **Another fiber.** [`harness/waits.ts`](harness/waits.ts) has a wait for each case: `until` something holds in memory, `eventually` for
+  what a node does, `asked` for a wallet, and `settled` before you say that nothing happened.
 - **A long pause.** `hurriedAnvil` makes the pauses of a program ten times shorter, and leaves its time limits as they are.
 - **Many cases.** `cases({ day: 25, night: 1_000 })` of [`harness/night.ts`](harness/night.ts) runs a few now, and all with
   `vp run test:night`.

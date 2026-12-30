@@ -33,6 +33,9 @@ const Json = Schema.fromJsonString(Record, { space: 2 });
 /** The record was not written. The message says if something was sent. */
 export class NotSaved extends Data.TaggedError("NotSaved")<{ readonly message: string }> {}
 
+/** The record is there and says nothing that can be read: nobody knows from it whether it was paid. */
+export class Unreadable extends Data.TaggedError("Unreadable")<{ readonly message: string }> {}
+
 /** `payroll.csv` has its record beside it, in `payroll.csv.paid.json`. */
 export const fileOf = (payroll: string) => `${payroll}.paid.json`;
 
@@ -44,7 +47,14 @@ export const rowsOf = (rows: ReadonlyArray<Row>) =>
 export const read = Effect.fnUntraced(function* (file: string) {
   const files = yield* FileSystem.FileSystem;
   if (!(yield* files.exists(file))) return undefined;
-  return yield* Schema.decodeEffect(Json)(yield* files.readFileString(file));
+  return yield* Schema.decodeEffect(Json)(yield* files.readFileString(file)).pipe(
+    Effect.mapError(({ message }) => {
+      const advice = "Look at the account in an explorer before you delete the file";
+      return new Unreadable({
+        message: `${file} cannot be read, and this payroll may be paid already. ${advice}. ${message}`,
+      });
+    }),
+  );
 });
 
 /**

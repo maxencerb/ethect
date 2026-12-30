@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { decodeFunctionResult, encodeFunctionData, keccak256, parseTransaction } from "viem";
+import { encodeFunctionData, keccak256, parseTransaction } from "viem";
 import { Address, type Eip1193, Hex, Signer, type Tx } from "../../../src/index.ts";
 import { Eth, Txpool } from "../../../src/rpc.ts";
 import { TestWallet } from "../../../src/testing.ts";
@@ -10,7 +10,9 @@ import * as Probe from "../../fixtures/contracts/Probe.ts";
 import { anvil, everyPushTransport } from "../../harness/anvil.ts";
 import * as Chain from "../../harness/chain.ts";
 import { deploy } from "../../harness/deploy.ts";
+import { user } from "../../harness/user.ts";
 import * as WalletProvider from "../../harness/walletProvider.ts";
+import { valueOf } from "../../testing/kit.ts";
 import { fields, parsed } from "../parsed.ts";
 import { over, tagged } from "./scripted.ts";
 
@@ -25,32 +27,12 @@ const [{ address: alice, viem }, { address: bob }] = accounts as [
 /** An address as a request has it: in EIP-55. */
 const wire = Address.checksum;
 
-/** A user who says no to the requests given, and yes to the rest. Every prompt is kept. */
-const user = (...refused: ReadonlyArray<string>) => {
-  const prompts: Array<string> = [];
-  return {
-    prompts,
-    approve: ({ method }: { readonly method: string }) =>
-      Effect.sync(() => {
-        prompts.push(method);
-        return !refused.includes(method);
-      }),
-  };
-};
-
 const data = {
   set: (value: bigint) =>
     encodeFunctionData({ abi: Probe.abi, functionName: "set", args: [value] }),
   fail: encodeFunctionData({ abi: Probe.abi, functionName: "fail" }),
   pay: encodeFunctionData({ abi: Probe.abi, functionName: "pay" }),
 };
-
-/** The value the probe holds. */
-const valueOf = (probe: Address.Address) =>
-  Effect.map(
-    Eth.call({ to: probe, data: encodeFunctionData({ abi: Probe.abi, functionName: "value" }) }),
-    (data) => decodeFunctionResult({ abi: Probe.abi, functionName: "value", data }),
-  );
 
 /** A write and a payment to the probe, as a signer receives them. */
 const twoCalls = (probe: Address.Address) => [

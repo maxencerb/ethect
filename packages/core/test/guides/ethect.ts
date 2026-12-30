@@ -15,6 +15,10 @@ import { anvil as local } from "../../src/chains.ts";
 import { Block, Connection, Signer, Transport, TransportError, Wallets } from "../../src/index.ts";
 import { AnvilNode, type TestWallet } from "../../src/testing.ts";
 
+export { user } from "../harness/user.ts";
+
+export { eventually } from "../harness/waits.ts";
+
 interface Options {
   /** The `document` of the page. Without one, the page is loaded on a server. */
   readonly document?: { cookie: string } | undefined;
@@ -116,26 +120,6 @@ export const last = <A>(renders: ReadonlyArray<A>) => renders[renders.length - 1
 /** What the wallet was asked, method by method. */
 export const asked = (wallet: TestWallet.TestWallet) =>
   Effect.map(wallet.requests, (requests) => requests.map((request) => request.method));
-
-/** Waits for something to hold, however busy the machine is. */
-export const eventually = (condition: () => boolean) =>
-  Effect.repeat(Effect.sleep("5 millis"), { until: () => condition() });
-
-/** A user who says no to the requests given, and yes to the rest. Every prompt is kept. */
-export const user = (...refused: ReadonlyArray<string>) => {
-  const prompts: Array<string> = [];
-  let refusing = refused;
-  return {
-    prompts,
-    /** From now on the user says yes to everything. */
-    relent: () => void (refusing = []),
-    approve: ({ method }: { readonly method: string }) =>
-      Effect.sync(() => {
-        prompts.push(method);
-        return !refusing.includes(method);
-      }),
-  };
-};
 
 /**
  * Why something failed, in one word: the tag of the `reason` of the failure when it has one, and

@@ -15,6 +15,7 @@ import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Safes from "../harness/safes.ts";
+import { having } from "../harness/safes.ts";
 import { halting } from "../harness/transports.ts";
 import { quickly, sendNow } from "../tx/kit.ts";
 import {
@@ -36,15 +37,6 @@ import {
 const ABC = [alice, bob, carol].map(({ address }) => address);
 const zero = `0x${"00".repeat(20)}` as Address.Address;
 const burner = `0x${"fe".repeat(20)}` as Address.Address;
-
-/** A transaction with other fields, under the hash they have. */
-const having = Effect.fnUntraced(function* (
-  transaction: Safe.Transaction,
-  fields: Partial<Safe.Fields>,
-) {
-  const changed = { ...transaction, fields: { ...transaction.fields, ...fields } };
-  return { ...changed, safeTxHash: yield* Safe.hash(changed) };
-});
 
 /** Runs what a Safe of one owner does with calls, and waits for its block. */
 const run = Effect.fnUntraced(function* (

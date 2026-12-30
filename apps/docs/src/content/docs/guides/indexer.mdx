@@ -24,6 +24,7 @@ import { Hash, type Erc4626, type Ev } from "@ethect/core";
 // one file per chain and per vault
 const db = new DatabaseSync(process.env.DATABASE ?? "deposits.db");
 db.exec(`
+  PRAGMA busy_timeout = 5000; -- another program may be reading it
   CREATE TABLE IF NOT EXISTS deposits (block INTEGER, logIndex INTEGER,
     owner TEXT, assets TEXT, PRIMARY KEY (block, logIndex));
   CREATE TABLE IF NOT EXISTS ends (toBlock INTEGER, hash TEXT);

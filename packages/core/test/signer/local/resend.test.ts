@@ -8,14 +8,8 @@ import { first, sidecarOf } from "../../fixtures/blobs.ts";
 import { Synced } from "../../../src/internal/synced.ts";
 import { heldFor } from "../../../src/tx/sync.ts";
 import { dateSet, ways } from "../../harness/dateSet.ts";
+import { refusal, unreachable } from "../../harness/mockPool.ts";
 import { Alice, alice, bob, pay, sent, submit } from "./kit.ts";
-
-const unreachable = new TransportError.TransportError({
-  reason: { _tag: "Unreachable" },
-  message: "The node could not be reached",
-});
-
-const refusal = (message: string) => RpcError.fromWire({ code: -32000, message });
 
 /** Every field set: the signer asks the node for its chain and the account's count, and sends. */
 const transaction = { gas: 21_000n, maxFeePerGas: 2n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };

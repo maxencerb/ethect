@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it, vi } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { DateTime, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import type { Address, Hex } from "../../src/index.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
@@ -110,7 +110,8 @@ describe("reference/safe/queue, server.ts", () => {
         Effect.flip(queue.waiting({ safe, chainId: 1 })),
       ).pipe(Effect.provide(Page));
       assert(refused.reason._tag === "RateLimited", refused.reason._tag);
-      assert.isDefined(refused.reason.retryAt);
+      // a minute after now, which is 0 on the clock of a test
+      assert.deepStrictEqual(refused.reason.retryAt, DateTime.makeUnsafe(60_000));
     }),
   );
 });

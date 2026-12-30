@@ -27,6 +27,7 @@ import {
   CAP,
   eventually,
   fees,
+  isDone,
   more,
   onceReplaced,
   quickly,
@@ -35,8 +36,6 @@ import {
   TEN_SECONDS,
   TWO_MINUTES,
 } from "./kit.ts";
-
-const isDone = (fiber: Fiber.Fiber<unknown, unknown>) => fiber.pollUnsafe() !== undefined;
 
 /** The first account of the node, and the second: the one of a handle, and one that is not. */
 const ALICE = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" as Address.Address;
@@ -323,7 +322,7 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
         );
         assert.strictEqual(
           error.message,
-          `The nonce of the transaction ${hash} was taken by ${cancel}, which does something else. The wallet may have sent the calls in another transaction. Look in the wallet before you sign again`,
+          `The nonce of the transaction ${hash} was taken by ${cancel}, which is not the same. The calls may be in it, or in another transaction. Look in the wallet before you sign again`,
         );
       }),
     );

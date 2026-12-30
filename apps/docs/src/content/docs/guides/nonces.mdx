@@ -166,7 +166,8 @@ const Key = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"), {
 });
 ```
 
-For two processes on one key, the lock and the number are [a row of a database](/reference/signer/nonces/#use).
+**Two servers, one key?** One worker signs, and the others hand it the ids of what to pay. When both sign, the lock and
+the number are [a row of a database](/reference/signer/nonces/#a-row-of-a-database).
 
 ## More at once
 

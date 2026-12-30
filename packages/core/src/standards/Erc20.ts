@@ -35,7 +35,7 @@ const text = oneOf([string, text32]);
 // so, and is kept for good. The lists of tokens that wallets and exchanges show are longer than the
 // 1,000 answers a function keeps by default.
 /**
- * The token's name: a `string`, or text in 32 bytes as MKR answers (`"Maker"`), read as a string.
+ * The token's name, as a string, from a token that answers a `bytes32` too, as MKR does (`"Maker"`).
  * Asked once a day per token and chain: a token can change it.
  */
 export const name = Fn.view("name", {
@@ -44,7 +44,7 @@ export const name = Fn.view("name", {
 });
 
 /**
- * The token's symbol: a `string`, or text in 32 bytes as MKR answers (`"MKR"`), read as a string.
+ * The token's symbol, as a string, from a token that answers a `bytes32` too, as MKR does (`"MKR"`).
  * Asked once a day per token and chain: a token can change it.
  */
 export const symbol = Fn.view("symbol", {

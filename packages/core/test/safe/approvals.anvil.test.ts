@@ -11,6 +11,7 @@ import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Safes from "../harness/safes.ts";
+import { having } from "../harness/safes.ts";
 import { quickly } from "../tx/kit.ts";
 import {
   alice,
@@ -28,15 +29,6 @@ import {
 
 const ABC = [alice, bob, carol].map(({ address }) => address);
 const pay = (value: bigint) => ({ to: nobody, value });
-
-/** A transaction with other fields, under the hash they have. */
-const having = Effect.fnUntraced(function* (
-  transaction: Safe.Transaction,
-  fields: Partial<Safe.Fields>,
-) {
-  const changed = { ...transaction, fields: { ...transaction.fields, ...fields } };
-  return { ...changed, safeTxHash: yield* Safe.hash(changed) };
-});
 
 /** The signature of an owner, made by viem: nothing of this library looks at what is signed. */
 const unseen = Effect.fnUntraced(function* (

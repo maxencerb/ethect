@@ -197,6 +197,7 @@ it does not, the wait fails with `TxLost`.
 | the same call with other fees | gives its receipt |
 | nothing, sent to the account itself | fails with `TxDropped` `Cancelled`, with `replacedBy` |
 | another call | fails with `TxDropped` `Replaced`, with `replacedBy` |
+| any of these two, sent by a bundler for the account of the wallet | fails with `TxLost` `NonceTaken`, with `replacedBy` |
 | it was not found, or nothing says what one of the two carries | fails with `TxLost` `NonceTaken` |
 
 ```ts
@@ -432,8 +433,15 @@ transport, only the node can say.
   confirmation, on a chain that makes no other block, it waits a minute more. The wait then fails
   with `TxDropped`, with that transaction in `replacedBy`. When there is none to name, they say so
   once their proof is 10 blocks deep, whatever `confirmations` is.
-- **A wallet that says "reverted" of a success is not believed.** When every transaction it names is
-  a success on the chain, the wait fails with `TxLost`, with their receipts. A signer that
+- **The account of a wallet may be a contract**, as in Coinbase Wallet. A bundler then sends its calls, in
+  one transaction with those of other people. The receipt has the logs of your account alone. When
+  the entry point (ERC-4337) says that its calls reverted, the wait fails with `TxReverted`, though the transaction
+  is a success. By a hash alone nobody knows whose it is: wait for what `Tx.submit` gave.
+- **A bundler may send those calls again, in another transaction.** When the one the wallet named is replaced,
+  or reverts as a whole, they may be in a block all the same. The wait then fails with `TxLost`, with
+  `NonceTaken` or `UnknownBatch`: look in the wallet before you send again.
+- **A wallet that says "reverted" of a success is not believed**, unless the entry point says it too. When every
+  transaction it names is a success on the chain, the wait fails with `TxLost`, with their receipts. A signer that
   [says which call reverted, or with what](/reference/signer/#where-a-handle-stands), has read it
   on the chain: that is a `TxReverted`.
 - **Which call reverted is not always known.** The `TxReverted` has a `call` when the signer or the
@@ -514,6 +522,9 @@ For transaction hashes, only the `Transport` is asked.
     <Request to="node" method="eth_getTransactionReceipt(hash)">or `eth_getBlockReceipts(head)`, once for every wait, when more than eight transactions are waited for</Request>
     <Case when="a receipt of a block above the head">
       <Request to="node" method="eth_getBlockByNumber(blockNumber)">none: that block is being built, and there is no receipt yet</Request>
+    </Case>
+    <Case when="a receipt of a block under the head">
+      <Request to="node" method="eth_getBlockByNumber(blockNumber)">another block, or none: the node that gave the receipt is on a fork that the chain left, and the wait goes on</Request>
     </Case>
     <Case when="none, and nobody said its nonce, as for what a wallet sent">
       <Request to="node" method="eth_getTransactionByHash(hash)">once: its sender, its nonce, what it carries</Request>

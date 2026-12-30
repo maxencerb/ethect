@@ -28,6 +28,7 @@ import {
   CAP,
   eventually,
   fees,
+  isDone,
   more,
   onceReplaced,
   quickly,
@@ -35,8 +36,6 @@ import {
   setup,
   TEN_SECONDS,
 } from "./kit.ts";
-
-const isDone = (fiber: Fiber.Fiber<unknown, unknown>) => fiber.pollUnsafe() !== undefined;
 
 /** A signer that runs several calls as one transaction, and gives a handle for it. */
 const Batching = TestSigner.layer({ atomic: "supported" });

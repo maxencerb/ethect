@@ -55,6 +55,9 @@ const seriesOf = (about: Readonly<Record<string, string>>) => {
  * same attributes and `outcome`: `ok`, `failure`, or `interrupted` for a request that was
  * given up. One that failed is in `failures` too, with `error`.
  *
+ * `yield* Metric.snapshot` reads what was counted, with no exporter: each entry has the `id` of a
+ * metric, as `ethect_transport_requests`, its `attributes` and its `state`.
+ *
  * `transport` is the name of where the request goes, the host of a URL or `<redacted>` for a
  * secret one: neither the URL nor the params are written anywhere.
  *

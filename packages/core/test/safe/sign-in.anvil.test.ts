@@ -9,6 +9,7 @@ import { Siwe } from "../../src/siwe.ts";
 import { TestSafe } from "../../src/testing.ts";
 import { open } from "../../src/testing/safe/page.ts";
 import { anvil } from "../harness/anvil.ts";
+import { failsWith } from "../harness/reasonOf.ts";
 import { quickly } from "../tx/kit.ts";
 
 const bob = Address.makeUnsafe("0x70997970c51812dc3a010c7d01b50e0d17dc79c8");
@@ -37,14 +38,6 @@ const fields = Effect.map(Siwe.nonce, (nonce) => ({
   nonce,
 }));
 
-const reasonOf = <
-  A,
-  E extends { readonly _tag: string; readonly reason?: { readonly _tag: string } },
-  R,
->(
-  effect: Effect.Effect<A, E, R>,
-) => Effect.map(Effect.flip(effect), (error) => error.reason?._tag ?? error._tag);
-
 anvil("A sign-in with a Safe", (it) => {
   it.effect('is good with the empty signature "0x", when the owners sign on chain', () =>
     Effect.gen(function* () {
@@ -66,7 +59,7 @@ anvil("A sign-in with a Safe", (it) => {
       // the server has its node, and nothing of the page. The body of a request is JSON
       const body: Siwe.Signed = JSON.parse(JSON.stringify(first));
       assert.strictEqual((yield* Siwe.verify(body, expected)).address, page.address);
-      assert.strictEqual(yield* reasonOf(Siwe.verify(body, expected)), "Nonce");
+      assert.strictEqual(yield* failsWith(Siwe.verify(body, expected)), "Nonce");
       assert.strictEqual((yield* Siwe.verify(second, expected)).address, page.address);
 
       // a message the owners did not sign has no signature, and an account with no code has none
@@ -74,12 +67,12 @@ anvil("A sign-in with a Safe", (it) => {
         Effect.map(({ text }) => ({ message: text })),
       );
       const unsigned = { message, signature: "0x" } as const;
-      assert.strictEqual(yield* reasonOf(Siwe.verify(unsigned, expected)), "Signature");
+      assert.strictEqual(yield* failsWith(Siwe.verify(unsigned, expected)), "Signature");
       const ofKey = {
         ...first,
         message: first.message.replace(/^0x.{40}$/m, Address.checksum(bob)),
       };
-      assert.strictEqual(yield* reasonOf(Siwe.verify(ofKey, expected)), "Signature");
+      assert.strictEqual(yield* failsWith(Siwe.verify(ofKey, expected)), "Signature");
     }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 

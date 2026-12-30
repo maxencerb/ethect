@@ -2,6 +2,8 @@ import { Context, Deferred, Effect, Layer } from "effect";
 import { Address, type Eip1193, type Hex, Signer, Transport } from "../../../src/index.ts";
 import { MockProvider } from "../../../src/testing.ts";
 
+export { settled, until } from "../../harness/waits.ts";
+
 export const alice = `0x${"a1".repeat(20)}` as Address.Address;
 export const bob = `0x${"b0".repeat(20)}` as Address.Address;
 export const HASH = `0x${"7e".repeat(32)}` as Hex.Hex;
@@ -159,15 +161,6 @@ export const locked = (answer: unknown) => {
   });
   return { provider, unlock: Deferred.succeed(unlocked, undefined) };
 };
-
-/** Lets the other fibers run until `condition` holds. Everything here is in memory. */
-export const until = (condition: () => boolean) =>
-  Effect.repeat(Effect.yieldNow, { until: () => condition() });
-
-/** Lets the other fibers run for a while: long enough for anything that is not waiting to be done. */
-export const settled = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, {
-  discard: true,
-});
 
 /** One call, as a signer receives it. */
 export const transfer = { to: bob, data: "0x" as Hex.Hex, value: 1n };

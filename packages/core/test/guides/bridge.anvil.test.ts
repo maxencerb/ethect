@@ -47,11 +47,11 @@ interface Guide {
     amount: bigint,
   ) => Program<ReadonlyArray<Tx.Receipt>>;
   readonly start: (value: bigint) => Program<void>;
-  readonly started: (hash: Hash.Hash) => Program<Withdrawal.Withdrawal>;
-  readonly next: (hash: Hash.Hash) => Program<Withdrawal.Status>;
+  readonly started: (hash: Hash.Hash, by?: Address.Address) => Program<Withdrawal.Withdrawal>;
+  readonly next: (hash: Hash.Hash, by?: Address.Address) => Program<Withdrawal.Status>;
   readonly back: (what: string) => Program<void>;
   readonly sentence: (status: Withdrawal.Status) => string;
-  readonly show: (hash: Hash.Hash) => Program<string>;
+  readonly show: (hash: Hash.Hash, me: Address.Address) => Program<string>;
 }
 
 /** `back.ts` is given what is typed after its name, and is run by the test. */
@@ -70,6 +70,8 @@ const DAY = 86_400n;
 
 /** A withdrawal of Base that was recorded, by the transaction that started it. */
 const ON_BASE = "0x71bf47148e05d48cc94e9ee70f3f382193390d469da86c4ec68a41ec96d74bdf" as Hash.Hash;
+/** Who started it. */
+const STARTER = "0xff77c0ed0b6b13a20446969107e5867abc46f53a" as Address.Address;
 
 /** Runs a program and keeps what it prints in `lines`. */
 const printing =
@@ -230,10 +232,15 @@ recorded(
   "a withdrawal, one visit after the other: proved, waited for, finalised",
   Effect.gen(function* () {
     const withdrawal = yield* started(ON_BASE);
-    assert.strictEqual(yield* show(ON_BASE), "Prove your withdrawal");
+    assert.strictEqual(Withdrawal.describe(withdrawal).from, STARTER);
+    assert.strictEqual(yield* show(ON_BASE, STARTER), "Prove your withdrawal");
+    // of a transaction that several people share, each has their own
+    assert.deepStrictEqual(yield* started(ON_BASE, STARTER), withdrawal);
+    const others = yield* Effect.flip(started(ON_BASE, alice.address));
+    assert.strictEqual(others._tag, "NotStarted");
     const { until, proof } = waitOf(yield* next(ON_BASE));
-    assert.strictEqual(yield* show(ON_BASE), sentence(yield* statusOf(withdrawal)));
-    assert.match(yield* show(ON_BASE), /^Ready to finish on /);
+    assert.strictEqual(yield* show(ON_BASE, STARTER), sentence(yield* statusOf(withdrawal)));
+    assert.match(yield* show(ON_BASE, STARTER), /^Ready to finish on /);
     // a turn too early: nothing is sent, and the wait is the same
     assert.strictEqual(waitOf(yield* next(ON_BASE)).until, until);
 
@@ -245,9 +252,9 @@ recorded(
 
     yield* daysLater(withdrawal);
     const ready = yield* statusOf(withdrawal);
-    assert.strictEqual(yield* show(ON_BASE), "Finish your withdrawal");
+    assert.strictEqual(yield* show(ON_BASE, STARTER), "Finish your withdrawal");
     yield* next(ON_BASE);
-    assert.strictEqual(yield* show(ON_BASE), "Finished");
+    assert.strictEqual(yield* show(ON_BASE, STARTER), "Finished");
     // once more: nothing is sent
     yield* next(ON_BASE);
     assert.deepStrictEqual(yield* onChain, { proven: 1, finalized: 1 });
@@ -367,7 +374,7 @@ recorded(
     const withdrawal = yield* started(ON_BASE);
     const first = waitOf(yield* next(ON_BASE)).proof;
     yield* settled(first.game, 1, yield* Call.timestamp.pipe(Transport.on(mainnet)));
-    assert.strictEqual(yield* show(ON_BASE), "Prove your withdrawal again");
+    assert.strictEqual(yield* show(ON_BASE, STARTER), "Prove your withdrawal again");
     const second = waitOf(yield* next(ON_BASE)).proof;
     assert.notStrictEqual(second.game, first.game);
     yield* daysLater(withdrawal);

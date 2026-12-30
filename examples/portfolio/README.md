@@ -42,7 +42,10 @@ SETTINGS='{…}' node server.ts          # without `SETTINGS`: public nodes
 ```
 
 `SETTINGS` is a JSON of the shape of [`src/settings.ts`](src/settings.ts). Nothing of it is sent to
-a browser: a URL may have a key in it.
+a browser: a URL may have a key in it, and is redacted in the program too.
+
+[`server.ts`](server.ts) has the headers of the page. Its scripts and styles come from the build alone,
+and no other site can show it in a frame. Keep them when another server takes its place.
 
 ## Tests
 

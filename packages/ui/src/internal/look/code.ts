@@ -27,7 +27,7 @@ const Matrix = <M>(h: Html.H<M>, text: string, alt: string) => {
     });
   return h.svg
     .class("ethect-matrix")
-    .attrs({ viewBox: `-4 -4 ${box} ${box}`, role: "img", "aria-label": alt })
+    .attrs({ viewBox: `-${MARGIN} -${MARGIN} ${box} ${box}`, role: "img", "aria-label": alt })
     .children(
       h.path.attrs({ d: dots.join(""), stroke: DARK, "stroke-linecap": "round" }),
       [

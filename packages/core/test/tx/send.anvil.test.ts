@@ -12,21 +12,9 @@ import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Refusing from "../harness/refusing.ts";
+import { user } from "../harness/user.ts";
 import { Alice } from "../signer/local/kit.ts";
-import { aLook, CAP, quickly, sendNow, setup } from "./kit.ts";
-
-/** A user who says no to the requests given, and yes to the rest. Every prompt is kept. */
-const user = (...refused: ReadonlyArray<string>) => {
-  const prompts: Array<string> = [];
-  return {
-    prompts,
-    approve: ({ method }: { readonly method: string }) =>
-      Effect.sync(() => {
-        prompts.push(method);
-        return !refused.includes(method);
-      }),
-  };
-};
+import { aLook, CAP, mining, quickly, sendNow, setup } from "./kit.ts";
 
 /** A wallet of the node's first account, and the signer over it. */
 const wallet = (options: Omit<TestWallet.Options, "accounts">) =>
@@ -45,12 +33,6 @@ const depositing = (assets = 40n) =>
       { to: kit.vault, data: Vault.deposit(assets, kit.alice) },
     ] as const,
   }));
-
-/** Mines a block every 30 ms beside the test, on a node that mines none by itself. */
-const mining = Effect.gen(function* () {
-  yield* Chain.automine(false);
-  yield* Effect.forkScoped(Effect.repeat(Chain.mine(), Schedule.spaced("30 millis")));
-});
 
 anvil("Tx.send: one call", (it) => {
   it.effect("gives its receipt, once it is in a block", () =>

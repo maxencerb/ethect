@@ -161,6 +161,23 @@ export const quick = (to: Address.Address, amount: bigint) =>
 have left. An `Effect.timeout` around it says only that the time is over, and the money may still go.
 :::
 
+## What each signer can do
+
+A "no" is a [`TxUnsupported`](/reference/tx/failures/#txunsupported) with this reason, and nothing was sent:
+
+| | A key | A key with [`Delegation.batching`](/guides/batch-from-a-key/) | A wallet | A [Safe](/guides/send-from-a-safe/) | A [smart account](/guides/smart-accounts/) |
+| --- | --- | --- | --- | --- | --- |
+| Several calls in one transaction | no: `Atomic` | yes | asks the wallet. `Atomic` when it cannot | yes | yes |
+| [`limit`](/reference/tx/options/#limit), the most to pay for gas | yes | yes | no: `Signing` | no: `Signing` | yes |
+| [`Tx.Fees`](/reference/tx/fees/), your rule for the fees | used | used | not used: the wallet picks | used by a key that executes | not used: the bundler says |
+| The fees in [`fields`](/reference/tx/options/#fields) | win over the rule | win over the rule | given to the wallet, which decides | no: `Signing` | win over the bundler |
+| [`Tx.speedUp` and `Tx.cancel`](/reference/tx/speed-up/) | yes | yes, but no cancel of the first batch | no: `Replacement` | no: `Replacement` | no: `Replacement` |
+| [`Tx.sendOnce`](/guides/send-once/), after a crash | sends the same bytes again | sends the same bytes again | asks the wallet about a batch. For one call, `TxLost`: its person looks | waits for the one it signed | gives the bundler the same operation again |
+| Somebody else pays the gas | no: `Capability` | no: `Capability` | asks the wallet for a [`paymasterService`](/guides/no-eth/) | whoever executes pays | yes, [`SmartAccount.sponsored`](/reference/erc4337/smart-account/signer/) |
+| [`Signer.signTransaction`](/reference/signer/sign-transaction/) | yes | yes | asks the wallet. Most say no: `Signing` | no: `Signing` | no: `Signing` |
+
+`limit` holds over the rule and over `fields`: a fee above it is a `SignerError`, reason `FeeTooHigh`.
+
 ## When it fails
 
 | Failure | What happened | What to do |

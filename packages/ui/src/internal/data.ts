@@ -29,7 +29,7 @@ export const Network: Schema.Codec<Network> = Schema.Struct({
 });
 
 /**
- * `Wallets.Shown`, without what it does, which `openWindow` and `leave` of the service do, and without
+ * `Wallets.Shown`, without what it does, which `openWallet` and `leave` of the service do, and without
  * what nobody may write down: there is a key in the text of a code, see `Code`.
  */
 export const Shown = UiSchema.TaggedEnum({

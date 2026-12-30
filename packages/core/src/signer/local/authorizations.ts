@@ -33,6 +33,19 @@ const refused = (index: number, why: string) =>
     }),
   );
 
+/** Why the chain would pass over an authorization that is signed for another one, if it is. */
+export const elsewhere = (
+  index: number,
+  authorization: Authorization.Authorization,
+  chainId: number,
+): Result.Result<void, TxUnsupported> =>
+  authorization.chainId === 0n || authorization.chainId === BigInt(chainId)
+    ? Result.void
+    : refused(
+        index,
+        `is signed for chain ${authorization.chainId}, and the transaction is for chain ${chainId}: the chain would pass over it`,
+      );
+
 /**
  * Those of `account` itself, in a transaction it sends. The chain raises the nonce of the
  * account before it reads the list, so the first is signed for the nonce after the
@@ -47,12 +60,8 @@ export const ownOf = (
 ): Result.Result<Authorization.List, TxUnsupported> => {
   const own: Array<Authorization.Authorization> = [];
   for (const [index, authorization] of authorizationList.entries()) {
-    if (authorization.chainId !== 0n && authorization.chainId !== BigInt(chainId)) {
-      return refused(
-        index,
-        `is signed for chain ${authorization.chainId}, and the transaction is for chain ${chainId}: the chain would pass over it`,
-      );
-    }
+    const isElsewhere = elsewhere(index, authorization, chainId);
+    if (Result.isFailure(isElsewhere)) return Result.fail(isElsewhere.failure);
     const authority = Signed.recover(authorization);
     if (Result.isFailure(authority)) {
       return refused(

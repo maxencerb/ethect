@@ -31,14 +31,6 @@ const refusalOf = <A>(exit: Exit.Exit<A, unknown>): any =>
     ? exit.cause.reasons.map((reason) => "error" in reason && reason.error)[0]
     : undefined;
 
-/** A store with what another one holds now. */
-const copyOf = (store: KeyValueStore.KeyValueStore) =>
-  Effect.gen(function* () {
-    const copy = yield* App.store;
-    for (const key of yield* store.keys) yield* copy.set(key, (yield* store.get(key))!);
-    return copy;
-  }).pipe(Effect.orDie);
-
 describe("a code", () => {
   it.effect("shows what its app asks for", () =>
     Effect.gen(function* () {
@@ -679,7 +671,7 @@ const cutOff = (at: { readonly tag: number } | { readonly folder: string }) =>
       ),
     );
     yield* Deferred.await(reached);
-    const left = yield* copyOf(store);
+    const left = yield* App.copyOf(store);
     yield* Deferred.succeed(gone, undefined);
     yield* Scope.close(phone, Exit.void);
     return { left, relay, settling };

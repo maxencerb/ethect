@@ -31,6 +31,17 @@ export type { Self, Wrap } from "./Transport.ts";
  *   init: () => Semaphore.make(8),
  *   request: (request, next, { model: permits }) => permits.withPermits(1)(next(request)),
  * });
+ *
+ * // At most 10 requests a second to each node: one every 110 ms. `RateLimiter` is of
+ * // `effect/persistence`. In memory it cannot fail.
+ * const paced = Transport.wrap({
+ *   init: () => RateLimiter.make.pipe(Effect.provide(RateLimiter.layerStoreMemory)),
+ *   request: (request, next, { model: limiter }) =>
+ *     RateLimiter.sleep(limiter, { key: "requests", limit: 1, window: "110 millis" }).pipe(
+ *       Effect.orDie,
+ *       Effect.andThen(next(request)),
+ *     ),
+ * });
  * ```
  *
  * `request` is given each request, `next` to send it on, and `{ chain, transport, model }`.

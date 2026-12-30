@@ -502,17 +502,19 @@ describe("what a stranger gave", () => {
     ),
   );
 
-  it.effect("is a picture whose server is not told of the page", () => {
+  it.effect("is the picture of an account, whose server is not told of the page", () => {
     const one = wallet("one");
     const picture = "https://pictures.example/a.png";
     return Effect.gen(function* () {
       const page = yield* show((h) => h.div(List(h), Account(h), Networks(h)));
+      const policyOf = (selector: string) =>
+        page.container.querySelector(selector)!.getAttribute("referrerpolicy");
+      // the server of a logo knows the site, as with the button that is drawn
+      assert.isNull(policyOf("button img"));
       yield* page.press("one");
       yield* one.yes;
       yield* turn;
-      const pictures = [...page.container.querySelectorAll("img")];
-      assert.isTrue(pictures.some(({ src }) => src === picture));
-      assert.isTrue(pictures.every((img) => img.getAttribute("referrerpolicy") === "no-referrer"));
+      assert.strictEqual(policyOf(`img[src="${picture}"]`), "no-referrer");
     }).pipe(own([one.wallet], { profile: () => Effect.succeed({ picture }) }));
   });
 

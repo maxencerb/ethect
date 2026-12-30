@@ -16,6 +16,7 @@ import { AT_ONCE } from "../internal/atOnce.ts";
 import { asDuration } from "../internal/duration.ts";
 import { saidOf } from "../internal/inChain.ts";
 import { onChain } from "../internal/onChain.ts";
+import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { SignerError } from "../signer/errors.ts";
@@ -24,18 +25,21 @@ import type * as Transport from "../transport/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import { invalidOption, type TxUnsupported } from "./errors.ts";
 import type { Handle, Pending, Preconfirmed, PreconfirmedOptions, Transactions } from "./Tx.ts";
+import { ownOf } from "./wait/own.ts";
 
 /** What a receipt says that holds before its block does: no hash of a block, which is of none. */
-const early = (
-  { transactionHash, blockNumber, status, gasUsed, logs }: Receipt.Receipt,
-  said?: Said,
-): Preconfirmed => ({
-  transactionHash,
-  blockNumber,
-  status: said?._tag === "Reverted" ? "reverted" : (status ?? "success"),
-  gasUsed,
-  logs: logs.slice(said?.logs?.from, said?.logs?.to).map((log) => ({ ...log, blockHash: null })),
-});
+const early = (found: Receipt.Receipt, from?: Address.Address, said?: Said): Preconfirmed => {
+  const own = from === undefined || said?.logs ? undefined : ownOf(found, from);
+  const { transactionHash, blockNumber, status, gasUsed, logs } = own?.receipt ?? found;
+  const isReverted = said?._tag === "Reverted" || own?.why !== undefined;
+  return {
+    transactionHash,
+    blockNumber,
+    status: isReverted ? "reverted" : (status ?? "success"),
+    gasUsed,
+    logs: logs.slice(said?.logs?.from, said?.logs?.to).map((log) => ({ ...log, blockHash: null })),
+  };
+};
 
 /** What the signer of a handle says once it has its transactions. */
 type Said = Extract<Handle.Status, { readonly hashes: unknown }>;
@@ -50,12 +54,17 @@ const until = <A, E, R>(
   );
 
 /** The first receipt that the node has of each. */
-const each = (hashes: ReadonlyArray<Hash.Hash>, pause: Duration.Duration, said?: Said) =>
+const each = (
+  hashes: ReadonlyArray<Hash.Hash>,
+  pause: Duration.Duration,
+  from?: Address.Address,
+  said?: Said,
+) =>
   Effect.forEach(
     hashes,
     (hash) =>
       until(Effect.map(saidOf(hash), Option.fromUndefinedOr), pause).pipe(
-        Effect.map((found) => early(found, said)),
+        Effect.map((found) => early(found, from, said)),
       ),
     AT_ONCE,
   );
@@ -79,8 +88,9 @@ const paused = (every: Duration.Input): Effect.Effect<Duration.Duration, TxUnsup
 };
 
 /**
- * Gives what a transaction did, as soon as the node shows it: on some chains while its block is still
- * being built. It asks the node for the receipt every 200 ms, or `every` so often, until there is one.
+ * Gives what a transaction did, as soon as the node shows it: on a chain with flashblocks, as Base,
+ * while its block is still being built. It asks the node for the receipt every 200 ms, or `every`
+ * so often, until there is one.
  *
  * Show it, and act on what {@link wait} gives: a block that is being built may be made again without
  * the transaction. A revert is no failure here: its `status` is `"reverted"`. On a chain that shows
@@ -121,10 +131,10 @@ export const preconfirmed: {
 ): Effect.Effect<any, any, any> =>
   Effect.flatMap(paused(every), (pause): Effect.Effect<any, any, any> => {
     if (typeof pending === "string") return Effect.map(each([pending], pause), ([one]) => one);
-    const { hashes = [] } = pending;
+    const { from, hashes = [] } = pending;
     const found =
       pending._tag === "Handle" && hashes.length === 0
-        ? Effect.flatMap(named(pending, pause), (said) => each(said.hashes, pause, said))
-        : each(hashes, pause);
+        ? Effect.flatMap(named(pending, pause), (said) => each(said.hashes, pause, from, said))
+        : each(hashes, pause, from);
     return Effect.andThen(onChain(pending.chainId, "What was submitted", "look for it"), found);
   });

@@ -10,6 +10,7 @@ import "./style.css";
 const read = HttpClient.get(`/api/portfolio${location.search}`).pipe(
   Effect.flatMap(HttpClientResponse.filterStatusOk),
   Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.toCodecJson(Page))),
+  Effect.timeout("15 seconds"), // longer than the server gives its nodes
   Effect.provide(FetchHttpClient.layer),
 );
 

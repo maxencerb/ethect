@@ -89,7 +89,33 @@ const block = await Eth.blockNumber().pipe(
 );
 ```
 
-### Read a metric yourself
+### Read what was counted
+
+`Metric.snapshot` gives every series there is, with its attributes. Here, the requests a program made,
+by method:
+
+```ts
+import { Effect, Metric } from "effect";
+import { Transport } from "@ethect/core";
+
+/** Runs a program, then logs `eth_call ok: 12` for each method and outcome. */
+const counted = <A, E, R>(program: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const result = yield* program;
+    for (const metric of yield* Metric.snapshot) {
+      if (metric.type !== "Counter") continue;
+      if (metric.id !== Transport.metrics.requests.id) continue;
+      const { "rpc.method": method, outcome } = metric.attributes ?? {};
+      yield* Effect.log(`${method} ${outcome}: ${metric.state.count}`);
+    }
+    return result;
+  });
+```
+
+The counts are those of the process since it began. To count one program alone, give it a registry of
+its own: `Effect.provideService(Metric.MetricRegistry, new Map())`.
+
+### Read one metric
 
 [`Transport.metrics`](#metrics) holds the metrics as values. One series is one set of
 attributes:

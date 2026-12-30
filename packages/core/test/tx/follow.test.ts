@@ -675,10 +675,11 @@ describe("Tx.wait: a nonce that is taken, and no receipt", { concurrent: true },
         yield* TestClock.adjust("1 second");
         const got = yield* Fiber.join(waiting);
         assert.strictEqual(got.transactionHash, A);
-        // nothing was looked for in the blocks: one head is not two
+        // Nothing was looked for in the blocks: one head is not two. The three heads were read, and
+        // the block of the receipt, which is under the last one.
         assert.strictEqual(
           node.asked.filter((method) => method === "eth_getBlockByNumber").length,
-          3,
+          4,
         );
       }).pipe(node.provide);
     }),
@@ -1684,6 +1685,22 @@ describe("Tx.wait: a nonce taken before the wait began", { concurrent: true }, (
     }),
   );
 
+  it.effect("and no node has the receipt of what took it: it is not said to be replaced", () =>
+    Effect.gen(function* () {
+      const node = takenAt(200, 300, { value: "0x2" });
+      node.state.receipts.clear();
+      const waiting = yield* Effect.forkChild(Tx.wait(kept).pipe(node.provide));
+      yield* untilOver(node, waiting);
+      const error = yield* Effect.flip(Fiber.join(waiting));
+      assert.instanceOf(error, TransportError.TransportError);
+      assert.isFalse(Tx.isOutcome(error));
+      assert.include(
+        error.message,
+        `the transaction ${B} is in block 200, and has no receipt of it`,
+      );
+    }),
+  );
+
   const C = hashOf(0xcc);
   it.effect.each([
     ["nothing", () => null],
@@ -2457,6 +2474,9 @@ describe("Tx.wait: what a failure rests on is looked at once more", { concurrent
   const cases = {
     "it reverted": (node: Node) => {
       node.state.receipts.set(A, reverted(A, node.chain.wireAt()));
+    },
+    "it is mined": (node: Node) => {
+      node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
     },
     "another one took its nonce": (node: Node) => {
       const block = node.chain.wireAt();

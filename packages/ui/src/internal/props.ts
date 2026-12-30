@@ -7,7 +7,7 @@ import type { Language as Texts } from "./text/language.ts";
 export const Language: Schema.Codec<Texts> = Schema.Struct({
   ...Record.map(en, () => Schema.optionalKey(Schema.String)),
   locale: Schema.String,
-}) as never;
+});
 
 const text = Schema.optionalKey(Schema.String);
 

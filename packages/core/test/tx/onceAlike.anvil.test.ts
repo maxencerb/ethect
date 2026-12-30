@@ -10,7 +10,7 @@ import { between, Mine, setup } from "../erc4337/kit.ts";
 import { hurriedAnvil } from "../harness/anvil.ts";
 import * as Safes from "../harness/safes.ts";
 import { alice, nobody, signerOf } from "../safe/owners.ts";
-import { eventually, quickly } from "./kit.ts";
+import { aheadOfTime, aLook, eventually, isDone, quickly } from "./kit.ts";
 import { table } from "./table.ts";
 
 // Two payments alike: the same person and the same amount, under two keys. The first one is signed and
@@ -189,7 +189,12 @@ hurriedAnvil("Tx.sendOnce, two payments alike and one that never left", (it) => 
         }),
       );
       // the first one can still be mined: signed again, it would be paid twice
-      const lost = yield* Effect.flip(reorged(run("first")));
+      const clock = aheadOfTime();
+      const waiting = yield* Effect.forkChild(reorged(run("first")).pipe(clock.provide));
+      yield* Effect.repeat(Effect.all([Anvil.mine(1), aLook, clock.skip(20_000)]), {
+        until: () => isDone(waiting),
+      });
+      const lost = yield* Effect.flip(Fiber.join(waiting));
       assert.strictEqual(lost._tag, "TxLost");
       assert.isTrue(rows.has("first"));
       assert.strictEqual((yield* Effect.flip(run("first")))._tag, "TxDropped");

@@ -4,6 +4,10 @@
  */
 import { Deferred, Effect, Exit, type Scope } from "effect";
 
+/** The locks of this browser. A program that is not a page has none, nor has an old browser. */
+export const ofPage = (): LockManager | undefined =>
+  (globalThis.navigator as Partial<Navigator> | undefined)?.locks;
+
 /**
  * Asks for a lock, or takes it from whoever has it, until the scope closes. It gives two waits:
  * `got` for the lock, and `lost` for its end, which comes first where a page may not have locks.
@@ -53,7 +57,7 @@ export const request = (
  */
 export const alone = (name: string): Effect.Effect<boolean, never, Scope.Scope> =>
   Effect.suspend(() => {
-    const { locks } = (globalThis.navigator ?? {}) as Partial<Navigator>;
+    const locks = ofPage();
     return locks === undefined
       ? Effect.succeed(false)
       : Effect.flatMap(request(locks, name), ({ got, lost }) =>
@@ -64,7 +68,7 @@ export const alone = (name: string): Effect.Effect<boolean, never, Scope.Scope> 
 /** Whether another tab, or this one, has what goes by this name: `alone` would wait for it. */
 export const isHeld = (name: string): Effect.Effect<boolean> =>
   Effect.promise(async () => {
-    const { locks } = (globalThis.navigator ?? {}) as Partial<Navigator>;
+    const locks = ofPage();
     try {
       return (await locks?.query())?.held?.some((lock) => lock.name === name) ?? false;
     } catch {

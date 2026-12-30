@@ -1,26 +1,14 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Duration, Effect, Exit, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
-import {
-  Abi,
-  Call,
-  Erc20,
-  Fn,
-  Revert,
-  type Transport,
-  TransportError,
-} from "../../../src/index.ts";
+import { Call, Erc20, Fn, Revert, type Transport, TransportError } from "../../../src/index.ts";
 import { TypeId } from "../../../src/contract/internal/function.ts";
 import { register } from "../../../src/internal/chain.ts";
 import { chain, multicall3 } from "../../harness/chains.ts";
 import { callsOf } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
 import { TOKEN } from "../reads.ts";
-
-type Node = ReturnType<typeof FakeNode.make>;
-
-/** How many calls the node ran, in all. */
-const ran = (node: Node) => callsOf(node).reduce((sum, { calls }) => sum + (calls?.length ?? 1), 0);
+import { echo, ran, twice } from "./machines.ts";
 
 /** The argument at which the contract reverts with no data, as one without the function does. */
 const MISSING = 0n;
@@ -47,17 +35,6 @@ const node = (options: { readonly onChain?: boolean } = {}) => {
   if (options.onChain) register(made.transport, chain(10, { contracts: multicall3(0n) }));
   return made;
 };
-
-/** A function that returns its argument, under the rule given: a definition of its own each time. */
-const echo = (cache?: Fn.Cache<bigint, Fn.Failure<never>>) =>
-  Fn.view<[value: bigint]>()("echo", {
-    inputs: [Abi.uint256],
-    outputs: Abi.uint256,
-    ...(cache !== undefined && { cache }),
-  });
-
-const twice = <A, E, R>(read: Effect.Effect<A, E, R>) =>
-  Effect.all([read, read], { concurrency: 1 });
 
 describe("Fn.optional", () => {
   it.effect("gives None for a revert with no data and for no bytes, Some for an answer", () =>

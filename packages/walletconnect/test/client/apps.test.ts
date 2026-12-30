@@ -31,6 +31,7 @@ import { Relay } from "../../src/relay.ts";
 import { chains, metadata, start, store } from "../harness/app.ts";
 import { memory, requested } from "../harness/ask.ts";
 import { settled } from "../harness/clock.ts";
+import { code, entry, state } from "../harness/picker.ts";
 import { alice, approving, bob, scan } from "../harness/wallet.ts";
 
 const rainbow: WalletConnect.App = {
@@ -66,8 +67,6 @@ const alone = Layer.unwrap(
   }),
 );
 
-const entry = (id: string) => Effect.map(Wallets.find(id), Option.getOrThrow);
-
 /** What a button of the list does. */
 const connect = (id: string) => Effect.flatMap(entry(id), Connection.connect);
 
@@ -97,18 +96,6 @@ const shown = (id: string) =>
     Effect.map(Stream.runHead(shows!), (now) => Option.getOrUndefined(Option.getOrThrow(now))),
   );
 
-/** The code of a wallet, once there is one. */
-const code = (id: string) =>
-  Effect.flatMap(entry(id), ({ shows }) =>
-    shows!.pipe(
-      Stream.filter(Option.isSome),
-      Stream.map(({ value }) => value),
-      Stream.filter((now) => now._tag === "Code"),
-      Stream.runHead,
-      Effect.map(Option.getOrThrow),
-    ),
-  );
-
 /** What a wallet that says this of itself approves with. */
 const as = (name: string, more: object = {}, accounts: ReadonlyArray<string> = [alice]) => ({
   namespaces: approving([1, 8453], accounts),
@@ -125,9 +112,6 @@ const connected = (relay: Relay.Relay["Service"], id: string, name: string) =>
     yield* Effect.orDie(phone.settled);
     return phone;
   });
-
-const state = (wanted: (state: Connection.State) => boolean) =>
-  Connection.changes.pipe(Stream.filter(wanted), Stream.runHead, Effect.map(Option.getOrThrow));
 
 const topics = Effect.map(WalletConnect.sessions, (all) => all.map(({ topic }) => topic));
 

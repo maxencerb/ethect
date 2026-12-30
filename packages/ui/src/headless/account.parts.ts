@@ -1,18 +1,17 @@
-import { Component } from "effect/ui";
-import { canOf } from "../internal/capabilities.ts";
+import { Component, type Query } from "effect/ui";
+import type { Html } from "effect/ui/html";
+import type { GetBalance } from "../internal/balances.ts";
+import { canOf, type GetCapabilities } from "../internal/capabilities.ts";
 import { balanceOf, shownOf } from "../internal/look/shown.ts";
-import { canGoBack } from "../internal/panels.ts";
+import { canGoBack, type Within } from "../internal/panels.ts";
 import { avatarPart, only, orSays, press, ROOTS, titlePart } from "../internal/parts.ts";
 import { linkTo } from "../internal/phone.ts";
 import { nameText, textsOf } from "../internal/text/say.ts";
-import { WalletAccountMessage as Message } from "./account.def.ts";
-import type { WalletAccountProps } from "./account.def.ts";
-import type { WalletAccountModel } from "./account.def.ts";
-import type { Html } from "effect/ui/html";
-import type { Query } from "effect/ui";
-import type { GetBalance } from "../internal/balances.ts";
-import type { GetCapabilities } from "../internal/capabilities.ts";
-import type { Within } from "../internal/panels.ts";
+import {
+  WalletAccountMessage as Message,
+  type WalletAccountModel,
+  type WalletAccountProps,
+} from "./account.def.ts";
 
 /** What the parts are made from. */
 type P = Component.PartsHelper<Message, WalletAccountProps, Html.Elements> &

@@ -21,6 +21,9 @@
  *                               the signer names is 15 seconds old too
  *                         500   all of it failed
  *                         600   some of it succeeded
+ *                               A smart account shares its transaction with others, and that one is
+ *                               a success when its calls reverted: the receipt has the logs of these
+ *                               calls alone, and says how they ended
  * ```
  */
 import { Effect } from "effect";
@@ -144,6 +147,19 @@ const receiptOf = Effect.fnUntraced(function* (hash: Receipt.Receipt["transactio
   return block?.hash === receipt.blockHash ? receipt : null;
 });
 
+/** The part of these calls in a transaction that they share with those of others. */
+const ownIn = (
+  receipt: Receipt.Receipt,
+  { _tag, logs }: Extract<Tx.Handle.Status, { readonly _tag: "Included" | "Reverted" }>,
+): Receipt.Receipt =>
+  logs === undefined
+    ? receipt
+    : {
+        ...receipt,
+        logs: receipt.logs.slice(logs.from, logs.to),
+        ...(_tag === "Reverted" && { status: "reverted" }),
+      };
+
 /** Where calls that are out stand, as the node has them. */
 const standing = Effect.fnUntraced(function* (pending: Tx.Pending, whole: boolean) {
   const of = (hashes: Tx.Transactions["hashes"]) =>
@@ -159,11 +175,16 @@ const standing = Effect.fnUntraced(function* (pending: Tx.Pending, whole: boolea
   const now = yield* status(pending);
   switch (now._tag) {
     case "Included": {
-      const read = yield* of(now.hashes);
-      return now.hashes.length === 0 ? { ...read, status: 200 } : read;
+      const { receipts, status } = yield* of(now.hashes);
+      return {
+        status: now.hashes.length === 0 ? 200 : status,
+        receipts: receipts.map((receipt) => ownIn(receipt, now)),
+      };
     }
-    case "Reverted":
-      return { ...(yield* of(now.hashes)), status: 500 };
+    case "Reverted": {
+      const { receipts } = yield* of(now.hashes);
+      return { status: 500, receipts: receipts.map((receipt) => ownIn(receipt, now)) };
+    }
     case "Dropped": {
       const { replacedBy } = now;
       const isOver = replacedBy === undefined || (yield* isSettled(replacedBy));

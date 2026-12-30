@@ -14,19 +14,12 @@ import * as Counting from "../harness/counting.ts";
 import { glamsterdam } from "../harness/glamsterdam.ts";
 import { Alice, alice } from "../signer/local/kit.ts";
 import { fees, quickly } from "../tx/kit.ts";
-import { Basic, Batching, deployed } from "./kit.ts";
+import { answering, Basic, Batching, deployed } from "./kit.ts";
 
 /** Two accounts that nobody else pays. */
 const paid = ["71", "72"].map((byte) => `0x${byte.repeat(20)}` as Address.Address);
 const calls = paid.map((to) => ({ to, value: 1n }));
 const held = Effect.forEach(paid, (account) => Eth.getBalance(account, "latest"));
-
-type Ask = Transport.Transport["Service"]["request"];
-/** Changes what the node answers. */
-const answering = (change: (ask: Ask) => (method: string, params: any) => any) =>
-  Effect.updateService(Transport.Transport, (inner) =>
-    Transport.Transport.of({ request: change(inner.request) as Ask }),
-  );
 
 /** A signer of the same key that does not batch revokes, once the batch has read the code. */
 const revokedMeanwhile = () => {

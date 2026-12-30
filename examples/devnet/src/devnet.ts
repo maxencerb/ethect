@@ -9,7 +9,7 @@ import * as Local from "./local.ts";
 
 /** The vaults with the functions that set them up, which only those of the devnet have. */
 export const Vault = Abi.fromJson(Contracts.MetaMorpho.abi);
-export const Morpho = Abi.fromJson(Contracts.Morpho.abi);
+const Morpho = Abi.fromJson(Contracts.Morpho.abi);
 
 /** A dollar that anyone mints: `Dollar(Addresses.USDC).mint(to, units)`. */
 export const Dollar = Abi.fromJson(Contracts.USDC.abi);
