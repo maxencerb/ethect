@@ -108,6 +108,16 @@ describe("Block.watch, over a node that takes the subscription and pushes no hea
     }),
   );
 
+  it.effect("is not asked without end when `Block.Interval` is 0", () =>
+    Effect.gen(function* () {
+      const { looks, pass, watching } = yield* make();
+      yield* watching.pipe(Effect.provideService(Block.Interval, 0));
+      yield* pass(60);
+      // after 4 ms, 8, 16...
+      assert.strictEqual(looks.length, 1 + 13);
+    }),
+  );
+
   it.effect("stops after an hour, and starts again: each block is given once, and in order", () =>
     Effect.gen(function* () {
       const { chain, looks, pass, push, watching } = yield* make();

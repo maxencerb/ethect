@@ -164,7 +164,8 @@ proves nothing: most are rare. So a node that pushed none for a minute is asked 
 - **After 1 minute, 2, 4, 8, then every 10.** An event that is pushed starts it over. A contract that has
   an event each minute costs nothing more, and one with an event a day some 300 requests in that day.
 - **An event that was not given proves it.** The subscription is left, and [`Ev.filter`](#filter) takes over.
-  Its first reading gives what was missed, each event once.
+  Its first reading gives what was missed, each event once. The log says it, once, as a warning: use another
+  node, or provide `Ev.filter` yourself, and no event is late.
 - **A request that fails says nothing.** The stream goes on, and it is asked again later.
 
 ## filter

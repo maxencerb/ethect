@@ -192,7 +192,7 @@ export interface Source {
  *
  * A node may take the subscription and push nothing. So one that pushed no log for a minute is asked
  * for those of the last blocks: again after twice as long each time, up to ten minutes. When it has one
- * that it did not push, `Ev.filter` takes over.
+ * that it did not push, `Ev.filter` takes over, and the log has a warning.
  */
 export const Source: Context.Reference<Source> = source;
 
