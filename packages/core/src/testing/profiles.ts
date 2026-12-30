@@ -25,7 +25,7 @@ const RAINBOW =
 const RAINBOW_PROVIDER =
   "https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9";
 const SAFE =
-  "https://github.com/safe-global/safe-wallet-monorepo/blob/37ffe790823fb6c4b80cdd89b6126f3fa866f5fa/apps/web/src";
+  "https://github.com/safe-global/safe-wallet-monorepo/blob/397353869a1c698eeace1bf148e4b1dd6c971467/apps/web/src";
 const RABBY = "https://github.com/RabbyHub/Rabby/blob/69645d1262d60eb423ab24fc0701c5da60255177";
 
 /** The wallets read so far. */
@@ -52,7 +52,7 @@ export const profiles: {
    */
   readonly rabby: Profile;
   /**
-   * Safe{Wallet} web-v1.117.0, connected by WalletConnect. The account is a contract:
+   * Safe{Wallet} web-v1.118.0, connected by WalletConnect. The account is a contract:
    * `eth_sendTransaction` and `wallet_sendCalls` answer the hash its owners sign, which no node
    * knows, and only `wallet_getCallsStatus` says the transaction. Its owners sign at once here:
    * `TestSafe` is the one to play them.
@@ -159,20 +159,20 @@ export const profiles: {
   },
   safe: {
     _tag: "Safe",
-    release: "web-v1.117.0",
+    release: "web-v1.118.0",
     sources: [
       // a method it does not have goes to its node: no permissions, and no list of tokens
-      `${SAFE}/services/safe-wallet-provider/index.ts#L211-L213`,
+      `${SAFE}/services/safe-wallet-provider/index.ts#L212-L214`,
       // what a Safe transaction's state is as a status
-      `${SAFE}/services/safe-wallet-provider/index.ts#L103-L117`,
+      `${SAFE}/services/safe-wallet-provider/index.ts#L104-L118`,
       // a failure with no code: -32000
-      `${SAFE}/services/safe-wallet-provider/index.ts#L256-L284`,
+      `${SAFE}/services/safe-wallet-provider/index.ts#L257-L285`,
       // eth_sendTransaction: the hash the owners sign, unless it was executed at once
-      `${SAFE}/services/safe-wallet-provider/index.ts#L342-L381`,
+      `${SAFE}/services/safe-wallet-provider/index.ts#L343-L382`,
       // wallet_sendCalls, wallet_getCallsStatus: that hash as the id, one receipt per call
-      `${SAFE}/services/safe-wallet-provider/index.ts#L418-L507`,
+      `${SAFE}/services/safe-wallet-provider/index.ts#L419-L512`,
       // wallet_getCapabilities: the Safe's own address, compared as text
-      `${SAFE}/services/safe-wallet-provider/index.ts#L513-L527`,
+      `${SAFE}/services/safe-wallet-provider/index.ts#L518-L532`,
     ],
   },
 };
