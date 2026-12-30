@@ -232,6 +232,16 @@ reads `Block.Retry` itself, or ends.
 - **A list of no value matches nothing.** `args: { to: [] }` gives a stream that never gives an
   event, and the node is not asked.
 
+### What was not asked for
+
+- **An event of another contract, or with other `args`, is never given**, whatever the node sends. The
+  stream does not fail on it: it leaves the log out, and goes on.
+- **A filter that gives such a log is given up.** Behind [`Transport.fallback`](/reference/transport/fallback/),
+  another node may answer for a filter of its own that has the same id. What the first filter collected
+  is not in that answer, so a new one is installed and the blocks since are read: none is missed.
+- **A [source of your own](/reference/ev/source/#a-source-of-your-own) is not checked.** It gives the
+  logs that it was asked for.
+
 ### After a gap
 
 - **A new connection reads what was missed**, from the last block that is still on the chain. An

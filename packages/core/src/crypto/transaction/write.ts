@@ -9,9 +9,6 @@ import type * as Rlp from "../Rlp.ts";
 import type { Unsigned } from "../Transaction.ts";
 import { BLOB_VERSION, type Field } from "./layouts.ts";
 
-/** No byte at all: zero, or the `to` of a deployment. */
-export const empty = Uint8Array.of();
-
 /** A failure about one field, which `message` names. */
 export const invalid = (message: string) =>
   Result.fail(new TransactionError({ reason: { _tag: "InvalidField" }, message }));
@@ -113,7 +110,9 @@ export const item = (
 ): Result.Result<Rlp.Item, TransactionError> => {
   switch (field) {
     case "to":
-      return transaction.to === undefined ? Result.succeed(empty) : sized("to", transaction.to, 20);
+      return transaction.to === undefined
+        ? Result.succeed(Bytes.empty)
+        : sized("to", transaction.to, 20);
     case "data":
       return Result.orElse(Bytes.wholeResult(transaction.data), () =>
         invalid(

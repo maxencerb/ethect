@@ -5,6 +5,7 @@ import { Effect, Result } from "effect";
 import * as Call from "../call/Call.ts";
 import { chainId } from "../internal/chainId.ts";
 import { SafeError } from "../internal/safeError.ts";
+import { unwritable } from "../internal/unwritable.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/service.ts";
@@ -196,6 +197,16 @@ export const make: (
     });
   }
   const actions = yield* Effect.forEach(calls, actionOf);
+  // the hash of one call refuses what is no value of its field. A batch is bytes by then
+  for (const [index, call] of calls.entries()) {
+    const why = unwritable(call);
+    if (why !== undefined) {
+      return yield* new SafeError({
+        reason: { _tag: "Unreadable" },
+        message: `This is no transaction of a Safe: calls[${index}] ${why}`,
+      });
+    }
+  }
   const [first = { to: safe, value: 0n, data: "0x", operation: "call" }, ...more] = actions;
   const one: Safe.Action =
     more.length === 0

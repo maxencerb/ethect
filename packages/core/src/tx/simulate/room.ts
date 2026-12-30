@@ -17,10 +17,9 @@
  * that lets another one fail succeeds without it, and uses more, since what fails for want of gas
  * burns all it was given.
  */
-import { Effect, Schedule } from "effect";
+import { BigInt as BigInts, Effect, Schedule } from "effect";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
-import { larger, smaller } from "../../internal/bigint.ts";
 import type { Asked, Made } from "../../internal/oneBlock.ts";
 import { simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
@@ -59,7 +58,7 @@ const untilThere = {
  */
 const taken = ({ gasUsed, maxUsedGas }: Simulate.Call): bigint => {
   const before = (gasUsed * 5n + 3n) / 4n;
-  return maxUsedGas == null ? before : smaller(before, larger(gasUsed, maxUsedGas));
+  return maxUsedGas == null ? before : BigInts.min(before, BigInts.max(gasUsed, maxUsedGas));
 };
 
 /** Whether a call did what it did at first: it went through, used no more, and says as much. */
@@ -139,7 +138,7 @@ export const room: (asked: Asked, answered: Made) => Effect.Effect<Room, Error, 
       }
       const isShort = tried.map((call, index) => !full.has(index) && !isSame(call, calls[index]!));
       limits = limits.map((limit, index) =>
-        isShort[index] ? larger(limit * 2n, least) : (given[index] ?? limit),
+        isShort[index] ? BigInts.max(limit * 2n, least) : (given[index] ?? limit),
       );
       const short = isShort.indexOf(true);
       if (short === -1) {
@@ -156,8 +155,8 @@ export const room: (asked: Asked, answered: Made) => Effect.Effect<Room, Error, 
           code,
           limits: limits.map((limit, index) => {
             const enough = full.get(index) === false ? gasLimit : raised(limit, margin, answered);
-            const found = larger(first.limits[index]!, enough);
-            return smaller(found + raised(code[index]!, margin, answered), gasLimit);
+            const found = BigInts.max(first.limits[index]!, enough);
+            return BigInts.min(found + raised(code[index]!, margin, answered), gasLimit);
           }),
         };
       }

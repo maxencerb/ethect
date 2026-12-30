@@ -18,9 +18,8 @@
  * Signer.sign…       the account's own signature, wrapped while it is not deployed (ERC-6492)
  * ```
  */
-import { Effect, type Layer, Predicate } from "effect";
+import { BigInt as BigInts, Effect, type Layer, Predicate } from "effect";
 import type { AbiError } from "../../errors/AbiError.ts";
-import { smaller } from "../../internal/bigint.ts";
 import * as Bounded from "../../internal/bounded.ts";
 import { required } from "../../internal/capability.ts";
 import { set, setIn } from "../../internal/fields.ts";
@@ -132,7 +131,7 @@ const suggested = ({
             cap ?? (tip === undefined || tip < asked.maxFeePerGas ? asked.maxFeePerGas : tip);
           return {
             maxFeePerGas,
-            maxPriorityFeePerGas: smaller(tip ?? asked.maxPriorityFeePerGas, maxFeePerGas),
+            maxPriorityFeePerGas: BigInts.min(tip ?? asked.maxPriorityFeePerGas, maxFeePerGas),
           };
         }),
       );

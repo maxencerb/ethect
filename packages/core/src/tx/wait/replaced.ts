@@ -14,11 +14,10 @@
  *                                         with that nonce
  * ```
  */
-import { Effect } from "effect";
+import { BigInt as BigInts, Effect } from "effect";
 import type * as Block from "../../chain/Block.ts";
 import type { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
-import { smaller } from "../../internal/bigint.ts";
 import { noBlock } from "../../internal/noBlock.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
@@ -72,7 +71,7 @@ const takenAt = Effect.fnUntraced(function* (
       ? Effect.succeed(true)
       : Effect.map(countAt(from, block, head), (count) => count <= nonce);
   const seen = since === undefined || since > head.number ? NEAR : head.number - since + 1n;
-  let back = smaller(seen, NEAR);
+  let back = BigInts.min(seen, NEAR);
   let taken = head.number;
   let free = taken - back;
   while (!(yield* isFree(free))) {

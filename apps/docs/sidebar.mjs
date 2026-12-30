@@ -59,6 +59,7 @@ export const parts = [
           { label: "Installation", slug: "getting-started/installation" },
           { label: "Effect basics", slug: "guides/effect-essentials" },
           { label: "From viem", slug: "getting-started/coming-from-viem" },
+          { label: "With an agent", slug: "getting-started/work-with-an-agent" },
         ],
       },
       {

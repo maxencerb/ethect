@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schedule } from "effect";
 import { Erc20, Ev, RpcError, Transport, TransportError } from "../../src/index.ts";
 import * as Range from "../../src/events/range.ts";
 import { chain } from "../harness/chains.ts";
@@ -267,6 +267,47 @@ describe("a range read in pieces", () => {
         assert.deepStrictEqual(widths(node.asked), [10, 5, 5], String(status));
       }
     }),
+  );
+
+  it.effect("goes on block by block with a node that reads one, and ends when it says none", () =>
+    Effect.gen(function* () {
+      const one = limited(1n, "query exceeds max block range 1");
+      assert.deepStrictEqual(yield* all(one.read, 0n, 3n), ["0-0", "1-1", "2-2", "3-3"]);
+      assert.deepStrictEqual(widths(one.asked), [4, 1, 1, 1, 1]);
+      // it reads no block at all: the piece is halved to one block, whose refusal is the failure
+      const none = limited(0n, "query exceeds max block range 0");
+      const failure = yield* Effect.flip(all(none.read, 0n, 3n));
+      assert.strictEqual(failure.message, "query exceeds max block range 0");
+      assert.deepStrictEqual(widths(none.asked), [4, 2, 1]);
+    }),
+  );
+
+  it.effect(
+    "is asked again as the program says, and by default not after a 5xx with a reason",
+    () =>
+      Effect.gen(function* () {
+        const given: Array<Transport.Retries> = [];
+        const read = () => Effect.map(Transport.Retries, (retries) => void given.push(retries));
+        const several = Range.piece(read, 0n, 9n, Range.unknown);
+        yield* several;
+        const [{ while: isAskedAgain, schedule } = {}] = given;
+        assert.isUndefined(schedule);
+        // over its rate, or in trouble: the same range may be read in a moment
+        assert.isTrue(isAskedAgain?.(answered(429, "slow down")));
+        const down = { _tag: "HttpStatus", status: 503, body: "" } as const;
+        assert.isTrue(
+          isAskedAgain?.(new TransportError.TransportError({ reason: down, message: "down" })),
+        );
+        // the node said why: fewer blocks are the better guess
+        assert.isFalse(isAskedAgain?.(answered(503, "it took too long")));
+
+        const own: Transport.Retries = { while: () => false, schedule: Schedule.recurs(1) };
+        yield* several.pipe(Effect.provideService(Transport.Retries, own));
+        assert.deepStrictEqual(given[1], own);
+        // one block is asked for as any request is
+        yield* Range.piece(read, 0n, 0n, Range.unknown);
+        assert.deepStrictEqual(given[2], {});
+      }),
   );
 
   it.effect("halves for an answer with a 408 or a 5xx, and asks once for each width", () =>

@@ -29,6 +29,9 @@ and the page. Try `alice.eth, bob.eth, nobody.eth`.
 - Only the tokens of `src/settings.ts` are looked for: a node does not say what an account holds.
 - Prices come from a service of yours, by the chain and the address of a token: `prices` in the
   settings. `dev` has made-up ones. Without a service, amounts have no value beside them.
+- A name that is kept on a server is found when `src/ethect.ts` names that server: `*.base.eth` is.
+- Nothing limits how often a visitor asks, and each page costs your nodes a few requests. Put a limit
+  in front of the server.
 - The balances are read again for each visitor, and every fifteen seconds while the page is open.
 
 ## On mainnet

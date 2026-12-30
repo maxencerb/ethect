@@ -68,7 +68,12 @@ const isAnswer = Effect.fnUntraced(
   function* ({ message, signature }: Signed, fields: Fields) {
     const read = yield* parse(message);
     const signed = yield* make(read);
-    const wanted = yield* make({ ...fields, issuedAt: fields.issuedAt ?? read.issuedAt });
+    const wanted = yield* make({
+      ...fields,
+      // a wallet may write the line of a statement when there is none: it says nothing more
+      statement: fields.statement ?? (read.statement === "" ? "" : undefined),
+      issuedAt: fields.issuedAt ?? read.issuedAt,
+    });
     return signed.text === wanted.text && signature !== "0x" && isSignature(signature);
   },
   Effect.catch(() => Effect.succeed(false)),

@@ -3,6 +3,7 @@
  * it pays to publish the transaction on the L1 and, on some chains, a fee of its operator.
  */
 import { Effect, Option } from "effect";
+import { sumAll } from "effect/BigInt";
 import * as Call from "../call/Call.ts";
 import * as Fn from "../contract/Fn.ts";
 import * as Transaction from "../crypto/Transaction.ts";
@@ -71,9 +72,6 @@ const SIGNATURE = {
   s: "0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
   yParity: 0,
 } as const;
-
-const sum = (parts: ReadonlyArray<bigint>): bigint =>
-  parts.reduce((total, part) => total + part, 0n);
 
 /**
  * What calls would cost, sent now, with what the chain charges beside their gas: `Tx.estimate` of
@@ -160,10 +158,10 @@ export const estimate: <
     { concurrency: "unbounded" },
   );
   const gas = summed(each);
-  const l1 = sum(read.map((one) => one.l1));
+  const l1 = sumAll(read.map((one) => one.l1));
   return {
-    ...feeOf(gas.fee, l1, sum(read.map(({ operator }) => operator))),
-    maxFee: gas.maxFee + RISE * l1 + sum(read.map(({ most }) => most)),
+    ...feeOf(gas.fee, l1, sumAll(read.map(({ operator }) => operator))),
+    maxFee: gas.maxFee + RISE * l1 + sumAll(read.map(({ most }) => most)),
     fields: gas.fields,
   } satisfies Estimate;
 }) as never;

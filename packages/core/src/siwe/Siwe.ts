@@ -86,7 +86,10 @@ export interface Expected {
    * the request.
    */
   readonly domain: string;
-  /** What the user signs in to. */
+  /**
+   * What the user signs in to. Left out, a message with any URI is taken: give it when several
+   * services share your domain, or when you use the URI yourself.
+   */
   readonly uri?: string;
   /**
    * The scheme of your site. Default: `https`, which a message without one is for. A page on

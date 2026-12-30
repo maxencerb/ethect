@@ -59,6 +59,17 @@ describe("Blob.checked", () => {
     }),
   );
 
+  it.effect("knows a name in capitals", () =>
+    Effect.gen(function* () {
+      const [one] = (yield* sidecarOf(first)).versionedHashes as [Hash.Hash];
+      const source = Layer.succeed(Blob.Source)({ blobs: () => Effect.succeed([blobOf(first)]) });
+      const blobs = yield* read([`0x${one.slice(2).toUpperCase()}`]).pipe(
+        Effect.provide(Blob.checked(source).pipe(Layer.provide(Recorded))),
+      );
+      assert.deepStrictEqual(blobs, [blobOf(first)]);
+    }),
+  );
+
   it.effect("fails on another blob, with both names", () =>
     Effect.gen(function* () {
       const [one, two] = (yield* sidecarOf(first, second)).versionedHashes as [

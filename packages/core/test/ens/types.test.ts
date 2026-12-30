@@ -51,12 +51,25 @@ describe("the types of Ens", () => {
   it("a chain is an option of an address and of a primary name", () => {
     expectTypeOf(Ens.address).toBeCallableWith("vitalik.eth", { chainId: 1 });
     expectTypeOf(Ens.name).toBeCallableWith(user, { chainId: 8453 });
-    // @ts-expect-error a coin type is not written: the chain is asked for
-    void Ens.address("vitalik.eth", { coinType: 60 });
+    expectTypeOf(Ens.address("vitalik.eth", { chainId: 8453 })).toEqualTypeOf<
+      Effect.Effect<Option.Option<Address.Address>, Failure, Ens.Ens>
+    >();
     // @ts-expect-error a name is never an address: resolving is a step of its own
     void Ens.name("vitalik.eth");
     // @ts-expect-error a text record has a key
     void Ens.text("vitalik.eth");
+  });
+
+  it("a coin type is an option of an address, and its answer is bytes", () => {
+    expectTypeOf(Ens.address("vitalik.eth", { coinType: 0n })).toEqualTypeOf<
+      Effect.Effect<Option.Option<Hex.Hex>, Failure, Ens.Ens>
+    >();
+    // @ts-expect-error a coin type is a bigint: a chain id, a number, does not go in its place
+    void Ens.address("vitalik.eth", { coinType: 8453 });
+    // @ts-expect-error one chain is asked for: by its id, or by its coin type
+    void Ens.address("vitalik.eth", { chainId: 8453, coinType: 0n });
+    // @ts-expect-error only an EVM chain is asked for the name of an address
+    void Ens.name(user, { coinType: 0n });
   });
 
   it("the layer needs a transport of its own, a reader and an HTTP client, and cannot fail to be built", () => {

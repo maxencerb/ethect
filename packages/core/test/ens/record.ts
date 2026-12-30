@@ -35,7 +35,8 @@ const recording = (
       {
         method: init.method ?? "GET",
         url: input as string,
-        ...(typeof init.body === "string" && { body: JSON.parse(init.body) as unknown }),
+        // text, or the bytes of one
+        ...(init.body && { body: JSON.parse(await new Response(init.body).text()) as unknown }),
       },
       { status: response.status, type, body: text },
     );

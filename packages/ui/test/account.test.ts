@@ -65,6 +65,24 @@ describe("the address", () => {
   );
 });
 
+describe("an account of the last visit", () => {
+  it.effect("is shown while its wallet is asked, and its address is copied once it said yes", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(WalletAccount, {});
+      const isCopied = (connection: State["connection"]) => {
+        has(s, connection).send(Message.ClickedCopyAddress());
+        const all = s.pending.map(({ command }) => command.args);
+        if (all.length > 0) s.resolve(Copy, true);
+        return all.length > 0;
+      };
+      assert.isFalse(isCopied(reconnecting()));
+      assert.isFalse(isCopied({ _tag: "Connecting", wallet: "two", replaces: reconnecting() }));
+      assert.isTrue(isCopied({ _tag: "Connecting", wallet: "two", replaces: connected() }));
+      assert.isTrue(isCopied(connected()));
+    }),
+  );
+});
+
 describe("an account that leaves", () => {
   it.effect("is gone from a page at once, and from a dialog as it closes", () =>
     Effect.gen(function* () {

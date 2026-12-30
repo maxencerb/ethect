@@ -19,6 +19,7 @@
 import { Effect, Exit } from "effect";
 import { ask } from "../../internal/ask.ts";
 import { chainId } from "../../internal/chainId.ts";
+import { word } from "../../internal/integer.ts";
 import { call } from "../../rpc/namespaces/eth/execution.ts";
 import { getCode } from "../../rpc/namespaces/eth/state.ts";
 import type * as Transport from "../../transport/service.ts";
@@ -59,7 +60,7 @@ const arbosOf = (id: Id): Asked<Transport.Error> =>
       [id, ask(call({ to: ARBSYS, data: ARB_CHAIN_ID, gas: PROBE_GAS }, "latest"))],
       { concurrency: "unbounded" },
     );
-    return answer.length === 66 && BigInt(answer) === BigInt(chain);
+    return answer.toLowerCase() === `0x${word(chain)}`;
   }).pipe(
     // code that is not ArbSys does not know the question
     Effect.catchReason("RpcError", "ExecutionReverted", () => Effect.succeed(false)),

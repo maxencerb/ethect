@@ -165,6 +165,24 @@ describe("what the links to an app begin with", () => {
       "mailto://wallet.example",
       "wallet.example",
       "//wallet.example",
+      // a link goes on where these end: what they ask for is not to open an app
+      "example-wallet://open?url=https://wallet.example",
+      "example-wallet://main#a",
+      "example-wallet://?",
+      // a browser passes over the space, and a page may not
+      " https://wallet.example",
+      "https://wallet.example ",
+      "ht\ntps://wallet.example",
+      "example-wallet://a\tb",
+      // another machine, or an install
+      "ssh://wallet.example",
+      "sftp://wallet.example",
+      "smb://wallet.example/a",
+      "afp://wallet.example/a",
+      "nfs://wallet.example/a",
+      "vnc://wallet.example",
+      "telnet://wallet.example",
+      "itms-services://a",
       "",
       7,
     ]) {

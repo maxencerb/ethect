@@ -102,8 +102,8 @@ The name, as it was typed. It is normalised by the rules of
 
 The URI of a token is chosen by its contract: like a gateway of an
 [offchain name](/reference/ens/#offchain-names), it is a server someone else chose. It is sent
-one `GET`, with no cookie and no trace header. It is bounded the same way: `https`, a domain name,
-ten seconds, 10 MiB.
+one `GET`, with no cookie and no trace header. It is bounded the same way: `https`, a public
+domain name, ten seconds, 10 MiB.
 
 Up to five redirects are followed, since Arweave's gateway answers with one. Each address is checked
 as the first was, and all of them share its ten seconds. In a page, the browser does not say where a
