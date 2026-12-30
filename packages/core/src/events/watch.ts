@@ -7,7 +7,7 @@ import { heightOf, numberOf } from "./blocks.ts";
 import { criteriaFor } from "./criteria.ts";
 import { paced } from "./paced.ts";
 import { pages } from "./pages.ts";
-import * as Range from "./range.ts";
+import * as Pace from "./range.ts";
 import { Source } from "./Source.ts";
 
 /**
@@ -54,6 +54,6 @@ export const watch: <
         Stream.flattenIterable,
       );
     }),
-  ).pipe(Stream.provideService(Range.Most, Range.mostOf(maxRange)));
+  ).pipe(Stream.provideService(Pace.Most, Pace.mostOf(maxRange)));
   return paced(live, options);
 };
