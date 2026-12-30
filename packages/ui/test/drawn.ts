@@ -2,6 +2,7 @@
 import { Effect } from "effect";
 import type { Component } from "effect/ui";
 import { BrowserHost } from "effect/ui/html";
+import type { Panel } from "../src/internal/data.ts";
 import type { WalletButton } from "../src/WalletButton.ts";
 import { turn } from "./app.ts";
 
@@ -15,6 +16,16 @@ const isThere = (element: Element) =>
 
 const named = (element: Element, name: string) =>
   element.getAttribute("aria-label") === name || element.textContent?.includes(name) === true;
+
+/** The panel that is open: one that closes is still drawn, and is inert. */
+const panelOf = (container: Element): Panel | null => {
+  const open = container.querySelector('[role="dialog"]:not([inert])');
+  if (open === null) return null;
+  if (open.querySelector(".ethect-account") !== null) return "account";
+  return open.querySelector(".ethect-networks, .ethect-network-step") === null
+    ? "wallets"
+    : "networks";
+};
 
 /**
  * Draws a component at the end of an element of the page, until the test is over: one of ours, or one of
@@ -31,7 +42,7 @@ export const draw = Effect.fnUntraced(function* <C extends Component.Any>(
     () => Effect.sync(() => container.remove()),
   );
   const events: Array<Component.Events<C>> = [];
-  const root = yield* BrowserHost.mountEffect(
+  yield* BrowserHost.mountEffect(
     component as unknown as typeof WalletButton,
     props as {},
     container,
@@ -58,7 +69,7 @@ export const draw = Effect.fnUntraced(function* <C extends Component.Any>(
   return {
     container,
     events,
-    model: () => root.model() as Component.Model<C>,
+    panel: () => panelOf(container),
     /** What is written on it, but for what goes away. */
     text: () => {
       const copy = container.cloneNode(true) as Element;

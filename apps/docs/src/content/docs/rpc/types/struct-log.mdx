@@ -111,11 +111,6 @@ const trace = (hash: Hash.Hash) => Debug.traceTransaction(hash, config);
 
 ## Behavior
 
-- **Stack and storage by default, memory and return data on request.** Without settings a log
-  has its `stack`, and its `storage` on the opcodes that read or write it. `memory` and
-  `returnData` appear only when enabled.
-- **Gas is a `number` here.** The node sends `gas` and `gasCost` as JSON numbers, not as hex
-  quantities, so they are not `bigint`. The stack values are quantities and are `bigint`.
 - **Gas split in two.** Since the Glamsterdam fork a node counts the gas of state apart: `gas`
   is `regularGasUsed + stateGasUsed - gasRefund`, except where the calldata sets the price. A
   log has `stateGasCost` and `stateGasReservoir` only where they are not zero.

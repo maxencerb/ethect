@@ -24,8 +24,7 @@ const receipts = await Eth.getBlockReceipts("latest").pipe(
 // ["success", "success", "reverted"]
 ```
 
-The call works over every [transport](/guides/transports/). The examples below leave the
-transport out.
+The examples below leave the transport out.
 
 ### Find what reverted
 
@@ -89,20 +88,8 @@ have the block.
 The block: a number, a tag, or an object that names the block by number or by hash. It is
 required.
 
-```ts
-import { Effect } from "effect";
-import { Eth } from "@ethect/core/rpc";
-
-const receipts = Effect.all([
-  Eth.getBlockReceipts("finalized"),
-  Eth.getBlockReceipts(19_000_000n),
-  Eth.getBlockReceipts({ blockHash: `0x${"ab".repeat(32)}` }),
-]);
-```
-
 ## Behavior
 
-- **`null`, not an error.** A number above the head and a hash no block has both give `null`.
 - **An empty block gives `[]`.** The block exists and has no transaction.
 - **In the order of the block.** The receipt at position `i` has `transactionIndex` equal to
   `i`.
@@ -111,8 +98,7 @@ const receipts = Effect.all([
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The case specific to this
-method:
+The three [errors](/reference/errors/) of every method, and what gives them here:
 
 | Error | Reason | When |
 | --- | --- | --- |

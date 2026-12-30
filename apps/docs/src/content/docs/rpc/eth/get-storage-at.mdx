@@ -31,8 +31,7 @@ const word = await program.pipe(
 // "0x0000000000000000000000000000000000000000000000000000000000000007"
 ```
 
-The call works over every [transport](/guides/transports/). The examples below leave the
-transport out.
+The examples below leave the transport out.
 
 ### As a number
 
@@ -84,20 +83,7 @@ zeros.
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
 
-The contract. A plain string is not accepted: build it with
-[`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe), or with `Address.make` when it
-comes from outside.
-
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const ADDRESS = Address.makeUnsafe(
-  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-);
-
-const word = Eth.getStorageAt(ADDRESS, "0x0", "latest");
-```
+The contract.
 
 ### slot
 
@@ -106,56 +92,17 @@ const word = Eth.getStorageAt(ADDRESS, "0x0", "latest");
 The position of the slot, as hex. The short form and the 32-byte form name the same slot:
 either way it is sent as 32 bytes.
 
-```ts
-import { Effect } from "effect";
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const ADDRESS = Address.makeUnsafe(
-  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-);
-
-const words = Effect.all([
-  Eth.getStorageAt(ADDRESS, "0x0", "latest"),
-  Eth.getStorageAt(
-    ADDRESS,
-    "0x0000000000000000000000000000000000000000000000000000000000000000",
-    "latest",
-  ),
-]);
-```
-
 ### block (optional)
 
 - **Type:** [`BlockId.BlockId`](/rpc/types/block-id/)
 
-The block to read at: a number, a tag (`"latest"`, `"earliest"`, `"pending"`, `"safe"`,
-`"finalized"`), or an object that names the block by hash.
-
-```ts
-import { Effect } from "effect";
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const ADDRESS = Address.makeUnsafe(
-  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-);
-
-const words = Effect.all([
-  Eth.getStorageAt(ADDRESS, "0x0", "finalized"),
-  Eth.getStorageAt(ADDRESS, "0x0", 19_000_000n),
-  Eth.getStorageAt(ADDRESS, "0x0", { blockHash: `0x${"ab".repeat(32)}` }),
-]);
-```
+The block to read at: a number, a tag, or an object that names the block by hash. Left out,
+[the node chooses](/rpc/guides/calling-methods/#naming-a-block).
 
 ## Behavior
 
-- **No default block.** Left out, the param is not sent and the node chooses the block:
-  see [Naming a block](/rpc/guides/calling-methods/#naming-a-block).
 - **Always 32 bytes.** A slot that was never written holds zero, and so does every slot of an
   account without storage. The result is never `null`.
-- **A slot may be written short.** `"0x0"` is sent as the 32-byte word of slot 0, here as in
-  every method that takes a slot.
 - **The raw word.** ethect does not decode it. What it means depends on the storage layout of
   the contract.
 - **Several slots at once.** [`Eth.getStorageValues`](/rpc/eth/get-storage-values/) reads
@@ -163,8 +110,8 @@ const words = Effect.all([
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

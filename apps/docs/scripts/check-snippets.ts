@@ -325,10 +325,10 @@ await writeFile(
 }\n`,
 );
 
-// What Vite gives a page: the flag of a build for development.
+// What Vite gives a page: the flag of a build for development, and the styles that a script imports.
 await writeFile(
   join(scratchDir, "vite.d.ts"),
-  `interface ImportMeta { readonly env: { readonly DEV: boolean } }\n`,
+  `interface ImportMeta { readonly env: { readonly DEV: boolean } }\ndeclare module "*.css";\n`,
 );
 
 const programs = filters.length === 0 ? await readmes() : [];

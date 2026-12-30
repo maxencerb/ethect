@@ -388,6 +388,35 @@ const pay = (to: Address.Address, amount: bigint) =>
     );
 ```
 
+### WETH
+
+WETH is ERC-20 with two functions more. A call that needs WETH goes in one batch with the ether
+that is wrapped for it.
+
+```ts
+import { Abi, Address, Contract, Erc20, Erc4626, Tx } from "@ethect/core";
+
+const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+const Weth = Contract.extend(
+  Erc20,
+  Abi.parse([
+    "function deposit() payable",
+    "function withdraw(uint256 amount)",
+  ]),
+);
+
+// ether into a vault of WETH
+const save = (vault: Address.Address, amount: bigint, me: Address.Address) =>
+  Tx.send([
+    Weth(WETH).deposit().pipe(Tx.value(amount)),
+    Weth(WETH).approve(vault, amount),
+    Erc4626(vault).deposit(amount, me),
+  ]);
+
+// and back to ether
+const unwrap = (amount: bigint) => Weth(WETH).withdraw(amount).pipe(Tx.send);
+```
+
 ### With a JSON ABI, or definitions made by hand
 
 Any contract extends it: the one of a JSON ABI, or one made by hand.

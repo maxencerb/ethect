@@ -22,6 +22,7 @@ anvil("One call, with a wallet like Safe", (it) => {
     const kit = yield* setup;
     const wallet = yield* TestWallet.make({
       accounts: [kit.alice],
+      permitted: true,
       like: TestWallet.profiles.safe,
     });
     const transfer = { to: kit.token, data: Token.transfer(kit.bob, 25n) };
@@ -99,6 +100,7 @@ anvil("One call, with an account that was upgraded (EIP-7702)", (it) => {
         yield* Anvil.setCode(alice, `0xef0100${"63".repeat(20)}`);
         const wallet = yield* TestWallet.make({
           accounts: [alice],
+          permitted: true,
           like: TestWallet.profiles[name],
         });
         const receipt = yield* Tx.send(
@@ -116,7 +118,7 @@ anvil("One call, with an account that was upgraded (EIP-7702)", (it) => {
   it.effect("goes as a transaction after a batch, which leaves the account as it was", () =>
     Effect.gen(function* () {
       const { alice, bob, token } = yield* setup;
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const transfer = { to: token, data: Token.transfer(bob, 1n) };
       yield* Effect.gen(function* () {
         // nobody asks the wallet for the batch: the next call comes as soon as it is in a block

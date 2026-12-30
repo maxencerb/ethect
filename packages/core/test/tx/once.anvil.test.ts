@@ -110,7 +110,7 @@ anvil("Tx.sendOnce of what gave its receipts, whose signer does not know it", (i
   ];
   const payAll = Tx.sendOnce(several, { key }).pipe(quickly);
   const wallet = Effect.map(
-    TestWallet.make({ accounts: [alice.address], atomic: "supported" }),
+    TestWallet.make({ accounts: [alice.address], permitted: true, atomic: "supported" }),
     ({ provider }) => Signer.wallet(provider),
   );
 
@@ -128,6 +128,7 @@ anvil("Tx.sendOnce of what gave its receipts, whose signer does not know it", (i
     Effect.gen(function* () {
       const silent = yield* TestWallet.make({
         accounts: [alice.address],
+        permitted: true,
         atomic: "supported",
         approve: () => Effect.never,
       });

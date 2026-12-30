@@ -156,9 +156,3 @@ What waits in the pool is read with [`Txpool`](/rpc/txpool/).
 - **State set by hand belongs to no block.** [`rollback`](/rpc/anvil/history/#rollback)
   and [`reorg`](/rpc/anvil/reorg/) bring the state back to the last block they keep, and
   what a setter changed since that block is lost.
-- **Most setters answer `null`.** The effect succeeds with `null` when the node accepted the
-  change. `setStorageAt` and `setBlockGasLimit` answer `true` instead.
-- **Block numbers and timestamps are `bigint`s**, here as everywhere, also where anvil sends
-  them as JSON numbers: `getGenesisTime`, `currentBlockTimestamp` in
-  [`NodeInfo`](/rpc/types/node-info/), `latestBlockNumber` in
-  [`NodeMetadata`](/rpc/types/node-metadata/).
