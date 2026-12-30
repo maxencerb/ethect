@@ -79,12 +79,16 @@ const supply = totalSupply().at(USDC);
 | [`Erc20.Transfer`](#events) | event | `from`, `to`, `value` |
 | `Erc20.Approval` | event | `owner`, `spender`, `value` |
 
-[`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/) and
-[`Erc4626`](/reference/standards/erc4626/) are built in the same way.
+[`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/),
+[`Erc6909`](/reference/standards/erc6909/) and [`Erc4626`](/reference/standards/erc4626/) are built
+in the same way.
 
 ## What it declares
 
 The nine functions and the two events of the EIP, with the names it gives their arguments.
+
+No later version adds a name to `Erc20`: in `Contract.extend(yours, Erc20)`, what you declare under
+any other name stays.
 
 ```solidity
 function name() view returns (string)

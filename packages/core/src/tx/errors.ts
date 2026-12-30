@@ -1,5 +1,12 @@
 import { Data, Effect, Predicate } from "effect";
-import { callOf, hint, inWords, messageIn, unread, words } from "../contract/internal/asked.ts";
+import {
+  callOf,
+  hint,
+  inWords,
+  messageIn,
+  unread,
+  words,
+} from "../contract/internal/failedCall.ts";
 import type { Any } from "../contract/internal/call.ts";
 import { shown } from "../contract/internal/text.ts";
 import type * as Revert from "../contract/Revert.ts";

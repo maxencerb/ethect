@@ -27,7 +27,7 @@ const history = Eth.feeHistory(-1, "latest", []).pipe(
 | `_tag` | `"CodecError"` | the tag `Effect.catchTag` matches |
 | `method` | `string` | the wire name of the method |
 | `on` | `"params" \| "result"` | which side failed |
-| `value` | `unknown` | what failed, as it was: the params as given, or the result as it was received |
+| `value` | `unknown` | what failed, as it was: the params as given, or the result as it was received. A result that repeats the URL or a secret header of the transport is written without it |
 | `cause` | `Error` | the schema failure: a `Schema.SchemaError` where it was made, whose `issue` has the path of the value that did not fit |
 | `message` | `string` | `Invalid params for eth_feeHistory: …`, built from `on`, `method` and `cause` |
 

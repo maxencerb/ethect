@@ -29,8 +29,8 @@ signer is decided where the program runs.
 
 - **Errors are values.** No effect throws. The custom error of a contract is a typed failure
   caught by its tag, and the compiler knows which failures you have not handled.
-- **Tokens and vaults, with no ABI to write.** `Erc20`, `Erc721`, `Erc1155` and `Erc4626` are
-  built in, and `Erc20` reads the symbol MKR answers in 32 bytes as it reads USDC's string. Any
+- **Tokens and vaults, with no ABI to write.** `Erc20`, `Erc721`, `Erc1155`, `Erc6909` and
+  `Erc4626` are built in, and `Erc20` reads the symbol MKR answers in 32 bytes as it reads USDC's string. Any
   other contract comes from its signatures, or from the ABI you already have.
 - **Reads merge by themselves.** Reads issued together leave as one multicall, at one block.
 - **One line sends, with a key or with a wallet.** `Tx.send` signs, sends and waits. Several
@@ -93,7 +93,7 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 | Import from             | Holds                                                                                               |
 | ----------------------- | --------------------------------------------------------------------------------------------------- |
 | `@ethect/core`          | Contracts: `Abi`, `Fn`, `Err`, `Ev`, `Contract`, `Deploy`, and `Erc20`, `Erc721`, `Erc1155`,        |
-|                         | `Erc4626`. `TypedData` declares what is signed                                                      |
+|                         | `Erc6909`, `Erc4626`, `Erc165`. `TypedData` declares what is signed                                 |
 |                         | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Transaction`, `Delegation`, `Blob`, `Block`  |
 |                         | Keys and wallets: `Keystore`, `Wallets`, `Connection`, `Chain`                                      |
 |                         | The base: `Transport`, the errors, `Amount`, `Address`, `Hex`, `Hash`, `Quantity`                   |
@@ -107,7 +107,7 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 | `@ethect/core/safe`     | `Safe`: send from a Safe. `SafeQueue`: what waits for its owners. `SafeApp`: an app in Safe{Wallet} |
 | `@ethect/core/siwe`     | `Siwe`: Sign in with Ethereum, in a browser and on a server. `Recap`: what a sign-in grants         |
 | `@ethect/core/testing`  | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestCoinbase`, `TestSigner`, `TestBundler`, |
-|                         | `TestPaymaster`, `TestPasskey`                                                                      |
+|                         | `TestPaymaster`, `TestPasskey`, `TestEns`                                                           |
 
 ## Documentation
 

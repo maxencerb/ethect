@@ -157,7 +157,11 @@ export interface CookieOptions {
   readonly path?: string;
   /** Left out by default: the cookie is for the host that set it, and not its subdomains. */
   readonly domain?: string;
-  /** Only sent over HTTPS. Default `false`, and always `true` with `sameSite: "none"`. */
+  /**
+   * Only sent over HTTPS, and only written there. Default: whether the page is on `https:`. A server
+   * has no page, and gives `true`. Give `false` for a site that is served on `http:` too: its pages
+   * there do not see the cookie otherwise. Always `true` with `sameSite: "none"`.
+   */
   readonly secure?: boolean;
   /** Default `"lax"`. */
   readonly sameSite?: "strict" | "lax" | "none";

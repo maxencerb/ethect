@@ -52,6 +52,8 @@ const registryOf = (layer: Layer.Layer<never>) =>
 /** The key with its chain a browser on chain 10 looks for, for `minute(7n)`. */
 const keyOf = Effect.map(Call.cacheKey(minute(7n).at(AT)), (key) => `10:${key}`);
 
+const word7 = FakeNode.word(7);
+
 describe("a read takes what was hydrated", () => {
   it.effect("fresh asks the node, keeps the new answer and drops the entry for good", () =>
     Effect.gen(function* () {
@@ -291,7 +293,7 @@ describe("what Call.hydrate is given", () => {
       const browser = browserOf();
       const seven = yield* browser.run(keyOf);
       const eight = `10:${yield* Call.cacheKey(minute(8n).at(AT))}`;
-      yield* browser.run(Call.hydrate({ [seven]: { answer: FakeNode.word(7) } }));
+      yield* browser.run(Call.hydrate({ [seven]: { answer: FakeNode.word(7), until: 30_000 } }));
       yield* browser.run(Call.hydrate({ [eight]: { answer: FakeNode.word(8) } }));
       assert.deepStrictEqual(
         yield* browser.run(Effect.all([minute(7n).at(AT), minute(8n).at(AT)])),
@@ -324,6 +326,35 @@ describe("what Call.hydrate is given", () => {
       }
       const registry = yield* registryOf(caching);
       assert.strictEqual(registry.hydrated!.entries.size, 0);
+    }),
+  );
+
+  // a page kept open while the server took another version, or the other way round
+  it.effect.each<[name: string, sent: (key: string) => object]>([
+    ["an entry whose answer has another name", (key: string) => ({ [key]: { value: word7 } })],
+    ["an answer of another form", (key: string) => ({ [key]: { answer: { hex: word7 } } })],
+    ["an entry that is a text", (key: string) => ({ [key]: word7 })],
+    ["entries one level down", (key: string) => ({ entries: { [key]: { answer: word7 } } })],
+    ["a time written as text", (key: string) => ({ [key]: { answer: word7, until: "30000" } })],
+    ["a key of another form", (key: string) => ({ [`2|${key}`]: { answer: word7 } })],
+  ])("%s, as another release may write it, is not served: the node is asked", ([, sent]) =>
+    Effect.gen(function* () {
+      const browser = browserOf();
+      yield* browser.run(Call.hydrate(sent(yield* browser.run(keyOf)) as never));
+      assert.strictEqual(yield* browser.run(minute(7n).at(AT)), 99n);
+      assert.strictEqual(browser.since().calls, 1);
+    }),
+  );
+
+  it.effect("a field that this release does not know changes nothing", () =>
+    Effect.gen(function* () {
+      const browser = browserOf();
+      const key = yield* browser.run(keyOf);
+      yield* browser.run(
+        Call.hydrate({ version: 2, [key]: { answer: word7, block: "0x1" } } as never),
+      );
+      assert.strictEqual(yield* browser.run(minute(7n).at(AT)), 7n);
+      assert.strictEqual(browser.since().calls, 0);
     }),
   );
 
