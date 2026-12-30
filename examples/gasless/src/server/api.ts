@@ -14,11 +14,14 @@ class Refused extends Data.TaggedError("Refused")<{
 }> {}
 const refuse = (status: number, message: string) => new Refused({ status, message });
 
+/** The owners that are read of an account: its contract says how many it has, and can say anything. */
+const MOST = 100;
+
 /** Which owner of an account a passkey is. The chain says it: nobody is taken at their word. */
 const ownerIndexOf = (publicKey: string, address: Address.Address) =>
   Effect.gen(function* () {
     const account = Account(address);
-    const count = Number(yield* account.nextOwnerIndex());
+    const count = Math.min(Number(yield* account.nextOwnerIndex()), MOST);
     const owners = yield* Effect.forEach(
       Array.from({ length: count }, (_, index) => BigInt(index)),
       (index) => account.ownerAtIndex(index),

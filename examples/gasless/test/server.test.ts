@@ -2,6 +2,7 @@ import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { Address, Call, Erc20 } from "@ethect/core";
 import { Passkey, SmartAccount } from "@ethect/core/erc4337";
+import { Anvil } from "@ethect/core/rpc";
 import { TestPasskey } from "@ethect/core/testing";
 import { Devnet } from "@ethect/examples-devnet";
 import { gasless } from "../contracts/deploy.ts";
@@ -47,7 +48,7 @@ const somebody = Effect.gen(function* () {
       const { json } = yield* post("gas", { id: 1, method: "pm_getPaymasterData", params });
       return json.error?.message ?? "paid";
     });
-  return { me: account.address, passkey, post, register, pay };
+  return { me: account.address, passkey, ask, post, register, pay };
 });
 
 /** A second device that shows its code, and what the server says once it is let in an account. */
@@ -106,6 +107,18 @@ layer(App, { excludeTestServices: true, timeout: "60 seconds" })("the server", (
       yield* register;
       assert.strictEqual((yield* joining(post, me)).status, 200);
       assert.strictEqual((yield* joining(post, VAULT)).status, 404);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("still answers when an account says that it has too many owners", () =>
+    Effect.gen(function* () {
+      const { me, ask, post, register } = yield* somebody;
+      yield* register;
+      const { passkey } = yield* joining(post, me);
+      yield* Anvil.setCode(me, "0x6501000000000060005260206000f3"); // says 2 ** 40 to anything
+      const { status, json } = yield* ask(`devices/${passkey.id}`);
+      assert.strictEqual(status, 200);
+      assert.strictEqual(json.owner, null);
     }).pipe(Effect.scoped),
   );
 
