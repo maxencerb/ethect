@@ -1,5 +1,6 @@
 /** Where the package draws a button by itself: in `<ethect-wallet>`, and at the end of a page with none. */
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
+import { Component, Query } from "effect/ui";
 import { BrowserHost } from "effect/ui/html";
 import { WalletButton } from "../WalletButton.ts";
 import type { ElementOptions } from "../WalletUi.ts";
@@ -11,9 +12,11 @@ import { NAME } from "./tag.ts";
 
 /**
  * Draws the button of an element in its shadow root until the scope closes, as its attributes and the
- * page say. Gives what reads them again. The elements of one layer have one style sheet.
+ * page say. Gives what reads them again. The elements of one layer have one style sheet, and one cache: what
+ * several of them show is read once.
  */
-export const inShadow = (options: ElementOptions<any>) => {
+export const inShadow = (options: ElementOptions<any>, cache: Query.Cache["Service"]) => {
+  const Button = WalletButton.pipe(Component.provide(Layer.succeed(Query.Cache)(cache)));
   let styles: CSSStyleSheet | undefined;
   /** The attributes that did not read: each is told once, whichever tags have it. */
   const told = new Set<string>();
@@ -33,7 +36,7 @@ export const inShadow = (options: ElementOptions<any>) => {
           Effect.logWarning(`<${NAME} ${text}> does not read, and is as with no ${attribute}`, why),
         );
       });
-    const button = yield* BrowserHost.mountEffect(WalletButton, props(), root as Node as Element, {
+    const button = yield* BrowserHost.mountEffect(Button, props(), root as Node as Element, {
       head: false,
       onEmit: (event) => {
         const name = event._tag.toLowerCase();

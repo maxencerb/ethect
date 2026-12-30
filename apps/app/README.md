@@ -34,12 +34,12 @@ The server keeps nothing, and logs nothing. The account of the last visit is in 
 
 |                               | Minified | Gzipped |
 | ----------------------------- | -------- | ------- |
-| The script, with every wallet | 1,017 kB | 367 kB  |
+| The script, with every wallet | 1,080 kB | 388 kB  |
 | The styles                    | 44 kB    | 11 kB   |
 | The landscape                 | 21 kB    | 5 kB    |
 | Three fonts                   | 65 kB    | 64 kB   |
 
-`effect` is 45 % of the script, `@ethect/core` 29 %, and `@ethect/ui`, which is the button, 9 %.
+`effect` is 48 % of the script, `@ethect/core` 27 %, and `@ethect/ui`, which is the button, 9 %.
 
 ## What it leaves out
 

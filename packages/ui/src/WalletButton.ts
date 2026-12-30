@@ -8,7 +8,7 @@ import {
 import { walletButtonView } from "./internal/button/view.ts";
 import { commands, Pick, Tell } from "./internal/commands.ts";
 import { anyDevice, type Panel, start } from "./internal/data.ts";
-import { onBalance, onDevice, onState } from "./internal/following.ts";
+import { onDevice, onState } from "./internal/following.ts";
 import { labelled } from "./internal/look/chain.ts";
 import { nameOf, walletOf } from "./internal/look/wallets.ts";
 import { askedOf, heldOf, hostOf, isRequest } from "./internal/reading.ts";
@@ -95,7 +95,6 @@ export const WalletButton = WalletButtonDef.make({
   init: ($) => ({
     state: start($.props.initial),
     device: anyDevice,
-    balance: null,
     panel: null,
     before: null,
     from: null,
@@ -109,7 +108,6 @@ export const WalletButton = WalletButtonDef.make({
       return $.combine(($) => $.evolve({ state }), report(before, now), settle(before, now));
     },
     ChangedDevice: ($, { device }) => $.evolve({ device }),
-    ReadBalance: ($, { balance }) => $.evolve({ balance }),
     ClickedButton: ($) => {
       const { panel, state } = $.model;
       const { requests = true } = $.props;
@@ -135,10 +133,9 @@ export const WalletButton = WalletButtonDef.make({
     SettledPanel: ($) =>
       $.model.panel === null ? $.evolve({ before: null, from: null }) : $.model,
   },
-  subscriptions: ({ model: { state }, props: { show = [] } }) => [
+  subscriptions: () => [
     onDevice((device) => Message.ChangedDevice({ device })),
     onState((state) => Message.ChangedState({ state })),
-    show.includes("balance") && onBalance(state, (balance) => Message.ReadBalance({ balance })),
   ],
   view: walletButtonView,
 }).pipe(Component.provide(commands));

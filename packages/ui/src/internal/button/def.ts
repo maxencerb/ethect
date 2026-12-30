@@ -2,7 +2,8 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Address, Connection } from "@ethect/core";
-import { Balance, Device, Panel, State } from "../data.ts";
+import { balanceArgs, GetBalance } from "../balances.ts";
+import { Device, Panel, State } from "../data.ts";
 import { type Look, look } from "../props.ts";
 
 /** What `WalletButton` is given. All of it can be left out. */
@@ -61,7 +62,6 @@ export type WalletButtonEvents = typeof WalletButtonEvents.Type;
 export const WalletButtonMessage = UiSchema.TaggedEnum({
   ChangedState: { state: State },
   ChangedDevice: { device: Device },
-  ReadBalance: { balance: Balance },
   /** The button: it opens the list, the account, or what waits. Which one depends on the state. */
   ClickedButton: {},
   ClickedNetwork: {},
@@ -81,8 +81,6 @@ export type WalletButtonMessage = typeof WalletButtonMessage.Type;
 export const WalletButtonModel = Schema.Struct({
   state: State,
   device: Device,
-  /** Read while the button shows it. */
-  balance: Schema.NullOr(Balance),
   panel: Schema.NullOr(Panel),
   /**
    * The panel that was there before this one. With none open it is the one that goes away, and it is
@@ -103,6 +101,15 @@ export const WalletButtonDef = Html.component({
   model: WalletButtonModel,
   message: WalletButtonMessage,
   events: WalletButtonEvents,
+  queries: {
+    balance: {
+      query: GetBalance,
+      args: ({ model, props }) =>
+        props.show?.includes("balance") ? balanceArgs(model.state) : undefined,
+      // that of another account, or of another network, is not shown while this one is read
+      dropPrevious: true,
+    },
+  },
   // after a way back in the history it starts again: what it showed is over
   restore: false,
 });

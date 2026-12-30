@@ -1,6 +1,6 @@
 import { Context, type Effect, type Stream } from "effect";
-import type { Address, Connection, Signer } from "@ethect/core";
-import type { Balance, Capabilities, Code, Panel, State } from "./data.ts";
+import type { Connection, Signer } from "@ethect/core";
+import type { Code, Panel, State } from "./data.ts";
 
 /** What a place of the page is told: a button, a list, or what says that the wallet waits. */
 export type Told =
@@ -34,16 +34,6 @@ export class WalletUi extends Context.Service<
      * key in it: `changes` only says that there is a code. Draw it, and keep it nowhere.
      */
     readonly code: Stream.Stream<Code | null>;
-    /** The balance of an account, again and again while this runs. The last one known comes first. */
-    readonly balance: (address: Address.Address, chainId: number) => Stream.Stream<Balance>;
-    /**
-     * What the connected wallet can do for an account on a network. The last answer known comes first,
-     * then the one of now, and nothing for a wallet that gives none.
-     */
-    readonly capabilities: (
-      address: Address.Address,
-      chainId: number,
-    ) => Stream.Stream<Capabilities>;
 
     // --- what they do -------------------------------------------------------------
 

@@ -108,6 +108,67 @@ const signIn = <M>(h: Html.H<M>, connected: M) =>
   );
 ```
 
+**The balance in your page.** The button reads it with a query, [`WalletUi.GetBalance`](/ui/#getbalance). A component of
+your own can have the same one. In one mount, they share one answer:
+
+```ts title="Balance.ts"
+import { Option, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Html } from "effect/ui/html";
+import { Address, Amount } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { WalletUi } from "@ethect/ui";
+
+export const Balance = Html.component({
+  name: "Balance",
+  props: Schema.Struct({ owner: Address.wireSchema }),
+  model: Schema.Null,
+  message: Schema.Never,
+  queries: {
+    balance: {
+      query: WalletUi.GetBalance,
+      args: ({ props }) => ({ address: props.owner, chainId: base.id }),
+      dropPrevious: true, // what one account has is not what another one does
+    },
+  },
+}).make({
+  init: () => null,
+  update: () => null,
+  view: (h) =>
+    h.p(
+      Option.match(AsyncResult.value(h.queries.balance), {
+        // the last one that was read stays while a node fails
+        onSome: (wei) => `${Amount.format(wei, 18)} ETH`,
+        onNone: () =>
+          AsyncResult.isFailure(h.queries.balance) ? "Not available" : "…",
+      }),
+    ),
+});
+```
+
+**After a payment.** `invalidates` has the balance read again, wherever this mount shows it, once the Command is over:
+
+```ts title="Pay.ts"
+import { Schema } from "effect";
+import { Command, UiSchema } from "effect/ui";
+import { Address } from "@ethect/core";
+import { WalletUi } from "@ethect/ui";
+
+export const PayMessage = UiSchema.TaggedEnum({
+  Paid: {},
+  FailedPayment: { reason: Schema.String },
+});
+
+export class Pay extends Command.Service<Pay>()("Pay", {
+  args: { to: Address.wireSchema, wei: Schema.BigInt },
+  success: PayMessage,
+  invalidates: () => [WalletUi.GetBalance],
+}) {}
+```
+
+[The payment example](https://github.com/maxencerb/ethect/tree/main/examples/pay) has the rest: what a Command sends, and
+what the page says meanwhile.
+
 **Your look.** A `theme` for each, or [the variables](/ui/element/#variables) in your CSS: they are the same.
 
 **A program.** `WalletUi.connect` and `WalletUi.open` work as with the tag. Run them in a Command.

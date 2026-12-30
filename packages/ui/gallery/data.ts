@@ -1,17 +1,7 @@
 /** What the frames are made of. No wallet is behind them, and no person. */
 import { Redacted } from "effect";
 import type { Address, Connection, Wallets } from "@ethect/core";
-import type {
-  Balance,
-  Capabilities,
-  Capability,
-  Code,
-  Device,
-  Network,
-  Profile,
-  State,
-  Waiting,
-} from "../src/internal/data.ts";
+import type { Code, Device, Network, Profile, State, Waiting } from "../src/internal/data.ts";
 import { start } from "../src/internal/data.ts";
 import { known } from "../src/internal/look/marks.ts";
 
@@ -166,13 +156,7 @@ export const treasury: Profile = {
   address,
   name: "treasury.operations.a-very-long-company-name.eth",
 };
-export const balanceOf = (wei: bigint | null, chainId = 1): Balance => ({ address, chainId, wei });
-export const balance = balanceOf(1_234_500_000_000_000_000n);
-export const able = (...can: ReadonlyArray<Capability>): Capabilities => ({
-  address,
-  chainId: 1,
-  can,
-});
+export const balance = 1_234_500_000_000_000_000n;
 
 // --- what the components are told ---------------------------------------------------------------
 

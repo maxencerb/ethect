@@ -2,11 +2,14 @@
  * Every state of the wallet interface, drawn from a Model that is written by hand. The gallery shows
  * them, and the tests of the views read them.
  */
-import type { Failure } from "../src/internal/data.ts";
+import { Effect, Layer } from "effect";
+import type { Capability, Failure } from "../src/internal/data.ts";
 import { WalletAccountDef, type WalletAccountModel } from "../src/internal/account/def.ts";
 import { walletAccountView } from "../src/internal/account/view.ts";
+import { GetBalance } from "../src/internal/balances.ts";
 import { WalletButtonDef, type WalletButtonModel } from "../src/internal/button/def.ts";
 import { walletButtonView } from "../src/internal/button/view.ts";
+import { GetCapabilities } from "../src/internal/capabilities.ts";
 import type { Device } from "../src/internal/data.ts";
 import { Step, WalletListDef, type WalletListModel } from "../src/internal/list/def.ts";
 import { walletListView } from "../src/internal/list/view.ts";
@@ -14,15 +17,24 @@ import { WalletNetworksDef, type WalletNetworksModel } from "../src/internal/net
 import { walletNetworksView } from "../src/internal/networks/view.ts";
 import { WalletRequestDef, type WalletRequestModel } from "../src/internal/request/def.ts";
 import { walletRequestView } from "../src/internal/request/view.ts";
+import { Unavailable } from "../src/internal/unavailable.ts";
 import type { WalletButtonProps } from "../src/WalletButton.ts";
 import type { Placed } from "../src/internal/props.ts";
 import * as data from "./data.ts";
+
+/** What is read of the account. What is left out is on its way. */
+export interface Reads {
+  /** `null` when it cannot be read. */
+  readonly balance?: bigint | null;
+  readonly can?: ReadonlyArray<Capability>;
+}
 
 /** One state of one component. */
 export interface Frame<Model, Props = Placed> {
   /** What the person sees, or did. */
   readonly about: string;
   readonly model: Partial<Model>;
+  readonly reads?: Reads;
   readonly props?: Props;
   /** Where it can happen. Default: anywhere. */
   readonly on?: "computer" | "phone";
@@ -86,7 +98,8 @@ export const buttons = {
   },
   "B4-balance": {
     about: "With the balance",
-    model: { state: data.here, balance: data.balance },
+    model: { state: data.here },
+    reads: { balance: data.balance },
     props: { ...one, show: ["balance", "avatar", "name"] },
   },
   "B4-coming": {
@@ -308,22 +321,21 @@ type Account = Frame<typeof WalletAccountModel.Type>;
 export const accounts = {
   A1: {
     about: "The account",
-    model: { balance: data.balance, capabilities: data.able("atomic", "paymasterService") },
+    model: {},
+    reads: { balance: data.balance, can: ["atomic", "paymasterService"] },
   },
   "A1-long": {
     about: "A long name, a lot of ether, and a wallet that can do all of it",
-    model: {
-      state: data.changed(data.here, { profile: data.treasury }),
-      balance: data.balanceOf(1_204_332_500_000_000_000_000_000n),
-      capabilities: data.able("atomic", "paymasterService", "auxiliaryFunds"),
+    model: { state: data.changed(data.here, { profile: data.treasury }) },
+    reads: {
+      balance: 1_204_332_500_000_000_000_000_000n,
+      can: ["atomic", "paymasterService", "auxiliaryFunds"],
     },
   },
   "A1-one": {
     about: "The site has one network",
-    model: {
-      state: data.changed(data.here, { networks: data.networks.slice(0, 1) }),
-      balance: data.balanceOf(0n),
-    },
+    model: { state: data.changed(data.here, { networks: data.networks.slice(0, 1) }) },
+    reads: { balance: 0n },
   },
   "A1-elsewhere": {
     about: "On a network that the site does not use",
@@ -335,24 +347,26 @@ export const accounts = {
   },
   "A2-unread": {
     about: "The balance cannot be read",
-    model: { state: data.changed(data.here, { profile: null }), balance: data.balanceOf(null) },
+    model: { state: data.changed(data.here, { profile: null }) },
+    reads: { balance: null },
   },
   A3: {
     about: "Several accounts",
-    model: {
-      state: data.changed(data.here, { connection: data.several }),
-      balance: data.balanceOf(1n),
-    },
+    model: { state: data.changed(data.here, { connection: data.several }) },
+    reads: { balance: 1n },
   },
   A4: {
     about: "The page is inside the wallet",
     model: {
       state: data.changed(data.here, { connection: data.changed(data.connected, { host: true }) }),
-      balance: data.balance,
-      capabilities: data.able("atomic"),
     },
+    reads: { balance: data.balance, can: ["atomic"] },
   },
-  A5: { about: "The address was copied", model: { balance: data.balance, isCopied: true } },
+  A5: {
+    about: "The address was copied",
+    model: { isCopied: true },
+    reads: { balance: data.balance },
+  },
 } satisfies Record<string, Account>;
 
 // --- the networks --------------------------------------------------------------------------------------
@@ -418,6 +432,22 @@ export const requests = {
   },
 } satisfies Record<string, Request>;
 
+/** Why the balance of a frame cannot be read. */
+export const offline = new Unavailable({ message: "The node is offline" });
+
+/** Layer: what a frame says is read. */
+export const reads = ({ balance, can }: Reads = {}) =>
+  Layer.merge(
+    GetBalance.toLayer(() =>
+      balance === undefined
+        ? Effect.never
+        : balance === null
+          ? Effect.fail(offline)
+          : Effect.succeed(balance),
+    ),
+    GetCapabilities.toLayer(() => (can === undefined ? Effect.never : Effect.succeed(can))),
+  );
+
 // --- as components ------------------------------------------------------------------------------------------
 
 /** A button that stays as it is, whatever is pressed. The others are the same. */
@@ -426,7 +456,6 @@ export const button = ({ model }: Button, device: Device = data.computer) =>
     init: () => ({
       state: data.here,
       device,
-      balance: null,
       panel: null,
       before: null,
       from: null,
@@ -461,14 +490,7 @@ export const list = ({ model }: List, device: Device = data.computer) => {
 
 export const account = ({ model }: Account) =>
   WalletAccountDef.make({
-    init: () => ({
-      state: data.here,
-      left: null,
-      balance: null,
-      capabilities: null,
-      isCopied: false,
-      ...model,
-    }),
+    init: () => ({ state: data.here, left: null, isCopied: false, ...model }),
     update: ($) => $.model,
     view: walletAccountView,
   });

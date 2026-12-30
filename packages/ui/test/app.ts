@@ -1,4 +1,5 @@
 /** What the tests share: wallets whose person answers when the test says, and a page over them. */
+import { vi } from "@effect/vitest";
 import { Context, Effect, Layer, Option, Stream, SubscriptionRef } from "effect";
 import {
   type Address,
@@ -29,6 +30,43 @@ export const listed = (
 export const turn = Effect.promise(
   () => new Promise<void>((resolve) => setImmediate(resolve)),
 ).pipe(Effect.repeat({ times: 20 }));
+
+/** The person leaves the page for another tab, or comes back to it. Its test restores the mocks. */
+export const sees = (what: DocumentVisibilityState) =>
+  Effect.andThen(
+    Effect.sync(() => {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue(what);
+      document.dispatchEvent(new Event("visibilitychange"));
+    }),
+    turn,
+  );
+
+/** The device loses the network, or has it again. Its test restores the mocks. */
+export const reaches = (isOnline: boolean) =>
+  Effect.andThen(
+    Effect.sync(() => {
+      vi.spyOn(navigator, "onLine", "get").mockReturnValue(isOnline);
+      window.dispatchEvent(new Event(isOnline ? "online" : "offline"));
+    }),
+    turn,
+  );
+
+const unreadable = (): never => {
+  throw new Error("This one cannot be read");
+};
+const revoked = Proxy.revocable({}, {});
+revoked.revoke();
+/** What the code of others fails with. Half of them throw again, once somebody reads them. */
+export const faults: ReadonlyArray<unknown> = [
+  new TypeError("This has a fault"),
+  Object.assign(new Error(), { message: undefined }),
+  Object.create(null),
+  undefined,
+  { message: Symbol("a fault") },
+  Object.defineProperty(new Error(), "message", { get: unreadable }),
+  { toJSON: unreadable },
+  revoked.proxy,
+];
 
 // --- wallets ----------------------------------------------------------------------------
 

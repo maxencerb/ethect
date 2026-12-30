@@ -65,15 +65,22 @@ const states = (
       withCode(scene(frame, frame.on === "phone" ? data.iPhone : data.computer).view),
     ]);
   return Object.fromEntries([
-    ...all(buttons, (frame, device) =>
-      HtmlScene.start(frames.button(frame, device), Object.assign({}, look, frame.props)),
-    ),
+    ...all(buttons, (frame, device) => {
+      const props = Object.assign({}, look, frame.props);
+      const scene = HtmlScene.start(frames.button(frame, device), props);
+      const { balance } = frame.reads ?? {};
+      return balance == null ? scene : scene.loaded("balance", balance);
+    }),
     ...all(lists, (frame, device) =>
       HtmlScene.start(frames.list(frame, device), { ...panel, ...frame.props }),
     ),
-    ...all(accounts, (frame) =>
-      HtmlScene.start(frames.account(frame), { ...panel, ...frame.props }),
-    ),
+    ...all(accounts, (frame) => {
+      const { balance, can } = frame.reads ?? {};
+      const scene = HtmlScene.start(frames.account(frame), { ...panel, ...frame.props });
+      if (balance === null) scene.loadFailed("balance", frames.offline);
+      else if (balance !== undefined) scene.loaded("balance", balance);
+      return can === undefined ? scene : scene.loaded("capabilities", can);
+    }),
     ...all(networks, (frame, device) =>
       HtmlScene.start(frames.network(frame, device), { ...panel, ...frame.props }),
     ),
@@ -444,7 +451,6 @@ it.each(Object.entries(tells))("%s is told aloud", (id, told) => {
 
 describe("beside what the gallery shows", () => {
   const hides = { networkButton: false } as const;
-  const elsewhere = { address: data.address, chainId: 8453 };
   const nobody = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8" as typeof data.address;
   const attributes = (state: Locator.Node, name: string) =>
     Locator.elements(state)
@@ -493,43 +499,19 @@ describe("beside what the gallery shows", () => {
     expect(pressed).toEqual(["true", "false", "false", "false", "false", "false"]);
   });
 
-  it("nothing of another account, or of another network, is said of this one", () => {
+  it("the name of another account is not said to be of this one", () => {
     const state = data.changed(data.here, {
       profile: data.changed(data.alice, { address: nobody }),
     });
-    const { button, panel, stranger } = states(
+    const { button, panel } = states(
       {},
       {
-        buttons: {
-          button: {
-            about: "",
-            model: { state, balance: data.balanceOf(1n, 8453) },
-            props: { ...hides, show: ["balance", "name"] },
-          },
-        },
-        accounts: {
-          panel: {
-            about: "",
-            model: {
-              state,
-              balance: data.balanceOf(1n, 8453),
-              capabilities: { ...elsewhere, can: ["atomic"] },
-            },
-          },
-          stranger: {
-            about: "",
-            model: {
-              state,
-              balance: data.changed(data.balance, { address: nobody }),
-              capabilities: data.changed(data.able("atomic"), { address: nobody }),
-            },
-          },
-        },
+        buttons: { button: { about: "", model: { state }, props: hides } },
+        accounts: { panel: { about: "", model: { state } } },
       },
     );
     expect(controlsOf(button!)).toEqual(["0xf39F…2266"]);
-    for (const one of [panel!, stranger!])
-      expect(saidIn(one)).toEqual(["Account", "Balance", "Wallet", "MetaMask"]);
+    expect(saidIn(panel!)).toEqual(["Account", "Balance", "Wallet", "MetaMask"]);
   });
 
   it("what is on its way has its place, and is said to be", () => {

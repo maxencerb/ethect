@@ -1,8 +1,9 @@
 /** The wallet interface in the exports of a library: its layers, what it says, and a component around it. */
+import { Address } from "@ethect/core";
 import { WalletAccount, WalletButton, WalletList, WalletUi } from "@ethect/ui";
 import { en } from "@ethect/ui/locales";
 import { Effect, Schema, Stream } from "effect";
-import { UiSchema } from "effect/ui";
+import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 export const tag = WalletUi.element({ profile: WalletUi.ens, locales: [en] });
@@ -18,6 +19,27 @@ export const failure = Stream.map(WalletUi.changes, ({ picked }) => picked?.fail
 export const networks = Stream.map(WalletUi.changes, (state) => state.networks);
 export const profile = Stream.map(WalletUi.changes, (state) => state.profile);
 export const service = WalletUi.WalletUi.use((ui) => ui.get);
+
+export const paid = WalletUi.GetBalance.invalidate();
+export const balanceOf = (address: Address.Address) =>
+  WalletUi.GetBalance.changes({ address, chainId: 1 });
+export const canOf = (wallet: string, address: Address.Address) =>
+  WalletUi.GetCapabilities.get({ wallet, address, chainId: 1 });
+export class Pay extends Command.Service<Pay>()("exported/Pay", {
+  invalidates: () => [WalletUi.GetBalance],
+}) {}
+export const PaymentDef = Html.component({
+  name: "Payment",
+  props: Schema.Struct({ payer: Address.wireSchema }),
+  model: Schema.Null,
+  message: UiSchema.TaggedEnum({ ClickedPay: {} }),
+  queries: {
+    balance: {
+      query: WalletUi.GetBalance,
+      args: ({ props }) => ({ address: props.payer, chainId: 1 }),
+    },
+  },
+});
 
 export const Button = WalletButton;
 export const HeaderDef = Html.component({

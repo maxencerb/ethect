@@ -67,13 +67,13 @@ export const isToPress = (state: State): boolean => {
 export const hasList = ({ places }: Kept, at: Place | undefined): boolean =>
   places.some((place) => isOpen(place) || (at !== undefined && isList(at) && isSame(at)(place)));
 
-export const make = Effect.fnUntraced(function* (page: {
+export const make = Effect.fnUntraced(function* <R>(page: {
   readonly kept: SubscriptionRef.SubscriptionRef<Kept>;
   readonly update: (change: (now: Kept) => Kept) => Effect.Effect<void>;
   /** The last list is gone from the page. */
   readonly left: Effect.Effect<void>;
   /** Puts a button on the page that draws nothing but its panels, until the scope closes. */
-  readonly add: Effect.Effect<Element, never, Scope.Scope>;
+  readonly add: Effect.Effect<Element, never, R | Scope.Scope>;
 }) {
   const { add, kept, left, update } = page;
   const scope = yield* Effect.scope;

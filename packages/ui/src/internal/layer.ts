@@ -28,19 +28,13 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import {
-  type Address,
-  Call,
-  type Chain,
-  Connection,
-  Signer,
-  Transport,
-  Wallets,
-} from "@ethect/core";
+import { Query } from "effect/ui";
+import { BrowserHost } from "effect/ui/html";
+import { type Chain, Connection, Signer, Transport, Wallets } from "@ethect/core";
 import type { ElementOptions, Needs, Options } from "../WalletUi.ts";
 import * as Asking from "./asking.ts";
-import * as Balances from "./balances.ts";
-import * as Capabilities from "./capabilities.ts";
+import { GetBalance } from "./balances.ts";
+import { GetCapabilities } from "./capabilities.ts";
 import { type Network, type Panel, type Profile, start, type State } from "./data.ts";
 import { addInPage, addInShadow, inShadow } from "./drawing.ts";
 import { changed, type Kept, settled } from "./kept.ts";
@@ -74,7 +68,7 @@ const hasPage = () => (globalThis.document as Document | undefined) !== undefine
 const make = Effect.fnUntraced(function* <R>(
   profile: Options<R>["profile"],
   /** Puts a button on the page that draws nothing but its panels, until the scope closes. */
-  add: Effect.Effect<Element, never, WalletUi | Scope.Scope>,
+  add: Effect.Effect<Element, never, WalletUi | GetBalance | GetCapabilities | Scope.Scope>,
 ) {
   const connection = yield* Connection.Connection;
   const wallets = yield* Wallets.Wallets;
@@ -250,10 +244,6 @@ const make = Effect.fnUntraced(function* <R>(
     return Effect.andThen(set({ more: "loading" }), Effect.forkIn(loaded, scope));
   });
 
-  const balance = yield* Balances.make((address: Address.Address, chainId) =>
-    Call.balance(address).pipe(Transport.on(chainId), Effect.provideContext(context)),
-  );
-
   const ui: WalletUi["Service"] = WalletUi.of({
     connect: owned(connect),
     open: (panel) => Effect.asVoid(open(panel)),
@@ -261,8 +251,6 @@ const make = Effect.fnUntraced(function* <R>(
     get: Effect.sync(() => now().state),
     changes: changesOf((state) => state),
     code: SubscriptionRef.changes(kept).pipe(Stream.map(Asking.codeOf), Stream.changes),
-    balance,
-    capabilities: yield* Capabilities.make({ connection }),
     pick: asking.pick,
     leave: asking.leave,
     handOver: asking.handOver,
@@ -287,20 +275,28 @@ const make = Effect.fnUntraced(function* <R>(
   return ui;
 });
 
+/** What reads for the components: a node of the app, and the wallet that is connected. */
+const reads = Layer.merge(GetBalance.layer, GetCapabilities.layer);
+
 export const layer = <R = never>({ profile, ...look }: Options<R> = {}): Layer.Layer<
-  WalletUi,
+  WalletUi | GetBalance | GetCapabilities,
   never,
   Needs | R
-> => Layer.effect(WalletUi)(make(profile, addInPage(look)));
+> => Layer.effect(WalletUi)(make(profile, addInPage(look))).pipe(Layer.provideMerge(reads));
+
+/** One for all the tags of a page: it knows when nobody sees them. A server has no page to know of. */
+const cache = Layer.suspend(() =>
+  hasPage() ? Layer.provide(Query.layer(), BrowserHost.layer()) : Query.layer(),
+);
 
 export const element = <R = never>(
   options: ElementOptions<R> = {},
-): Layer.Layer<WalletUi, never, Needs | R> =>
+): Layer.Layer<WalletUi | GetBalance | GetCapabilities | Query.Cache, never, Needs | R> =>
   Layer.effect(WalletUi)(
     Effect.gen(function* () {
-      const draw = inShadow(options);
+      const draw = inShadow(options, yield* Query.Cache);
       const ui = yield* make(options.profile, addInShadow(draw));
       if (hasPage()) yield* Effect.provideService(drawAll(draw), WalletUi, ui);
       return ui;
     }),
-  );
+  ).pipe(Layer.provideMerge(Layer.merge(reads, cache)));

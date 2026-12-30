@@ -12,6 +12,7 @@
  * ```
  */
 import { Effect, type Layer, Option, Stream } from "effect";
+import type { Query } from "effect/ui";
 import {
   type Address,
   type Call,
@@ -21,16 +22,18 @@ import {
   type Wallets,
 } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";
+import type { GetBalance } from "./internal/balances.ts";
 import type { WalletButtonProps } from "./internal/button/def.ts";
+import type { GetCapabilities } from "./internal/capabilities.ts";
 import type { Panel, State } from "./internal/data.ts";
 import * as Built from "./internal/layer.ts";
 import type { Look } from "./internal/props.ts";
 import { WalletUi } from "./internal/service.ts";
 import type { Language } from "./internal/text/language.ts";
 
+export { GetBalance } from "./internal/balances.ts";
+export { GetCapabilities } from "./internal/capabilities.ts";
 export {
-  Balance,
-  Capabilities,
   Capability,
   Code,
   Device,
@@ -45,6 +48,7 @@ export {
   Waiting,
 } from "./internal/data.ts";
 export { type Told, WalletUi } from "./internal/service.ts";
+export { Unavailable } from "./internal/unavailable.ts";
 
 /**
  * What an app gives. The look is that of the list on a page with no button, which a program opens: a
@@ -78,8 +82,9 @@ export type Needs = Connection.Connection | Wallets.Wallets | Transport.Chains |
  * Layer: what the components of this package need, for an app made with effect/ui. A program can
  * open the list with nothing drawn on the page: it is then added at the end of the page.
  */
-export const layer: <R = never>(options?: Options<R>) => Layer.Layer<WalletUi, never, Needs | R> =
-  Built.layer;
+export const layer: <R = never>(
+  options?: Options<R>,
+) => Layer.Layer<WalletUi | GetBalance | GetCapabilities, never, Needs | R> = Built.layer;
 
 /**
  * Layer: the tag `<ethect-wallet>`, a {@link WalletButton} that any page can hold. It is there for as
@@ -112,7 +117,8 @@ export const layer: <R = never>(options?: Options<R>) => Layer.Layer<WalletUi, n
  */
 export const element: <R = never>(
   options?: ElementOptions<R>,
-) => Layer.Layer<WalletUi, never, Needs | R> = Built.element;
+) => Layer.Layer<WalletUi | GetBalance | GetCapabilities | Query.Cache, never, Needs | R> =
+  Built.element;
 
 /**
  * The connection. With nobody connected, it opens the list, and waits for the person to connect.

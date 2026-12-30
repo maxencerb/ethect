@@ -18,7 +18,7 @@ import { TestClock } from "effect/testing";
 import { Connection, Signer, Wallets } from "@ethect/core";
 import { State } from "../src/internal/data.ts";
 import * as WalletUi from "../src/WalletUi.ts";
-import { alice, bob, nodes, page, showing, state, turn, wallet, watched } from "./app.ts";
+import { alice, bob, page, showing, state, turn, wallet, watched } from "./app.ts";
 
 const pick = (id: string) =>
   Effect.andThen(
@@ -718,74 +718,5 @@ describe("the name of an account", () => {
         }),
       );
     });
-  });
-});
-
-describe("a balance", () => {
-  const balance = Effect.fnUntraced(function* (chainId = 1) {
-    const ui = yield* WalletUi.WalletUi;
-    const seen: Array<bigint | null> = [];
-    const scope = yield* Effect.forkScoped(
-      Stream.runForEach(ui.balance(alice, chainId), ({ wei }) =>
-        Effect.sync(() => void seen.push(wei)),
-      ),
-    );
-    yield* turn;
-    return { seen, fiber: scope };
-  });
-
-  it.effect("is read again every 15 seconds, once for all who show it", () => {
-    let wei = 1n;
-    const { asked, layer } = nodes(Effect.sync(() => wei));
-    return Effect.gen(function* () {
-      const [one, two] = [yield* balance(), yield* balance()];
-      assert.deepStrictEqual([one.seen, two.seen, asked], [[1n], [1n], [1]]);
-      yield* TestClock.adjust("14 seconds");
-      yield* turn;
-      assert.deepStrictEqual(asked, [1]);
-      wei = 2n;
-      yield* TestClock.adjust("1 second");
-      yield* turn;
-      assert.deepStrictEqual(
-        [one.seen, two.seen, asked],
-        [
-          [1n, 2n],
-          [1n, 2n],
-          [1, 1],
-        ],
-      );
-    }).pipe(page({ wallets: [], nodes: layer }));
-  });
-
-  it.effect("keeps the last one known when a node fails, and says when none is known", () => {
-    let has: Effect.Effect<bigint, unknown> = Effect.fail("offline");
-    const { layer } = nodes(Effect.suspend(() => has));
-    return Effect.gen(function* () {
-      const { seen } = yield* balance();
-      assert.deepStrictEqual(seen, [null]);
-      has = Effect.succeed(5n);
-      yield* TestClock.adjust("15 seconds");
-      yield* turn;
-      has = Effect.fail("offline");
-      yield* TestClock.adjust("15 seconds");
-      yield* turn;
-      assert.deepStrictEqual(seen, [null, 5n]);
-    }).pipe(page({ wallets: [], nodes: layer }));
-  });
-
-  it.effect("starts from the last one known, and is not read with nobody to see it", () => {
-    let has: Effect.Effect<bigint> = Effect.succeed(1n);
-    const { asked, layer } = nodes(Effect.suspend(() => has));
-    return Effect.gen(function* () {
-      yield* Effect.scoped(balance());
-      yield* TestClock.adjust("1 minute");
-      yield* turn;
-      assert.deepStrictEqual(asked, [1]);
-      has = Effect.never;
-      const again = yield* balance();
-      assert.deepStrictEqual(again.seen, [1n], "before the node answers");
-      yield* balance(8453);
-      assert.deepStrictEqual(asked, [1, 1, 8453]);
-    }).pipe(page({ wallets: [], nodes: layer }));
   });
 });

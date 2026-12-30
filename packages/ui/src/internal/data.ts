@@ -129,19 +129,6 @@ export const Profile: Schema.Codec<Profile, unknown> = Schema.Struct({
   picture: Schema.optionalKey(Schema.String),
 });
 
-/** What an account has on a chain, of the currency that pays for gas. */
-export interface Balance {
-  readonly address: Address.Address;
-  readonly chainId: number;
-  /** None when it cannot be read. */
-  readonly wei: bigint | null;
-}
-export const Balance: Schema.Codec<Balance, unknown> = Schema.Struct({
-  address: Address.wireSchema,
-  chainId: Schema.Number,
-  wei: Schema.NullOr(Schema.BigInt),
-});
-
 /**
  * What a wallet can do that its person gets something from, by the names of EIP-5792:
  *
@@ -154,21 +141,9 @@ export const Balance: Schema.Codec<Balance, unknown> = Schema.Struct({
 export const Capability = Schema.Literals(["atomic", "paymasterService", "auxiliaryFunds"]);
 export type Capability = typeof Capability.Type;
 
-/** What the wallet can do for an account on a network. It is not said what it cannot. */
-export interface Capabilities {
-  readonly address: Address.Address;
-  readonly chainId: number;
-  readonly can: ReadonlyArray<Capability>;
-}
-export const Capabilities: Schema.Codec<Capabilities, unknown> = Schema.Struct({
-  address: Address.wireSchema,
-  chainId: Schema.Number,
-  can: Schema.Array(Capability),
-});
-
 /**
- * All that the components show, but for the balance and what the wallet can do: they are only read
- * while somebody sees them.
+ * All that the components show, but for the balance and what the wallet can do: these are read while
+ * somebody sees them, by `GetBalance` and `GetCapabilities`.
  */
 export interface State {
   readonly connection: Connection.State;

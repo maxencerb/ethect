@@ -37,6 +37,12 @@ export const accountOf = ({ connection, profile, wallets }: State): Account | un
       };
 };
 
+/** The same, on a network of the app: nothing is read of it on the others. */
+export const readOf = (state: State): Account | undefined => {
+  const account = accountOf(state);
+  return state.networks.some(({ id }) => id === account?.chainId) ? account : undefined;
+};
+
 /** View: the picture of an account, or its landscape. */
 export const Avatar = <M>(h: Html.H<M>, { address, profile }: Account) =>
   Picture(h, { src: profile?.picture, instead: addressOf(landscape(address)) }).class(

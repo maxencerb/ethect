@@ -5,9 +5,10 @@ import { Effect, Exit, Fiber, Layer, Logger, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { ar, en, fr } from "../src/locales.ts";
 import * as WalletUi from "../src/WalletUi.ts";
-import { alice, app, turn, wallet } from "./app.ts";
+import { alice, app, nodes, sees, turn, wallet } from "./app.ts";
 
 afterEach(() => {
+  vi.restoreAllMocks();
   document.body.replaceChildren();
   document.documentElement.removeAttribute("lang");
 });
@@ -50,8 +51,10 @@ const change = (element: Element, name: string, value: string | null) =>
 
 const one = () => wallet("one");
 /** The tag, over an app with a wallet that has `alice`. */
-const tags = (options: WalletUi.ElementOptions = {}, person = one()) =>
-  WalletUi.element(options).pipe(Layer.provideMerge(app({ wallets: [person.wallet] })));
+const tags = (options: WalletUi.ElementOptions = {}, person = one(), given = nodes().layer) =>
+  WalletUi.element(options).pipe(
+    Layer.provideMerge(app({ wallets: [person.wallet], nodes: given })),
+  );
 
 describe("a tag", () => {
   it.effect("is drawn once the layer is there, and one that comes later as it comes", () =>
@@ -146,6 +149,56 @@ describe("a tag", () => {
       assert.strictEqual(first![0], second![0]);
     }).pipe(Effect.provide(tags())),
   );
+});
+
+describe("the balance on the tags of a page", () => {
+  const shown = () =>
+    [...document.querySelectorAll("ethect-wallet")].map((tag) => text(tag).match(/\d+ ETH/)?.[0]);
+  const connected = Effect.fnUntraced(function* (person: ReturnType<typeof one>) {
+    yield* write('<ethect-wallet show="balance"></ethect-wallet>'.repeat(2));
+    yield* WalletUi.WalletUi.use((ui) => ui.pick("one"));
+    yield* turn;
+    yield* person.yes;
+  });
+
+  it.effect("is read once for all of them, and again once a program says so", () => {
+    const person = one();
+    let has = 7n;
+    const { asked, layer } = nodes(Effect.sync(() => has * 10n ** 18n));
+    return Effect.gen(function* () {
+      yield* connected(person);
+      assert.deepStrictEqual(shown(), ["7 ETH", "7 ETH"]);
+      assert.deepStrictEqual(asked, [1]);
+      has = 5n;
+      yield* TestClock.adjust("15 seconds");
+      yield* turn;
+      assert.deepStrictEqual(shown(), ["5 ETH", "5 ETH"]);
+      assert.deepStrictEqual(asked, [1, 1]);
+      has = 4n;
+      yield* WalletUi.GetBalance.invalidate();
+      yield* turn;
+      assert.deepStrictEqual(shown(), ["4 ETH", "4 ETH"]);
+      assert.deepStrictEqual(asked, [1, 1, 1]);
+    }).pipe(Effect.provide(tags({ networkButton: false }, person, layer)));
+  });
+
+  it.effect("is not read while nobody sees the page, and is read as they come back", () => {
+    const person = one();
+    const { asked, layer } = nodes();
+    return Effect.gen(function* () {
+      yield* sees("hidden");
+      yield* connected(person);
+      assert.deepStrictEqual(asked, []);
+      yield* sees("visible");
+      assert.deepStrictEqual(asked, [1]);
+      yield* sees("hidden");
+      yield* TestClock.adjust("10 minutes");
+      yield* turn;
+      assert.deepStrictEqual(asked, [1]);
+      yield* sees("visible");
+      assert.deepStrictEqual(asked, [1, 1]);
+    }).pipe(Effect.provide(tags({}, person, layer)));
+  });
 });
 
 describe("the attributes of a tag", () => {
