@@ -20,6 +20,8 @@ import { Safe, SafeQueue } from "../../src/safe.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
 import { anvil } from "../harness/anvil.ts";
+import { mined } from "../harness/chain.ts";
+import * as Counting from "../harness/counting.ts";
 import { cut } from "../harness/cut.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Safes from "../harness/safes.ts";
@@ -112,6 +114,21 @@ anvil("Safe.signer", (it) => {
       expect(yield* Eth.getBalance(nobody, "latest")).toBe(2n);
       // sending it was the approval
       expect(owner.asked).toEqual([]);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("reads the receipt and its block for the wait, which asks for neither again", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const counting = Counting.make();
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit({ to: nobody, value: 1n });
+        yield* mined((said(pending).execution as Tx.Transactions).hashes[0]!);
+        const before = counting.requests.length;
+        yield* Tx.wait(pending);
+        const asked = counting.requests.slice(before).map(({ method }) => method);
+        expect(asked).toEqual(["eth_getTransactionReceipt", "eth_getBlockByNumber"]);
+      }).pipe(Effect.provide(safeOf(safe, alice)), counting.provide);
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
 
@@ -556,9 +573,10 @@ anvil("Safe.signer", (it) => {
         expect(yield* Effect.flip(Tx.wait(first))).toMatchObject({ _tag: "TxReverted" });
         const [hash] = (said(first).execution as Tx.Transactions).hashes;
         expect(yield* Safe.status(first)).toMatchObject({ _tag: "Failed", hash });
-        // the transaction reverted: the node says why, and the signer adds nothing
+        // the transaction reverted: the node says why, and the signer gives the receipt it read
         const status = Signer.Sender.use((sender) => sender.status(first as Tx.Handle));
-        expect(yield* status).toEqual({ _tag: "Reverted", hashes: [hash] });
+        const receipts = [yield* Eth.getTransactionReceipt(hash!)];
+        expect(yield* status).toEqual({ _tag: "Reverted", hashes: [hash], receipts });
         expect((yield* Safe.info(safe)).nonce).toBe(0);
 
         // nobody can execute it: the approval of the owner was that transaction

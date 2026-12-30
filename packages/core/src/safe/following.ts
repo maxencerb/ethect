@@ -164,17 +164,17 @@ export const following = (
     due.delete(handle.id);
     const runs = isUsed ? "used" : found._tag === "Open" ? sent.value.nonce : "never";
     (yield* Runs)?.(handle.id, runs);
+    if (ended._tag === "Replaced") return { _tag: "Dropped", replacedBy: ended.by };
+    const its = { hashes: [ended.hash], ...(ended.receipt && { receipts: [ended.receipt] }) };
     switch (ended._tag) {
       case "Executed":
-        return { _tag: "Included", hashes: [ended.hash] };
-      case "Replaced":
-        return { _tag: "Dropped", replacedBy: ended.by };
+        return { _tag: "Included", ...its };
       case "Reverted":
-        return { _tag: "Reverted", hashes: [ended.hash] };
+        return { _tag: "Reverted", ...its };
       case "Failed":
         // its transaction is a success, which says nothing of the calls: this does. The Safe does
         // not say what they reverted with
-        return { _tag: "Reverted", hashes: [ended.hash], data: "0x" };
+        return { _tag: "Reverted", ...its, data: "0x" };
     }
   });
 
