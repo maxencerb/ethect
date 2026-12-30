@@ -31,6 +31,12 @@ describe("framing", () => {
     assert.deepStrictEqual(feed(',{"e":2}]'), ['\n[{"d":1},{"e":2}]']);
   });
 
+  it("what closes nothing is a text of its own, and what follows it is read", () => {
+    const feed = Framing.stream.splitter();
+    assert.deepStrictEqual(feed('{"a":1}}{"b":2}'), ['{"a":1}', "}", '{"b":2}']);
+    assert.deepStrictEqual(feed(']\n{"c":3}'), ["]", '\n{"c":3}']);
+  });
+
   it.prop(
     "a stream yields the values written to it, however it is cut",
     [
