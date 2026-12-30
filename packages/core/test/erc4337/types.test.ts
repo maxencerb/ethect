@@ -53,6 +53,13 @@ describe("types of smart accounts", () => {
     expectTypeOf(SmartAccount.coinbasePasskey(credential)).toEqualTypeOf<
       Effect.Effect<SmartAccount.SmartAccount, Signer.Error, Passkey.Passkey>
     >();
+    // the two members of an account that sign, for one written by hand
+    const nested = SmartAccount.nested(Signer.Signer.of({} as never), { name: "Mine" });
+    expectTypeOf({ ...account, ...nested }).toExtend<SmartAccount.SmartAccount>();
+    expectTypeOf(nested.signMessage("0x")).toEqualTypeOf<
+      Effect.Effect<Hex.Hex, Signer.Rejected | Signer.Error>
+    >();
+    expectTypeOf(nested.signMessage).parameter(0).toEqualTypeOf<Hex.Hex>();
     // the owners of an account are the passkeys to leave out, as they are
     expectTypeOf(
       Passkey.create({ name: "Ada", exclude: [credential, Address.zero, "id"] }),
