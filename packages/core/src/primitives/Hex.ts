@@ -4,6 +4,7 @@
  */
 import { Context, Data, Effect, Result, Schema, SchemaTransformation } from "effect";
 import * as Encoding from "effect/encoding/Hex";
+import { digitAt } from "../internal/digits.ts";
 import * as Plain from "../internal/plain.ts";
 import { quoted, textOf, typed } from "../internal/quoted.ts";
 
@@ -41,37 +42,10 @@ class HexError extends Data.TaggedError("HexError")<{
 
 export { HexError as Error };
 
-// What each character is worth as a hex digit, 16 for what is none. Built by a call, which the
-// build marks pure: a program that reads no hex drops it. `Quantity`, `crypto/bytes.ts` and
-// `abi/codec/hex.ts` have a table of their own: one that is imported costs a third more here.
-const DIGITS = (() => {
-  const digits = new Uint8Array(128).fill(16);
-  for (let digit = 0; digit < 16; digit++) {
-    digits["0123456789abcdef".charCodeAt(digit)] = digit;
-    digits["0123456789ABCDEF".charCodeAt(digit)] = digit;
-  }
-  return digits;
-})();
-const digitAt = (value: string, index: number): number => {
-  const code = value.charCodeAt(index);
-  return code < 128 ? DIGITS[code]! : 16;
-};
-
-/**
- * Whether `value` is `0x` and hex digits. Read from the table, where a
- * character past it reads `undefined`, which is not below 16 either: inside a
- * decoder, this costs less than a regular expression on a 32-byte hash.
- */
-const isHexText = (value: string): boolean => {
-  if (value.charCodeAt(0) !== 48 || value.charCodeAt(1) !== 120) return false;
-  for (let index = 2; index < value.length; index++) {
-    if (!(DIGITS[value.charCodeAt(index)]! < 16)) return false;
-  }
-  return true;
-};
+const HEX_REGEXP = /^0x[0-9a-fA-F]*$/;
 
 /** Whether `u` is a `0x`-prefixed hexadecimal string. */
-export const isHex = (u: unknown): u is Hex => typeof u === "string" && isHexText(u);
+export const isHex = (u: unknown): u is Hex => typeof u === "string" && HEX_REGEXP.test(u);
 
 /** Pure variant of {@link make}, for callers that compose `Result`s. */
 export const makeResult = (value: string): Result.Result<Hex, HexError> =>
@@ -190,17 +164,12 @@ const lowercased = (
  * Schema for any `0x`-prefixed hexadecimal string. An odd number of digits is
  * allowed: quantities are hex too.
  */
-export const schema: schema = lowercased(
-  isHexText,
-  prefixed,
-  "[0-9a-f]*",
-  "a 0x-prefixed hex string",
-);
+export const schema: schema = lowercased(isHex, prefixed, "[0-9a-f]*", "a 0x-prefixed hex string");
 
 /** Schema for exactly `size` bytes of hex, such as a 32-byte hash or an 8-byte nonce. */
 export const sized = (size: number): schema =>
   lowercased(
-    (value) => value.length === 2 + size * 2 && isHexText(value),
+    (value) => value.length === 2 + size * 2 && isHex(value),
     (value) => value.length === 2 + size * 2 && prefixed(value),
     `[0-9a-f]{${size * 2}}`,
     `${size} bytes of 0x-prefixed hex`,

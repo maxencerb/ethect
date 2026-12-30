@@ -7,21 +7,11 @@
  * nonces, positions in a block) decode to `number` through {@link numberSchema}.
  */
 import { Effect, Schema, type SchemaAST, SchemaIssue, SchemaTransformation } from "effect";
+import { digitAt } from "../internal/digits.ts";
 import * as Plain from "../internal/plain.ts";
 import * as Hex from "./Hex.ts";
 
 const toHex = (value: bigint | number) => `0x${value.toString(16)}`;
-
-// What each character is worth as a hex digit, 16 for what is none. Built by a call, which the
-// build marks pure: a program that reads no quantity drops it.
-const DIGITS = (() => {
-  const digits = new Uint8Array(128).fill(16);
-  for (let digit = 0; digit < 16; digit++) {
-    digits["0123456789abcdef".charCodeAt(digit)] = digit;
-    digits["0123456789ABCDEF".charCodeAt(digit)] = digit;
-  }
-  return digits;
-})();
 
 // `0x` and 13 digits: what they read to is below 2^52, which a number holds exactly.
 const SHORT = 15;
@@ -29,7 +19,6 @@ const SHORT = 15;
 /**
  * What a short quantity is worth, read in one pass over its digits: a block
  * number, an index, a timestamp. -1 for a longer one, and for what is no hex.
- * A character past the table reads `undefined`, which is not below 16 either.
  * Not canonical, but nodes send them and they are harmless: leading zeros, and
  * no digit at all for zero.
  */
@@ -38,8 +27,8 @@ const short = (hex: string): number => {
   if (length > SHORT || hex.charCodeAt(0) !== 48 || hex.charCodeAt(1) !== 120) return -1;
   let value = 0;
   for (let index = 2; index < length; index++) {
-    const digit = DIGITS[hex.charCodeAt(index)]!;
-    if (!(digit < 16)) return -1;
+    const digit = digitAt(hex, index);
+    if (digit > 15) return -1;
     value = value * 16 + digit;
   }
   return value;
