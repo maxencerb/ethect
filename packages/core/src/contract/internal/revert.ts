@@ -7,6 +7,7 @@ import { bytesOf } from "../../abi/codec/hex.ts";
 import { decodeParameters } from "../../abi/codec/parameters.ts";
 import { string } from "../../abi/types/elementary.ts";
 import { uint256 } from "../../abi/types/integers.ts";
+import { plainly } from "../../internal/quoted.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Revert from "../Revert.ts";
 
@@ -32,7 +33,10 @@ export const plain = (
 ): Revert.Reason | Revert.Panic | undefined => {
   if (selector === REASON) {
     const [message] = Result.getOrElse(decodeParameters([string], body), () => []);
-    return typeof message === "string" ? new Revert.Reason({ message }) : undefined;
+    // whoever logs the failure shows it: the words are the contract's, and commands no terminal
+    return typeof message === "string"
+      ? new Revert.Reason({ message: plainly(message) })
+      : undefined;
   }
   if (selector === PANIC) {
     const [code] = Result.getOrElse(decodeParameters([uint256], body), () => []);

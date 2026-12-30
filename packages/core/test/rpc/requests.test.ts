@@ -227,15 +227,31 @@ describe("a key set to `undefined`", () => {
       const { calls, run } = recording();
       yield* run(Eth.getBalance(account));
       yield* run(Eth.call({ to: account }, "latest"));
+      yield* run(Eth.call({ to: account }, undefined, undefined));
       assert.deepStrictEqual(
         calls.map(({ params }) => params),
-        [[account], [{ to: account }, "latest"]],
+        [[account], [{ to: account }, "latest"], [{ to: account }]],
       );
     }),
   );
 });
 
 describe("what does not fit its schema", () => {
+  it.effect("is a chain id of zero, and a block below zero in a JSON number", () =>
+    Effect.gen(function* () {
+      const answers: ReadonlyArray<
+        readonly [Effect.Effect<unknown, Method.Error, Transport.Transport>, unknown]
+      > = [
+        [Eth.chainId(), "0x0"],
+        [Eth.syncing(), { blockNum: -1 }],
+      ];
+      for (const [call, answer] of answers) {
+        const error = yield* recording(answer).run(Effect.flip(call));
+        assert.isTrue(error._tag === "CodecError" && error.on === "result");
+      }
+    }),
+  );
+
   it.effect("is on the failure as it was received, and stays out of the message", () =>
     Effect.gen(function* () {
       // a receipt that is no receipt, and large

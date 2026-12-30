@@ -2,16 +2,22 @@
 export interface Framing {
   /** Appended to every JSON text sent. */
   readonly terminator: string;
-  /** Makes the splitter of one connection, fed every incoming chunk in order. */
-  readonly splitter: () => (chunk: string | Uint8Array) => ReadonlyArray<string>;
+  /**
+   * Makes the splitter of one connection, fed every incoming chunk in order. `undefined` once a text
+   * is longer than `most` characters, whether it ended or not.
+   */
+  readonly splitter: (
+    most: number,
+  ) => (chunk: string | Uint8Array) => ReadonlyArray<string> | undefined;
 }
 
 /** WebSocket: every frame is one JSON text. */
 export const messages: Framing = {
   terminator: "",
-  splitter: () => {
+  splitter: (most) => {
     const decoder = new TextDecoder();
-    return (chunk) => [typeof chunk === "string" ? chunk : decoder.decode(chunk)];
+    return (chunk) =>
+      chunk.length > most ? undefined : [typeof chunk === "string" ? chunk : decoder.decode(chunk)];
   },
 };
 
@@ -23,10 +29,11 @@ export const messages: Framing = {
  */
 export const stream: Framing = {
   terminator: "\n",
-  splitter: () => {
+  splitter: (most) => {
     const decoder = new TextDecoder();
     // what came of a text that has not ended: joined once, whatever the chunks it came in
     let begun: Array<string> = [];
+    let length = 0;
     let depth = 0;
     let inString = false;
     let escaped = false;
@@ -43,14 +50,18 @@ export const stream: Framing = {
         } else if (char === '"') inString = true;
         else if (char === "{" || char === "[") depth++;
         else if ((char === "}" || char === "]") && --depth <= 0) {
+          length += at + 1 - start;
+          if (length > most) return undefined;
           texts.push(begun.join("") + came.slice(start, at + 1));
           begun = [];
+          length = 0;
           depth = 0;
           start = at + 1;
         }
       }
       if (start < came.length) begun.push(came.slice(start));
-      return texts;
+      length += came.length - start;
+      return length > most ? undefined : texts;
     };
   },
 };

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer, Schedule, Stream } from "effect";
+import { Effect, Fiber, Latch, Layer, Schedule, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Socket } from "effect/socket";
 import { Transport } from "../../src/index.ts";
@@ -584,6 +584,80 @@ describe("socket subscriptions", () => {
         });
         assert.strictEqual(yield* Fiber.join(heads), "CodecError");
       }).pipe(over(socket));
+    }),
+  );
+});
+
+describe("what a socket keeps", () => {
+  it.effect("a message longer than what is read ends the connection, and the next one works", () =>
+    Effect.gen(function* () {
+      const socket = node({ silent: ["eth_gasPrice"] });
+      yield* Effect.gen(function* () {
+        const waiting = yield* Effect.forkChild(Effect.flip(Eth.gasPrice()));
+        yield* sent(socket, "eth_gasPrice");
+        // it never ends, so there is no whole message to refuse
+        socket.pushText(`{"jsonrpc":"2.0","id":0,"result":"0x`);
+        for (let i = 0; i < 10; i++) socket.pushText("0".repeat(100));
+        const error = yield* Fiber.join(waiting);
+        assert.strictEqual(
+          error._tag === "TransportError" && error.reason._tag,
+          "MalformedResponse",
+        );
+        assert.include(error.message, "more than 500 bytes");
+        assert.include(error.message, "maxAnswerBytes");
+        yield* TestClock.adjust("1 second");
+        assert.isDefined(yield* Eth.chainId());
+        assert.strictEqual(socket.connections(), 2);
+      }).pipe(over(socket, { maxAnswerBytes: 500 }));
+    }),
+  );
+
+  it.effect("a reader far behind is given what waits, then a failure that says so", () =>
+    Effect.gen(function* () {
+      const socket = node();
+      const size = JSON.stringify(notification("0xsub1", 1)).length;
+      yield* Effect.gen(function* () {
+        const read: Array<bigint | null> = [];
+        const slow = Latch.makeUnsafe(false);
+        const reading = yield* numbers.pipe(
+          Stream.runForEach((number) =>
+            Effect.andThen(
+              Effect.sync(() => void read.push(number)),
+              slow.await,
+            ),
+          ),
+          Effect.flip,
+          Effect.forkChild,
+        );
+        yield* sent(socket, "eth_subscribe");
+        socket.push(notification("0xsub1", 1));
+        yield* until(() => read.length === 1);
+        for (let number = 2; number <= 9; number++) socket.push(notification("0xsub1", number));
+        // a call is answered after what was pushed before it
+        yield* Eth.chainId();
+        slow.openUnsafe();
+        const error = yield* Fiber.join(reading);
+        assert.deepStrictEqual(read, [1n, 2n, 3n, 4n, 5n]);
+        assert.strictEqual(error._tag === "TransportError" && error.reason._tag, "ConnectionLost");
+        assert.include(error.message, "maxAnswerBytes");
+        // the connection stays, for everybody else
+        assert.strictEqual(socket.connections(), 1);
+      }).pipe(over(socket, { maxAnswerBytes: size * 4 + 10 }));
+    }),
+  );
+
+  it.effect("the reader of a quiet subscription is not behind when another is busy", () =>
+    Effect.gen(function* () {
+      const socket = node();
+      const size = JSON.stringify(notification("0xsub1", 1)).length;
+      yield* Effect.gen(function* () {
+        const quiet = yield* numbers.pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
+        yield* sent(socket, "eth_subscribe");
+        yield* Eth.chainId();
+        for (let number = 1; number <= 50; number++) socket.push(notification("0xsub7", number));
+        socket.push(notification("0xsub1", 51));
+        assert.deepStrictEqual(yield* Fiber.join(quiet), [51n]);
+      }).pipe(over(socket, { maxAnswerBytes: size * 4 + 10 }));
     }),
   );
 });
