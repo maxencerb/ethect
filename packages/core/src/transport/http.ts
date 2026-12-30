@@ -26,16 +26,9 @@ import type { HttpOptions as Options } from "./Transport.ts";
 import { limited } from "./timeout.ts";
 import { Apart } from "./apart.ts";
 import { goingTo } from "./nodes.ts";
-import {
-  asked,
-  attributesOf,
-  cleaning,
-  headersOf,
-  named,
-  sealing,
-  type Url,
-  whyOf,
-} from "./url.ts";
+import { cleaning, sealing } from "./cleaning.ts";
+import { asked, attributesOf, headersOf, named, type Url } from "./url.ts";
+import { whyOf } from "./why.ts";
 
 // Declared in the file of its module, `Transport`.
 export type { HttpOptions as Options } from "./Transport.ts";

@@ -16,7 +16,8 @@ import type { Reader } from "../call/Reader.ts";
 import * as Chain from "../chain/Chain.ts";
 import { anvil } from "../chains/anvil.ts";
 import * as Transport from "../transport/Transport.ts";
-import { whyOf, without } from "../transport/url.ts";
+import { without } from "../transport/cleaning.ts";
+import { whyOf } from "../transport/why.ts";
 import { AnvilError } from "./anvilError.ts";
 import { noting, reused } from "./reuse.ts";
 

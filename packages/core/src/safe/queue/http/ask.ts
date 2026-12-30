@@ -25,16 +25,8 @@ import type { CodecError } from "../../../errors/CodecError.ts";
 import { type Ask, requestOf, type Sent } from "../../../internal/client.ts";
 import { plainly } from "../../../internal/quoted.ts";
 import { SafeQueueError } from "../../../internal/safeError.ts";
-import {
-  asked,
-  attributesOf,
-  named,
-  reveal,
-  throughout,
-  without,
-  withoutCarried,
-  wrongWith,
-} from "../../../transport/url.ts";
+import { throughout, without, withoutCarried } from "../../../transport/cleaning.ts";
+import { asked, attributesOf, named, reveal, wrongWith } from "../../../transport/url.ts";
 import type { AtOptions } from "../../SafeQueue.ts";
 
 /** How long one request has, its body included. */
