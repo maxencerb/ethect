@@ -237,8 +237,13 @@ anvil("What became of a transaction of a Safe", (it) => {
         const safeTxHash = yield* Safe.hash({ ...prepared, fields });
         return yield* Safe.sign({ ...prepared, fields, safeTxHash });
       });
-      const good = yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n)]));
-      const all = [yield* limited(other, 0), good, yield* limited(safe, 1)];
+      const good = yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n)], { nonce: 1 }));
+      const all = [
+        yield* limited(other, 0),
+        yield* limited(safe, 0),
+        good,
+        yield* limited(other, 1),
+      ];
       const calls = yield* Effect.forEach(all, (one) =>
         Effect.map(bytesOf(one), (callData) => ({
           target: one.safe,
@@ -261,10 +266,10 @@ anvil("What became of a transaction of a Safe", (it) => {
       const statuses = yield* Effect.forEach(all, (one) =>
         Effect.flatMap(Safe.propose(one), (handle) => Safe.status(sentIn(handle, transactionHash))),
       );
-      expect(statuses.map(({ _tag }) => _tag)).toEqual(["Failed", "Executed", "Failed"]);
+      expect(statuses.map(({ _tag }) => _tag)).toEqual(["Failed", "Failed", "Executed", "Failed"]);
       for (const one of statuses) expect(one).toMatchObject({ hash: transactionHash });
       // sending it was the approval, and another got in before it: it ran under another hash. It is
-      // the execution of its own Safe, and the first one here is of another
+      // the last execution of its own Safe, and the last one here is of another
       const later = yield* Safe.prepare(safe, [pay(9n)], { nonce: 5 });
       const moved = yield* Safe.propose(yield* Safe.sign(later));
       expect(yield* Safe.status(sentIn(moved, transactionHash, ""))).toMatchObject({

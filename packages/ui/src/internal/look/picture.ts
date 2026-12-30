@@ -28,18 +28,21 @@ export const Picture = <M>(
   {
     instead,
     loading,
+    referrerpolicy,
     src = instead,
   }: {
     readonly src?: string | undefined;
     readonly instead: string;
     readonly loading?: "lazy" | undefined;
+    /** For a server that somebody else chose: it is not told which page shows the picture. */
+    readonly referrerpolicy?: "no-referrer";
   },
 ) =>
   h.img
     // Another account is another element: the picture of one never stands for the other.
     .key(instead)
-    // `loading` comes first: a browser may ask for the picture as soon as it has its `src`.
-    .attrs({ loading, src, alt: "", decoding: "async" })
+    // These two come first: a browser may ask for the picture as soon as it has its `src`.
+    .attrs({ loading, referrerpolicy, src, alt: "", decoding: "async" })
     .onMount(OrElse({ instead }));
 
 const noLogo = pictureOf("wallet");

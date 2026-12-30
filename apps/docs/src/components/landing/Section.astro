@@ -32,6 +32,26 @@ const [before, after] = title.split(highlight);
     padding-block: clamp(4.5rem, 9vw, 8.5rem);
   }
 
+  #wallet .landing-wrap {
+    border-bottom: 1px solid var(--peak-line);
+    padding-block: clamp(4rem, 7vw, 6rem);
+  }
+
+  #wallet .landing-kicker {
+    align-self: end;
+    text-transform: none;
+    font-size: 0.9375rem;
+  }
+
+  @media (width > 900px) {
+    #wallet .landing-wrap {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 47%;
+      grid-template-rows: repeat(4, auto);
+      column-gap: 5vw;
+    }
+  }
+
   #examples {
     background: var(--peak-mist);
     scroll-margin-top: -1.5rem;

@@ -327,6 +327,9 @@ describe("a request", () => {
         said.message,
         "Safe{Wallet} refused sendTransactions: Transaction was rejected",
       );
+      const escape = String.fromCharCode(27);
+      const styled = yield* refused(`${escape}[2Jgone`);
+      assert.strictEqual(styled.message, "Safe{Wallet} refused sendTransactions: <U+001B>[2Jgone");
       const silent = yield* refused({ code: 1 });
       assert.deepStrictEqual(silent.reason, { _tag: "Refused" });
       assert.strictEqual(

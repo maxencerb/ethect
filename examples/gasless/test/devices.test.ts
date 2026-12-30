@@ -42,8 +42,8 @@ describe.runIf(process.env["NIGHT"]).concurrent("devices", () => {
     const code = await phone.page.getByLabel("Code", { exact: true }).innerText();
     await expect(status(phone)).toHaveText("Waiting for the other device…");
 
-    const typed = laptop.page.getByPlaceholder("ABCDE-FGHJK");
-    await typed.fill("ABCDE-FGHJK");
+    const typed = laptop.page.getByPlaceholder("ABCDE-FGHJK-MNPQR");
+    await typed.fill("ABCDE-FGHJK-MNPQR");
     await button(laptop.page, "Add a device").click();
     await expect(laptop.page.getByRole("alert")).toContainText("No device shows this code");
     await typed.fill(code.toLowerCase());

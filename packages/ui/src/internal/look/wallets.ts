@@ -38,11 +38,23 @@ export const tagOf = (state: State, device: Device, wallet: Wallets.Info): Tag |
 };
 
 /**
+ * A name as it is looked for, and as it is told from another one: with no accents, no capitals, and
+ * nothing that is not seen.
+ */
+export const plain = (name: string): string =>
+  name
+    .normalize("NFKD")
+    .replace(/[\p{M}\p{Default_Ignorable_Code_Point}]/gu, "")
+    .toLowerCase();
+
+/**
  * The name of a wallet, where something else says that it is reached with a passkey. One that says none
  * is called by its `id`: a row has to say what a press on it asks.
  */
-export const nameOf = ({ id, kind, name }: Wallets.Info): string =>
-  (kind === "passkey" ? name.replace(/ *\(passkey\)$/i, "") : name).trim() || id;
+export const nameOf = ({ id, kind, name }: Wallets.Info): string => {
+  const said = (kind === "passkey" ? name.replace(/ *\(passkey\)$/i, "") : name).trim();
+  return plain(said).trim() === "" ? id : said;
+};
 
 /** The page that gives a wallet to somebody who has this device. */
 export const storeOf = ({ get }: Wallets.Info, { system }: Device): string | undefined =>

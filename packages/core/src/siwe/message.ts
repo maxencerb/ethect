@@ -182,16 +182,18 @@ export const parseResult = (text: string): Result.Result<Message, SiweMalformed>
 export const parse = (text: string): Effect.Effect<Message, SiweMalformed> =>
   Effect.fromResult(parseResult(text));
 
-/** The lines of a message. A statement or a request id that is empty is left out. */
+/** The lines of a message. An empty statement has a line of its own, and an empty request id too. */
 const write = (fields: Fields, address: Address.Address, issuedAt: DateTime.DateTime): string => {
   const { scheme, statement, expirationTime, notBefore, requestId, resources } = fields;
-  const line = (label: string, value: string | undefined) => (value ? [`${label}: ${value}`] : []);
+  // `null` is what an answer in JSON has for a field that is not there
+  const line = (label: string, value: string | null | undefined) =>
+    value == null ? [] : [`${label}: ${value}`];
   const time = (value: DateTime.DateTime | undefined) => value && DateTime.formatIso(value);
   return [
     `${scheme ? `${scheme}://` : ""}${fields.domain}${WANTS}`,
     Address.checksum(address),
     "",
-    ...(statement ? [statement] : []),
+    ...(statement == null ? [] : [statement]),
     "",
     `URI: ${fields.uri}`,
     "Version: 1",

@@ -35,6 +35,9 @@ describe("messages", () => {
       data: [1],
       said: "User rejected.",
     });
+    // a terminal would obey it
+    const { said } = refusal({ code: 5000, message: `${String.fromCharCode(27)}[2Jgone` });
+    assert.strictEqual(said, "⟨U+001B⟩[2Jgone");
   });
 
   it("reads a result that is nothing, and no message in what is none", () => {

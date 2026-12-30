@@ -163,6 +163,13 @@ is no pending all give none. A field it does not know is left out.
 It reads what `Tx.toJson` wrote, and what earlier versions did: a pending without its fees, or
 with its addresses in lowercase.
 
+**It looks at the form of a text, and not at who wrote it.** On a server that takes one from a page:
+
+- **Look before you wait.** Compare its `chainId` and its `from` with what you expect, and count its
+  `hashes`: the wait asks the node about each of them.
+- **A receipt proves a transaction, and not that you were paid.** Read what it paid, and to whom: a
+  token in the logs of the receipt, ether in the transaction. Take each hash for one payment only.
+
 ## In a cookie
 
 A cookie holds 4,096 characters. A browser drops a longer one and says nothing, and the page then
