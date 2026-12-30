@@ -485,3 +485,42 @@ describe("MockProvider.read", () => {
     }).pipe(run);
   });
 });
+
+describe("a handler that is never asked", () => {
+  const said = (...handlers: ReadonlyArray<MockProvider.Handler>) =>
+    Effect.map(Effect.flip(Eth.blockNumber()), ({ message }) => message).pipe(on(...handlers));
+  const base = MockProvider.handler(Eth.chainId, () => Effect.succeed(8453));
+  const six = () => Effect.succeed(6);
+
+  it.effect("is said by every request: it is behind one that answers all that it would", () =>
+    Effect.gen(function* () {
+      const late = yield* said(...MockProvider.node(), base);
+      assert.include(late, "handler of eth_chainId is never asked");
+      assert.include(late, "before MockProvider.node()");
+      const read = MockProvider.read(Erc20.decimals, six, { at: USDC });
+      const call = MockProvider.handler(Eth.call, () => Effect.succeed("0x"));
+      for (const first of [read, call, MockProvider.read(Erc20.decimals, six, { at: "any" })]) {
+        assert.include(yield* said(first, read), `eth_call (0x313ce567 at ${USDC.toLowerCase()})`);
+      }
+      const bare = { method: "eth_chainId", respond: () => Effect.succeed("0x1") };
+      assert.include(yield* said(bare, base), "handler of eth_chainId is never asked");
+    }),
+  );
+
+  it.effect("is none that takes the place of the node's, nor one of two that share a method", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* Eth.chainId(), 8453);
+      assert.strictEqual(yield* usdc.decimals(), 6);
+      assert.strictEqual(yield* Erc20(bob).decimals(), 18);
+      assert.strictEqual(yield* usdc.symbol(), "USDC");
+    }).pipe(
+      on(
+        base,
+        MockProvider.read(Erc20.decimals, six, { at: USDC }),
+        MockProvider.read(Erc20.decimals, () => Effect.succeed(18), { at: "any" }),
+        MockProvider.read(Erc20.symbol, () => Effect.succeed("USDC"), { at: USDC }),
+        ...MockProvider.node(),
+      ),
+    ),
+  );
+});

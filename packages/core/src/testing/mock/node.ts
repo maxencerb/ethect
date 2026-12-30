@@ -14,7 +14,7 @@ import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type * as Mined from "../../rpc/shapes/chain/Transaction.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
 import { accounts } from "../TestSigner.ts";
-import { type Failure, type Handler, handler } from "./handlers.ts";
+import { type Failure, type Handler, handler, ofNode } from "./handlers.ts";
 import { read } from "./reads.ts";
 
 /** What a transaction did: the node runs no contract, so a test says it. */
@@ -602,9 +602,9 @@ export const node = ({
       state,
     ),
   ];
-  return handlers.map(({ respond, ...rest }) => ({
-    ...rest,
-    respond: (params) =>
-      Effect.suspend(() => (broken === undefined ? respond(params) : Effect.fail(broken))),
-  }));
+  return handlers.map((handler) =>
+    ofNode(handler, (params) =>
+      Effect.suspend(() => (broken === undefined ? handler.respond(params) : Effect.fail(broken))),
+    ),
+  );
 };

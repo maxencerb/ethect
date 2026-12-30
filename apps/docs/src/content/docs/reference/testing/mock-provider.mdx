@@ -63,6 +63,8 @@ const provider = MockProvider.make([
 - **A method without a handler is rejected** with the error object
   `{ code: 4200, message: "Unsupported method …" }`, which a call sees as an `RpcError` with
   the reason `UnsupportedMethod`. The message names [`MockProvider.node()`](#node), for a send.
+- **A handler that is never asked** fails every request with a message that names it: one before it answers
+  all that it would. Put yours first.
 
 ## handler
 

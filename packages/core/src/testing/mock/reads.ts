@@ -10,7 +10,7 @@ import * as Fn from "../../contract/Fn.ts";
 import { decodeInput } from "../../contract/internal/function.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
-import type { Failure, Handler } from "./handlers.ts";
+import { type Failure, type Handler, scoped } from "./handlers.ts";
 
 /** Which calls of a function a handler answers. */
 export interface ReadOptions {
@@ -71,7 +71,7 @@ export const read = <Args extends ReadonlyArray<unknown>, A, E, F>(
       asked.data.toLowerCase().startsWith(fn.selector) && (to === undefined || asked.to === to)
     );
   };
-  return {
+  const made: Handler = {
     method: "eth_call",
     accepts,
     respond: (params) => {
@@ -92,6 +92,7 @@ export const read = <Args extends ReadonlyArray<unknown>, A, E, F>(
       );
     },
   };
+  return scoped(made, { selector: fn.selector, at: to });
 };
 
 /** The one function that merges reads: each says whether it may fail. */
