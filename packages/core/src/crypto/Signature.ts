@@ -151,14 +151,17 @@ export const hashMessage = (
 export const hashTypedData = (data: Signer.TypedData): Effect.Effect<Hash.Hash, SignatureError> =>
   Effect.fromResult(typedDataDigest(data));
 
+/** The parts of a signature given in either form. */
+const partsOf = (signature: Hex.Hex | Signature): Result.Result<Signature, SignatureError> =>
+  Predicate.isString(signature) ? fromHexResult(signature) : Result.succeed(signature);
+
 /** {@link recover} as a `Result`. */
 export const recoverResult = (
   digest: Hash.Hash,
   signature: Hex.Hex | Signature,
 ): Result.Result<Address.Address, SignatureError> =>
-  Result.flatMap(
-    Predicate.isString(signature) ? fromHexResult(signature) : Result.succeed(signature),
-    (signature) => Result.mapError(Secp256k1.recover(digest, signature), unsigned),
+  Result.flatMap(partsOf(signature), (signature) =>
+    Result.mapError(Secp256k1.recover(digest, signature), unsigned),
   );
 
 /**
@@ -170,6 +173,41 @@ export const recover = (
   signature: Hex.Hex | Signature,
 ): Effect.Effect<Address.Address, SignatureError> =>
   Effect.fromResult(recoverResult(digest, signature));
+
+/** {@link recoverPublicKey} as a `Result`. */
+export const recoverPublicKeyResult = (
+  digest: Hash.Hash,
+  signature: Hex.Hex | Signature,
+): Result.Result<Hex.Hex, SignatureError> =>
+  Result.flatMap(partsOf(signature), (signature) =>
+    Result.mapBoth(Secp256k1.recoverPublicKey(digest, signature), {
+      onFailure: unsigned,
+      onSuccess: Hex.fromBytes,
+    }),
+  );
+
+/**
+ * The public key that signed a digest, to encrypt for an account or to register its key: 65 bytes,
+ * uncompressed, `04` then the two coordinates. A chain knows the address of an account alone, which
+ * is the end of the hash of this key: it takes one signature to know the key.
+ *
+ * ```ts
+ * const publicKey = yield* Signature.recoverPublicKey(digest, signature);
+ * ```
+ *
+ * ```text
+ * service   none: it is arithmetic
+ * RPC       none
+ * ```
+ *
+ * Any signature gives a key for any digest: compare the address of the account with what
+ * {@link recover} gives before you trust the key.
+ */
+export const recoverPublicKey = (
+  digest: Hash.Hash,
+  signature: Hex.Hex | Signature,
+): Effect.Effect<Hex.Hex, SignatureError> =>
+  Effect.fromResult(recoverPublicKeyResult(digest, signature));
 
 /** {@link recoverMessage} as a `Result`. */
 export const recoverMessageResult = (
