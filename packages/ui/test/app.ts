@@ -213,10 +213,13 @@ export const showing = Effect.fnUntraced(function* (id: string, options: Options
 // --- the page ---------------------------------------------------------------------------
 
 /** The nodes of the app: what each account has, and how many times they were asked. */
-export const nodes = (has: Effect.Effect<bigint, unknown> = Effect.succeed(1n)) => {
+export const nodes = (
+  has: Effect.Effect<bigint, unknown> = Effect.succeed(1n),
+  all: Transport.Chains["Service"]["all"] = [mainnet, base, optimism],
+) => {
   const asked: Array<number> = [];
   const layer = Layer.succeed(Transport.Chains)({
-    all: [mainnet, base, optimism],
+    all,
     get: (chainId) =>
       Effect.succeed(
         Context.make(Transport.Transport, {

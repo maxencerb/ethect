@@ -102,6 +102,24 @@ describe("a balance", () => {
 });
 
 describe("a wallet that is asked", () => {
+  it.effect("and says no puts another button in the place of the one that opened its window", () =>
+    Effect.gen(function* () {
+      const key = yield* showing("key", { kind: "passkey" });
+      yield* Effect.gen(function* () {
+        const app = yield* button();
+        yield* app.press("Connect wallet");
+        yield* app.press("key");
+        yield* key.window;
+        const before = app.find(".ethect-action");
+        assert.include(before?.textContent, "Open key");
+        yield* key.no;
+        const after = app.find(".ethect-action");
+        assert.include(after?.textContent, "Try again");
+        assert.notStrictEqual(after, before, "a finger was on it, or the focus");
+      }).pipe(page({ wallets: [key.wallet] }));
+    }),
+  );
+
   it.effect("and is slow is shown as asked, once the list is closed too", () => {
     const one = wallet("one");
     return Effect.gen(function* () {

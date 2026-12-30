@@ -3,14 +3,28 @@
 import { afterEach, assert, describe, it, vi } from "@effect/vitest";
 import { Effect, Fiber, Layer, Logger, Schema } from "effect";
 import { Html } from "effect/ui/html";
-import { type Connection, Signer, type Wallets } from "@ethect/core";
+import { type Connection, Signer, type Transport, type Wallets } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
 import { MockProvider } from "@ethect/core/testing";
 import * as Headless from "../src/Headless.ts";
 import { addressOf } from "../src/internal/look/icons.ts";
 import { landscape } from "../src/internal/look/landscape.ts";
+import { noLogo } from "../src/internal/look/picture.ts";
 import { fr } from "../src/locales.ts";
 import * as WalletUi from "../src/WalletUi.ts";
-import { after, alice, app, bob, listed, showing, told, turn, waiting, wallet } from "./app.ts";
+import {
+  after,
+  alice,
+  app,
+  bob,
+  listed,
+  nodes,
+  showing,
+  told,
+  turn,
+  waiting,
+  wallet,
+} from "./app.ts";
 import { draw } from "./drawn.ts";
 import { asked, code, connected, known, reconnecting, refusedWindow, waits } from "./states.ts";
 
@@ -28,14 +42,15 @@ const logged = () => {
 
 interface Visit {
   readonly initial?: Connection.State;
+  readonly nodes?: Layer.Layer<Transport.Chains>;
   readonly profile?: (address: string) => Effect.Effect<{ readonly picture: string }>;
 }
 
 /** The app of somebody who draws the components by themselves. */
-const own = (wallets: ReadonlyArray<Wallets.Wallet>, { initial, profile }: Visit = {}) =>
+const own = (wallets: ReadonlyArray<Wallets.Wallet>, { profile, ...visit }: Visit = {}) =>
   Effect.provide(
     Headless.layer({ ...(profile && { profile }) }).pipe(
-      Layer.provideMerge(app({ wallets, ...(initial && { initial }) })),
+      Layer.provideMerge(app({ wallets, ...visit })),
     ),
   );
 
@@ -192,6 +207,66 @@ describe("a wallet of one's own", () => {
     }).pipe(own([one.wallet]));
   });
 
+  it.effect("draws a panel until it is gone, and a new one as it opens again", () => {
+    const many = Array.from({ length: 8 }, (_, at) => wallet(`w${at}`).wallet);
+    return Effect.gen(function* () {
+      const page = yield* show((h) => Button(h));
+      yield* page.press("Connect wallet");
+      yield* page.press("All wallets");
+      const first = page.find(".popup section");
+      yield* page.click("Close");
+      assert.include(first?.textContent, "All wallets", "as it was");
+      assert.isTrue(first?.isConnected);
+      (page.find(".main") as HTMLElement).click();
+      yield* turn;
+      assert.notStrictEqual(page.find(".popup section"), first);
+      assert.isFalse(page.has("Back"), "on its first screen");
+    }).pipe(own(many));
+  });
+
+  it.effect("has a dialog that is called as the page calls it", () =>
+    Effect.gen(function* () {
+      const page = yield* show((h) =>
+        Headless.WalletButton(h, {
+          ...none,
+          view: ({ button, popup, portal }) =>
+            h.div(
+              button(h.button),
+              portal(h.div)?.children(popup(h.div.attr("aria-labelledby", "mine")).children("Hi")),
+            ),
+        }),
+      );
+      yield* page.press("Connect wallet");
+      const dialog = page.find("[role=dialog]");
+      assert.strictEqual(dialog?.getAttribute("aria-labelledby"), "mine");
+      assert.isFalse(dialog?.hasAttribute("aria-label"));
+    }).pipe(own([])),
+  );
+
+  it.effect("keeps its panel when a menu hides the button with the press", () =>
+    Effect.gen(function* () {
+      const page = yield* show((h) => Button(h));
+      yield* page.press("Connect wallet");
+      const main = page.find(".main") as HTMLElement;
+      vi.spyOn(main.parentElement!, "checkVisibility").mockReturnValue(false);
+      yield* after("3 seconds");
+      assert.isTrue(page.has("Close"));
+    }).pipe(own([wallet("one").wallet])),
+  );
+
+  it.effect("leaves a network that the app does not have, for the only one that it has", () =>
+    Effect.gen(function* () {
+      const page = yield* show((h) => Account(h));
+      assert.strictEqual(page.find(".balance")?.textContent, "");
+      assert.isTrue(page.has("Polygon"));
+    }).pipe(
+      own([wallet("one", { chainId: 137, isKnown: true }).wallet], {
+        initial: connected("one", { chainId: 137 }),
+        nodes: nodes(undefined, [base]).layer,
+      }),
+    ),
+  );
+
   it.effect("opens the window that a browser refused, by the button when nothing else can", () =>
     Effect.gen(function* () {
       const one = yield* showing("one", { kind: "passkey" });
@@ -274,6 +349,52 @@ describe("a part", () => {
     }).pipe(own(many));
   });
 
+  it.effect("sends no form, and says to a screen reader what a screen says", () => {
+    const many = Array.from({ length: 8 }, (_, at) => wallet(`w${at}`).wallet);
+    return Effect.gen(function* () {
+      const page = yield* show((h) => h.form(Button(h), List(h), Account(h), Networks(h)));
+      yield* page.press("All wallets");
+      const types = [...page.container.querySelectorAll("button")].map(({ type }) => type);
+      assert.deepStrictEqual(new Set(types), new Set(["button"]));
+      const text = page.find("section p[role=status]");
+      assert.strictEqual(text?.textContent, "", "it is there before it says something");
+    }).pipe(own(many));
+  });
+
+  it.effect("is told that it is on the wrong element, also while it is not there", () =>
+    Effect.gen(function* () {
+      const said: Array<string> = [];
+      yield* show((h) =>
+        Headless.WalletList(h, {
+          ...none,
+          view: ({ back }) => {
+            try {
+              back(h.div as never);
+            } catch (error) {
+              said.push(String(error));
+            }
+            return h.div(back(h.button) === undefined ? "none" : "one");
+          },
+        }),
+      );
+      assert.include(said[0], "button");
+    }).pipe(own([])),
+  );
+
+  it.effect("that is a title takes the focus of a dialog, and of no page that opens", () =>
+    Effect.gen(function* () {
+      const takes = Effect.fnUntraced(function* (props: Headless.WalletAccountProps) {
+        const page = yield* show((h) => Account(h, props));
+        return page.find("h2")?.hasAttribute("autofocus");
+      });
+      assert.strictEqual(yield* takes({}), false);
+      assert.strictEqual(yield* takes({ inDialog: true }), true);
+      const page = yield* show((h) => Button(h));
+      yield* page.press("0xf39F");
+      assert.isTrue(page.find("h2")?.hasAttribute("autofocus"), "in a panel of the button");
+    }).pipe(own([wallet("one").wallet], { initial: connected() })),
+  );
+
   it.effect("goes back where the page says that there is something", () =>
     Effect.gen(function* () {
       const said: Array<string> = [];
@@ -331,6 +452,19 @@ describe("what a stranger gave", () => {
     }).pipe(own(wallets));
   });
 
+  it.effect("is no explorer that runs in the page", () =>
+    Effect.gen(function* () {
+      const page = yield* show((h) => Account(h));
+      assert.include(page.text(), "0xf39F");
+      assert.isNull(page.find("a"));
+    }).pipe(
+      own([wallet("one", { isKnown: true }).wallet], {
+        initial: connected(),
+        nodes: nodes(undefined, [{ ...mainnet, explorers: [{ name: "Evil", url: evil }] }]).layer,
+      }),
+    ),
+  );
+
   it.effect("is a picture whose server is not told of the page", () => {
     const one = wallet("one");
     const picture = "https://pictures.example/a.png";
@@ -373,6 +507,14 @@ describe("what a stranger gave", () => {
       yield* turn;
       assert.include(img.src, alice);
     }).pipe(own([one.wallet], { profile }));
+  });
+
+  it.effect("is a picture that did not load, which another one takes the place of", () => {
+    const icon = "https://pictures.example/none.png";
+    return Effect.gen(function* () {
+      const page = yield* show((h) => List(h));
+      assert.strictEqual((page.find("img") as HTMLImageElement).src, noLogo);
+    }).pipe(own([{ ...wallet("one").wallet, icon }]));
   });
 
   it.effect("is two wallets of one name, which say who they are", () => {
@@ -419,6 +561,12 @@ describe("the functions of the state", () => {
     const app = screenOf(state, "phone", { system: "ios", language: fr });
     assert.deepInclude(app, { _tag: "App", title: "Confirmer dans Phone" });
     assert.deepInclude(app.action, { text: "Ouvrir Phone", isReady: true });
+    const early = screenOf(known(asked("phone")), "phone", { system: "ios" });
+    assert.deepInclude(
+      early.action,
+      { text: "Open Phone", isReady: false },
+      "its link has to come",
+    );
   });
 
   it("show the account and the networks", () => {

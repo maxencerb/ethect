@@ -590,7 +590,7 @@ describe("beside what the gallery shows", () => {
   });
 
   it("two wallets that look the same say who they are, whatever else is said of them", () => {
-    const rows = (names: ReadonlyArray<string>, model: object = {}) => {
+    const listOf = (names: ReadonlyArray<string>, model: object = {}) => {
       const wallets = names.map((name, index) => ({
         id: `org.wallet${index}`,
         name,
@@ -601,8 +601,9 @@ describe("beside what the gallery shows", () => {
         connection: { _tag: "Disconnected", left: "org.wallet0" },
       });
       const list = { about: "", model: { step: Step.AllWallets(), state, ...model } };
-      return controlsOf(states({}, { lists: { list } })["list"]!).slice(3);
+      return states({}, { lists: { list } })["list"]!;
     };
+    const rows = (...args: Parameters<typeof listOf>) => controlsOf(listOf(...args)).slice(3);
     const [recent, installed] = ["Recent", "Installed"];
     const both = [`One org.wallet0 ${recent}`, `One org.wallet1 ${installed}`];
     expect(rows(["One", "Two"])).toEqual([`One ${recent}`, `Two ${installed}`]);
@@ -612,6 +613,10 @@ describe("beside what the gallery shows", () => {
       const row = `${hidden} org.wallet1 ${installed}`;
       expect(new Set(rows(["One", hidden])), hidden).toEqual(new Set([both[0], row]));
     }
+    const ids = Locator.elements(listOf(["One", "One"])).filter(
+      ({ attrs }) => attrs?.["class"] === "ethect-id" && attrs["dir"] === "ltr",
+    );
+    expect(ids.map((id) => textsOf(id).join())).toEqual(["org.wallet0", "org.wallet1"]);
     // one with nothing to read is called by its id
     expect(rows(["One", "\u{200B}\u{3164}"])).toContain(`org.wallet1 ${installed}`);
   });

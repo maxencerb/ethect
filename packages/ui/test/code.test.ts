@@ -97,6 +97,7 @@ describe("the picture and the link", () => {
           (pressed as HTMLElement).click();
           yield* turn;
           yield* ui.use((ui) => ui.leave);
+          yield* turn;
           assert.deepStrictEqual(phone.did, []);
         }),
       ),
