@@ -24,6 +24,13 @@ describe("the file", () => {
     assert.isTrue(problems.every((problem, index) => problem.startsWith(`line ${index + 1}:`)));
     assert.deepStrictEqual(parse(HEADER).problems, ["the file has no payment"]);
   });
+
+  it("is refused for what a terminal would obey, and does not repeat it", () => {
+    const escape = String.fromCharCode(27);
+    const { rows, problems } = parse(`${HEADER}alice.eth,1,US${escape}[2KDC\nbob.eth,\t1,USDC\n`);
+    assert.deepStrictEqual(problems, ["line 2: it holds a character that is no text"]);
+    assert.lengthOf(rows, 1); // a tab is one
+  });
 });
 
 layer(Chain, { excludeTestServices: true })("before it pays", (it) => {

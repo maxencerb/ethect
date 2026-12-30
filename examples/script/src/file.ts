@@ -31,6 +31,11 @@ export const parse = (text: string) => {
     problems.push(`line ${header?.line ?? 1}: expected the header "${HEADER}"`);
   }
   for (const { line, content } of rest) {
+    // What is wrong is shown as it was written, and a terminal obeys these characters.
+    if (/[^\P{Cc}\t]/u.test(content)) {
+      problems.push(`line ${line}: it holds a character that is no text`);
+      continue;
+    }
     const [to, amount, token, ...more] = content.split(",").map((cell) => cell.trim());
     if (to && amount && token && more.length === 0) rows.push({ line, to, amount, token });
     else problems.push(`line ${line}: expected a name or an address, an amount and a token`);
