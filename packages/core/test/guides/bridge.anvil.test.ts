@@ -112,19 +112,21 @@ const away = new TransportError.TransportError({
 
 /**
  * Runs a program to its end. Its clock moves while it waits and asks nothing: minutes and pauses go
- * by at once, and no request takes too long. A block comes every twelve seconds of it, unless
- * `isHeld` says no.
+ * by at once, and no request takes too long. A block comes for what the program asked, twelve seconds of
+ * its clock later. While it asks nothing none comes, since nobody would see it: ten minutes of a pause
+ * are fifty blocks.
  */
 const hurried = <A, E, R>(
   program: Effect.Effect<A, E, R>,
-  hand: (request: Request) => Effect.Effect<any, Transport.Error> = ({ ask }) => ask,
-  isHeld: () => boolean = () => false,
+  hand: (request: Request) => Effect.Effect<any, Transport.Error>,
 ) =>
   Effect.gen(function* () {
     let asking = 0;
+    let hasAsked = false;
     const counted = (request: Request) =>
       Effect.suspend(() => {
         asking += 1;
+        hasAsked = true;
         return Effect.ensuring(
           hand(request),
           Effect.sync(() => (asking -= 1)),
@@ -132,9 +134,13 @@ const hurried = <A, E, R>(
       });
     const fiber = yield* Effect.forkChild(program.pipe(through(counted)));
     while (fiber.pollUnsafe() === undefined) {
-      yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 2)));
+      // the program goes as far as it can: to its next request, or to its next wait
+      yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
       if (asking > 0) continue;
-      if (!isHeld()) yield* Anvil.mine().pipe(Transport.on(mainnet));
+      if (hasAsked) {
+        hasAsked = false;
+        yield* Anvil.mine().pipe(Transport.on(mainnet));
+      }
       yield* TestClock.adjust("12 seconds");
     }
     return yield* Fiber.join(fiber);
@@ -324,11 +330,13 @@ recorded(
   Effect.gen(function* () {
     const withdrawal = yield* started(ON_BASE);
     const lines: Array<string> = [];
-    // no node answers during the first turn, nor right after each send
+    // no node answers for thirty turns, nor right after each send
     let silent = 30;
+    let refused = 0;
     const hand = ({ method, ask }: Request) => {
       if (silent > 0) {
         silent -= 1;
+        refused += 1;
         return Effect.fail(away);
       }
       if (method === "eth_sendRawTransaction") silent = 3;
@@ -342,6 +350,7 @@ recorded(
       yield* Effect.sleep("20 millis");
     yield* daysLater(withdrawal);
     yield* Fiber.join(fiber);
+    assert.strictEqual(refused, 30 + 3 + 3);
     assert.strictEqual(lines[0], away.message);
     assert.strictEqual(lines.at(-1), "Finalized");
     assert.isTrue(

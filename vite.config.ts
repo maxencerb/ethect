@@ -52,8 +52,9 @@ export default defineConfig({
     ignorePatterns: ["apps/docs/**", "packages/type-tests/src/**", "packages/bench/**"],
   },
   test: {
-    // Half of them download a wallet and run it in a browser: `packages/wallet-tests/README.md`.
-    exclude: [...configDefaults.exclude, "packages/wallet-tests/**"],
+    // Half of the first download a wallet and run it in a browser: `packages/wallet-tests/README.md`.
+    // The second need the built package: `vp run test:runtimes`.
+    exclude: [...configDefaults.exclude, "packages/wallet-tests/**", "packages/runtime-tests/**"],
   },
   run: {
     cache: true,
