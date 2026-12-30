@@ -42,7 +42,10 @@ export class WalletUi extends Context.Service<
      * `picked` says how it goes.
      */
     readonly pick: (wallet: string) => Effect.Effect<void>;
-    /** The list is closed. A code no app has is given up, and a failure is forgotten. */
+    /**
+     * The list is closed. A code is given up, unless its link was opened or copied, and a failure is
+     * forgotten.
+     */
     readonly leave: Effect.Effect<void>;
     /**
      * The code has left the page, by its link or by a copy of it: an app may say yes once the list is
