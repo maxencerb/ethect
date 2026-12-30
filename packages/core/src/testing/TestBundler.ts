@@ -42,6 +42,7 @@ import { chainOf, register } from "../internal/chain.ts";
 import { chainId as nodeChainId } from "../internal/chainId.ts";
 import * as Bytes from "../crypto/bytes.ts";
 import type { _ } from "../internal/names.ts";
+import { passedOn } from "../internal/rejection.ts";
 import * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
@@ -92,12 +93,6 @@ const refusal = (code: number, message: string, data?: Hex.Hex): MockProvider.Fa
   message,
   ...(data !== undefined && { data }),
 });
-
-/** What the node or the encoding of an operation failed with, as the bundler's own failure. */
-const passedOn = (error: Transport.Error | AbiError): MockProvider.Failure =>
-  error._tag === "RpcError"
-    ? { code: error.code, message: error.message, data: error.data }
-    : refusal(-32603, error.message);
 
 /** The two forms of an operation: 0.6 has one of its own. */
 const isV06 = (wire: Wire.Any): wire is Wire.V06 => "initCode" in wire;
