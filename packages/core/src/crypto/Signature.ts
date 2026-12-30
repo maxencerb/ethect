@@ -25,6 +25,7 @@ import { SignatureError } from "./errors.ts";
 import * as Message from "./Message.ts";
 import * as Secp256k1 from "./Secp256k1.ts";
 import * as Der from "./signature/der.ts";
+import { saysHowToDeploy, takenApart } from "./signature/erc6492.ts";
 import * as Written from "./signature/hex.ts";
 import { recoverable } from "./signature/recoverable.ts";
 import * as Validator from "./signature/validator.ts";
@@ -87,6 +88,48 @@ export const fromDerResult = (der: Hex.Hex | Uint8Array): Result.Result<Hex.Hex,
  */
 export const fromDer = (der: Hex.Hex | Uint8Array): Effect.Effect<Hex.Hex, SignatureError> =>
   Effect.suspend(() => Effect.fromResult(fromDerResult(der)));
+
+/**
+ * What {@link unwrap} gives: the signature of the account, and what deploys the account when the
+ * bytes say it.
+ */
+export type Unwrapped =
+  | {
+      /** The contract to call, so that the account is there. */
+      readonly factory: Address.Address;
+      /** What to call it with. */
+      readonly factoryData: Hex.Hex;
+      /** What the account takes once it is there: the signature to give to a contract. */
+      readonly signature: Hex.Hex;
+    }
+  | {
+      readonly factory?: undefined;
+      readonly factoryData?: undefined;
+      readonly signature: Hex.Hex;
+    };
+
+/**
+ * Takes apart the signature of an account that is not deployed yet (ERC-6492). A contract asks the
+ * account by ERC-1271, and refuses the whole: deploy the account, then give the contract the
+ * `signature` inside.
+ *
+ * ```ts
+ * const { factory, factoryData, signature } = Signature.unwrap(signed);
+ * ```
+ *
+ * ```text
+ * service   none: it is arithmetic
+ * RPC       none
+ * ```
+ *
+ * Any other signature is given back as it is, without a `factory`. So are bytes that end as such a
+ * signature and hold none: no account takes them.
+ *
+ * Whoever sent the signature chose `factory` and `factoryData`. Never send that call from an account
+ * of yours before you compared `factory` with one you know. `verify` runs it in an `eth_call` alone.
+ */
+export const unwrap = (signature: Hex.Hex): Unwrapped =>
+  (saysHowToDeploy(signature) ? takenApart(signature) : undefined) ?? { signature };
 
 const messageDigest = (message: string | { readonly raw: Hex.Hex }) =>
   Result.mapError(Message.digest(message), unsigned);

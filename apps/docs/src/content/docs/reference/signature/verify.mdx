@@ -74,6 +74,9 @@ const signed = (wallet: Address.Address, digest: Hash.Hash, wrapped: Hex.Hex) =>
   Signature.verify({ address: wallet, digest, signature: wrapped });
 ```
 
+To give such a signature to a contract, take it apart with
+[`Signature.unwrap`](/reference/signature/unwrap/).
+
 ## Returns
 
 `Effect<boolean, Transport.Error, Transport.Transport>`

@@ -28,7 +28,7 @@ import { getCode } from "../../rpc/namespaces/eth/state.ts";
 import type * as Transport from "../../transport/Transport.ts";
 import * as Account from "./account.ts";
 import { tail, word } from "./account.ts";
-import { saysHowToDeploy, withoutDeployment } from "./erc6492.ts";
+import { saysHowToDeploy, takenApart } from "./erc6492.ts";
 
 /**
  * The validator's code with the arguments of its constructor after it, as the
@@ -65,7 +65,7 @@ export const ask: (
     if (Hex.size(signature) < SUFFIX) return yield* Account.ask(address, digest, signature);
     const block = (yield* Options).block ?? "latest";
     if (saysHowToDeploy(signature) && (yield* askNode(getCode(address, block))) !== "0x") {
-      const own = withoutDeployment(signature);
+      const own = takenApart(signature)?.signature;
       return own !== undefined && (yield* Account.ask(address, digest, own));
     }
     const data = deployment(address, digest, signature);
