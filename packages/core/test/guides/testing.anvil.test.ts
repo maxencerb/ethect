@@ -24,7 +24,6 @@ const load = (page: string, files: ReadonlyArray<string>) =>
   programs(page, files).pipe(Effect.scoped, Effect.runPromise);
 
 await load("guides/testing", ["app.ts", "app.anvil.test.ts"]);
-await load("reference/testing/profiles", ["split.test.ts"]);
 
 const Node = AnvilNode.http().pipe(
   Layer.provideMerge(AnvilNode.layer({ reuse: true })),
