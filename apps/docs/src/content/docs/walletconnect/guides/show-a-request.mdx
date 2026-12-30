@@ -68,6 +68,15 @@ export const named = (is: {
   readonly token: Address.Address;
 }) => `${quoted(is.symbol)} (${Address.checksum(is.token)})`;
 
+/** The signer can ask for another price when it sends. */
+export const gas = (ask: Wallet.Ask, maxFee: bigint) => {
+  const held =
+    ask._tag === "Transaction" &&
+    (ask.fields.maxFeePerGas ?? ask.fields.gasPrice) !== undefined;
+  const most = held ? "at most" : "about";
+  return `Gas: ${most} ${Amount.format(maxFee, 18)} ETH`;
+};
+
 /** What somebody else may take. */
 export const allowed = (approval: Tx.Approval.Described) => {
   if (approval._tag === "Nft") return `your ${named(approval)} ${approval.id}`;
@@ -79,14 +88,18 @@ export const allowed = (approval: Tx.Approval.Described) => {
 ```
 </Files>
 
-[`Wallet.estimate`](/walletconnect/wallet/request/#estimate) finds the fee. It also gives the request to
-answer. For a payment of one call, what the user read is then the most they pay:
+[`Wallet.estimate`](/walletconnect/wallet/request/#estimate) gives the fee and the request to answer.
+When it sets the price or its cap, the key of this guide pays at most what is shown for gas.
+
+A smart account also pays for verification and may pay for deployment.
+See [how to hold it to a limit](/walletconnect/wallet/request/#estimate).
 
 ```ts title="payment.ts"
 import { Effect } from "effect";
 import { Address, Amount, Transport } from "@ethect/core";
 import { Wallet } from "@ethect/walletconnect/wallet";
 import { moves } from "./moves.ts";
+import { gas } from "./names.ts";
 
 type Paid = Extract<Wallet.Ask, { _tag: "Transaction" | "Calls" }>;
 
@@ -95,8 +108,6 @@ export const payment = (asked: Wallet.Request, ask: Paid) => {
   const calls = ask._tag === "Calls" ? ask.calls : [ask.call];
   const wei = calls.reduce((sum, { value }) => sum + value, 0n);
   const ether = wei > 0n ? [`Give ${Amount.format(wei, 18)} ETH`] : [];
-  // the signer finds the fee of several calls later
-  const most = ask._tag === "Calls" ? "about" : "at most";
   const wrote = calls
     .map(
       ({ data, to }) =>
@@ -109,7 +120,7 @@ export const payment = (asked: Wallet.Request, ask: Paid) => {
     if (found.length === 0)
       found.push("Nothing we can see leaves your account");
     const { maxFee, request } = yield* Wallet.estimate(asked);
-    found.push(`Gas: ${most} ${Amount.format(maxFee, 18)} ETH`);
+    found.push(gas(request.ask, maxFee));
     return { found, request, wrote };
   }).pipe(
     Transport.on(asked.chainId),

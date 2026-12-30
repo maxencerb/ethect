@@ -155,7 +155,10 @@ export interface WatchOptions<E extends Events> extends Omit<Filter<E>, "toBlock
    * `"finalized"`. Default `0`: at once, and a reorg may take one back (`log.removed`).
    */
   readonly confirmations?: number | "safe" | "finalized";
-  /** How often to ask a transport that cannot push. Default: the block time. */
+  /**
+   * How often to ask a transport that cannot push. Default: what `Block.Interval` says, which is
+   * half the block time.
+   */
   readonly interval?: Duration.Input;
   /**
    * When to ask again after a node that failed. The stream then goes on after the last thing it
@@ -189,6 +192,10 @@ export interface Source {
  * The source `Ev.watch` reads. Its default is `Ev.subscription`, which is
  * `Ev.filter` on a transport that cannot push, which is `Ev.polling` on a node
  * that has no filters.
+ *
+ * A node may take the subscription and push nothing. So one that pushed no log for a minute is asked
+ * for those of the last blocks: again after twice as long each time, up to ten minutes. When it has one
+ * that it did not push, `Ev.filter` takes over, and the log has a warning.
  */
 export const Source: Context.Reference<Source> = source;
 

@@ -7,9 +7,9 @@ export { WalletRequestEvents } from "./headless/request.def.ts";
 export { WalletRequestProps } from "./internal/request/view.ts";
 
 /**
- * What waits in the wallet: a message, a payment, another network. It says where to look, and has the
- * link that opens the app of a phone, or the button that opens the window a browser refused. It is
- * above the page and does not block it, and goes once the wallet answered.
+ * What waits in the wallet: a message, a payment, another network. A reminder in a corner leaves
+ * the page free. A link to an app or a button to open a blocked window is in a modal dialog.
+ * Both go once the wallet answers.
  *
  * A wallet that is asked to connect is not shown here: {@link WalletList} shows it.
  */

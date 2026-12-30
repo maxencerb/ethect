@@ -30,7 +30,7 @@ const costOf = (hash: Hash.Hash) =>
 | `UserOperation.anySchema` | `UserOperation.Any` | either form |
 | `UserOperation.unsignedSchema` | `UserOperation.Unsigned` | either form, without its signature: what a paymaster is shown |
 | `UserOperation.gasSchema` | `UserOperation.Gas` | the gas limits an estimate gives |
-| `UserOperation.feesSchema` | `UserOperation.Fees` | `maxFeePerGas` and `maxPriorityFeePerGas` |
+| `UserOperation.feesSchema` | `UserOperation.Fees` | the two fees of its gas, as in a transaction |
 | `UserOperation.foundSchema` | `UserOperation.Found` | an operation the bundler knows, and its block |
 | `UserOperation.receiptSchema` | `UserOperation.OperationReceipt` | what became of an operation |
 

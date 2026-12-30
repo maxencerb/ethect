@@ -1,0 +1,300 @@
+{
+  "connections": {
+    "connected": {
+      "cookie": "connection=%7B%22v%22%3A1%2C%22wallet%22%3A%22io.metamask%22%2C%22accounts%22%3A%5B%220xAaAAAaaAAAAAAaaAAAaaaaAaAaAAAAaAAaAaAaA1%22%2C%220xAaAaaAAAaAaaAaAaAaaAAaAaAAAAAaAAAaaAaAa2%22%5D%2C%22chainId%22%3A8453%7D; Path=/; Max-Age=31536000; SameSite=Lax",
+      "json": "{\"v\":1,\"wallet\":\"io.metamask\",\"accounts\":[\"0xAaAAAaaAAAAAAaaAAAaaaaAaAaAAAAaAAaAaAaA1\",\"0xAaAaaAAAaAaaAaAaAaaAAaAaAAAAAaAAAaaAaAa2\"],\"chainId\":8453}",
+      "is": {
+        "_tag": "Reconnecting",
+        "wallet": "io.metamask",
+        "accounts": [
+          "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
+          "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2"
+        ],
+        "chainId": 8453
+      }
+    },
+    "in the wallet that hosts the page": {
+      "cookie": "connection=%7B%22v%22%3A1%2C%22wallet%22%3A%22safe%22%2C%22accounts%22%3A%5B%220xaaaaAaAaaAAaAaaaaAaAAAAAaAAAaAaaaAAaAaa3%22%5D%2C%22chainId%22%3A1%2C%22host%22%3Atrue%7D; Path=/; Max-Age=31536000; SameSite=Lax",
+      "json": "{\"v\":1,\"wallet\":\"safe\",\"accounts\":[\"0xaaaaAaAaaAAaAaaaaAaAAAAAaAAAaAaaaAAaAaa3\"],\"chainId\":1,\"host\":true}",
+      "is": {
+        "_tag": "Reconnecting",
+        "wallet": "safe",
+        "accounts": ["0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3"],
+        "chainId": 1,
+        "host": true
+      }
+    },
+    "a name that a cookie cannot hold as it is": {
+      "cookie": "connection=%7B%22v%22%3A1%2C%22wallet%22%3A%22%C3%A9%3B%2C%20%25%3D%5C%22wallet%5C%22%22%2C%22accounts%22%3A%5B%220xaaaaAaAaaAAaAaaaaAaAAAAAaAAAaAaaaAAaAaa3%22%5D%2C%22chainId%22%3A137%7D; Path=/; Max-Age=31536000; SameSite=Lax",
+      "json": "{\"v\":1,\"wallet\":\"é;, %=\\\"wallet\\\"\",\"accounts\":[\"0xaaaaAaAaaAAaAaaaaAaAAAAAaAAAaAaaaAAaAaa3\"],\"chainId\":137}",
+      "is": {
+        "_tag": "Reconnecting",
+        "wallet": "é;, %=\"wallet\"",
+        "accounts": ["0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3"],
+        "chainId": 137
+      }
+    },
+    "on its way back": {
+      "cookie": "connection=%7B%22v%22%3A1%2C%22wallet%22%3A%22walletConnect%22%2C%22accounts%22%3A%5B%220xAaaaAaaAaAAaaaAaaAAaaAaaAaAaAaAAAAAaaaa4%22%5D%2C%22chainId%22%3A10%2C%22asked%22%3A%22other%22%7D; Path=/; Max-Age=31536000; SameSite=Lax",
+      "json": "{\"v\":1,\"wallet\":\"walletConnect\",\"accounts\":[\"0xAaaaAaaAaAAaaaAaaAAaaAaaAaAaAaAAAAAaaaa4\"],\"chainId\":10,\"asked\":\"other\"}",
+      "is": {
+        "_tag": "Reconnecting",
+        "wallet": "walletConnect",
+        "accounts": ["0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4"],
+        "chainId": 10,
+        "asked": "other"
+      }
+    },
+    "closed while a wallet was asked": {
+      "cookie": "connection=%7B%22v%22%3A1%2C%22left%22%3A%22before%22%2C%22asked%22%3A%22io.rabby%22%7D; Path=/; Max-Age=31536000; SameSite=Lax",
+      "json": "{\"v\":1,\"left\":\"before\",\"asked\":\"io.rabby\"}",
+      "is": {
+        "_tag": "Disconnected",
+        "left": "before",
+        "asked": "io.rabby"
+      }
+    },
+    "closed while another wallet was asked": {
+      "cookie": "connection=%7B%22v%22%3A1%2C%22wallet%22%3A%22w%22%2C%22accounts%22%3A%5B%220xAAAaAaAAaAaAaaAAaaaaaaaaAAAaaAAaAaaAaAA9%22%5D%2C%22chainId%22%3A5%2C%22asked%22%3A%22io.rabby%22%7D; Path=/; Max-Age=31536000; SameSite=Lax",
+      "json": "{\"v\":1,\"wallet\":\"w\",\"accounts\":[\"0xAAAaAaAAaAaAaaAAaaaaaaaaAAAaaAAaAaaAaAA9\"],\"chainId\":5,\"asked\":\"io.rabby\"}",
+      "is": {
+        "_tag": "Reconnecting",
+        "wallet": "w",
+        "accounts": ["0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa9"],
+        "chainId": 5,
+        "asked": "io.rabby"
+      }
+    },
+    "left": {
+      "cookie": "connection=%7B%22v%22%3A1%2C%22left%22%3A%22io.metamask%22%7D; Path=/; Max-Age=31536000; SameSite=Lax",
+      "json": "{\"v\":1,\"left\":\"io.metamask\"}",
+      "is": {
+        "_tag": "Disconnected",
+        "left": "io.metamask"
+      }
+    },
+    "nobody": {
+      "cookie": "connection=%7B%22v%22%3A1%7D; Path=/; Max-Age=31536000; SameSite=Lax",
+      "json": "{\"v\":1}",
+      "is": {
+        "_tag": "Disconnected"
+      }
+    }
+  },
+  "payments": {
+    "of a wallet": {
+      "_tag": "Transactions",
+      "hashes": ["0x0000000000000000000000000000000000000000000000000000000000000001"],
+      "from": "0xAaAAAaaAAAAAAaaAAAaaaaAaAaAAAAaAAaAaAaA1",
+      "chainId": 1
+    },
+    "of a key, sped up once, with a contract": {
+      "_tag": "Transactions",
+      "hashes": [
+        "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "0x0000000000000000000000000000000000000000000000000000000000000002"
+      ],
+      "others": [["0x0000000000000000000000000000000000000000000000000000000000000007"], []],
+      "nonces": [7, 8],
+      "fields": [
+        {
+          "nonce": 7,
+          "gas": "0x5208",
+          "maxFeePerGas": "0x4a817c800",
+          "maxPriorityFeePerGas": "0x1"
+        },
+        {
+          "nonce": 8,
+          "gas": "0x5208",
+          "maxFeePerGas": "0x4a817c800",
+          "maxPriorityFeePerGas": "0x1",
+          "type": "0x2"
+        }
+      ],
+      "contents": [
+        "0x0000000000000000000000000000000000000000000000000000000000000003",
+        "0x0000000000000000000000000000000000000000000000000000000000000004"
+      ],
+      "calls": [
+        {
+          "to": "0xAAaaaaAaaAaaaAAAAAaAAaAAaaaaaAaAAAaAaaA5",
+          "data": "0x1234",
+          "value": "0x1"
+        },
+        {
+          "to": null,
+          "data": "0x6000",
+          "value": "0x0"
+        }
+      ],
+      "from": "0xAaAAAaaAAAAAAaaAAAaaaaAaAaAAAAaAAaAaAaA1",
+      "chainId": 31337
+    },
+    "of several calls in one": {
+      "_tag": "Transactions",
+      "hashes": ["0x0000000000000000000000000000000000000000000000000000000000000001"],
+      "nonces": [0],
+      "fields": [
+        {
+          "nonce": 0,
+          "gas": "0x5208",
+          "maxFeePerGas": "0x4a817c800",
+          "maxPriorityFeePerGas": "0x1",
+          "authorizationList": [
+            {
+              "chainId": "0xa",
+              "nonce": "0x1",
+              "address": "0xaaAAAAAaaaaaaaaAAaAAaaaAaAaaAAaaaaAaAaa6",
+              "yParity": "0x0",
+              "r": "0xb",
+              "s": "0xc"
+            }
+          ]
+        }
+      ],
+      "from": "0xAaAAAaaAAAAAAaaAAAaaaaAaAaAAAAaAAaAaAaA1",
+      "chainId": 10,
+      "atomic": true
+    },
+    "with blobs": {
+      "_tag": "Transactions",
+      "hashes": ["0x0000000000000000000000000000000000000000000000000000000000000001"],
+      "nonces": [3],
+      "fields": [
+        {
+          "nonce": 3,
+          "gas": "0x5208",
+          "maxFeePerGas": "0x4a817c800",
+          "maxPriorityFeePerGas": "0x1",
+          "accessList": [
+            {
+              "address": "0xAaAAaAAaaAaAAaaAAAAAAaaaAaaaaaAAaAAAAAa8",
+              "storageKeys": ["0x0000000000000000000000000000000000000000000000000000000000000001"]
+            }
+          ],
+          "blobVersionedHashes": [
+            "0x0000000000000000000000000000000000000000000000000000000000000009"
+          ],
+          "maxFeePerBlobGas": "0x5"
+        }
+      ],
+      "from": "0xAaAAAaaAAAAAAaaAAAaaaaAaAaAAAAaAAaAaAaA1",
+      "chainId": 1
+    },
+    "with a gas price": {
+      "_tag": "Transactions",
+      "hashes": ["0x0000000000000000000000000000000000000000000000000000000000000001"],
+      "nonces": [3],
+      "fields": [
+        {
+          "nonce": 3,
+          "gas": "0x1",
+          "gasPrice": "0xb2d05e00"
+        }
+      ],
+      "from": "0xAaAAAaaAAAAAAaaAAAaaaaAaAaAAAAaAAaAaAaA1",
+      "chainId": 56
+    },
+    "of a batch": {
+      "_tag": "Handle",
+      "kind": "eip5792",
+      "id": "0x0000000000000000000000000000000000000000000000000000000000000037",
+      "hashes": ["0x0000000000000000000000000000000000000000000000000000000000000001"],
+      "from": "0xAaAAAaaAAAAAAaaAAAaaaaAaAaAAAAaAAaAaAaA1",
+      "chainId": 1
+    },
+    "of a smart account": {
+      "_tag": "Handle",
+      "kind": "erc4337",
+      "id": "0x0000000000000000000000000000000000000000000000000000000000000038",
+      "from": "0xAaAAAaaAAAAAAaaAAAaaaaAaAaAAAAaAAaAaAaA1",
+      "chainId": 8453,
+      "signed": "what.was.signed"
+    }
+  },
+  "coinbase": {
+    "coinbase/keys.coinbase.com": {
+      "keys": {
+        "private": "the private key of the page",
+        "public": "its public key"
+      },
+      "wallet": "the public key of the wallet",
+      "accounts": [
+        "0xAaAAAaaAAAAAAaaAAAaaaaAaAaAAAAaAAaAaAaA1",
+        "0xAaAaaAAAaAaaAaAaAaaAAaAaAAAAAaAAAaaAaAa2"
+      ],
+      "chain": 8453,
+      "chains": [
+        {
+          "id": 1,
+          "url": "https://node.example/key"
+        }
+      ],
+      "capabilities": {
+        "0x0": {
+          "atomic": {
+            "status": "supported"
+          }
+        }
+      }
+    }
+  },
+  "queue": {
+    "safe/1/0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3/0x62893575f008bd97641b4a7245bbc7788e742e361f2de9200660eb6295c094d0/f6469644f569eaacedca8f857d0eb067": {
+      "safe": "0xaaaaAaAaaAAaAaaaaAaAAAAAaAAAaAaaaAAaAaa3",
+      "chainId": 1,
+      "safeTxHash": "0x62893575f008bd97641b4a7245bbc7788e742e361f2de9200660eb6295c094d0",
+      "fields": {
+        "to": "0xAAaaaaAaaAaaaAAAAAaAAaAAaaaaaAaAAAaAaaA5",
+        "value": "0x7",
+        "data": "0x",
+        "operation": "call",
+        "safeTxGas": "0x0",
+        "baseGas": "0x0",
+        "gasPrice": "0x0",
+        "gasToken": "0x0000000000000000000000000000000000000000",
+        "refundReceiver": "0x0000000000000000000000000000000000000000",
+        "nonce": 3
+      },
+      "confirmations": [
+        {
+          "owner": "0xAaAaAAAAaaAAaaAAAAAaAAAAaAAAaAaaaaAAaAa7",
+          "signature": "0x111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111b"
+        }
+      ],
+      "note": "Salaries",
+      "origin": {
+        "name": "Payroll",
+        "url": "https://payroll.example"
+      }
+    },
+    "safe/1/0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3/0x62893575f008bd97641b4a7245bbc7788e742e361f2de9200660eb6295c094d0/bb428d81ae2b482ac27acae1b3b2d701": {
+      "safe": "0xaaaaAaAaaAAaAaaaaAaAAAAAaAAAaAaaaAAaAaa3",
+      "chainId": 1,
+      "safeTxHash": "0x62893575f008bd97641b4a7245bbc7788e742e361f2de9200660eb6295c094d0",
+      "fields": {
+        "to": "0xAAaaaaAaaAaaaAAAAAaAAaAAaaaaaAaAAAaAaaA5",
+        "value": "0x7",
+        "data": "0x",
+        "operation": "call",
+        "safeTxGas": "0x0",
+        "baseGas": "0x0",
+        "gasPrice": "0x0",
+        "gasToken": "0x0000000000000000000000000000000000000000",
+        "refundReceiver": "0x0000000000000000000000000000000000000000",
+        "nonce": 3
+      },
+      "confirmations": [
+        {
+          "owner": "0xAaAAaAAaaAaAAaaAAAAAAaaaAaaaaaAAaAAAAAa8",
+          "signature": "0x111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111b"
+        }
+      ],
+      "note": "Salaries",
+      "origin": {
+        "name": "Payroll",
+        "url": "https://payroll.example"
+      }
+    }
+  }
+}

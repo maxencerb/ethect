@@ -220,6 +220,23 @@ describe("a relay over a WebSocket", () => {
     }),
   );
 
+  it.effect("in this process too a payment past its time is neither sent nor kept", () =>
+    Effect.gen(function* () {
+      const relay = Context.get(yield* Layer.build(Relay.memory), Relay.Relay);
+      const here = yield* listening(relay);
+      const pay = relay.publish(message("pay", { until: 1_000 }));
+      yield* TestClock.adjust("1 second");
+      const result = yield* Effect.result(pay);
+      yield* relay.publish(message("next"));
+      const later = yield* listening(relay);
+      yield* relay.refresh(topic);
+      assert.deepStrictEqual(here, ["next"]);
+      assert.deepStrictEqual(later, ["next"]);
+      assert(result._tag === "Failure");
+      assert.strictEqual(result.failure.reason._tag, "Unreachable");
+    }),
+  );
+
   for (const where of ["over a socket", "in this process"]) {
     it.effect(`${where} is asked for what it kept, and is done once that was read`, () =>
       Effect.gen(function* () {
@@ -389,7 +406,7 @@ describe("a relay over a WebSocket", () => {
     }),
   );
 
-  for (const requestTimeout of ["120", 0, Number.NaN, -1, "0 seconds"] as const) {
+  for (const requestTimeout of ["120", 0, Number.NaN, -1, -2n, "0 seconds"] as const) {
     it.effect(
       `with a \`requestTimeout\` of ${requestTimeout} fails each call, and opens nothing`,
       () =>

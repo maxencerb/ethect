@@ -144,12 +144,26 @@ export class LiveRelay {
   }
 
   /** What a program opens its sockets with, to reach this relay. */
-  readonly layer = Layer.succeed(Socket.WebSocketConstructor)((url) => {
-    const socket = new FakeSocket(this, String(url));
-    this.dialed.push(socket.url);
-    this.sockets.add(socket);
-    return socket as unknown as WebSocket;
-  });
+  readonly layer = this.killable().layer;
+
+  /** The same, for one tab of an app: with `kill`, its sockets are dead, and do not say so. */
+  killable() {
+    const own = new Set<FakeSocket>();
+    let isDead = false;
+    const layer = Layer.succeed(Socket.WebSocketConstructor)((url) => {
+      const socket = new FakeSocket(this, String(url));
+      this.dialed.push(socket.url);
+      this.sockets.add(socket);
+      own.add(socket);
+      if (isDead) socket.die();
+      return socket as unknown as WebSocket;
+    });
+    const kill = () => {
+      isDead = true;
+      for (const socket of own) socket.die();
+    };
+    return { layer, kill };
+  }
 
   /** Closes every socket, as a network that is lost does. */
   drop(code = 1006, reason = ""): void {

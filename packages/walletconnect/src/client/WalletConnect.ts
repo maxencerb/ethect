@@ -57,8 +57,9 @@ export interface ConnectOptions {
   readonly methods?: ReadonlyArray<string>;
   /**
    * How long the code is good for. Five minutes is the default and the most: a longer one, such as
-   * `"1 hour"`, is five minutes. The wallet is told, and `approval` fails with `NoAnswer` once it is
-   * over. One that is no duration, or none above zero, makes no code: `InvalidOption`.
+   * `"1 hour"`, is five minutes. The wallet is told. Once the code is over, `approval` checks for
+   * an answer at the relay before it fails with `NoAnswer`. A duration that is invalid or no more
+   * than zero makes no code: `InvalidOption`.
    */
   readonly timeout?: Duration.Input;
   /** Told to the wallet as they are (CAIP-25). */
@@ -144,8 +145,9 @@ export const connect = (
  * When an earlier page was closed with its code on screen, the first call waits until the relay said
  * whether a wallet approved that code: 5 seconds at most. With no such code it waits for nothing.
  *
- * A wallet that disconnected while the page was closed is still in the first list: the page hears of it
- * a moment later, in `changes`. A request on such a session fails with `Disconnected`: nothing is sent.
+ * A wallet that disconnected while the page was closed may still be in the first list: the page hears
+ * of it a moment later in `changes`. A request to sign or send checks first and fails with
+ * `Disconnected`: nothing is sent.
  */
 export const sessions: Effect.Effect<
   ReadonlyArray<Session>,

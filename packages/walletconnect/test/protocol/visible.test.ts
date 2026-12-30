@@ -29,7 +29,7 @@ describe("a text of an app", () => {
       0x2069,
       // nothing at all: of no width, soft hyphens, fillers, tags, what picks a variant
       0x200b, 0x200c, 0x2060, 0xfeff, 0x00ad, 0x034f, 0x115f, 0x3164, 0xffa0, 0x180e, 0xe0061,
-      0xfe0e,
+      0xfe0e, 0xfe0f,
       // controls, and what breaks a line without being one
       0x00, 0x08, 0x0d, 0x1b, 0x7f, 0x85, 0x9b, 0x2028, 0x2029,
       // the marks of an annotation, and a braille pattern with no dot
@@ -38,6 +38,7 @@ describe("a text of an app", () => {
       const hex = code.toString(16).toUpperCase().padStart(4, "0");
       assert.strictEqual(visible(`a${at(code)}b`), `a⟨U+${hex}⟩b`);
     }
+    assert.strictEqual(visible(`Pay 1${at(0xfe0f)}0`), "Pay 1⟨U+FE0F⟩0");
     // what joins two emoji hides between two letters, and after one emoji
     assert.strictEqual(visible(`pay${at(0x200d)}pal`), "pay⟨U+200D⟩pal");
     assert.strictEqual(visible(at(0x1f468, 0x200d)), `${at(0x1f468)}⟨U+200D⟩`);

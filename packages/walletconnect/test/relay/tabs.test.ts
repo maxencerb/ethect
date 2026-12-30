@@ -987,6 +987,40 @@ describe("two tabs of an app", () => {
     }),
   );
 
+  it.effect("a tab whose place was taken does not answer as the first, and sends nothing", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const { relay } = yield* tab(Relay.acrossTabs(over(live, yield* store)));
+      yield* listening(relay);
+      const name = nameOf(yield* relay.id);
+      const channel = new BroadcastChannel(name);
+      const heard: Array<number> = [];
+      channel.onmessage = ({ data: { _tag, to, call } }) =>
+        _tag === "Heard" && to === "other" && heard.push(call);
+      const ask = (call: number, text: string) =>
+        channel.postMessage({
+          _tag: "Ask",
+          from: "other",
+          call,
+          ask: { _tag: "Publish", message: message(text) },
+          at: LiveRelay.START,
+        });
+      ask(1, "one");
+      yield* until(() => live.asked("irn_publish").length === 1);
+      // another tab is the first from now on, and sends what is asked
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      yield* Effect.addFinalizer(() => Effect.sync(release));
+      void navigator.locks.request(name, { steal: true }, () => held);
+      yield* pause;
+      ask(2, "two");
+      yield* pause;
+      // who asks would think that two tabs may have sent it, and be in doubt for nothing
+      assert.deepStrictEqual([heard, live.asked("irn_publish").length], [[1], 1]);
+      channel.close();
+    }),
+  );
+
   it.effect("a tab that wakes with nothing to listen to is `Idle`, whatever it heard before", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;

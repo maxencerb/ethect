@@ -83,6 +83,8 @@ describe("Siwe.signIn", () => {
     Effect.gen(function* () {
       const error = yield* Effect.flip(signedBy(alice, { statement: "Two\nlines" }));
       assert.strictEqual(error._tag, "SiweMalformed");
+      const missing = yield* Effect.flip(Siwe.signIn(null as never).pipe(as(alice)));
+      assert.strictEqual(missing._tag, "SiweMalformed");
     }).pipe(server()),
   );
 });
@@ -176,6 +178,9 @@ describe("Siwe.verify", () => {
       assert.strictEqual(error.message, "The domain to expect is undefined: no message has it");
       const nothing = {} as Siwe.Expected;
       assert.strictEqual(yield* reasonOf(Siwe.verify(signed, nothing)), "Domain");
+      for (const settings of [null, undefined]) {
+        assert.strictEqual(yield* reasonOf(Siwe.verify(signed, settings as never)), "Domain");
+      }
     }).pipe(server()),
   );
 
@@ -206,6 +211,19 @@ describe("Siwe.verify", () => {
       for (const [field, reason] of Object.entries(reasons)) {
         const unset = { ...expected, [field]: undefined } as Siwe.Expected;
         assert.strictEqual(yield* reasonOf(Siwe.verify(signed, unset)), reason);
+      }
+      yield* Siwe.verify(signed, expected);
+    }).pipe(server()),
+  );
+
+  it.effect("refuses a setting that cannot be written in the error message", () =>
+    Effect.gen(function* () {
+      const signed = yield* signedBy(alice);
+      for (const uri of [Symbol(), Object.create(null) as unknown]) {
+        assert.strictEqual(
+          yield* reasonOf(Siwe.verify(signed, { ...expected, uri: uri as never })),
+          "Uri",
+        );
       }
       yield* Siwe.verify(signed, expected);
     }).pipe(server()),

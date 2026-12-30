@@ -8,8 +8,8 @@
  *                         the wallet's provider, eth_requestAccounts or the `accounts` request
  *                         it is given, eth_chainId, for 10 seconds. An account change meanwhile is heard
  *                           accounts → connected. Its events are listened to. The wallet before is
- *                             let go, and its own `disconnect` runs, and not its `forget`: nobody
- *                             waits for it
+ *                             let go. With a different id and provider, its own `disconnect`
+ *                             runs in the background. Its `forget` does not
  *                           a refusal, a failure, no account → the state it had
  *                         a second connect while one runs: the first is interrupted
  *                         interrupted before the wallet gave its accounts: its own `cancel`

@@ -56,8 +56,8 @@ A route of the `HttpRouter` in context. Your other routes can be beside it.
 | `allow` | `(client: RelayServer.Client) => Effect<boolean, never, HttpServerRequest>` | everybody | Whether a client [may connect](#who-may-connect). |
 | `limits` | `RelayServer.Limits` | [below](#limits) | What one client can take. |
 
-**Without `url`, it is a relay for your machine.** It takes the clients whose token is for `localhost`, `127.0.0.1` or
-`[::1]`, on any port. A client far away can write such a token too: `host: "127.0.0.1"` is what keeps it out. A page that
+**Without `url`, it is a relay for your machine.** It takes tokens for `localhost`, an IPv4 address starting
+with `127.` or `[::1]`, on any port. A client far away can write such a token too: `host: "127.0.0.1"` is what keeps it out. A page that
 is open in your browser is on your machine, whatever its site is. `allow` is given its `origin`, if you want to choose.
 
 It never fails. It logs why a client was refused at the level `Debug`. The first client that comes for another address
@@ -136,7 +136,7 @@ messages that are here have no more characters than `size` and `unacknowledged` 
 | --- | --- | --- |
 | `message` | 399,000 characters for a request, 106,496 for anything else | `-32600`, `PayloadSizeExceeded`. Above 1,000,000 it changes nothing: no longer frame is read. |
 | `keptFor` | `"7 days"` | The message is forgotten, whatever time it asked for. |
-| `tokenLife` | `"7 days"` | A client whose token is good for longer is refused with the status 401, or the code `3000`. It writes the end of it itself: a day, for this library and the official SDK. |
+| `tokenLife` | `"7 days"` | The relay allows a minute more for clocks that disagree, then refuses the client with status 401 or code `3000`. A client writes the end itself: a day for this library and the official SDK. |
 | `messagesPerTopic` | 100 | `-32000`, `MailboxFull` |
 | `size` | 200,000,000 characters | `-32000`, `MailboxFull`. One client may leave a twentieth of it, and each message counts for 1,000 more than its length. |
 | `unacknowledged` | 100,000,000 characters | A client that was given a message, and does not say that it read it, is let go with the code `1008`: the one that has had one for the longest time. See below. |

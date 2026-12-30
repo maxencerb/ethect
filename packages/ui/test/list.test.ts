@@ -386,6 +386,14 @@ describe("what the page says by itself", () => {
     }),
   );
 
+  it.effect("keeps the wallets where they are even when the app has no networks", () =>
+    Effect.gen(function* () {
+      const s = yield* inPage({ wallets: [phone], networks: [] });
+      s.send(says({ wallets: [extension, phone], networks: [] }));
+      assert.deepStrictEqual(s.model.order, ["phone", "one"]);
+    }),
+  );
+
   it.effect("an account that comes by itself is as one that was picked", () =>
     Effect.gen(function* () {
       const s = yield* inPage();

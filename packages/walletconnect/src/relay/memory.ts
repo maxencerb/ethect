@@ -1,4 +1,6 @@
 import { Clock, Effect, Queue, type Scope } from "effect";
+import { endOf } from "./bounds.ts";
+import { RelayError } from "./errors.ts";
 import * as Inbox from "./inbox.ts";
 import type { Incoming, Relay } from "./service.ts";
 import * as States from "./states.ts";
@@ -26,8 +28,16 @@ export const make: Effect.Effect<Relay["Service"], never, Scope.Scope> = Effect.
   };
   return {
     id: Effect.succeed("memory"),
-    publish: ({ topic: name, message, tag, ttl }) =>
-      Effect.map(Clock.currentTimeMillis, (now) => {
+    publish: (outgoing) =>
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        if (now >= endOf(outgoing, now)) {
+          return yield* new RelayError({
+            reason: { _tag: "Unreachable" },
+            message: "The time of the message was over. Nothing was sent",
+          });
+        }
+        const { topic: name, message, tag, ttl } = outgoing;
         const topic = of(name);
         const published = { topic: name, message, tag, publishedAt: Math.floor(now / 1000) };
         topic.kept = topic.kept.filter(({ until }) => until > now);

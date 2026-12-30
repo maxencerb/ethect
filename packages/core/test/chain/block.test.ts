@@ -547,8 +547,8 @@ describe("Block.watch, over a transport that pushes", () => {
         }
         yield* until(() => heads.length === 4);
         assert.deepStrictEqual(heads, [node.at(4), node.at(5), node.at(6), node.at(7)]);
-        // nothing is polled: the one block asked for is the first
-        yield* TestClock.adjust("1 minute");
+        // nothing is polled: the one block asked for is the first, until the node is silent for long
+        yield* TestClock.adjust("15 seconds");
         assert.strictEqual(latestAsked(node), 1);
       }).pipe(run);
     }),
@@ -590,12 +590,13 @@ describe("Block.watch, over a transport that pushes", () => {
         yield* until(() => first.heads.length === 1 && sent("eth_subscribe") === 1);
         // a subscription is not late, as a poller that has not asked for so long is
         yield* TestClock.adjust("1 hour");
+        const asked = latestAsked(node);
         const second = yield* watching;
         yield* until(() => second.heads.length === 1);
         yield* settled;
         assert.deepStrictEqual(second.heads, [node.at(4)]);
         assert.strictEqual(sent("eth_subscribe"), 1);
-        assert.strictEqual(latestAsked(node), 1);
+        assert.strictEqual(latestAsked(node), asked);
       }).pipe(run);
     }),
   );

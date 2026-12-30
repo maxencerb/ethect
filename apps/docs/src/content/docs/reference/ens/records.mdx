@@ -40,7 +40,8 @@ The examples below leave the layers out.
 
 ### Several records
 
-`records.set` writes them in one transaction: one prompt, and all of them or none.
+`records.set` writes them in one transaction: one prompt, and all of them or none. Only a resolver
+[from before 2020](#behavior) takes them one by one.
 
 ```ts
 import { Effect } from "effect";

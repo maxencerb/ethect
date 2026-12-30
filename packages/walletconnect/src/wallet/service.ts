@@ -16,7 +16,7 @@ export class Wallet extends Context.Service<
     readonly sessions: Effect.Effect<ReadonlyArray<Session>, WalletConnectError>;
     /** The list now, and again each time a session is made, changed or ended. */
     readonly changes: Stream.Stream<ReadonlyArray<Session>>;
-    /** The sessions that ended since the wallet was opened, and who ended each: then each new one. */
+    /** The last 100 sessions that ended since the wallet opened, then each new one, and who ended it. */
     readonly ended: Stream.Stream<Ended>;
     /**
      * The batches of calls sent for the app of a session, until it ends: what an app that asks

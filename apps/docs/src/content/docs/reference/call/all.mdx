@@ -9,7 +9,7 @@ Read several calls together: lists and records of them, nested as you like. The 
 shape of the question.
 
 What is kept is taken from memory. The other calls leave with the reads run beside them, in one
-`eth_call` to Multicall3 and at one block. On
+`eth_call` to Multicall3 and at one block. With `from`, `gas` or an override, and on
 [`Call.direct`](/reference/call/reader/#callall-on-it), each call is a request of its own.
 
 ## Usage
@@ -346,7 +346,8 @@ The block every call is read at.
 ### options.from, options.gas, options.stateOverride, options.blockOverride (optional)
 
 As the [read options](/reference/call/options/#from) say. Each of them makes every
-call a request of its own: a multicall is one call, from one sender, over one state.
+call a request of its own: a multicall is one call, from one sender, over one state. At `"latest"`,
+two of them can be read at two blocks: name one with `block`.
 
 ```ts
 import { Call, Erc20, type Address } from "@ethect/core";
@@ -372,8 +373,8 @@ keeps nothing: [`Call.uncached`](/reference/call/options/#uncached).
 - **Type:** `boolean`
 - **Default:** `true`
 
-`false` sends every call as a request of its own. Piped, it is
-[`Call.unbatched`](/reference/call/options/#unbatched).
+`false` sends every call as a request of its own. At `"latest"`, two of them can be read at two
+blocks. Piped, it is [`Call.unbatched`](/reference/call/options/#unbatched).
 
 ## Behavior
 
@@ -384,10 +385,11 @@ keeps nothing: [`Call.uncached`](/reference/call/options/#uncached).
 - **It leaves with the wave.** On the reader that batches, the calls not kept join the reads
   issued with them, in one `eth_call`, and wait for the window `Call.batching` sets, as any
   read does.
-- **One block for its misses.** The calls it sends are answered from the same block, also
+- **One block for its misses.** The calls it sends in a batch are answered from the same block, also
   when they take several requests: see [the limits](/reference/call/batching/#the-limits). An
   answer taken from memory, or from a read already on its way, can be of an earlier block when
-  the block is a tag that moves, as `"latest"`. At a number or a hash everything is exact.
+  the block is a tag that moves, as `"latest"`. At a number or a hash everything is of that block,
+  but for a call [kept](/reference/call/cache/) for `"Infinity"`: its key has no block.
 - **The same call twice is asked once** for a function with a rule, and on the reader that
   batches for any function: both places get the answer. A function with no rule on
   `Call.direct` is asked twice.

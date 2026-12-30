@@ -59,7 +59,8 @@ If several fibers wait for `approval`, the last one to leave gives the code up. 
 [`WalletConnect.sessions`](/walletconnect/session/#sessions) stays there.
 
 To give the user less than five minutes, say it in `timeout`. The wallet reads it in the code and refuses
-it later, and `approval` fails with [`NoAnswer`](#errors):
+it later. When the code expires, `approval` checks with the relay for an answer that may have come while the
+app was away. It waits another 5 seconds for delivery before it fails with [`NoAnswer`](#errors).
 
 ```ts
 import { WalletConnect } from "@ethect/walletconnect";

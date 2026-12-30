@@ -59,6 +59,28 @@ describe("Connection.toCookie", () => {
     );
   });
 
+  it("takes defaults for options that a caller without types cannot write", () => {
+    const cookie = Connection.toCookie(connected);
+    for (const options of [
+      { path: Symbol() },
+      { domain: Symbol() },
+      { sameSite: "constructor" },
+      null,
+    ]) {
+      assert.strictEqual(Connection.toCookie(connected, options as never), cookie);
+    }
+  });
+
+  it("writes a state that cannot be stored as disconnected", () => {
+    const options = { name: "wallet", secure: true };
+    for (const state of [null, { ...connected, accounts: null }, { ...connected, chainId: 1n }]) {
+      assert.strictEqual(
+        Connection.toCookie(state as never, options),
+        Connection.toCookie(disconnected, options),
+      );
+    }
+  });
+
   it("writes each option as its attribute", () => {
     const cookie = Connection.toCookie(connected, {
       name: "wallet",
@@ -317,6 +339,10 @@ describe("Connection.fromCookie", () => {
     assert.deepStrictEqual(
       Connection.fromCookie(`connection=${value}`, { name: "wallet" }),
       disconnected,
+    );
+    assert.deepStrictEqual(
+      Connection.fromCookie(`connection=${value}`, null as never),
+      reconnecting,
     );
     // options that say nothing are the defaults
     assert.deepStrictEqual(Connection.fromCookie(`connection=${value}`, {}), reconnecting);

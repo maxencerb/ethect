@@ -37,7 +37,7 @@ await watch.pipe(Effect.provide(Http), Effect.runPromise);
 | [`Block.at(time)`](#at) | effect | The last block made at a time or before it. |
 | [`Block.NotFound`](#notfound) | error | There is no block to give for a time. |
 | [`Block.Head`](#head) | type | What a watcher gets of a block: `number`, `hash`, `parentHash`, `timestamp`, `baseFeePerGas`. |
-| [`Block.Interval`](#interval) | reference | How often to ask a transport that cannot push. |
+| [`Block.Interval`](#interval) | reference | How often to ask a transport that cannot push, or that pushes nothing. |
 | [`Block.Retry`](#retry) | reference | When to go on after a node that failed. |
 
 ## watch
@@ -107,8 +107,8 @@ it, with `Stream.take`, `Stream.runHead` or by interrupting its fiber.
 - **It starts with the latest block.** Each watcher gets it at once, whenever it starts. One that
   joins gets it from the stream, and the node is not asked for it.
 - **One per transport.** However many watch, there is one subscription or one poller. It starts with
-  the first watcher and stops with the last. Nobody joins a poller that is five seconds late: the next
-  one who watches starts another.
+  the first watcher and stops with the last. Nobody joins one whose next request is five seconds late:
+  the next one who watches starts another.
 - **No block is skipped, up to 256.** When the head moved by more than one block, the blocks in
   between are read and given in order. Further ahead, the head is given alone: a process that slept a
   night does not read every block of that night.
@@ -124,12 +124,29 @@ When the node or the connection is not what one hopes for:
   mined in between is missed, and those mined without a connection are read.
 - **A node that refuses the subscription is polled.** Most wallets take `eth_subscribe` and answer it
   with an error.
+- **A node that takes the subscription and pushes nothing is asked.** Some public nodes do so for an
+  hour, or for good. See [A node that pushes nothing](#a-node-that-pushes-nothing).
 - **Behind one URL with several nodes, none is skipped either.** The node that is asked may not have
   the block before a head yet: it is asked for it again, after 250 ms, 500 ms and 1 s, then with the
   next head. When nobody gives it and the head is more than 16 blocks ahead, the stream starts over.
 - **A failure ends the stream for all who watch.** The next watcher starts it again, from the latest
   block. A watcher with [`Block.Retry`](#retry) goes on by itself, after the last block it was given.
 - **Its requests are spans with no parent.** The stream outlives the watcher that started it.
+
+### A node that pushes nothing
+
+A node that pushes its blocks on time is asked for none. One that pushed nothing for two blocks, 16 s at
+the most, is asked for its latest block:
+
+| It has | It is asked again |
+| --- | --- |
+| a block that it did not push | every half block time, as one that cannot push, until something is pushed or four requests in a row find nothing |
+| nothing new: the chain is quiet | after twice as long each time, up to 2 minutes |
+| no answer | the same. This request fails nobody |
+
+So a missed slot costs one request on Ethereum, and an hour with no block 32. What is pushed is given as it
+comes, and a block is given once, pushed or found. With [`Block.Interval`](#interval), a half block time is
+the interval.
 
 ### Errors
 
@@ -156,6 +173,9 @@ The `Transport` is asked, and its `Subscriptions` when the transport has one.
   <Phase when="the transport pushes: WebSocket, IPC, a provider that serves `eth_subscribe`">
     <Request to="node" method='eth_subscribe("newHeads")'>once per connection, for all who watch</Request>
     <Request to="node" method='eth_getBlockByNumber("latest", false)'>when the node has answered `eth_subscribe`: on the first connection, and on each one after</Request>
+  </Phase>
+  <Phase when="the node took the subscription, and pushed nothing for two blocks, 16 s at the most">
+    <Request to="node" method='eth_getBlockByNumber("latest", false)' repeat="every half block time while it has a block that it did not push. If not, after twice as long each time, up to 2 minutes">once. A node that pushes on time is not asked</Request>
   </Phase>
   <Phase when="it does not, or the node refuses `eth_subscribe`">
     <Request to="node" method='eth_getBlockByNumber("latest", false)' repeat="then at every interval">at once</Request>
@@ -433,7 +453,8 @@ const blocks = Block.watch.pipe(
 - **Default:** `"auto"`
 
 How often a transport that cannot push is asked for its latest block. It is read when the
-stream of a transport starts, and has no effect on a transport that pushes.
+stream of a transport starts. A transport that pushes is asked only when it
+[pushed nothing](#a-node-that-pushes-nothing) for four intervals: with `Infinity`, never.
 
 | Value | The node is asked |
 | --- | --- |

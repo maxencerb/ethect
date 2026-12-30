@@ -278,7 +278,7 @@ call that block. A chain whose node has no such block fails the stream: give a n
 ### options.interval (optional)
 
 - **Type:** `Duration.Input`
-- **Default:** the pace of the blocks
+- **Default:** half the block time, between 250 ms and 4 s
 
 How often a transport that cannot push is asked for its latest block. It sets
 [`Block.Interval`](/reference/block/#interval) for this stream.

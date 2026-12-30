@@ -225,7 +225,8 @@ and its buckets double from 0.5 ms.
   [a wrap of their own](/reference/transport/measured-subscriptions/).
 - **Neither the URL nor the params are written.** `transport` is the host of a URL, and
   `<redacted>` for a [secret URL](/reference/transport/http/#url), or `<redacted:label>` when
-  it has a label. An address, an amount or a signed transaction is in no attribute.
+  it has a label. An address, an amount or a signed transaction is in no attribute. The failure of
+  the span holds what the node said: some nodes repeat a param in the message of their error.
 - **A request counts when it ends.** `requests` and `duration` are updated once for each
   request, with its `outcome`: `ok` for one that was answered, `failure` for one that failed,
   `interrupted` for one that was given up.

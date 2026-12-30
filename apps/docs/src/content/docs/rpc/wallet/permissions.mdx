@@ -15,7 +15,7 @@ have another account act for the user, such as a session key (ERC-7715, a draft)
 | [`getGrantedExecutionPermissions`](#getgrantedexecutionpermissions) | `ExecutionPermission[]` | The ones the user granted and has not taken back. |
 | [`getSupportedExecutionPermissions`](#getsupportedexecutionpermissions) | by type | The ones the wallet can grant. |
 | [`revokeExecutionPermission`](#revokeexecutionpermission) | `void` | Takes one back. |
-| [`grantPermissions`](#grantpermissions) | `PermissionGrant` | The first form of `requestExecutionPermissions`. |
+| [`grantPermissions`](#grantpermissions) | `PermissionGrant` | Asks for one in the first form of ERC-7715. |
 
 Each method returns an
 [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method). The first three
