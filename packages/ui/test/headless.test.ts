@@ -437,6 +437,17 @@ describe("the functions of the state", () => {
     assert.strictEqual(failed.action?.text, "Try again");
   });
 
+  it("show all of them again once nobody is asked for the one that was picked", () => {
+    assert.strictEqual(screenOf(known(), "one")._tag, "Wallets");
+    const picked = { picked: { wallet: "one", failure: null } } as const;
+    assert.strictEqual(screenOf(known(picked), "one")._tag, "Confirm");
+    assert.strictEqual(screenOf(known(picked), "two")._tag, "Wallets");
+    const here = { connection: connected() };
+    assert.strictEqual(networkScreenOf(known(here), 8453)._tag, "Networks");
+    const moving = { ...here, moving: { chainId: 8453, failure: null } } as const;
+    assert.strictEqual(networkScreenOf(known(moving), 8453)._tag, "Confirm");
+  });
+
   it("say what waits in the wallet", () => {
     assert.isUndefined(requestOf(known()));
     const waits7 = (shows: Parameters<typeof waits>[2]) =>

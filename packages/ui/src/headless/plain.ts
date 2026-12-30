@@ -48,7 +48,8 @@ export const networksOf = (state: State, options: For = {}): ReadonlyArray<Shown
   allNetworks(textsOf(options.language), state).networks;
 
 /**
- * What a list of wallets shows: those to pick from, or, with the `id` of one, how it goes with that one.
+ * What a list of wallets shows: those to pick from, or, with the `id` of the one that was picked, how it goes
+ * with that one. Once it is not asked any more, those to pick from are there again.
  *
  * ```ts
  * const screen = Headless.screenOf(state, picked);
@@ -56,19 +57,25 @@ export const networksOf = (state: State, options: For = {}): ReadonlyArray<Shown
  */
 export const screenOf = (state: State, wallet?: string, options: For = {}): Screen => {
   const seen = seenOf(state, options);
-  return wallet === undefined ? firstScreen(seen) : askedScreen(seen, wallet);
+  const { picked, waiting } = state;
+  const isAsked =
+    picked?.wallet === wallet || (waiting?.wallet === wallet && waiting?.for === "Connect");
+  return wallet !== undefined && isAsked ? askedScreen(seen, wallet) : firstScreen(seen);
 };
 
-/** What a list of networks shows: those to pick from, or, with the `id` of one, how the change goes. */
+/**
+ * What a list of networks shows: those to pick from, or, with the `id` of the one that was picked, how the
+ * change goes. Once it is over, those to pick from are there again.
+ */
 export const networkScreenOf = (
   state: State,
   chainId?: number,
   options: For = {},
 ): NetworkScreen => {
   const { device, texts } = seenOf(state, options);
-  return chainId === undefined
-    ? allNetworks(texts, state)
-    : oneNetwork(texts, device, state, chainId);
+  return chainId !== undefined && state.moving?.chainId === chainId
+    ? oneNetwork(texts, device, state, chainId)
+    : allNetworks(texts, state);
 };
 
 /**
