@@ -180,7 +180,6 @@ export const make = (lags: ReadonlyArray<number>, draw: () => number) => {
       Layer.succeed(Transport.Transport)({ request } as Transport.Transport["Service"]),
       Layer.succeed(Transport.Subscriptions)({
         opened: ([kind]) => (kind === "logs" ? opened : Stream.fail(noHeads)),
-        subscribe: () => Stream.never,
       }),
     ),
   };

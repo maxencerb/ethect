@@ -64,7 +64,6 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
       // on whichever chain the wallet is, as what it is made of
       mark(transport);
 
-      // a wallet writes no text whose size is known, and the page is in its hands
       const { push, listen } = SubscriptionsOver.listeners();
       // From the first subscription on, and not before: the provider Rainbow announces hears
       // nothing more once it has lost its last listener, which a request would add and remove.
@@ -123,10 +122,7 @@ const staying = (
       }),
     );
   return Liveness.mark(
-    remaking(
-      { opened, subscribe: (params) => Stream.switchMap(opened(params), ({ items }) => items) },
-      (through) => staying(remade(pusher, through), here),
-    ),
+    remaking({ opened }, (through) => staying(remade(pusher, through), here)),
     Liveness.of(pusher),
   );
 };

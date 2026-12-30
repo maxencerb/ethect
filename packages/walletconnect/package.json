@@ -46,7 +46,6 @@
     "prepublishOnly": "vp run build"
   },
   "dependencies": {
-    "@noble/ciphers": "catalog:",
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:"
   },

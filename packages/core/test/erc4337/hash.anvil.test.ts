@@ -7,10 +7,9 @@ import { UserOperation } from "../../src/erc4337.ts";
 import { toV06 } from "../../src/erc4337/operation/forms.ts";
 import { type Address, Hex, type RpcError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
-import { TestBundler } from "../../src/testing.ts";
 import { ok } from "../crypto/keys.ts";
 import { anvil } from "../harness/anvil.ts";
-import { initCode, versions } from "../harness/entryPoints.ts";
+import { place, versions } from "../harness/entryPoints.ts";
 import { Generated, operation as written } from "./operations.ts";
 
 const CHAIN = 31337;
@@ -105,7 +104,7 @@ anvil("The hash of an operation", (it) => {
 
     it.effect(`${version}: is the contract's, for ${DRAWN} operations of each mix`, () =>
       Effect.gen(function* () {
-        const entryPoint = yield* TestBundler.deployEntryPoint(version, initCode(version));
+        const entryPoint = yield* place(version);
         const cases = yield* draw(factories);
         assert.strictEqual(cases.length, factories.length * PAYMASTERS.length * DRAWN);
         yield* Effect.forEach(
@@ -124,7 +123,7 @@ anvil("The hash of an operation", (it) => {
     if (version !== "0.9") continue;
     it.effect("0.9: reads the mark of a signature of the paymaster as the contract does", () =>
       Effect.gen(function* () {
-        const entryPoint = yield* TestBundler.deployEntryPoint(version, initCode(version));
+        const entryPoint = yield* place(version);
         const both = Effect.fnUntraced(function* (paymasterData: Hex.Hex) {
           const operation = { ...written, paymasterData };
           const theirs = yield* Effect.result(asked(entryPoint.address, operation));

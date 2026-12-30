@@ -163,7 +163,7 @@ URL that was left out.
 | `reconnect` | a `Schedule` | exponential backoff from 500 ms, capped at 5 s, forever | The pauses between attempts to connect, after one fails or a connection ends within 5 seconds of opening. When the schedule ends, the transport gives up. |
 | `keepAlive` | a `Duration` input, or `false` | `"30 seconds"` | How often `net_version` is called to keep the connection open. `false` turns it off. |
 | `timeout` | a `Duration` input | `"30 seconds"` | How long the node has to answer one request. `"Infinity"` is no limit. The wait for a connection counts. |
-| `maxAnswerBytes` | `number` | `268435456`, 256 MiB | The most characters that are read of one message of the node, and the most that wait for the reader of a subscription. A longer message ends the connection. A reader who is further behind is given what waits, then a failure with the reason `ConnectionLost`. `Infinity` is no limit. |
+| `maxAnswerBytes` | `number` | `268435456`, 256 MiB | The most characters that are read of one message of the node. A longer one ends the connection, and another one is made. `Infinity` is no limit. |
 
 ```ts
 import { Layer, Schedule } from "effect";

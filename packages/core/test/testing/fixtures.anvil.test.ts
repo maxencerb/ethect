@@ -17,12 +17,10 @@ import * as Token from "../fixtures/contracts/Token.ts";
 import * as Vault from "../fixtures/contracts/Vault.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
+import { users } from "./kit.ts";
 
 // The fixtures are read with viem, from the ABI the compiler gave: what a test of this library
 // compares its own definitions with.
-
-/** The first two accounts of the node. */
-const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
 
 /** Sends a call as a transaction and waits for its receipt. */
 const send = (from: Address.Address, to: Address.Address, data: Hex.Hex, value = 0n) =>

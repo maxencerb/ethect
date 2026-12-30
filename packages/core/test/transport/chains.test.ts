@@ -621,7 +621,7 @@ describe("Transport.fromChains", () => {
       });
     const layer = Layer.succeedContext(
       Context.make(Transport.Transport, node.transport).pipe(
-        Context.add(Transport.Subscriptions, { subscribe: () => Stream.never, opened }),
+        Context.add(Transport.Subscriptions, { opened }),
       ),
     );
     return { asked, layer };

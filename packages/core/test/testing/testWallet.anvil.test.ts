@@ -1,6 +1,16 @@
 import { assert } from "@effect/vitest";
-import { DateTime, Deferred, Effect, Exit, Fiber, Layer, Queue, Scope, Stream } from "effect";
-import { decodeFunctionResult, encodeFunctionData } from "viem";
+import {
+  Cause,
+  DateTime,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Queue,
+  Scope,
+  Stream,
+} from "effect";
 import {
   Address,
   Connection,
@@ -17,14 +27,9 @@ import * as Probe from "../fixtures/contracts/Probe.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { deploy } from "../harness/deploy.ts";
+import { fail, pay, set, through, users, valueOf } from "./kit.ts";
 
 const ANVIL = 31337;
-
-/** The first two accounts of the node. */
-const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
-
-/** Runs a program as an app does: every request goes to the wallet. */
-const through = (wallet: TestWallet.TestWallet) => Effect.provide(Eip1193.layer(wallet.provider));
 
 /** The code a wallet refuses a request with. */
 const refusal = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
@@ -42,18 +47,6 @@ const user = (...refused: ReadonlyArray<string>) => {
       }),
   };
 };
-
-const set = (value: bigint) =>
-  encodeFunctionData({ abi: Probe.abi, functionName: "set", args: [value] });
-const fail = encodeFunctionData({ abi: Probe.abi, functionName: "fail" });
-const pay = encodeFunctionData({ abi: Probe.abi, functionName: "pay" });
-
-/** The value the probe holds. */
-const valueOf = (probe: Address.Address) =>
-  Effect.map(
-    Eth.call({ to: probe, data: encodeFunctionData({ abi: Probe.abi, functionName: "value" }) }),
-    (data) => decodeFunctionResult({ abi: Probe.abi, functionName: "value", data }),
-  );
 
 /** A batch for the wallet to send as one: version 2.0.0, on anvil's chain, all or nothing. */
 const batch = (
@@ -307,7 +300,8 @@ anvil("TestWallet: permissions", (it) => {
   it.effect("are given back by the page, which then reads no account and signs nothing", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const { prompts, approve } = user();
+      const wallet = yield* TestWallet.make({ accounts: [alice], approve });
       const told: Array<unknown> = [];
       wallet.provider.on("accountsChanged", (accounts) => void told.push(accounts));
       yield* Effect.gen(function* () {
@@ -325,11 +319,18 @@ anvil("TestWallet: permissions", (it) => {
         const transfer = Wallet.sendTransaction({ from: alice, to: bob, value: 1n });
         assert.strictEqual(yield* refusal(transfer), 4100);
         // the user changes account in the wallet: the page has no business with it
-        yield* wallet.setAccounts([alice]);
+        yield* wallet.setAccounts([bob]);
         assert.deepStrictEqual(told, [[]]);
+        assert.deepStrictEqual(prompts, []);
 
-        assert.deepStrictEqual(yield* Wallet.requestAccounts(), [alice]);
-        assert.deepStrictEqual(yield* Wallet.accounts(), [alice]);
+        // either request gives it again, once the user agrees
+        const again = yield* Wallet.requestPermissions({ eth_accounts });
+        assert.deepStrictEqual(again, accountsOnly([bob]));
+        assert.deepStrictEqual(yield* Wallet.accounts(), [bob]);
+        yield* Wallet.revokePermissions({ eth_accounts });
+        assert.deepStrictEqual(yield* Wallet.requestAccounts(), [bob]);
+        assert.deepStrictEqual(yield* Wallet.accounts(), [bob]);
+        assert.deepStrictEqual(prompts, ["wallet_requestPermissions", "eth_requestAccounts"]);
       }).pipe(through(wallet));
     }),
   );
@@ -549,46 +550,6 @@ anvil("TestWallet: signing and sending", (it) => {
         { method: "wallet_showCallsStatus", params: ["0x1"] },
         { method: "eth_subscribe", params: ["newHeads"] },
       ]);
-    }),
-  );
-});
-
-anvil("TestWallet: permissions", (it) => {
-  it.effect("lets the app read its accounts until it gives the permission back", () =>
-    Effect.gen(function* () {
-      const { alice, bob } = yield* users;
-      const { prompts, approve } = user();
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve });
-      const told: Array<unknown> = [];
-      wallet.provider.on("accountsChanged", (accounts: unknown) => told.push(accounts));
-      const permission = (value: ReadonlyArray<Address.Address>) => [
-        {
-          parentCapability: "eth_accounts",
-          caveats: [{ type: "restrictReturnedAccounts", value }],
-        },
-      ];
-      yield* Effect.gen(function* () {
-        assert.deepStrictEqual(yield* Wallet.getPermissions(), permission([alice]));
-        yield* Wallet.revokePermissions({ eth_accounts: {} });
-        assert.deepStrictEqual(told, [[]]);
-        assert.deepStrictEqual(yield* Wallet.getPermissions(), []);
-        assert.deepStrictEqual(yield* Wallet.accounts(), []);
-        assert.strictEqual(yield* refusal(Wallet.personalSign("0x01", alice)), 4100);
-        // an app that may not read the accounts is not told of another one
-        yield* wallet.setAccounts([bob]);
-        assert.deepStrictEqual(told, [[]]);
-        assert.deepStrictEqual(prompts, []);
-
-        assert.deepStrictEqual(
-          yield* Wallet.requestPermissions({ eth_accounts: {} }),
-          permission([bob]),
-        );
-        assert.deepStrictEqual(yield* Wallet.accounts(), [bob]);
-        yield* Wallet.revokePermissions({ eth_accounts: {} });
-        assert.deepStrictEqual(yield* Wallet.requestAccounts(), [bob]);
-        assert.deepStrictEqual(yield* Wallet.accounts(), [bob]);
-        assert.deepStrictEqual(prompts, ["wallet_requestPermissions", "eth_requestAccounts"]);
-      }).pipe(through(wallet));
     }),
   );
 });
@@ -1102,19 +1063,30 @@ anvil("TestWallet: what changes while its prompt is open", (it) => {
     }),
   );
 
-  it.effect("an `approve` that fails is named in the refusal", () =>
-    Effect.gen(function* () {
-      const wallet = yield* TestWallet.make({
-        accounts: [alice],
-        approve: () => Effect.die(new Error("no window")),
-      });
-      const error = yield* Wallet.personalSign(Hex.fromUtf8("hello"), alice).pipe(
-        through(wallet),
-        Effect.flip,
-      );
-      assert.propertyVal(error, "code", -32603);
-      assert.include(error.message, "`approve` of the test wallet failed: Error: no window");
-    }),
+  it.effect(
+    "an `approve` that fails is named in the refusal, and fails the test all the same",
+    () =>
+      Effect.gen(function* () {
+        const test = Effect.gen(function* () {
+          const wallet = yield* TestWallet.make({
+            accounts: [alice],
+            approve: ({ params }) => {
+              assert.deepStrictEqual(params, ["0x", bob]);
+              return true;
+            },
+          });
+          const error = yield* Wallet.personalSign(Hex.fromUtf8("hello"), alice).pipe(
+            through(wallet),
+            Effect.flip,
+          );
+          assert.propertyVal(error, "code", -32603);
+          assert.include(error.message, "`approve` of the test wallet failed: AssertionError");
+          return "the program told its user that nothing was signed";
+        });
+        const exit = yield* Effect.exit(Effect.scoped(test));
+        assert(Exit.isFailure(exit), "an assertion of a test did not hold, and the test passed");
+        assert.include(String(Cause.squash(exit.cause)), "AssertionError");
+      }),
   );
 });
 

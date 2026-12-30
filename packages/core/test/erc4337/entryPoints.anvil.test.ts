@@ -11,15 +11,14 @@ import { deploy } from "../harness/deploy.ts";
 import { arrived, between, bob, ether, funded, giving, key, sentTo } from "./kit.ts";
 import { deploySimple, simple, type Version } from "./simple.ts";
 
-const usual = { "0.7": EntryPoint.v07, "0.8": EntryPoint.v08 };
+const usual = { "0.7": EntryPoint.v07, "0.8": EntryPoint.v08, "0.9": EntryPoint.v09 };
 
 anvil("An account of one's own, on each entry point", (it) => {
   for (const version of ["0.7", "0.8", "0.9"] as ReadonlyArray<Version>) {
     it.effect(`${version}: is deployed, and runs its calls`, () =>
       Effect.gen(function* () {
         const deployed = yield* deploySimple(version);
-        // the release candidate of 0.9 is not the contract that was deployed since
-        if (version !== "0.9") assert.deepStrictEqual(deployed.entryPoint, usual[version]);
+        assert.deepStrictEqual(deployed.entryPoint, usual[version]);
         const token = yield* deploy(TokenCode);
         const Mine = SmartAccount.signer(simple(deployed)).pipe(
           Layer.provide([TestBundler.layer(), Signer.privateKey(key(0))]),

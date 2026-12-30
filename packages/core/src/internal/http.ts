@@ -7,8 +7,9 @@ import { Clock, Deferred, Effect, Ref, Result, Semaphore } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Host from "effect/net/Host";
 import { attributesOf } from "../transport/url.ts";
-import { type Ask, askingInSpan, requestOf, textOf, type Told } from "./client.ts";
+import { type Ask, askingInSpan, requestOf, type Told } from "./client.ts";
 import * as Now from "./now.ts";
+import { type Allowance, textWithin } from "./within.ts";
 
 /** How long a server has to answer, its body included, in seconds. */
 const TIMEOUT = 10;
@@ -44,7 +45,7 @@ const MAX_OF_ONE = 4;
 interface Budget {
   readonly requests: Ref.Ref<number>;
   /** How many bytes it may still send and read. */
-  readonly bytes: { left: number };
+  readonly bytes: Allowance;
   /** When its time is over, in milliseconds: set as its first request leaves. */
   readonly end: Deferred.Deferred<number>;
 }
@@ -247,9 +248,9 @@ const exchange = (
   ask = http.ask,
 ): Effect.Effect<Answer, string> =>
   ask(attributesOf(url))(requestOf(url, {}, body), (response) =>
-    Effect.mapError(
-      textOf(response, (length) => weigh(http.budget.bytes, length)),
-      (why) => (typeof why === "string" ? why : "its answer cannot be read"),
+    textWithin(response, http.budget.bytes).pipe(
+      Effect.mapError(() => "its answer cannot be read"),
+      Effect.flatMap((text) => (text === undefined ? Effect.fail(SPENT) : Effect.succeed(text))),
     ),
   ).pipe(
     Effect.mapError((why) => (typeof why === "string" ? why : "it cannot be reached")),

@@ -222,7 +222,7 @@ const summary = [
   "",
   drifted === 0
     ? "Every file a profile cites is the same at the latest release of its wallet."
-    : `${drifted} file(s) differ from the commit their profile cites. Read them again, update \`packages/core/src/testing/quirks.ts\` if the behaviour changed, then the links and releases in \`packages/core/src/testing/profiles.ts\`.`,
+    : `${drifted} file(s) differ from the commit their profile cites. Read them again, update the file of the wallet in \`packages/core/src/testing/quirks/\` if the behaviour changed, then the links and releases in \`packages/core/src/testing/profiles.ts\`.`,
   "",
   ...report,
   "",

@@ -105,6 +105,8 @@ const requests: Record<string, Partial<TransactionRequest.TransactionRequest>> =
   "the gas it costs": { gas: 21_000n },
   "a fee below the base fee": { maxFeePerGas: 1n, maxPriorityFeePerGas: 1n },
   "a price below the base fee": { gasPrice: 1n },
+  "a tip above the most it pays": { maxFeePerGas: 2n * GWEI, maxPriorityFeePerGas: 3n * GWEI },
+  "the id of another chain": { chainId: 1 },
   "both styles of fee": { gasPrice: 3n * GWEI, maxFeePerGas: 3n * GWEI },
   "a price and a tip": { gasPrice: 3n * GWEI, maxPriorityFeePerGas: 1n },
   "an input that is not its data": { input: "0x01", data: "0x02" },
@@ -129,7 +131,6 @@ describe("MockProvider.node, beside anvil", () => {
               );
               yield* mined;
             }
-            yield* Effect.sleep("30 millis");
             const place = yield* Effect.all({
               // anvil mines the two of a gap that is filled in one block, the mock in two
               head: name === "a gap that is filled" ? Effect.succeed(0n) : Eth.blockNumber(),
@@ -181,7 +182,7 @@ describe("MockProvider.node, beside anvil", () => {
           yield* Tx.submit({ to: bob, value: SIX_THOUSAND });
           const second = yield* Effect.flip(Tx.submit({ to: bob, value: SIX_THOUSAND }));
           yield* mines;
-          yield* Effect.sleep("30 millis");
+          yield* mined;
           return {
             second: second._tag === "SignerError" ? second.reason._tag : second._tag,
             nonce: yield* Eth.getTransactionCount(alice, "latest"),
