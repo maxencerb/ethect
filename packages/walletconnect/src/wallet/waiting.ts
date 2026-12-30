@@ -7,20 +7,15 @@ import { Effect, Stream, SubscriptionRef } from "effect";
 export interface Waiting<A> {
   readonly add: (one: A) => Effect.Effect<void>;
   readonly remove: (one: A) => Effect.Effect<void>;
-  readonly has: (one: A) => boolean;
-  readonly now: () => ReadonlyArray<A>;
   readonly all: Stream.Stream<A>;
 }
 
 export const make = <A extends object>(): Effect.Effect<Waiting<A>> =>
   Effect.map(SubscriptionRef.make<ReadonlyArray<A>>([]), (list) => {
-    const now = () => SubscriptionRef.getUnsafe(list);
-    const has = (one: A) => now().includes(one);
+    const has = (one: A) => SubscriptionRef.getUnsafe(list).includes(one);
     return {
       add: (one) => SubscriptionRef.update(list, (all) => [...all, one]),
       remove: (one) => SubscriptionRef.update(list, (all) => all.filter((other) => other !== one)),
-      has,
-      now,
       all: Stream.suspend(() => {
         const given = new WeakSet<A>();
         return SubscriptionRef.changes(list).pipe(

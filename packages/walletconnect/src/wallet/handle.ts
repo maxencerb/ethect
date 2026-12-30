@@ -18,6 +18,7 @@
  * What signs a transaction is given the limit that is said around the wallet: see `limit.ts`.
  */
 import { Effect } from "effect";
+import * as Address from "@ethect/core/Address";
 import * as Signer from "@ethect/core/Signer";
 import * as Transport from "@ethect/core/Transport";
 import * as Tx from "@ethect/core/Tx";
@@ -125,8 +126,8 @@ const read = Effect.fnUntraced(function* (request: Request) {
     case "eth_accounts":
     case "eth_requestAccounts": {
       const { accounts } = yield* request.session.get;
-      return Namespaces.checksummed(
-        accounts.flatMap(({ address, chainId }) => (chainId === request.chainId ? [address] : [])),
+      return accounts.flatMap(({ address, chainId }) =>
+        chainId === request.chainId ? [Address.checksum(address)] : [],
       );
     }
     case "eth_chainId":

@@ -83,6 +83,7 @@ export interface Problem {
 const AHEAD = 1_000_000;
 /** What a message counts for beside its text: many short ones fill a memory too. */
 const OVERHEAD = 1000;
+
 export const make = (limits: {
   readonly keptFor: number;
   readonly messagesPerTopic: number;

@@ -1,14 +1,16 @@
-import type { Told } from "../internal/service.ts";
 import { Component, Mount } from "effect/ui";
+import type { Html } from "effect/ui/html";
 import { Place } from "../internal/following.ts";
 import { only, orSays, press, ROOTS, textPart } from "../internal/parts.ts";
 import { requestOf } from "../internal/reading.ts";
 import { requestScreen } from "../internal/request/screen.ts";
+import type { Told } from "../internal/service.ts";
 import { textsOf } from "../internal/text/say.ts";
-import { WalletRequestMessage as Message } from "./request.def.ts";
-import type { WalletRequestProps } from "./request.def.ts";
-import type { WalletRequestModel } from "./request.def.ts";
-import type { Html } from "effect/ui/html";
+import {
+  WalletRequestMessage as Message,
+  type WalletRequestModel,
+  type WalletRequestProps,
+} from "./request.def.ts";
 
 const told = (told: Told) =>
   told._tag === "Leads" ? Message.ChangedLead({ leads: told.leads }) : Component.noop;

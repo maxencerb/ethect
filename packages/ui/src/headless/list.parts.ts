@@ -1,5 +1,5 @@
-import type { Told } from "../internal/service.ts";
 import { Component, Mount } from "effect/ui";
+import type { Html } from "effect/ui/html";
 import { Place } from "../internal/following.ts";
 import {
   askedScreen,
@@ -14,15 +14,17 @@ import {
 import { noLogo, OrElse } from "../internal/look/picture.ts";
 import type { Asks } from "../internal/look/screen.ts";
 import { type ShownWallet, walletsOf } from "../internal/look/shown.ts";
-import { canGoBack } from "../internal/panels.ts";
+import { canGoBack, type Within } from "../internal/panels.ts";
 import { only, orSays, press, ROOTS, textPart, titlePart, PICTURE } from "../internal/parts.ts";
 import { linkTo } from "../internal/phone.ts";
 import { isKnown } from "../internal/reading.ts";
+import type { Told } from "../internal/service.ts";
 import { textOf, textsOf } from "../internal/text/say.ts";
-import { WalletListMessage as Message, type WalletListModel } from "./list.def.ts";
-import type { WalletListProps } from "./list.def.ts";
-import type { Html } from "effect/ui/html";
-import type { Within } from "../internal/panels.ts";
+import {
+  WalletListMessage as Message,
+  type WalletListModel,
+  type WalletListProps,
+} from "./list.def.ts";
 
 /** What there is to show at this step. */
 const screenAt = (seen: Seen, { isLong, search, step }: typeof WalletListModel.Type): Screen => {

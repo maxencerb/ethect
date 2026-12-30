@@ -35,7 +35,7 @@
  * text: whoever reads the store can use the session.
  */
 import { sha256 } from "@noble/hashes/sha2.js";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Predicate, Schema } from "effect";
 import * as Hex from "effect/encoding/Hex";
 import { type KeyValueStore, KeyValueStoreError } from "effect/persistence/KeyValueStore";
 import { WalletConnectError } from "./errors.ts";
@@ -107,10 +107,7 @@ export const collection = <A>(
   const read = (name: string) => Effect.mapError(store.get(folder + name), failed("read"));
   const remove = (name: string) => Effect.mapError(store.remove(folder + name), failed("write"));
   /** Text that does not decode, and is a record all the same: an object. */
-  const isOther = (text: string) => {
-    const json = Read.json(text);
-    return typeof json === "object" && json !== null;
-  };
+  const isOther = (text: string) => Predicate.isObjectOrArray(Read.json(text));
   return {
     lockOf: (name) => folder + name,
     names: store.keys.pipe(

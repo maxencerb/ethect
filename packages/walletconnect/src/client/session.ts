@@ -29,7 +29,6 @@ import {
   Cache,
   Clock,
   type Context,
-  DateTime,
   Duration,
   Effect,
   Exit,
@@ -71,6 +70,7 @@ export interface Asked {
   /** The ids of the requests that wait for the person in their wallet, the latest last. */
   readonly prompts: SubscriptionRef.SubscriptionRef<ReadonlyArray<number>>;
 }
+
 /**
  * For the wallet of a list: it reads the store before it knows which session to ask, and shows the
  * link to what waits on the phone.
@@ -251,7 +251,7 @@ export const make = Effect.fnUntraced(function* (
   );
 
   const switchTo = Effect.fnUntraced(function* (params: unknown) {
-    const [asked] = Array.isArray(params) ? (params as ReadonlyArray<unknown>) : [];
+    const [asked] = Read.items(params);
     const chainId = Namespaces.chainOf(Read.fields(asked)["chainId"]);
     if (chainId === undefined) {
       return yield* Effect.fail({
@@ -273,8 +273,8 @@ export const make = Effect.fnUntraced(function* (
 
   const capabilities = Effect.fnUntraced(function* (params: unknown) {
     const record = yield* current;
-    const [address, chains] = Array.isArray(params) ? (params as ReadonlyArray<unknown>) : [];
-    const asked = Array.isArray(chains) ? chains.flatMap((it) => Namespaces.chainOf(it) ?? []) : [];
+    const [address, chains] = Read.items(params);
+    const asked = Read.items(chains).flatMap((it) => Namespaces.chainOf(it) ?? []);
     const chainIds = asked.length === 0 ? Namespaces.chainsOf(record.grants) : asked;
     const known = chainIds.flatMap((chainId) => {
       const said = Record.capabilitiesOf(record, Read.text(address), chainId);
@@ -323,12 +323,7 @@ export const make = Effect.fnUntraced(function* (
     topic: live.topic,
     peer,
     ...(app === undefined ? {} : { app }),
-    get: Effect.sync(() => {
-      const record = SubscriptionRef.getUnsafe(live.record);
-      return record === undefined
-        ? { accounts: [], methods: [], events: [], expiresAt: DateTime.makeUnsafe(0) }
-        : Record.approvedOf(record);
-    }),
+    get: Effect.sync(() => Sessions.approvedOf(SubscriptionRef.getUnsafe(live.record))),
     signer: Signer.wallet(provider),
     disconnect: sessions.end(live),
   };

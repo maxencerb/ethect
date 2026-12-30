@@ -18,6 +18,7 @@ import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { WebSocketConstructor } from "effect/socket/Socket";
 import type { RelayError } from "./errors.ts";
 import { nameAt } from "./identity.ts";
+import * as Locks from "./locks.ts";
 import { make as inMemory } from "./memory.ts";
 import { reown as onReown } from "./reown.ts";
 import { Relay } from "./service.ts";
@@ -135,7 +136,7 @@ export const acrossTabs = <E, R>(relay: Layer.Layer<Relay, E, R>): Layer.Layer<R
     Effect.gen(function* () {
       const own = yield* Relay;
       const scope = yield* Effect.scope;
-      const { locks } = (globalThis.navigator ?? {}) as Partial<Navigator>;
+      const locks = Locks.ofPage();
       if (locks === undefined || globalThis.BroadcastChannel === undefined) return own;
       const joined = Effect.gen(function* () {
         // Its identity is what the tabs have in common. One that cannot be read fails each call.
