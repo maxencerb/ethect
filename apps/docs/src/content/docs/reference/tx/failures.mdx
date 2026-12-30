@@ -141,7 +141,7 @@ export const patiently = (call: Call.Call) =>
 | `RpcError`, `TransportError` | `true`: once something left, a send says `Tx.Lost` in their place |
 | `Tx.Lost`, `Tx.Partial`, `Tx.Dropped` | `false` |
 | `Tx.OnceError`, `Transport.UnknownChain` | `false`: a payment may be under the key |
-| what your own `onSigned` fails with, or a type of your own | `false`: it is yours to know |
+| any other tag, including one you define for `onSigned` | `false`. A failure from `onSigned` with a tag above follows that row |
 
 - **It is the word of who refused it.** A node or a bundler that says no, and keeps what it was given, can
   still have it mined. Use one you trust with a program that sends again by itself.
@@ -155,7 +155,7 @@ export const patiently = (call: Call.Call) =>
 
 | Signature | Gives |
 | --- | --- |
-| `(error: unknown) => boolean` | whether nothing was sent. `false` for what is no failure of a send |
+| `(error: unknown) => boolean` | whether a failure of a send says that nothing left |
 
 ## Tx.Reverted
 

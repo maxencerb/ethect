@@ -166,9 +166,8 @@ const confirmed = (
   [batch of a key](/reference/tx/estimate/#a-batch-from-a-key) and the operation of a
   [smart account](/reference/erc4337/user-operation/prepare/) cost something else: take the number from there.
 - **It counts the gas limit at the cap**, and blobs at theirs. What is paid in the end is less most of the time.
-- **The number of an estimate holds while the base fee doubles.** That is five full blocks after it, a minute on
-  Ethereum: the send lowers its cap to what is left. Blobs and a chain with no base fee leave no such room, for their
-  price is never lowered. Give the `fields` of the estimate with its `maxFee` there, and the send signs what was shown.
+- **The default fee cap leaves room for the base fee to double** if gas use stays the same. On Ethereum that covers
+  about five full blocks. For blobs or a chain without a base fee, pass both `fields` and `maxFee` to keep the quoted prices.
 - **It does not count what an L2 of the OP Stack charges for the data on Ethereum.**
   [`Fee.estimate`](/reference/op-stack/fee/#estimate) says how much that is.
 - **It does not count the `value` of the calls**, nor a token that a paymaster takes.
