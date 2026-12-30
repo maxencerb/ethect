@@ -128,6 +128,7 @@ describe("the hosts Call.ccipRead asks", () => {
         "https://prices.example.com:8443/{data}",
         "https://sub.prices.example.com/{data}",
         "https://{data}.evil.test/",
+        "https://user:password@prices.example.com/{data}",
         "http://prices.example.com/{data}",
         "file://prices.example.com/{data}",
         "prices.example.com/{data}",

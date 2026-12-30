@@ -90,8 +90,9 @@ export const Offchain = Call.ccipRead().pipe(
 
 - **Without `hosts`, a contract picks any `https` server that has a public domain name.** No redirect
   is followed and no cookie is sent.
-- **What the name resolves to is not checked.** On a server of yours, a name can still point
-  inside your network: name the `hosts`, or run the program where it cannot reach what is private.
+- **What the name resolves to is not checked, nor the port.** A public name can point inside your
+  network. On a server of yours, name the `hosts`, or have the network refuse what the server sends to
+  private addresses, such as `10.0.0.0/8` and `169.254.169.254`. A page has nothing to do.
 - **A contract can hold a [`Call.all`](/reference/call/all/) for thirty seconds**, with a server
   that never answers. An app that reads contracts it does not know names the `hosts`.
 
@@ -148,6 +149,7 @@ one that carries a key.
 | Bound | Value |
 | --- | --- |
 | scheme | `https`, or `http` to `localhost`, `127.0.0.1` and `[::1]` when `hosts` names them |
+| a user and a password in the URL | it is not asked |
 | redirects | none is followed. The message names the host it leads to |
 | requests on their way at once, for all the reads of the layer | 16. A request that the server stopped, as Cloudflare Workers do with a visitor that is gone, counts for 10 seconds |
 | of them, those of one lookup | 4 |

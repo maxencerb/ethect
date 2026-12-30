@@ -205,15 +205,19 @@ const PRIVATE =
  * names some, else on one with a public domain name: a contract alone sends no request to an
  * address, nor to a name that is one of a private network. What the name resolves to is not
  * checked. A gateway on the program's own machine is asked over `http` too, once it is named.
+ *
+ * One with a user in it is asked by nobody: `fetch` refuses it, and another client would sign in to
+ * the server as whoever the contract says.
  */
 const refused = (url: string, hosts: Servers["hosts"]): string | undefined => {
   if (url.length > MAX_URL) return TOO_LONG;
   const parsed = Result.getOrUndefined(Result.try(() => new URL(url)));
   if (parsed === undefined) return "it is not an https URL";
-  const { protocol, host, hostname } = parsed;
+  const { protocol, host, hostname, password, username } = parsed;
   const named = hosts?.some((each) => each.toLowerCase() === host);
   if (protocol !== "https:" && !(protocol === "http:" && named && LOOPBACK.test(hostname)))
     return "it is not an https URL";
+  if (username !== "" || password !== "") return "it holds a user or a password";
   if (named === false) return `${host} is not one of the hosts the program allows`;
   if (named) return undefined;
   const what = !DOMAIN.test(hostname)

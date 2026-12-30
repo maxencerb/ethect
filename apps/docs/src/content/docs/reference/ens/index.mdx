@@ -256,9 +256,10 @@ const Names = Ens.layer({ hosts: ["api.coinbase.com"] }).pipe(
 );
 ```
 
-Without `hosts`, a gateway is any `https` server with a public domain name, and what the name
-resolves to is not checked. On a server of yours, a name can still point inside your network: name
-the `hosts`, or run the program where it cannot reach what is private.
+Without `hosts`, a gateway is any `https` server with a public domain name, on any port, and what the
+name resolves to is not checked: it can point inside your network. On a server of yours, name the
+`hosts`, or have the network refuse what the server sends to private addresses, such as `10.0.0.0/8`
+and `169.254.169.254`. A page has nothing to do.
 
 ## What your bundle holds
 

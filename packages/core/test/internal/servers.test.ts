@@ -37,6 +37,17 @@ const moved = Effect.gen(function* () {
 });
 
 describe.each(clients)("a server of a lookup, asked with %s", (_, client) => {
+  it.live("is not asked as a user that its URL names", () =>
+    Effect.gen(function* () {
+      const { requests, url } = yield* serve(hello);
+      for (const user of ["user:password", "user", ":password"]) {
+        const why = yield* Effect.flip(asking(url.replace("//", `//${user}@`)));
+        assert.strictEqual(why, "it holds a user or a password", user);
+      }
+      assert.lengthOf(requests, 0);
+    }).pipe(Effect.provide(client), Effect.scoped),
+  );
+
   it.live("is told nothing of the program: no trace goes with the request", () =>
     Effect.gen(function* () {
       const { requests, url } = yield* serve(hello);
