@@ -57,9 +57,9 @@ const unnumbered = (index: number) =>
  * a service that holds the key. The nonce, the chain, the gas and the fees are in it. A list gives one
  * for each call, with nonces in a row. Nothing is signed, and nothing is sent.
  *
- * The nonce is the next one of the account at this moment, and nobody holds it. Whatever the account
- * sends before this one is signed and sent takes it: this one can then never be mined, and is prepared
- * again. So let nothing else send from the account meanwhile. The fees are those of now too.
+ * The nonce defaults to the next one of the account at this moment, and nobody holds it. If another
+ * transaction is mined at that nonce, this one can no longer be mined. Prepare it again then.
+ * Let nothing else send from the account meanwhile. The fees are those of now too.
  *
  * It is for an account that has a key. A contract signs no transaction: a Safe has `Safe.prepare`, and a
  * smart account `UserOperation.prepare`.

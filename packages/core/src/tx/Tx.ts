@@ -177,7 +177,7 @@ export interface EstimatedFields extends Fields {
 
 /**
  * The whole of a transaction that is not signed, as `Tx.prepare` gives it: what `Transaction.digest`
- * and `Transaction.serialize` take. Every number is in wei, or in units of gas.
+ * and `Transaction.serialize` take. The value and fees are in wei, the gas limit in units of gas.
  */
 export interface Prepared extends Unsigned {
   readonly nonce: number;
@@ -302,7 +302,7 @@ export interface ReplaceOptions extends Maxima {
     | "It is `maxGasPrice`, for a unit of gas. `maxFee` is for the whole send"
     | undefined;
   /**
-   * The fees to pay. One that is not given is raised by an eighth. By default both are, and are
+   * The fees to pay. One left out is raised by an eighth plus one wei. By default both are, and are
    * what the node suggests when that is more, held under `maxGasPrice` and `maxFee`. One given here
    * that is above them fails with a `Signer.Error`, and nothing is signed.
    */
@@ -828,9 +828,9 @@ export const Broadcast: Context.Reference<Broadcast> = broadcast;
  * transaction runs in a later one.
  *
  * It is for the signers that sign here, and for {@link estimate} and {@link simulate}, which
- * say what those would send. A plain transfer to an account that exists keeps the 21,000 it is
- * estimated at. The limit is never above that of a block, nor above 2^24, the most a transaction
- * may have on Ethereum, unless what was measured is. A `gas` that is set is used as it is.
+ * say what those would send. One plain transfer estimated at 21,000 keeps it.
+ * The margin stops at the limit of the block, and at 2^24 unless the estimate is higher or the
+ * chain runs the Glamsterdam fork. A `gas` that is set is used as it is.
  */
 export const GasMargin: Context.Reference<number> = gasMargin;
 

@@ -158,12 +158,12 @@ export const submitting = Effect.fnUntraced(function* (
 /**
  * Signs one step, a call or several, and hands it to the network. It does not wait.
  *
- * - With a key, a call that reverts is not sent. A wallet is asked with no check: `Tx.simulate` says
- *   it before the prompt.
+ * - A key stops if the gas estimate finds a revert. With a wallet or `gas` set, check first with
+ *   `Tx.simulate`.
  * - A key signs a transaction for each call, and one for all with `Delegation.batching`: the first
  *   can be mined, and the second fail. A wallet signs a batch, all or nothing.
- * - A key pays up to twice the base fee, and the tip, with a gas limit a fifth over the estimate:
- *   `fields` sets both.
+ * - A key pays up to twice the base fee and the tip. It adds `Tx.GasMargin` to the gas it needs,
+ *   a fifth by default. `fields` sets both.
  * - The node is asked whether the first call has a contract: once, or three times when it has none.
  *
  * Calls are planned first, as {@link SubmitCallsOptions} `batch` says, and have to be one step.

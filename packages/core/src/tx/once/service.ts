@@ -11,7 +11,7 @@
  *
  * page      localStorage, and a lock of navigator.locks, which the tabs of a site share. The browser
  *           frees it when a tab closes
- * stored    a KeyValueStore, and a semaphore for each key: they are of one process
+ * stored    a KeyValueStore, and a semaphore for each key: they are of one runtime
  * make      the two steps of a program, over a table that its servers share. Nobody waits
  * ```
  */
@@ -169,7 +169,7 @@ export class Once extends Context.Service<Once, Service>()("@ethect/core/Tx/Once
   static readonly page: Layer.Layer<Once> = Layer.succeed(Once)(page);
 
   /**
-   * One process, over a `KeyValueStore`: a folder, a table. Two processes over one store could both
+   * One runtime, over a `KeyValueStore`: a folder, a table. Two runtimes over one store could both
    * send: {@link Once.make} is for them.
    */
   static readonly stored: Layer.Layer<Once, never, KeyValueStore.KeyValueStore> = Layer.effect(

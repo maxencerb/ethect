@@ -231,7 +231,7 @@ The pending, for the same calls, with what was sent. Give it to
 | --- | --- | --- |
 | `maxGasPrice` | `bigint`, in wei | none, or what [`Tx.maxGasPrice`](/reference/tx/options/#maxgasprice) said around it |
 | `maxFee` | `bigint`, in wei | none, or what [`Tx.maxFee`](/reference/tx/options/#maxfee) said around it |
-| `fees` | `maxFeePerGas`, `maxPriorityFeePerGas`, `gasPrice`: each a `bigint`, optional | [an eighth more](#the-fees), or what the node suggests. With one given, the other is an eighth higher, and the node is not asked |
+| `fees` | `maxFeePerGas`, `maxPriorityFeePerGas`, `gasPrice`: each a `bigint`, optional | [an eighth more](#the-fees), or what the node suggests. With one given, the other rises by an eighth plus one wei, within the cap, and the node is not asked |
 | `timeout` | `Duration.Input` | none, or what [`Tx.timeout`](/reference/tx/options/#timeout) said around it. Then it fails with a [`Tx.Lost`](/reference/tx/failures/#txlost) `TimedOut` |
 | `onSigned` | [`(signed, { call, kind }) => Effect<unknown, E, R>`](/reference/tx/submit/#optionsonsigned-optional) | none. It has the new transaction before it leaves. `kind` is `raise`, or `cancel` for one that pays nobody. When it fails, that replacement stays unsent. Earlier ones may have left |
 

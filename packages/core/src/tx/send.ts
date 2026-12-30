@@ -287,10 +287,10 @@ const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
  *
  * - A list may be several transactions: the first can be mined, and the second fail. A batch the
  *   wallet refuses becomes one prompt per call. `batch: "atomic"` is all or nothing.
- * - With a key, a call that reverts is not sent. A wallet is asked with no check: `Tx.simulate` says
- *   it before the prompt.
- * - A key pays up to twice the base fee, and the tip, with a gas limit a fifth over the estimate:
- *   `fields` sets both. It sends one transaction at a time, unless `Signer.Nonces` says more.
+ * - A key stops if the gas estimate finds a revert. With a wallet or `gas` set, check first with
+ *   `Tx.simulate`.
+ * - A key pays up to twice the base fee and the tip. It adds `Tx.GasMargin` to the gas it needs,
+ *   a fifth by default. `fields` sets both. It sends one transaction at a time, unless `Signer.Nonces` says more.
  * - A key signs and sends once more after "nonce too low", once a block has another transaction at
  *   that nonce. It sends again, with the same bytes, what the node forgot.
  * - The node is asked whether the first call has a contract: once, or three times when it has none.
