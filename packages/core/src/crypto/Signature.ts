@@ -293,6 +293,9 @@ const signedBy = (
  * - A signature that says how to deploy its account (ERC-6492) holds a call its
  *   sender chose. It is made only when there is no code at the address: a
  *   deployed account is asked as it is, with the signature alone.
+ * - A signature that carries the delegation of its account (ERC-8010, a draft)
+ *   is held to the same rule. An account with no code has the code it signed
+ *   for, and the call of the sender, for the length of the `eth_call`.
  * - A signature of less than 32 bytes is asked of the account itself. An empty
  *   one is what a Safe has for a message its owners signed on chain.
  *
@@ -309,7 +312,8 @@ const signedBy = (
  * RPC       none when the signature recovers to the address, else one eth_call
  *           with no `to`, at the block piped with Call.block or "latest". It is to
  *           the account for less than 32 bytes. When the signature says how to deploy
- *           the account, eth_getCode comes first, and the call is to an account that is there.
+ *           the account, or carries its delegation, eth_getCode comes first, and the call is
+ *           to an account that is there.
  *           A call to the account that ends in an error that is no revert: one eth_call more,
  *           which says whether the account crashed
  * ```

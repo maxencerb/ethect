@@ -7,10 +7,18 @@ import { decodeParameters } from "../../abi/codec/parameters.ts";
 import { address, bytes } from "../../abi/types/hex.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
+import { tail, word } from "./account.ts";
 
 const END = "6492".repeat(16);
 
 export const saysHowToDeploy = (signature: Hex.Hex): boolean => signature.endsWith(END);
+
+/** The three parts as the bytes of one signature. */
+export const wrapped = (to: Address.Address, data: Hex.Hex, signature: Hex.Hex): Hex.Hex => {
+  const call = tail(data);
+  const after = (0x60 + call.length / 2).toString(16);
+  return `0x${word(to.slice(2))}${word("60")}${word(after)}${call}${tail(signature)}${END}`;
+};
 
 /** The three parts of the bytes, or nothing when they hold none. */
 export const takenApart = (
