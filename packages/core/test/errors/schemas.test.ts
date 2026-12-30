@@ -1266,14 +1266,6 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
       receipts: [],
     });
     assert.include(dropped.message, `What was submitted (eip5792 ${shown}) will not be mined`);
-    // a hash that a node said, read by its form
-    const replaced = new Tx.Dropped({
-      reason: { _tag: "Replaced" },
-      transaction: hash,
-      replacedBy: `0x${String.fromCodePoint(0x1b)}${"a".repeat(63)}`,
-      receipts: [],
-    });
-    assert.include(replaced.message, `was replaced by 0x<U+001B>${"a".repeat(63)}, which`);
   });
 
   it("a failure of a deposit, as a Command declares it, reads each case as its class", () => {

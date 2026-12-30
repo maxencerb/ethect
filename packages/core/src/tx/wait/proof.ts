@@ -37,7 +37,6 @@ import { TransportError } from "../../errors/TransportError.ts";
 import { AT_ONCE } from "../../internal/atOnce.ts";
 import { hashAt, saidOf } from "../../internal/inChain.ts";
 import * as Lookout from "../../internal/lookout.ts";
-import { idIn } from "../../internal/quoted.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
@@ -63,7 +62,7 @@ const isFailure = (txs: ReadonlyArray<Followed>): boolean =>
 const elsewhere = ({ transactionHash, blockNumber, blockHash }: Receipt.Receipt) =>
   new TransportError({
     reason: { _tag: "MalformedResponse", body: null },
-    message: `The node says that the transaction ${transactionHash} is in the block ${idIn(blockHash)}, and gives another block, or none, at its number, ${blockNumber}. It may be several nodes, one of which is behind: ask another node`,
+    message: `The node says that the transaction ${transactionHash} is in the block ${blockHash}, and gives another block, or none, at its number, ${blockNumber}. It may be several nodes, one of which is behind: ask another node`,
   });
 
 /**

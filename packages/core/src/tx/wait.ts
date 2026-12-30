@@ -192,7 +192,7 @@ const notNamed = ({ id }: Handle) =>
 const notThere = ({ id }: Handle, by: Hash.Hash) =>
   new SignerError({
     reason: { _tag: "Unknown" },
-    message: `The signer says that the transaction ${idIn(by)} took the place of the calls of ${idIn(id)}, and the node has no receipt of it`,
+    message: `The signer says that the transaction ${by} took the place of the calls of ${idIn(id)}, and the node has no receipt of it`,
   });
 
 /**

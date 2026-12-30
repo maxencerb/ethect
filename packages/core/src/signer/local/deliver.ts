@@ -67,7 +67,6 @@ import type { RpcError } from "../../errors/RpcError.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
 import * as Now from "../../internal/now.ts";
-import { idIn } from "../../internal/quoted.ts";
 import { Synced } from "../../internal/synced.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -236,7 +235,7 @@ const refusesToHold = (error: Transport.Error | CodecError): error is Transport.
 const ofAnother = (hash: Hash.Hash, { transactionHash }: Receipt.Receipt) =>
   new TransportError({
     reason: { _tag: "MalformedResponse", body: null },
-    message: `The answer to the transaction ${hash} is the receipt of another one, ${idIn(transactionHash)}`,
+    message: `The answer to the transaction ${hash} is the receipt of another one, ${transactionHash}`,
   });
 
 /**

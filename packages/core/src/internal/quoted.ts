@@ -32,11 +32,10 @@ export const quoted = (given: unknown, most = 100): string => {
 };
 
 /**
- * The id that a wallet gave to what it took, or the hash that a node says, as a message names it. An
- * id is any text, of 4,096 bytes at most by EIP-5792, and most are of two hashes or fewer. A hash that
- * was read has the length of one, and any character.
+ * The id that a wallet gave to what it took, as a message names it: any text, of 4,096 bytes at most
+ * by EIP-5792, and most are of two hashes or fewer.
  */
-export const idIn = (id: string | undefined): string => quoted(id, 200);
+export const idIn = (id: string): string => quoted(id, 200);
 
 /**
  * The words of a node or of a wallet, whole and on their lines, as a message repeats them. A

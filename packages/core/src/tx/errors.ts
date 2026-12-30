@@ -190,12 +190,12 @@ export class TxDropped extends Data.TaggedError("TxDropped")<{
       const why =
         this.replacedBy === undefined
           ? "something else took its place, or its time is over"
-          : `another one took its place, in the transaction ${idIn(this.replacedBy)}`;
+          : `another one took its place, in the transaction ${this.replacedBy}`;
       return `What was submitted (${this.handle.kind} ${idIn(this.handle.id)}) will not be mined: ${why}`;
     }
     return this.reason._tag === "Cancelled"
-      ? `The transaction ${this.transaction} was cancelled: ${idIn(this.replacedBy)} took its nonce, and does nothing`
-      : `The transaction ${this.transaction} was replaced by ${idIn(this.replacedBy)}, which took its nonce`;
+      ? `The transaction ${this.transaction} was cancelled: ${this.replacedBy} took its nonce, and does nothing`
+      : `The transaction ${this.transaction} was replaced by ${this.replacedBy}, which took its nonce`;
   }
 }
 
@@ -235,10 +235,10 @@ const lostBecause = (lost: TxLost): string => {
   }
   const { replacedBy, sameCalls } = reason;
   if (sameCalls === false) {
-    return `The nonce of the transaction ${transaction} was taken by ${idIn(replacedBy)}, which does something else. The wallet may have sent the calls in another transaction`;
+    return `The nonce of the transaction ${transaction} was taken by ${replacedBy}, which does something else. The wallet may have sent the calls in another transaction`;
   }
   if (replacedBy !== undefined) {
-    return `The nonce of the transaction ${transaction} was taken by ${idIn(replacedBy)}, and nothing says whether that one does the same`;
+    return `The nonce of the transaction ${transaction} was taken by ${replacedBy}, and nothing says whether that one does the same`;
   }
   return cause === undefined
     ? `The nonce of the transaction ${transaction} is taken, and what took it was not found`
