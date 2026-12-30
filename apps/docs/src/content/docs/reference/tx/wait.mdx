@@ -257,6 +257,10 @@ How deep the transactions must be.
 | a number `n` | `head.number - receipt.blockNumber + 1 >= n`. `1` is any block of the chain |
 | `"safe"`, `"finalized"` | the block the node gives for that tag is at or past the receipt's |
 
+A number counts blocks, and blocks are of any length: `3` is 36 seconds on Ethereum, and 0.6 on
+Base. On a layer 2, one sequencer makes them all, and more of its blocks say little. `"safe"` says
+there that the transaction is in what was written on Ethereum.
+
 A number that is no whole number of at least 1 fails with a
 [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `InvalidOption`, before anything is asked.
 
