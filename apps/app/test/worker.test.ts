@@ -21,6 +21,8 @@ let url = "";
 beforeAll(async () => {
   vi.stubEnv("NODE_ENV", "production");
   vi.stubEnv("VITE_REOWN_PROJECT_ID", "of-a-test");
+  // the preview asks Cloudflare for an example of `request.cf`, which the page does not read
+  vi.stubEnv("CLOUDFLARE_CF_FETCH_ENABLED", "false");
   await (await createBuilder({ root, logLevel: "error" })).buildApp();
   const server = await preview({ root, logLevel: "error", preview: { port: 0 } });
   url = server.resolvedUrls!.local[0]!;
