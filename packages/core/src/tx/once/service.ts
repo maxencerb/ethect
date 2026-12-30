@@ -15,7 +15,7 @@
  * make      the two steps of a program, over a table that its servers share. Nobody waits
  * ```
  */
-import { Context, Effect, Layer, Scope, Semaphore } from "effect";
+import { Context, Effect, Layer, RcMap, Scope, Semaphore } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TxOnceError } from "../errors.ts";
 
@@ -107,33 +107,24 @@ const page: Service = {
 };
 
 /** A lock for each key, which is there for as long as somebody holds it or waits for it. */
-const lockEach = () => {
-  const locks = new Map<string, { readonly turn: Semaphore.Semaphore; users: number }>();
-  return (key: string): Effect.Effect<void, never, Scope.Scope> =>
-    Effect.flatMap(
-      Effect.acquireRelease(
-        Effect.sync(() => {
-          const lock = locks.get(key) ?? { turn: Semaphore.makeUnsafe(1), users: 0 };
-          locks.set(key, lock);
-          lock.users++;
-          return lock;
-        }),
-        (lock) =>
-          Effect.sync(() => {
-            if (--lock.users === 0) locks.delete(key);
-          }),
-      ),
-      ({ turn }) =>
+const lockEach = Effect.map(
+  RcMap.make({ lookup: (_key: string) => Semaphore.make(1) }),
+  (locks) =>
+    (key: string): Effect.Effect<void, never, Scope.Scope> =>
+      Effect.flatMap(RcMap.get(locks, key), (turn) =>
         Effect.asVoid(
           Effect.acquireRelease(turn.take(1), () => turn.release(1), { interruptible: true }),
         ),
-    );
-};
+      ),
+).pipe(
+  // what a wallet answers late is written once the layer is closed too
+  Effect.provideServiceEffect(Scope.Scope, Scope.make()),
+);
 
-const over = (store: KeyValueStore.KeyValueStore): Service => {
-  const claims = lockEach();
+const over = Effect.fnUntraced(function* (store: KeyValueStore.KeyValueStore) {
+  const claims = yield* lockEach;
   // a store reads and writes in two steps: they are one for this process
-  const steps = lockEach();
+  const steps = yield* lockEach;
   const step = <A, E>(key: string, use: Effect.Effect<A, E>) =>
     Effect.scoped(Effect.andThen(steps(key), Effect.mapError(use, failed)));
   return {
@@ -156,8 +147,8 @@ const over = (store: KeyValueStore.KeyValueStore): Service => {
             : Effect.succeed(false),
         ),
       ),
-  };
-};
+  } satisfies Service;
+});
 
 /**
  * Service: what `Tx.sendOnce` keeps under each key, and who may write it. A key is only ever written
@@ -179,7 +170,7 @@ export class Once extends Context.Service<Once, Service>()("@ethect/core/Tx/Once
    */
   static readonly stored: Layer.Layer<Once, never, KeyValueStore.KeyValueStore> = Layer.effect(
     Once,
-  )(Effect.map(KeyValueStore.KeyValueStore, over));
+  )(Effect.flatMap(KeyValueStore.KeyValueStore, over));
 
   /**
    * Several servers, over a store of yours that does each of the two steps at once: a table whose
