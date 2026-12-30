@@ -119,8 +119,9 @@ export const outcomeOf = (
   if (range === undefined) return undefined;
   // UserOperationEvent(hash, sender, paymaster; nonce, success, cost, gas)
   const { topics, data } = logs[range.to - 1]!;
+  // cut data proves no failure: whoever is told of one may pay again
   const success = word(data, 1);
-  if (success === undefined) return undefined;
+  if (success !== 0n && success !== 1n) return undefined;
   const own = logs.slice(range.from, range.to);
   const said = (event: Hash.Hash) =>
     reasonIn(
@@ -131,7 +132,7 @@ export const outcomeOf = (
     );
   const [payer, unpaid] = [topics[3], said(UNPAID)];
   return {
-    success: success !== 0n,
+    success: success === 1n,
     data: said(REVERTED) ?? "0x",
     logs: range,
     ...(payer !== undefined &&

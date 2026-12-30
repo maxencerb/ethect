@@ -65,6 +65,13 @@ describe("The fate of an operation", () => {
     );
   }
 
+  it.effect("is open when its hash alone is known and a log of its account says no nonce", () =>
+    Effect.gen(function* () {
+      const fate = yield* fateOf({ entryPoint, sender, hash: mine, since: 100n, deploys: false });
+      assert.strictEqual(fate._tag, "open");
+    }).pipe(Effect.provide(node({ ...event, data: "0x" }))),
+  );
+
   it.effect("is not over because of the deployment of another account", () =>
     Effect.gen(function* () {
       const fate = yield* fateOf({ ...given, nonce: 0n, deploys: true });

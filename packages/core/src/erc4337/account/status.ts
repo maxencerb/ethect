@@ -6,7 +6,8 @@
  * node      eth_getTransactionReceipt(transaction)
  *             the logs of the entry point           → included, or reverted and with what: a call,
  *                                                     or a paymaster that could not take its due
- *   the bundler has no receipt, does not answer, or names a transaction that has nothing of it:
+ *   the bundler has no receipt, does not answer, answers about another operation, or names a
+ *   transaction that has nothing of it:
  * node      operation/fate.ts                       it ran: as above
  *                                                   by another one, or that one deployed the
  *                                                   account                             → dropped,
@@ -45,6 +46,7 @@
 import { Effect, Option, Predicate, Result } from "effect";
 import { AbiError } from "../../errors/AbiError.ts";
 import type { CodecError } from "../../errors/CodecError.ts";
+import { TransportError } from "../../errors/TransportError.ts";
 import { ask as answered } from "../../internal/ask.ts";
 import * as Bounded from "../../internal/bounded.ts";
 import { now } from "../../internal/now.ts";
@@ -56,12 +58,13 @@ import {
   getUserOperationReceipt,
   pimlicoStatus,
 } from "../../rpc/namespaces/BundlerRpc.ts";
-import { getTransactionReceipt } from "../../rpc/namespaces/eth/transactions.ts";
+import type { Found as Held } from "../../rpc/shapes/bundler/UserOperation.ts";
 import { SignerError } from "../../signer/errors.ts";
 import { isUnknownMethod } from "../../signer/refusals.ts";
 import { OfOne } from "../../transport/ofOne.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import type * as Tx from "../../tx/Tx.ts";
+import { of as receiptOf } from "../../tx/wait/receipts.ts";
 import { FORGOTTEN, isSure, seen, type Sign } from "../../tx/wait/signs.ts";
 import { ask, type Bundler } from "../bundler/service.ts";
 import type { EntryPoint } from "../EntryPoint.ts";
@@ -131,7 +134,7 @@ const inside = Effect.fnUntraced(function* (
   transaction: Hash.Hash,
   hash: Hash.Hash,
 ) {
-  const receipt = yield* answered(getTransactionReceipt(transaction));
+  const receipt = yield* receiptOf(transaction);
   const outcome = receipt && outcomeOf(receipt.logs, entryPoint.address, hash);
   if (!outcome) return undefined;
   const found: Found = {
@@ -140,6 +143,30 @@ const inside = Effect.fnUntraced(function* (
   };
   return found;
 });
+
+/**
+ * What a bundler gives by the hash of an operation. One that gives another operation said nothing
+ * of this one, and fails: it does not have it, and does not lack it either. Of a hash alone nobody
+ * knows what the operation is.
+ */
+const knownOf = (
+  hash: Hash.Hash,
+  { entryPoint, sender, nonce }: Looked,
+): Effect.Effect<Held | null, Error | CodecError, Transport> =>
+  Effect.filterOrFail(
+    getUserOperationByHash(hash),
+    (found) =>
+      found === null ||
+      nonce === undefined ||
+      (found.userOperation.nonce === nonce &&
+        found.userOperation.sender === sender.toLowerCase() &&
+        found.entryPoint === entryPoint.address),
+    () =>
+      new TransportError({
+        reason: { _tag: "MalformedResponse", body: undefined },
+        message: `The bundler was asked for the operation ${hash}, and answered with another one`,
+      }),
+  );
 
 /** For how long an operation is unknown before Alto is asked in its own way: most ran by then. */
 const LATE = 60_000;
@@ -177,9 +204,10 @@ const isInAlto = (answer: unknown): boolean =>
  */
 const askAgain = Effect.fnUntraced(function* (
   hash: Hash.Hash,
+  looked: Looked,
 ): Effect.fn.Return<Said, Error, Bundler> {
   const known = yield* Effect.result(
-    askEach(getUserOperationByHash.method, Predicate.isNotNull, getUserOperationByHash(hash)),
+    askEach(getUserOperationByHash.method, Predicate.isNotNull, knownOf(hash, looked)),
   );
   if (Result.isSuccess(known) && known.success !== null) {
     return { isHeld: true, transaction: known.success.transactionHash ?? undefined };
@@ -202,12 +230,12 @@ const askAgain = Effect.fnUntraced(function* (
  * What the bundler says of an operation, and whether nobody has known it for two minutes. It may
  * have lost it, or never got it: the chain says nothing of it either, so it may still run.
  */
-const lookUp = Effect.fnUntraced(function* (hash: Hash.Hash, unknown: Unknown) {
+const lookUp = Effect.fnUntraced(function* (hash: Hash.Hash, looked: Looked, unknown: Unknown) {
   const since = unknown.get(hash)?.since;
   const isLate = since !== undefined && (yield* now) - since >= LATE;
   const said: Said | undefined = isLate
-    ? yield* askAgain(hash)
-    : yield* ask(answered(getUserOperationByHash(hash))).pipe(
+    ? yield* askAgain(hash, looked)
+    : yield* ask(answered(knownOf(hash, looked))).pipe(
         Effect.map((known) => ({ isHeld: known !== null })),
         // a bundler that does not say proves nothing
         Effect.orElseSucceed(() => undefined),
@@ -293,7 +321,8 @@ export const statusOf: (
       return status;
     };
     const said = yield* Effect.result(ask(answered(getUserOperationReceipt(hash))));
-    let named = Result.isSuccess(said) ? said.success?.receipt.transactionHash : undefined;
+    const its = Result.isSuccess(said) ? said.success : null;
+    let named = its?.userOpHash === hash ? its.receipt.transactionHash : undefined;
     let found = named && (yield* within(named));
     let unread: Unread | undefined;
     if (found === undefined) {
@@ -326,7 +355,7 @@ export const statusOf: (
     if (named !== undefined) return pending;
     if (Result.isFailure(said)) return yield* said.failure;
     const isFirst = flight === undefined && !unknown.has(hash);
-    const { isKnown, isForgotten, transaction } = yield* lookUp(hash, unknown);
+    const { isKnown, isForgotten, transaction } = yield* lookUp(hash, looked, unknown);
     const late = transaction && (yield* within(transaction));
     if (late !== undefined) return told(late);
     if ((isForgotten || (isFirst && isKnown === false)) && (yield* givenAgain(handle))) {

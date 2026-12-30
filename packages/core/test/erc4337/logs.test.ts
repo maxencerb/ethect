@@ -81,7 +81,9 @@ describe("what an event of the entry point says", () => {
   it("is nothing where its data is cut, or holds no digits", () => {
     for (const data of ["0x", `0x${word(7).slice(1)}`, `0x${"zz".repeat(128)}`] as const) {
       assert.isUndefined(nonceIn(data));
-      assert.isFalse(ran(data)?.success);
+      // neither that the calls ran nor that they failed
+      assert.isUndefined(ran(data));
     }
+    assert.isUndefined(ran(`0x${word(7)}${word(2)}${word(0)}${word(0)}`));
   });
 });

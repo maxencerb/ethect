@@ -231,6 +231,7 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/). Only
       <Request to="node" method="eth_getCode">is the account still there? If not, the send starts again and deploys it</Request>
     </Case>
     <Case when="it is refused after an answer that was lost" gives="a `Tx.Handle`">in doubt, with a warning in the log</Case>
+    <Case when="it answers with the hash of another operation" gives="a `Tx.Handle`">of yours, in doubt, with a warning in the log</Case>
     <Case when="another program used the nonce, or created the account">prepared and signed again, once, in another series</Case>
   </Phase>
   <Phase when="`status(handle)`, which `Tx.wait` asks at each head">

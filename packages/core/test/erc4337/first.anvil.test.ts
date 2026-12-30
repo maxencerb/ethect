@@ -1,20 +1,21 @@
 /** The operation that puts an account on the chain goes alone, and the others wait for it. */
 import { assert } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Layer, Option } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option, Schema } from "effect";
 import { Bundler, EntryPoint, Passkey, SmartAccount, UserOperation } from "../../src/erc4337.ts";
 import {
   type _,
   Abi,
+  type Address,
   Contract,
   Delegation,
   Fn,
-  Hash,
   RpcError,
   Signer,
   Transport,
   Tx,
 } from "../../src/index.ts";
 import { Anvil } from "../../src/rpc.ts";
+import * as Operation from "../../src/rpc/shapes/bundler/UserOperation.ts";
 import { TestBundler, TestPasskey } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
@@ -47,6 +48,18 @@ const deploying = (operations: ReadonlyArray<Record<string, string>>) =>
 /** Whether each operation delegates the account of a key. */
 const delegating = (operations: ReadonlyArray<Record<string, string>>) =>
   operations.map(({ eip7702Auth }) => eip7702Auth !== undefined);
+
+/** The hash that a bundler answers with when it takes an operation: what it was given is on the wire. */
+const hashOf = ([wire, address]: ReadonlyArray<unknown>) =>
+  Schema.decodeUnknownEffect(Operation.schema)(wire).pipe(
+    Effect.flatMap((operation) =>
+      UserOperation.hash(operation, {
+        entryPoint: { ...EntryPoint.v08, address: address as Address.Address },
+        chainId: 31337,
+      }),
+    ),
+    Effect.orDie,
+  );
 
 /**
  * Keeps the first estimate from its answer, and with it the first send at its place, until the test
@@ -503,7 +516,7 @@ anvil("The first operation of an account", (it) => {
         const losing = between(
           (request) => (method, params) =>
             method === "eth_sendUserOperation" && operations.length === 1
-              ? Effect.succeed(Hash.keccak256Utf8("taken, and lost"))
+              ? hashOf(params as ReadonlyArray<unknown>)
               : request(method, params),
         );
         yield* Effect.gen(function* () {

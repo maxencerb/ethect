@@ -28,6 +28,7 @@ import { logsIn } from "../../events/criteria.ts";
 import { ask } from "../../internal/ask.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
+import type * as Hex from "../../primitives/Hex.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import { getLogs } from "../../rpc/namespaces/eth/filters.ts";
 import { isTransient } from "../../transport/failures.ts";
@@ -149,12 +150,14 @@ const toldBy = (
     ),
     (logs) => {
       const usesNonce = event === RAN;
+      /** Whether an event says the nonce of this one: of a hash alone, and of cut data, none does. */
+      const hasNonce = (data: Hex.Hex) => nonce !== undefined && nonceIn(data) === nonce;
       const told = logs.flatMap(({ blockNumber: at, data, removed, topics, transactionHash: by }) =>
         // a node may still have the logs of a block that a reorganization took away
         removed !== true &&
         at !== null &&
         by !== null &&
-        (topics[1] === hash || !usesNonce || nonceIn(data) === nonce)
+        (topics[1] === hash || !usesNonce || hasNonce(data))
           ? [{ by, at, isOwn: topics[1] === hash }]
           : [],
       );
