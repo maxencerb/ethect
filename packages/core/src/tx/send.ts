@@ -27,7 +27,7 @@ import { Empties, type Taken } from "../internal/empties.ts";
 import { shared, miscounted } from "../internal/fields.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { SignerError } from "../signer/errors.ts";
-import { ether } from "../signer/local/fees.ts";
+import { ether, paidOf } from "../signer/local/fees.ts";
 import { sender } from "../signer/local/sender.ts";
 import { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
@@ -131,6 +131,7 @@ const placed =
  * another event with that hash can only make it more.
  */
 const paidFor = (pending: Pending, receipts: ReadonlyArray<Receipt.Receipt>): bigint => {
+  const fields = pending._tag === "Handle" ? undefined : pending.fields;
   if (pending._tag === "Handle") {
     const said = receipts
       .flatMap(({ logs }) => logs)
@@ -139,11 +140,7 @@ const paidFor = (pending: Pending, receipts: ReadonlyArray<Receipt.Receipt>): bi
       .map(({ data }) => BigInt(`0x${data.slice(130, 194)}`));
     if (said.length > 0) return said.reduce((most, cost) => (cost > most ? cost : most));
   }
-  return receipts.reduce(
-    (sum, { gasUsed, effectiveGasPrice, blobGasUsed, blobGasPrice }) =>
-      sum + gasUsed * (effectiveGasPrice ?? 0n) + (blobGasUsed ?? 0n) * (blobGasPrice ?? 0n),
-    0n,
-  );
+  return receipts.reduce((sum, receipt, index) => sum + paidOf(receipt, fields?.[index]), 0n);
 };
 
 /** The `FeeTooHigh` of what is left, as that of the whole send: with what was paid before it. */

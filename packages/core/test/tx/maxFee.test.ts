@@ -58,6 +58,23 @@ const mining = <A, E, R>(node: ReturnType<typeof market>, sending: Effect.Effect
     return yield* Fiber.join(fiber);
   });
 
+/** The same node, whose receipts say no price, as one from before London. */
+const priceless =
+  (node: ReturnType<typeof market>) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.updateService(Transport.Transport, (transport) => ({
+        ...transport,
+        request: (method, params) =>
+          Effect.map(transport.request(method, params), (answer) =>
+            method === "eth_getTransactionReceipt" && answer !== null
+              ? { ...(answer as object), effectiveGasPrice: undefined }
+              : answer,
+          ),
+      })),
+      node.provide,
+    );
+
 describe("one call from a key, under a `maxFee`", { concurrent: true }, () => {
   it.effect.each([
     ["none", undefined, {}, [21n * gwei, gwei]],
@@ -276,6 +293,20 @@ describe("several calls from a key, under a `maxFee`", { concurrent: true }, () 
       }).pipe(Effect.provide(Alice), node.provide);
     },
   );
+
+  it.effect("a receipt that says no price: it counts at the price that was signed", () => {
+    const node = market();
+    const { raws, onSigned } = signing();
+    return Effect.gen(function* () {
+      const maxFee = 2n * FREE + GAS * 9n * gwei;
+      const sent = yield* mining(node, Tx.send(three, { batch: "never", maxFee, onSigned }));
+      assert(Result.isFailure(sent) && sent.failure._tag === "TxPartial");
+      const { cause, failedAt } = sent.failure;
+      assert.deepStrictEqual([raws.length, failedAt], [2, 2]);
+      tooHigh(cause, 2n * FREE + GAS * 10n * gwei, maxFee);
+      assert.isTrue(total(raws) <= maxFee);
+    }).pipe(Effect.provide(Alice), priceless(node));
+  });
 });
 
 describe("what a transaction carries is in its `maxFee`", { concurrent: true }, () => {
