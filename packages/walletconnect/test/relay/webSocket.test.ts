@@ -1153,13 +1153,16 @@ describe("a URL", () => {
   it.effect("that is none, or that a socket cannot open, is said", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;
-      const relay = yield* client(live, { url: "not a url", requestTimeout: "2 seconds" });
+      // with no scheme, and it may hold a key
+      const url = "relay.example.com/marker";
+      const relay = yield* client(live, { url, requestTimeout: "2 seconds" });
       const publishing = yield* Effect.forkChild(Effect.flip(relay.publish(message("one"))));
       yield* settled;
       yield* TestClock.adjust("2 seconds");
       const error = yield* Fiber.join(publishing);
       assert.strictEqual(error.reason._tag, "Unreachable");
       assert.include(error.message, "this is not a URL");
+      assert.notInclude(error.message, "marker");
     }),
   );
 

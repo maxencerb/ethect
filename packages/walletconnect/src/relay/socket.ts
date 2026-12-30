@@ -49,7 +49,7 @@ import { WebSocketConstructor, type WebSocketLike } from "effect/socket/Socket";
 import * as Ids from "../protocol/ids.ts";
 import { lasting } from "../protocol/lasting.ts";
 import * as Read from "../protocol/read.ts";
-import { audienceOf, dialed, nameOf, type Url } from "./address.ts";
+import { audienceOf, dialed, nameOf, type Url, withoutSecrets } from "./address.ts";
 import { BATCH, endOf, LONGEST, UNWANTED } from "./bounds.ts";
 import { RelayError } from "./errors.ts";
 import * as Identity from "./identity.ts";
@@ -137,6 +137,7 @@ export const make = (
     const clock = yield* Clock.clockWith(Effect.succeed);
     const subject = bytesToHex(randomBytes(32));
     const name = nameOf(options.url);
+    const hide = withoutSecrets(options.url, options.projectId);
     const states = yield* States.make;
     const id = Effect.map(identity, ({ id }) => id);
     const lasts = lasting("requestTimeout", options.requestTimeout ?? "30 seconds", "30 seconds");
@@ -398,7 +399,9 @@ export const make = (
 
     const refused = (to: Link, { first, method }: Call, error: unknown) => {
       const { message, data } = Read.fields(error);
-      const said = [Read.text(message), Read.text(data)].filter((text) => text !== "").join(", ");
+      const said = hide(
+        [Read.text(message), Read.text(data)].filter((text) => text !== "").join(", "),
+      );
       // refused each time it comes: it was never taken
       if (/PayloadSize/.test(said)) {
         return new RelayError({
@@ -477,7 +480,7 @@ export const make = (
     });
 
     const ending = ({ code, reason = "", why }: Platform.End): Ending =>
-      code === UNWANTED ? unwanted(reason) : { error: unreachable(why) };
+      code === UNWANTED ? unwanted(hide(reason)) : { error: unreachable(why) };
 
     /**
      * Whether the clock was set back: how long ago something was is not known any more, and a socket
