@@ -49,12 +49,13 @@ const sponsored = (params: ReadonlyArray<unknown>, isSigned: boolean) =>
     return Hex.concat([PAYMASTER, terms, signature]);
   });
 
-const answer = (method: string, params: ReadonlyArray<unknown>) =>
+const answer = (method: string, params: ReadonlyArray<unknown>, isFinal: boolean) =>
   Effect.gen(function* () {
     switch (method) {
       case "pm_getPaymasterStubData":
+        return { paymasterAndData: yield* sponsored(params, isFinal), isFinal };
       case "pm_getPaymasterData":
-        return { paymasterAndData: yield* sponsored(params, method === "pm_getPaymasterData") };
+        return { paymasterAndData: yield* sponsored(params, true) };
       case "pimlico_getTokenQuotes": {
         const quote = {
           paymaster: PAYMASTER,
@@ -79,16 +80,17 @@ const body = async (request: IncomingMessage) => {
 
 /**
  * A gas service on this machine, in place of the one you buy: it sends operations, and pays for them
- * or takes USDC for it. Gives its URL, and is closed with the scope.
+ * or takes USDC for it. Gives its URL, and is closed with the scope. `isFinal`: it signs at the first
+ * question, before the gas is known, as some services do.
  *
  * Until the library has one that a page can reach: `TestBundler` is a layer, and it pays for nothing.
  */
-export const service = Effect.gen(function* () {
+export const service = Effect.fnUntraced(function* ({ isFinal }: { readonly isFinal: boolean }) {
   const context = yield* Effect.context<Effect.Services<ReturnType<typeof answer>>>();
   const respond = (asked: unknown) =>
     Effect.gen(function* () {
       const { id, method, params = [] } = yield* Schema.decodeUnknownEffect(Asked)(asked);
-      return yield* Effect.match(answer(method, params), {
+      return yield* Effect.match(answer(method, params, isFinal), {
         onSuccess: (result) => ({ jsonrpc: "2.0", id, result }),
         onFailure: (error) => ({
           jsonrpc: "2.0",
@@ -116,4 +118,4 @@ export const service = Effect.gen(function* () {
       }),
   );
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-}).pipe(Effect.provide(TestBundler.layer()));
+}, Effect.provide(TestBundler.layer()));

@@ -151,6 +151,49 @@ describe.runIf(process.env["NIGHT"]).concurrent("gasless, at night", () => {
     });
   }
 
+  test("keeps what was signed when it cannot read it, and signs nothing more until its person looked", async ({
+    person,
+  }) => {
+    const { laptop, fund } = person;
+    const { page } = laptop;
+    await signUp(laptop, "Ada's laptop");
+    await fund(laptop, 100n);
+    const account = Address.makeUnsafe(await addressOf(page));
+    const later = JSON.stringify({ version: 9 }); // of a page that came after this one
+    const kept = () => page.evaluate((key) => localStorage.getItem(key), `signed:${account}`);
+    await page.evaluate(
+      ([key, text]) => localStorage.setItem(key!, text!),
+      [`signed:${account}`, later],
+    );
+    await page.reload();
+    await expect(page.getByRole("alert")).toContainText("cannot read");
+    await page.getByLabel("Amount").fill("40");
+    await expect(button(page, "Review")).toBeDisabled();
+    expect(await kept()).toBe(later);
+    await button(page, "I looked. Go on").click();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    expect(await kept()).toBeNull();
+    await button(page, "Review").click();
+    await agree(page);
+    await expect(status(laptop)).toHaveText("Deposited 40 USDC");
+  });
+
+  test("keeps an account that it cannot read, and opens it with its passkey", async ({
+    person,
+  }) => {
+    const { laptop } = person;
+    const { page } = laptop;
+    await signUp(laptop, "Ada's laptop");
+    const account = await addressOf(page);
+    await page.evaluate(() => localStorage.setItem("device", `{"version":9}`));
+    await page.reload();
+    await expect(page.getByRole("alert")).toContainText("cannot read");
+    await expect(button(page, "Create an account")).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem("device"))).toBe(`{"version":9}`);
+    await button(page, "Open my account").click();
+    await expect(page.getByRole("region", { name: "Account" })).toContainText(account);
+  });
+
   test("says that it takes long, and ends once the service is back, in two tabs", async ({
     person,
   }) => {
