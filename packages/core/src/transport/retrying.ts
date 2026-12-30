@@ -35,6 +35,7 @@
  * given is in the pool: nobody else is asked.
  */
 import { Duration, Effect, Option } from "effect";
+import { TransportError } from "../errors/TransportError.ts";
 import { isTaken, isUntaken } from "./failures.ts";
 import { isOfFilter, madeBy, notFound } from "./filters.ts";
 import { hereOf } from "./here.ts";
@@ -53,6 +54,14 @@ import type { Member, Request, Retrying } from "./Transport.ts";
 export type { Retrying } from "./Transport.ts";
 
 const defaultCooldown = Duration.seconds(30);
+
+/** What each request over a list with no member fails with, as one read from a configuration may be. */
+const nobody = () =>
+  new TransportError({
+    reason: { _tag: "Unreachable", unsent: true },
+    message:
+      "There is no transport to ask: Transport.fallback or Transport.weighted was given an empty list",
+  });
 
 /**
  * A strategy that asks `first(ready)` first, `ready` being the members that are not cooling
@@ -75,6 +84,7 @@ export const retrying = (
       : (options?.while?.(error) ?? (isLost || isNodeFailure(error)));
 
   return (members) => {
+    if (members.length === 0) return () => Effect.fail(nobody());
     /** Until when each member that failed cools down, on a clock that nobody sets. */
     const until = new Map<number, number>();
     const cools = (member: Member, now: number) => {
