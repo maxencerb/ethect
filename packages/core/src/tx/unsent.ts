@@ -24,13 +24,15 @@ import { Effect, Predicate } from "effect";
 /** Failures of what follows a send, or that somebody else may send beside. */
 const beside = /* @__PURE__ */ new WeakSet<object>();
 
-/** Its failures say nothing of whether something was sent: {@link isUnsent} is false for each. */
+/** Says of a failure that it tells nothing of whether something was sent: {@link isUnsent} is false for it. */
+export const saysLittle = (error: unknown): Effect.Effect<void> =>
+  Effect.sync(() => {
+    if (Predicate.isObjectOrArray(error)) beside.add(error);
+  });
+
+/** The same of each failure of an effect. */
 export const besideSend = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-  Effect.tapError(effect, (error) =>
-    Effect.sync(() => {
-      if (Predicate.isObjectOrArray(error)) beside.add(error);
-    }),
-  );
+  Effect.tapError(effect, saysLittle);
 
 /**
  * Tells whether a failure of `Tx.send`, `Tx.submit` or `Tx.sendOnce` says that nothing was sent, and
@@ -47,7 +49,7 @@ export const besideSend = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effe
  * `Tx.cancel` is never one: what they follow was sent.
  *
  * Around `Tx.sendOnce` nobody has to ask: the same key never pays twice. There it is `false` too while
- * another program may be signing under the key.
+ * another program may be signing under the key, or sends what this one signed.
  *
  * Put it on the send alone. A read that fails after the send, in the same program, fails with the
  * `Transport.Error` of a send that never left.
