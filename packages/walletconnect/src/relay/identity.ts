@@ -6,7 +6,7 @@
  * error, and no message either.
  */
 import { bytesToHex, randomBytes } from "@noble/hashes/utils.js";
-import { Effect, Redacted } from "effect";
+import { Effect, Exit, Redacted } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { bytes32 } from "../protocol/hex.ts";
 import { nameIn, shown } from "../protocol/store.ts";
@@ -41,14 +41,17 @@ const identityOf = (bytes: Uint8Array): Identity => {
   return { seed, id: Token.idOf(seed) };
 };
 
-/** The identity kept under `name`, drawn the first time it is asked for. */
+/**
+ * The identity kept under `name`, drawn the first time it is asked for. Calls that come together
+ * wait for the same one: without Web Locks, each would draw its own, and the store keeps the last.
+ */
 export const make = (
   name: string,
 ): Effect.Effect<Effect.Effect<Identity, RelayError>, never, KeyValueStore.KeyValueStore> =>
-  Effect.map(KeyValueStore.KeyValueStore, (store) => {
-    let known: Identity | undefined;
+  Effect.flatMap(KeyValueStore.KeyValueStore, (store) => {
     const kept = Effect.map(store.get(name), (text) => bytes32(text ?? ""));
     const drawn = Effect.gen(function* () {
+      yield* alone(name);
       // another tab may have drawn it while this one waited
       const other = yield* kept;
       if (other !== undefined) return other;
@@ -57,17 +60,11 @@ export const make = (
       const bytes = yield* kept;
       return bytes ?? (yield* failed("The store did not give back what was written to it"));
     });
-    return Effect.suspend(() =>
-      known !== undefined
-        ? Effect.succeed(known)
-        : kept.pipe(
-            Effect.flatMap((bytes) =>
-              bytes === undefined
-                ? Effect.scoped(Effect.andThen(alone(name), drawn))
-                : Effect.succeed(bytes),
-            ),
-            Effect.map((bytes) => (known = identityOf(bytes))),
-            Effect.catchTag("KeyValueStoreError", (cause) => Effect.fail(failed(cause))),
-          ),
+    return Effect.gen(function* () {
+      return identityOf((yield* kept) ?? (yield* Effect.scoped(drawn)));
+    }).pipe(
+      Effect.catchTag("KeyValueStoreError", (cause) => Effect.fail(failed(cause))),
+      // A failure is over at once, whatever becomes of the clock: the next call asks the store again.
+      Effect.cachedWithTTL((exit) => (Exit.isSuccess(exit) ? "Infinity" : "-Infinity")),
     );
   });

@@ -41,3 +41,13 @@ export const install = Effect.acquireRelease(
       }
     }),
 ).pipe(Effect.map(({ page }) => page));
+
+/** A page that may have no Web Locks: one that comes over plain http. */
+export const unlocked = Effect.acquireRelease(
+  Effect.sync(() => {
+    const before = Object.getOwnPropertyDescriptor(globalThis, "navigator")!;
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: {} });
+    return before;
+  }),
+  (before) => Effect.sync(() => Object.defineProperty(globalThis, "navigator", before)),
+);

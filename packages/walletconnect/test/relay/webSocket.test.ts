@@ -1222,6 +1222,30 @@ describe("the identity", () => {
     }),
   );
 
+  // React Native has no Web Locks, and neither has a page over plain http.
+  it.effect("is one for two calls that come together, whatever time the store takes", () =>
+    Effect.gen(function* () {
+      yield* Page.unlocked;
+      const live = yield* LiveRelay.make;
+      const memory = yield* store;
+      const kept: KeyValueStore.KeyValueStore = {
+        ...memory,
+        get: (name) => Effect.delay(memory.get(name), "5 millis"),
+        // as most stores, it is slower to write than to read
+        set: (name, value) => Effect.delay(memory.set(name, value), "50 millis"),
+      };
+      const relay = yield* client(live, { store: kept });
+      const one = yield* Effect.forkChild(relay.id);
+      yield* TestClock.adjust("20 millis");
+      const two = yield* Effect.forkChild(relay.id);
+      yield* TestClock.adjust("1 second");
+      const id = yield* Fiber.join(one);
+      assert.strictEqual(yield* Fiber.join(two), id);
+      // and it is the one that is kept
+      assert.strictEqual(yield* (yield* client(live, { store: memory })).id, id);
+    }),
+  );
+
   it.effect("is another one at each relay, and the same however one relay is written", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;
@@ -1257,10 +1281,17 @@ describe("the identity", () => {
   it.effect("that cannot be kept fails what needs it with `Storage`", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;
-      const refused = Effect.fail(
-        new KeyValueStore.KeyValueStoreError({ method: "get", message: "no" }),
-      );
-      const kept = { ...(yield* store), get: () => refused };
+      const memory = yield* store;
+      let broken = true;
+      const kept: KeyValueStore.KeyValueStore = {
+        ...memory,
+        get: (name) =>
+          Effect.suspend(() =>
+            broken
+              ? Effect.fail(new KeyValueStore.KeyValueStoreError({ method: "get", message: "no" }))
+              : memory.get(name),
+          ),
+      };
       const relay = yield* client(live, { store: kept });
       assert.strictEqual((yield* Effect.flip(relay.id)).reason._tag, "Storage");
       const publishing = yield* Effect.forkChild(Effect.flip(relay.publish(message("one"))));
@@ -1268,6 +1299,10 @@ describe("the identity", () => {
       yield* TestClock.adjust("30 seconds");
       assert.strictEqual((yield* Fiber.join(publishing)).reason._tag, "Storage");
       assert.strictEqual(live.dialed.length, 0);
+      // it is asked again once the store works, with the clock set back in the meantime
+      broken = false;
+      yield* TestClock.setTime(0);
+      yield* relay.id;
     }),
   );
 });

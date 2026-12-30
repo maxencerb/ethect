@@ -14,6 +14,7 @@ import { Wallet } from "../../src/wallet.ts";
 import * as App from "../harness/app.ts";
 import { drowsy, settled } from "../harness/clock.ts";
 import * as Dapp from "../harness/dapp.ts";
+import * as Page from "../harness/page.ts";
 import * as Phone from "../harness/phone.ts";
 
 const { alice, bob } = Phone;
@@ -52,16 +53,6 @@ const cut = () => {
   };
   return line;
 };
-
-/** A page that may have no Web Locks: one that comes over plain http. */
-const unlocked = Effect.acquireRelease(
-  Effect.sync(() => {
-    const before = Object.getOwnPropertyDescriptor(globalThis, "navigator")!;
-    Object.defineProperty(globalThis, "navigator", { configurable: true, value: {} });
-    return before;
-  }),
-  (before) => Effect.sync(() => Object.defineProperty(globalThis, "navigator", before)),
-);
 
 /** Has a store fail in what it does with some names, from here on. */
 const failing = (
@@ -1195,7 +1186,7 @@ describe("two tabs of a wallet", () => {
 
   it.effect("with no Web Locks say nothing of each other: the one that is at it answers", () =>
     Effect.gen(function* () {
-      yield* unlocked;
+      yield* Page.unlocked;
       const { app, relay, store, wallet } = yield* Phone.reached();
       const tab = yield* Phone.open(relay, store);
       yield* tab.sessions;
