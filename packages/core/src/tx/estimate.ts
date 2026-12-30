@@ -46,7 +46,7 @@ import * as Gas from "../signer/local/gas.ts";
 import type { Sender } from "../signer/service.ts";
 import { explained } from "../signer/unsent.ts";
 import * as Transport from "../transport/service.ts";
-import { nowhereAmong, renamed, type TxUnsupported } from "./errors.ts";
+import { nowhereAmong, type TxUnsupported, wrongMaxima } from "./errors.ts";
 import { Delegating, Options } from "./options.ts";
 import type {
   Reverted,
@@ -141,8 +141,8 @@ export const costs = Effect.fnUntraced(function* <A>(
   ) => Effect.Effect<A, Transport.Error, Transport.Transport>,
 ) {
   const options: EstimateOptions = merge(yield* Options, given);
-  const old = renamed(options);
-  if (old !== undefined) return yield* old;
+  const wrong = wrongMaxima(options);
+  if (wrong !== undefined) return yield* wrong;
   const { from: said, fields: asked, maxGasPrice, maxFee } = options;
   const calls: ReadonlyArray<Call.Call<unknown, unknown, unknown>> = Array.isArray(input)
     ? input

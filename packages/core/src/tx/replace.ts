@@ -42,7 +42,7 @@ import * as Market from "../signer/local/fees.ts";
 import { onChain } from "../signer/onChain.ts";
 import { Sender, type Signed } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
-import { renamed, TxLost, TxPartial, TxUnsupported } from "./errors.ts";
+import { TxLost, TxPartial, TxUnsupported, wrongMaxima } from "./errors.ts";
 import { limited, type Reached } from "./limited.ts";
 import { nonceAt } from "./nonceAt.ts";
 import { checked as handed, raised as failing, saving } from "./onSigned.ts";
@@ -192,8 +192,8 @@ const replacing = (
     pending: Pending,
     options: ReplaceOptions & OnSigned<unknown, any> = {},
   ) {
-    const old = renamed(options);
-    if (old !== undefined) return yield* old;
+    const wrong = wrongMaxima(options);
+    if (wrong !== undefined) return yield* wrong;
     const signer = yield* Sender;
     if (pending._tag === "Handle") {
       return yield* unsupported(

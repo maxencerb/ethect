@@ -285,7 +285,7 @@ waited for. `Tx.wait` follows what cannot be replaced, too.
 | `Tx.Unsupported` | `Replacement` | the transaction carries [blobs](#blobs): a node takes only blobs in its place, and a pending does not hold them. Send the call again with its `sidecar` |
 | `Tx.Unsupported` | `Replacement` | `Tx.cancel` alone, when [the account delegates](/reference/tx/submit/#authorizations) in the transaction: it takes two nonces, and an empty one takes one. `Tx.speedUp` can send it again |
 | `Tx.Unsupported` | `Replacement` | the signer in context cannot: a wallet, or [`TestSigner`](/reference/testing/test-signer/) |
-| `Tx.Unsupported` | `InvalidOption` | the `timeout` is no duration. Nothing was asked |
+| `Tx.Unsupported` | `InvalidOption` | the `timeout` is no duration, or a maximum is no `bigint`. Nothing was asked |
 | [`Signer.Error`](/reference/signer/#failures) | `GasPriceTooHigh` | the `fees` you gave are above the `maxGasPrice`. Nothing was signed |
 | `Signer.Error` | `FeeTooHigh` | the `fees` you gave, or a tenth more, take more than the `maxFee`. Nothing was signed |
 | `Signer.Error` | `ReplacementUnderpriced` | a tenth more is over the `maxGasPrice`, or the node asks for more |

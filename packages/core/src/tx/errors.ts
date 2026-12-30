@@ -416,8 +416,8 @@ export const isOutcome = <E>(
  * - `Replacement`: what was sent cannot be sped up or cancelled here: a batch, or a transaction that
  *   a wallet sent.
  * - `Read`: a call that only reads was given to be sent. Nobody was asked.
- * - `InvalidOption`: a `timeout` that is no duration, or `confirmations` that are no depth. The message
- *   says which option, and what it is. Nobody was asked.
+ * - `InvalidOption`: a `timeout` that is no duration, `confirmations` that are no depth, or a maximum
+ *   that is no bigint. The message says which option, and what it is. Nobody was asked.
  * - `OtherCalls`: other calls were sent under the key of a `Tx.sendOnce`. They are `sent`.
  *
  * `Atomic`, `UpgradeRejected` and `Gas` say "not together": each call may still go alone,
@@ -492,17 +492,23 @@ export const invalidOption = (option: string, is: string, given: unknown): TxUns
   });
 
 /**
- * Why options with a `limit` are refused: the name of `maxGasPrice` before. Passed over, a send would
- * have no maximum at all. The compiler says it first.
+ * Why the maxima of a send are refused: one that is no bigint, or one under `limit`, the name of
+ * `maxGasPrice` before. Passed over, a send would have no maximum at all. The compiler says it first.
  */
-export const renamed = (options: object | undefined): TxUnsupported | undefined =>
-  (options as { readonly limit?: unknown } | undefined)?.limit === undefined
-    ? undefined
-    : new TxUnsupported({
-        reason: { _tag: "InvalidOption" },
-        message:
-          "`limit` is `maxGasPrice` now, the most for a unit of gas, and `maxFee` is the most for the whole send: nothing was asked of anybody",
-      });
+export const wrongMaxima = (options: object | undefined): TxUnsupported | undefined => {
+  const given: Record<string, unknown> = { ...options };
+  if (given["limit"] !== undefined) {
+    return new TxUnsupported({
+      reason: { _tag: "InvalidOption" },
+      message:
+        "`limit` is `maxGasPrice` now, the most for a unit of gas, and `maxFee` is the most for the whole send: nothing was asked of anybody",
+    });
+  }
+  const wrong = ["maxFee", "maxGasPrice"].find(
+    (option) => given[option] !== undefined && typeof given[option] !== "bigint",
+  );
+  return wrong === undefined ? undefined : invalidOption(wrong, "a bigint of wei", given[wrong]);
+};
 
 /** What a signer says of a deployment it cannot take with other calls, or with a capability. */
 export const creation = (): TxUnsupported =>

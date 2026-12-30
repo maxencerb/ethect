@@ -29,7 +29,7 @@ import { getCode, getTransactionCount } from "../../rpc/namespaces/eth/state.ts"
 import type { StateOverride } from "../../rpc/shapes/execution/StateOverride.ts";
 import type { SignerError } from "../../signer/errors.ts";
 import { Reverted } from "../../signer/Estimate.ts";
-import { renamed, TxUnsupported, unsendable } from "../../tx/errors.ts";
+import { TxUnsupported, unsendable, wrongMaxima } from "../../tx/errors.ts";
 import { Options } from "../../tx/options.ts";
 import { measured } from "../../tx/why.ts";
 import * as Address from "../../primitives/Address.ts";
@@ -290,10 +290,10 @@ const ofCalls = Effect.fnUntraced(function* (
   given: PrepareOptions,
   paymaster?: Paymaster["Service"],
 ) {
-  const old = renamed(given);
-  if (old !== undefined) return yield* old;
   const { maxGasPrice, maxFee } = yield* Options;
   const maxima = merge<PrepareOptions>({ maxGasPrice, maxFee }, given);
+  const wrong = wrongMaxima(maxima);
+  if (wrong !== undefined) return yield* wrong;
   const { nonceKey, fees, gas } = maxima;
   const refused = unsendable(calls);
   if (refused !== undefined) return yield* refused;

@@ -821,3 +821,41 @@ describe("what `FeeTooHigh` says", { concurrent: true }, () => {
     }).pipe(Effect.provide(Alice), node.provide);
   });
 });
+describe("a maximum that is no bigint", { concurrent: true }, () => {
+  it.effect.each([
+    ["maxFee", 400_000_000_000_000],
+    ["maxFee", Number.NaN],
+    ["maxFee", "0.0004"],
+    ["maxFee", null],
+    ["maxGasPrice", 15_000_000_000],
+    ["maxGasPrice", "15"],
+    ["maxGasPrice", null],
+  ] as const)("`%s` of %s: each verb says so, and asks nobody", ([option, given]) => {
+    const node = market();
+    const { rows, Table } = table();
+    return Effect.gen(function* () {
+      const sent = yield* Tx.submit(payment);
+      const before = node.asked.length;
+      const maxima: any = { [option]: given, key: "invoice-7" };
+      const refusals = yield* Effect.all([
+        Effect.flip(Tx.send(payment, maxima)),
+        Effect.flip(Tx.send([payment, payment], { ...maxima, batch: "never" })),
+        Effect.flip(Tx.submit(payment, maxima)),
+        Effect.flip(Tx.submit(payment).pipe(Tx[option](given as never))),
+        Effect.flip(Tx.sendOnce(payment, maxima)),
+        Effect.flip(Tx.estimate(payment, maxima)),
+        Effect.flip(Tx.speedUp(sent, maxima)),
+        Effect.flip(Tx.cancel(sent, maxima)),
+        Effect.flip(Signer.signTransaction(payment, maxima)),
+      ]);
+      for (const error of refusals) {
+        assert(error._tag === "TxUnsupported");
+        assert.strictEqual(error.reason._tag, "InvalidOption");
+        assert.include(error.message, `\`${option}\` is a bigint of wei`);
+      }
+      assert.deepStrictEqual([node.taken.length, node.asked.length, rows.size], [1, before, 0]);
+      const late = yield* Effect.flip(Tx.prepare(payment, maxima));
+      assert.strictEqual(late._tag, "TxUnsupported");
+    }).pipe(Effect.provide([Alice, Table]), node.provide);
+  });
+});
