@@ -180,6 +180,9 @@ const Passkey = CoinbaseWallet.wallets;
 const Every = Wallets.all([SafeApp.wallets, Wallets.browser, Passkey, Phone]);
 ```
 
+The list is yours to draw. Or take [`@ethect/ui`](packages/ui), which has it ready: `<ethect-wallet>` is a wallet
+button for any page, over the same wallets.
+
 ### Test against anvil
 
 A fork of mainnet for the test, and a wallet that says no. The fork answers as chain 1, and what is

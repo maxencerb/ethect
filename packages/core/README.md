@@ -133,8 +133,10 @@ Alpha: the versions are published under the `alpha` tag of npm, and the API can 
 from one to the next. Tests use mocks and anvil. Reads of the JSON-RPC layer have also been run
 against Geth, reth, Erigon and Nethermind.
 
-It has no React package. "Why ethect" has the whole list. The wallet of a phone is a package beside
-it, [`@ethect/walletconnect`](https://www.npmjs.com/package/@ethect/walletconnect).
+It has no React package. "Why ethect" has the whole list. Two packages go with it:
+
+- [`@ethect/ui`](https://www.npmjs.com/package/@ethect/ui): a wallet button for any page, ready made.
+- [`@ethect/walletconnect`](https://www.npmjs.com/package/@ethect/walletconnect): the wallet on a phone, by a code to scan.
 
 ## License
 
