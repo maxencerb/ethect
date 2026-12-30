@@ -89,7 +89,9 @@ The contract. Its code can [move everything the account holds](/guides/batch-fro
 
 ## Errors
 
-It fails as [`Tx.send`](/reference/tx/send/) does, and with `Tx.Unsupported` `Gas` for two nodes:
+It fails as [`Tx.send`](/reference/tx/send/) does. A signer whose account cannot
+[delegate](/reference/tx/options/#delegate) fails with `Tx.Unsupported` `Signing`, before anything is
+sent. Two nodes give `Tx.Unsupported` `Gas`:
 
 - **One that ignores authorizations in its estimate.** Set the gas with `Tx.fields({ gas: 200_000n })`.
 - **One of a chain without EIP-7702.** No account delegates there, and the message says so.

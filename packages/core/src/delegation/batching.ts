@@ -11,7 +11,8 @@
  * several calls as one
  *   the code of the account                      eth_getCode(from, "latest")
  *     that of the delegate                       a transaction to itself
- *     none                                       the same, and it delegates in it, once
+ *     none                                       the same, and it delegates in it, once. By a signer
+ *                                                that does not delegate: TxUnsupported Atomic
  *     anything else                              TxUnsupported Atomic. It is not replaced
  *   a delegation of the account is on its way,   it delegates again: the code may change before
  *   or this signer revoked the last one          the batch is mined, or the node may be behind
@@ -44,6 +45,7 @@ import * as Counter from "../signer/local/counter.ts";
 import { failed, hashed } from "../signer/local/signs.ts";
 import * as Refusals from "../signer/refusals.ts";
 import { Authorizer, type Digests, Sender, type Signer } from "../signer/service.ts";
+import { delegable } from "../signer/undelegated.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
@@ -152,7 +154,12 @@ const through = (
     const code = isKnown ? toCode(last) : yield* ask(getCode(from, "latest"));
     const runs = code.toLowerCase() === toCode(delegate.address);
     if (!runs && code !== "0x") return yield* taken(from, code, delegate);
-    return runs && !changes ? undefined : delegating(authorizer, delegate.address)(from, chainId);
+    if (runs && !changes) return undefined;
+    // the calls may still go one by one
+    yield* delegable(sender, from, delegate.address, "sent").pipe(
+      Effect.catchTag("TxUnsupported", ({ message }) => Effect.fail(refused(message))),
+    );
+    return delegating(authorizer, delegate.address)(from, chainId);
   });
 
   /** Sends one call of the account to itself, in which it takes the code of the delegate if asked. */

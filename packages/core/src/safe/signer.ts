@@ -45,6 +45,7 @@ import { irreplaceable } from "../signer/irreplaceable.ts";
 import { sender as senderOf } from "../signer/local/sender.ts";
 import { type Both, both, Sender, Signer } from "../signer/service.ts";
 import { unanswered } from "../signer/unanswered.ts";
+import { never } from "../signer/undelegated.ts";
 import * as Transport from "../transport/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import { changed, type TxLost, TxUnsupported } from "../tx/errors.ts";
@@ -210,6 +211,19 @@ const build = Effect.fnUntraced(function* (
       ),
     );
 
+  const undelegated = (delegate: Address.Address) =>
+    new TxUnsupported({
+      reason: { _tag: "Signing" },
+      message: `The Safe ${safe} is a contract, and cannot take the code of ${delegate}: Tx.delegate is for the account of a key`,
+    });
+
+  const unsigned = () =>
+    new TxUnsupported({
+      reason: { _tag: "Signing" },
+      message:
+        "A Safe signs no transaction of a node: Safe.sign gives the signature of an owner, for Safe.execute",
+    });
+
   const submit = Effect.fnUntraced(function* ({
     calls,
     capabilities,
@@ -218,12 +232,7 @@ const build = Effect.fnUntraced(function* (
     fields,
     from,
   }: Parameters<Sender["Service"]["submit"]>[0]) {
-    if (delegate !== undefined) {
-      return yield* new TxUnsupported({
-        reason: { _tag: "Signing" },
-        message: `The Safe ${safe} is a contract, and cannot take the code of ${delegate.address}: Tx.delegate is for the account of a key`,
-      });
-    }
+    if (delegate !== undefined) return yield* undelegated(delegate.address);
     yield* isItself(from);
     const asked = required(capabilities);
     if (asked !== undefined) {
@@ -429,14 +438,9 @@ const build = Effect.fnUntraced(function* (
         ),
       ),
       status: (handle) => Effect.provide(ofSigner(status(handle)), around),
-      signTransaction: () =>
-        Effect.fail(
-          new TxUnsupported({
-            reason: { _tag: "Signing" },
-            message:
-              "A Safe signs no transaction of a node: Safe.sign gives the signature of an owner, for Safe.execute",
-          }),
-        ),
+      delegates: () =>
+        never((delegate, verb) => (verb === "sent" ? undelegated(delegate) : unsigned())),
+      signTransaction: () => Effect.fail(unsigned()),
     },
   };
 });
