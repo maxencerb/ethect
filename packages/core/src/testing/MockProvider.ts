@@ -9,7 +9,7 @@
 import { Effect, Result } from "effect";
 import * as Emitter from "../internal/emitter.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
-import type { Handler } from "./mock/handlers.ts";
+import { type Handler, neverAsked } from "./mock/handlers.ts";
 import { answered } from "./mock/reads.ts";
 
 export { type Failure, type Handler, handler } from "./mock/handlers.ts";
@@ -32,17 +32,22 @@ export interface MockProvider extends Eip1193.Provider {
  * `4200 Unsupported method`. Params no handler of the method accepts are left
  * to its first one, which rejects them with `-32602 Invalid params`.
  *
+ * The order is yours: put a handler before the one it replaces, and before those of {@link node}. One
+ * that is never asked, since one before it answers all that it would, fails every request, which says so.
+ *
  * Reads merged into one call to Multicall3 are answered one by one, unless a handler of `eth_call`
  * accepts the whole of it.
  */
 export const make = (handlers: ReadonlyArray<Handler>): MockProvider => {
   const requests: Array<{ readonly method: string; readonly params: unknown }> = [];
   const answer = answered(handlers);
+  const wrong = neverAsked(handlers);
   return {
     ...Emitter.make(),
     requests,
     request: ({ method, params = [] }) => {
       requests.push({ method, params });
+      if (wrong !== undefined) return Promise.reject({ code: -32602, message: wrong });
       return Effect.runPromise(Effect.result(answer(method, params))).then((result) =>
         Result.isSuccess(result) ? result.success : Promise.reject(result.failure),
       );

@@ -62,6 +62,20 @@ jobs:
           path: packages/wallet-tests/artifacts
           retention-days: 14
 
+  # The core as it is packed and installed, with one program that reads, signs, sends and listens.
+  runtimes:
+    name: Node, Bun, Deno and Workers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/foundry
+      - name: The same program on each
+        run: vp run test:runtimes
+
   # Each profile of `TestWallet` (`packages/core/src/testing/profiles.ts`) cites the files of a
   # wallet its behaviour was read in, at the commit of a release. Each file is fetched again at the
   # wallet's latest release: a file that differs fails the job, and its summary says which, and
@@ -89,10 +103,25 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
+  # The packages accept each later 4.x of Effect, and the lockfile holds one version. The newest is taken in
+  # a copy of the repository, whatever the catalog says: the build, the types, the tests that need no node,
+  # and the page with the wallet button. A night with nothing newer ends at once.
+  effect:
+    name: The newest Effect
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/foundry
+      - run: node packages/core/scripts/newest-effect.ts
+
   # GitHub tells nobody that a scheduled run failed but who wrote its schedule. An issue is seen.
   report:
     name: An issue for each job that failed
-    needs: [checks, wallets, drift]
+    needs: [checks, wallets, runtimes, drift, effect]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -2,24 +2,23 @@
  * What the waits of a transport share. Every wait follows the same heads, so
  * what one asks at a head is the answer for all of them: it is asked once.
  */
-import { Context, Duration, Effect, Exit } from "effect";
+import { Effect, Exit } from "effect";
 import type * as Block from "../../chain/Block.ts";
+import { now } from "../../internal/now.ts";
 import { perTransport } from "../../internal/perTransport.ts";
-import { LATE } from "../../internal/shared.ts";
+import * as Question from "../../internal/shared.ts";
 import type * as Hash from "../../primitives/Hash.ts";
-import { Retries } from "../../transport/retries.ts";
 import { type Error, Transport } from "../../transport/service.ts";
-import { Timeout } from "../../transport/timeout.ts";
 
-/** What was asked at a head, by name: each gives its answer, or waits for it. */
-type Answers = Map<string, Effect.Effect<any, Error, Transport>>;
+/** What is asked at a head. */
+type Asked = Question.Shared<any, Error, Transport>;
 
 /** What the waits of one transport hold together. */
 export interface Shared {
   /** How many transactions are being waited for, by every wait. */
   followed: number;
-  /** What was asked at each of the latest heads. */
-  readonly asked: Map<Hash.Hash, Answers>;
+  /** What was asked at each of the latest heads, by name. */
+  readonly asked: Map<Hash.Hash, Map<string, Asked>>;
   /** Whether the node gives the receipts of a block: `false` once it said that it has no such method. */
   blockReceipts: boolean;
 }
@@ -40,10 +39,10 @@ const stateOf = perTransport((): Shared => ({
 export const shared: Effect.Effect<Shared, never, Transport> = Transport.useSync(stateOf);
 
 /** The answers of one head, the oldest head forgotten when there are too many. */
-const answersAt = ({ asked }: Shared, head: Hash.Hash): Answers => {
+const answersAt = ({ asked }: Shared, head: Hash.Hash) => {
   const known = asked.get(head);
   if (known !== undefined) return known;
-  const made: Answers = new Map();
+  const made = new Map<string, Asked>();
   asked.set(head, made);
   for (const oldest of asked.keys()) {
     if (asked.size <= KEPT) break;
@@ -51,13 +50,6 @@ const answersAt = ({ asked }: Shared, head: Hash.Hash): Answers => {
   }
   return made;
 };
-
-/** With the time of the node and the default tries, whatever the first who asks was given. */
-const nobodys = <A, E, R>(ask: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-  ask.pipe(
-    Effect.provideService(Retries, {}),
-    Effect.updateContext((context: Context.Context<R>) => Context.omit(Timeout)(context)),
-  );
 
 /**
  * Asks something at a head, once for every wait of the transport: the first to
@@ -71,25 +63,17 @@ export const once = <A>(
   head: Block.Head,
   name: string,
   ask: Effect.Effect<A, Error, Transport>,
-): Effect.Effect<A, Error, Transport> => {
-  const question = Effect.cachedWithTTL(nobodys(ask), (exit) =>
-    // before now: a clock that is set back gives no failure again
-    Exit.isSuccess(exit) ? Duration.infinity : Duration.negativeInfinity,
-  );
-  return Effect.flatMap(Effect.all([question, shared]), ([mine, state]) => {
-    const answers = answersAt(state, head.hash);
-    const before = answers.get(name);
-    if (before === undefined) {
-      answers.set(name, mine);
-      return mine;
+): Effect.Effect<A, Error, Transport> =>
+  Effect.gen(function* () {
+    const answers = answersAt(yield* shared, head.hash);
+    let question: Question.Shared<A, Error, Transport> | undefined = answers.get(name);
+    if (question === undefined) {
+      answers.set(name, (question = Question.shared(ask, Exit.isSuccess)));
     }
-    return Effect.timeoutOrElse(before, {
-      duration: LATE,
-      orElse: () => {
-        // of those who are late together, the first asks again for all
-        if (answers.get(name) === before) answers.delete(name);
-        return once(head, name, ask);
-      },
-    });
+    return yield* question.left(yield* now) === undefined
+      ? question.answer
+      : Effect.timeoutOrElse(question.answer, {
+          duration: Question.LATE,
+          orElse: () => once(head, name, ask),
+        });
   });
-};

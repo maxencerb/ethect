@@ -7,6 +7,7 @@ import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { chain } from "../harness/chains.ts";
 import { marker } from "../harness/leaks.ts";
+import { pushed } from "../harness/pushed.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import { header, pusher, subscribable, until, watching } from "../harness/pushers.ts";
 
@@ -78,7 +79,6 @@ describe("Transport.measuredSubscriptions", () => {
       const a = pusher("a");
       const seen = yield* watched(
         Effect.gen(function* () {
-          const { subscribe } = yield* Transport.Subscriptions;
           const first = yield* watching;
           yield* until(() => a.subscribed() === 1);
           a.push(1);
@@ -91,7 +91,7 @@ describe("Transport.measuredSubscriptions", () => {
           yield* until(() => second.seen.length === 1);
           // and one of another kind in its own
           const logs: Array<unknown> = [];
-          yield* subscribe(["logs", { topics: [] }]).pipe(
+          yield* pushed(["logs", { topics: [] }]).pipe(
             Stream.runForEach((log) => Effect.sync(() => logs.push(log))),
             Effect.forkChild,
           );
@@ -141,10 +141,9 @@ describe("Transport.measuredSubscriptions", () => {
       const topic = `0x${"cd".repeat(32)}`;
       const seen = yield* watched(
         Effect.gen(function* () {
-          const { subscribe } = yield* Transport.Subscriptions;
           const items: Array<unknown> = [];
           const reading = (params: ReadonlyArray<unknown>) =>
-            subscribe(params).pipe(
+            pushed(params).pipe(
               Stream.runForEach((item) => Effect.sync(() => items.push(item))),
               Effect.forkChild,
             );
@@ -290,9 +289,8 @@ describe("what Transport.measuredSubscriptions writes", () => {
       const url = `ws://${marker}.node.test/v2/${marker}?apikey=${marker}`;
       const seen = yield* watched(
         Effect.gen(function* () {
-          const { subscribe } = yield* Transport.Subscriptions;
           const items: Array<unknown> = [];
-          yield* subscribe(["newHeads"]).pipe(
+          yield* pushed(["newHeads"]).pipe(
             Stream.runForEach((item) => Effect.sync(() => items.push(item))),
             Effect.forkChild,
           );

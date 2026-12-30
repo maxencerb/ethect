@@ -59,7 +59,9 @@ describe("MockProvider.node", () => {
 
   it.live("takes a write to a contract, whose events a test says", () => {
     const run = on(
-      MockProvider.read(Erc20.balanceOf, (owner) => Effect.succeed(owner === alice ? 7n : 0n)),
+      MockProvider.read(Erc20.balanceOf, (owner) => Effect.succeed(owner === alice ? 7n : 0n), {
+        at: USDC,
+      }),
       ...MockProvider.node({
         outcome: () =>
           Effect.map(
@@ -156,6 +158,30 @@ describe("MockProvider.node", () => {
         ],
       );
     }).pipe(asKey, on(...MockProvider.node())),
+  );
+
+  it.live("sends for the accounts it has, and the types of transaction it knows", () =>
+    Effect.gen(function* () {
+      const said = <A, R>(asked: Effect.Effect<A, { readonly message: string }, R>) =>
+        Effect.map(Effect.flip(asked), ({ message }) => message);
+      const pay = { from: alice, to: bob };
+      const type = "transaction type not supported by MockProvider.node:";
+      assert.strictEqual(
+        yield* said(Eth.sendTransaction({ ...pay, from: stranger })),
+        "unknown account",
+      );
+      assert.strictEqual(
+        yield* said(Eth.sendTransaction({ ...pay, type: "eip7702" })),
+        `${type} eip7702`,
+      );
+      const blobs = { ...pay, blobVersionedHashes: [`0x01${"00".repeat(31)}`] } as const;
+      assert.strictEqual(yield* said(Eth.sendTransaction(blobs)), `${type} eip4844`);
+      assert.strictEqual(yield* said(Eth.estimateGas(blobs)), `${type} eip4844`);
+      assert.include(yield* said(Eth.sendRawTransaction("0x1234")), "type 0x12 cannot be read");
+      assert.strictEqual(yield* said(Eth.getBalance(alice, 5n)), "header not found");
+      assert.deepStrictEqual(yield* Eth.accounts(), TestSigner.accounts);
+      assert.strictEqual(yield* Eth.blockNumber(), 0n);
+    }).pipe(on(...MockProvider.node())),
   );
 
   it.live("counts a transaction that is replaced once, in what the account has to pay", () =>
@@ -310,7 +336,7 @@ describe("MockProvider.node", () => {
 
   it.live("reads the chain and contracts in one call, as they were merged", () => {
     const run = on(
-      MockProvider.read(Erc20.balanceOf, () => Effect.succeed(7n)),
+      MockProvider.read(Erc20.balanceOf, () => Effect.succeed(7n), { at: USDC }),
       ...MockProvider.node({ balances: { [stranger]: 5n } }),
     );
     return Effect.gen(function* () {
@@ -435,8 +461,8 @@ describe("MockProvider.read", () => {
       assert.strictEqual(decimals, 6);
     }).pipe(
       on(
-        MockProvider.read(rate, () => Effect.fail(new Paused({ since: 5n }))),
-        MockProvider.read(Erc20.decimals, () => Effect.succeed(6)),
+        MockProvider.read(rate, () => Effect.fail(new Paused({ since: 5n })), { at: bob }),
+        MockProvider.read(Erc20.decimals, () => Effect.succeed(6), { at: USDC }),
       ),
     ),
   );
@@ -444,7 +470,7 @@ describe("MockProvider.read", () => {
   it.effect("leaves the merged call to a handler of eth_call", () => {
     const seen: Array<string> = [];
     const run = on(
-      MockProvider.read(Erc20.decimals, () => Effect.succeed(6)),
+      MockProvider.read(Erc20.decimals, () => Effect.succeed(6), { at: USDC }),
       MockProvider.handler(Eth.call, ({ data = "0x" }) =>
         Effect.sync(() => {
           seen.push(data.slice(0, 10));
@@ -458,4 +484,43 @@ describe("MockProvider.read", () => {
       assert.strictEqual(seen[0], "0x82ad56cb");
     }).pipe(run);
   });
+});
+
+describe("a handler that is never asked", () => {
+  const said = (...handlers: ReadonlyArray<MockProvider.Handler>) =>
+    Effect.map(Effect.flip(Eth.blockNumber()), ({ message }) => message).pipe(on(...handlers));
+  const base = MockProvider.handler(Eth.chainId, () => Effect.succeed(8453));
+  const six = () => Effect.succeed(6);
+
+  it.effect("is said by every request: it is behind one that answers all that it would", () =>
+    Effect.gen(function* () {
+      const late = yield* said(...MockProvider.node(), base);
+      assert.include(late, "handler of eth_chainId is never asked");
+      assert.include(late, "before MockProvider.node()");
+      const read = MockProvider.read(Erc20.decimals, six, { at: USDC });
+      const call = MockProvider.handler(Eth.call, () => Effect.succeed("0x"));
+      for (const first of [read, call, MockProvider.read(Erc20.decimals, six, { at: "any" })]) {
+        assert.include(yield* said(first, read), `eth_call (0x313ce567 at ${USDC.toLowerCase()})`);
+      }
+      const bare = { method: "eth_chainId", respond: () => Effect.succeed("0x1") };
+      assert.include(yield* said(bare, base), "handler of eth_chainId is never asked");
+    }),
+  );
+
+  it.effect("is none that takes the place of the node's, nor one of two that share a method", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* Eth.chainId(), 8453);
+      assert.strictEqual(yield* usdc.decimals(), 6);
+      assert.strictEqual(yield* Erc20(bob).decimals(), 18);
+      assert.strictEqual(yield* usdc.symbol(), "USDC");
+    }).pipe(
+      on(
+        base,
+        MockProvider.read(Erc20.decimals, six, { at: USDC }),
+        MockProvider.read(Erc20.decimals, () => Effect.succeed(18), { at: "any" }),
+        MockProvider.read(Erc20.symbol, () => Effect.succeed("USDC"), { at: USDC }),
+        ...MockProvider.node(),
+      ),
+    ),
+  );
 });

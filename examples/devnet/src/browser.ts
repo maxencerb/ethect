@@ -12,6 +12,7 @@ import { build as viteBuild, createServer, type InlineConfig, type Plugin } from
 import { test as base } from "vite-plus/test";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
+import * as Offline from "../../../packages/core/test/harness/offline.ts";
 import * as Devnet from "./devnet.ts";
 import * as Wallets from "./wallets.ts";
 
@@ -59,13 +60,25 @@ export const faster = async (context: BrowserContext, speed: number): Promise<vo
   );
 };
 
-/** A browser profile of its own, as another device has. A page, and a click, have a minute. */
+/**
+ * A browser profile of its own, as another device has. A page, and a click, have a minute. A page that
+ * asks another machine gets no answer, and its test fails.
+ */
 export const newContext = async (
   browser: Browser,
   options?: BrowserContextOptions,
 ): Promise<BrowserContext> => {
   const context = await browser.newContext(options);
   context.setDefaultTimeout(60_000);
+  const isElsewhere = ({ hostname }: URL) => !Offline.isHere(hostname);
+  await context.route(isElsewhere, (route) => {
+    Offline.leaves(new URL(route.request().url()).host);
+    return route.abort("internetdisconnected");
+  });
+  await context.routeWebSocket(isElsewhere, (socket) => {
+    Offline.leaves(new URL(socket.url()).host);
+    return socket.close();
+  });
   return context;
 };
 

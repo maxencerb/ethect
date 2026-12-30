@@ -54,8 +54,7 @@ describe("the hex of an answer", () => {
     Effect.gen(function* () {
       const pushing = (pushed: string) =>
         Effect.provideService(Transport.Subscriptions, {
-          subscribe: () => Stream.make(pushed),
-          opened: () => Stream.empty,
+          opened: () => Stream.make({ id: "0x1", items: Stream.make(pushed) }),
         });
       const hashes = Stream.runCollect(Eth.subscribe.newPendingTransactions());
       assert.deepStrictEqual(yield* hashes.pipe(pushing(hash)), [hash]);

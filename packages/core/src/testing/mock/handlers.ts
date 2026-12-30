@@ -14,6 +14,65 @@ export interface Handler {
   readonly accepts?: (params: unknown) => boolean;
 }
 
+/** What a handler answers, when it is known: some forms of its method, or the reads of a function. */
+type Scope =
+  | { readonly methods: ReadonlyArray<Method.Any> }
+  | { readonly selector: string; readonly at: string | undefined };
+
+const scopes = new WeakMap<Handler, Scope>();
+/** The handlers of `MockProvider.node`: a test puts its own before them to replace one. */
+const replaceable = new WeakSet<Handler>();
+
+/** Notes what a handler answers. */
+export const scoped = (handler: Handler, scope: Scope): Handler => {
+  scopes.set(handler, scope);
+  return handler;
+};
+
+/** A handler of the node, with another way to respond. */
+export const ofNode = (handler: Handler, respond: Handler["respond"]): Handler => {
+  const own = { ...handler, respond };
+  const scope = scopes.get(handler);
+  if (scope !== undefined) scopes.set(own, scope);
+  replaceable.add(own);
+  return own;
+};
+
+/** Whether a handler takes every call that another of its method would. */
+const covers = (first: Handler, later: Handler): boolean => {
+  const [mine, theirs] = [scopes.get(first), scopes.get(later)];
+  if (mine === undefined) return first.accepts === undefined;
+  if (theirs === undefined) return false;
+  if ("methods" in mine) {
+    return "methods" in theirs
+      ? theirs.methods.every((method) => mine.methods.includes(method))
+      : true; // a handler of `eth_call` takes the reads of every function
+  }
+  return (
+    "selector" in theirs &&
+    mine.selector === theirs.selector &&
+    (mine.at === undefined || mine.at === theirs.at)
+  );
+};
+
+/** Why a handler of a list is never asked, for the first that is not. */
+export const neverAsked = (handlers: ReadonlyArray<Handler>): string | undefined => {
+  const dead = handlers.find(
+    (later, index) =>
+      !replaceable.has(later) &&
+      handlers
+        .slice(0, index)
+        .some((first) => first.method === later.method && covers(first, later)),
+  );
+  if (dead === undefined) return undefined;
+  const scope = scopes.get(dead);
+  const read =
+    scope !== undefined && "selector" in scope
+      ? ` (${scope.selector} at ${scope.at ?? "any address"})`
+      : "";
+  return `The handler of ${dead.method}${read} is never asked: one before it answers every call that it would. Put it first, before MockProvider.node() too`;
+};
+
 /** A method, or one made of several variants with `Method.overload`. */
 type Mockable =
   | Method.Any
@@ -34,12 +93,11 @@ export const handler = <M extends Mockable>(
     ...args: Parameters<Variant<M>>
   ) => Effect.Effect<Variant<M>["result"]["Type"], Failure>,
 ): Handler => {
-  const variants = ("variants" in method ? method.variants : [method as Method.Any]).map(
-    (variant) => ({
-      decode: Schema.decodeUnknownResult(variant.params as Schema.Codec<unknown, unknown>),
-      encode: Schema.encodeEffect(variant.result as Schema.Codec<unknown, unknown>),
-    }),
-  );
+  const methods = "variants" in method ? method.variants : [method as Method.Any];
+  const variants = methods.map((variant) => ({
+    decode: Schema.decodeUnknownResult(variant.params as Schema.Codec<unknown, unknown>),
+    encode: Schema.encodeEffect(variant.result as Schema.Codec<unknown, unknown>),
+  }));
   // The variant called is the first whose params read the request's. When
   // none does, the first one's refusal is the answer.
   const read = (params: unknown) => {
@@ -48,7 +106,7 @@ export const handler = <M extends Mockable>(
     );
     return attempts.find(Result.isSuccess) ?? attempts[0]!;
   };
-  return {
+  const made: Handler = {
     method: method.method,
     accepts: (params) => Result.isSuccess(read(params)),
     respond: (params) =>
@@ -61,4 +119,5 @@ export const handler = <M extends Mockable>(
         ),
       ),
   };
+  return scoped(made, { methods });
 };

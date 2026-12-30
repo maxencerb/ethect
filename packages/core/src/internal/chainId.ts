@@ -31,5 +31,5 @@ const questionOf = perTransport((transport) =>
 export const chainId: Effect.Effect<number, Error, Transport> = Transport.use((transport) => {
   const chain = chainOf(transport);
   if (chain !== undefined) return Effect.as(hereOf(transport) ?? Effect.void, chain.id);
-  return Effect.flatten(questionOf(transport));
+  return questionOf(transport).answer;
 });

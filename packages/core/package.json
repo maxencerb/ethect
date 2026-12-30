@@ -206,6 +206,7 @@
     "entry-point-0.8": "catalog:",
     "entry-point-0.9": "catalog:",
     "happy-dom": "catalog:",
+    "hardhat-predeploy": "catalog:",
     "micro-eth-signer": "catalog:",
     "react": "catalog:examples",
     "react-dom": "catalog:examples",

@@ -29,8 +29,8 @@
  * text: whoever reads the store can use the session.
  */
 import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { Effect, Option, Schema } from "effect";
+import * as Hex from "effect/encoding/Hex";
 import { type KeyValueStore, KeyValueStoreError } from "effect/persistence/KeyValueStore";
 import { WalletConnectError } from "./errors.ts";
 import * as Read from "./read.ts";
@@ -43,7 +43,7 @@ export const Key = Schema.RedactedFromValue(Schema.Uint8ArrayFromHex, { label: "
  * id may be any text: its hash is the name.
  */
 export const nameIn = (folder: string, id: string): string =>
-  `${folder}/${bytesToHex(sha256(utf8ToBytes(id)))}`;
+  `${folder}/${Hex.encode(sha256(new TextEncoder().encode(id)))}`;
 
 /** The version of the records that are written. Those of before there was one have its form. */
 const VERSION = 1;
