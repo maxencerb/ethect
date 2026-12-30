@@ -16,7 +16,11 @@
  */
 import { Effect, type Fiber, Semaphore } from "effect";
 
-/** Less than what who waits looks for: there is one in it, however late the timers of both are. */
+/**
+ * Less than what who waits looks for: there is one in it, however late the timers of both are. So the
+ * next timer is set in the very turn of the thread that said it, and the first one before anybody can
+ * look. With a turn between them, a thread that is busy there for a second makes the look come first.
+ */
 const BEAT = "6 seconds";
 const SILENCE = "7 seconds";
 
@@ -36,13 +40,13 @@ export const alive = <A, E, R>(
     const mine: Alive = { fiber, beats: 0 };
     const beating = Effect.sleep(BEAT).pipe(
       Effect.andThen(Effect.sync(() => mine.beats++)),
-      Effect.forever,
+      Effect.forever({ disableYield: true }),
       Effect.interruptible,
     );
     return Effect.acquireUseRelease(
-      Effect.suspend(() => {
+      Effect.map(Effect.forkChild(beating, { startImmediately: true }), (beats) => {
         begins(mine);
-        return Effect.forkChild(beating);
+        return beats;
       }),
       () => work,
       (beats) => Effect.sync(() => beats.interruptUnsafe()),
