@@ -18,6 +18,8 @@
  *                                            answer at this visit included
  * disconnected since the wallet did not
  * answer, or has no account any more         what it had before: it is asked again at the next one
+ * disconnected since the page opened, with
+ * no cookie or one that does not read        the same: another release of the page may read it
  * ```
  *
  * Several tabs have one cookie. A tab writes what its user does, and what its wallet says while the
@@ -37,6 +39,9 @@ import { toJson } from "./json.ts";
 import { layer, sharing } from "./layer.ts";
 import { Connection } from "./service.ts";
 import { type Disconnected, disconnected, type Reconnecting } from "./state.ts";
+
+/** What a page has with no cookie, or with one that does not read, until its user does something. */
+const NOTHING = toJson(disconnected);
 
 type Settled = Exclude<State, { readonly _tag: "Connecting" }>;
 
@@ -160,6 +165,7 @@ export const remembered = (
       const now = held();
       const next = toWrite(state, now, named(now) !== mine);
       if (next === undefined || toJson(next) === last) return;
+      if (last === undefined && toJson(next) === NOTHING && toJson(now) === NOTHING) return;
       last = toJson(next);
       put(next);
       mine = named(held());

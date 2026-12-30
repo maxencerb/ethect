@@ -107,7 +107,7 @@ describe("a session of a wallet", () => {
         assert.deepStrictEqual((yield* theirs.get).accounts, []);
         for (const kept of [own, store]) {
           assert.deepStrictEqual(
-            (yield* kept.keys).filter((key) => key !== "walletconnect/relay"),
+            (yield* kept.keys).filter((key) => !key.startsWith("walletconnect/relay")),
             [],
           );
         }

@@ -8,6 +8,8 @@
  *                                       until the message is no longer good
  * irn_subscription(message)             handed to the topic's reader, then answered `true`.
  *                                       One that was not answered comes again on the next connection
+ * more of a topic comes than is read    what comes next is left with the relay, unanswered, and
+ *                                       asked for again once the topic's reader is done with the rest
  * nothing to listen to nor to say       the socket closes
  *
  * the socket is lost                    opened again: at once when it had lasted 5 seconds, else
@@ -51,7 +53,7 @@ import { lasting } from "../protocol/lasting.ts";
 import { visible } from "../protocol/visible.ts";
 import * as Read from "../protocol/read.ts";
 import { audienceOf, dialed, nameOf, type Url, withoutSecrets } from "./address.ts";
-import { BATCH, endOf, LONGEST, UNWANTED } from "./bounds.ts";
+import { BATCH, endOf, FRAME, LONGEST, UNWANTED } from "./bounds.ts";
 import { RelayError } from "./errors.ts";
 import * as Identity from "./identity.ts";
 import { pauses } from "./pauses.ts";
@@ -67,6 +69,12 @@ const TICK = 5000;
 const SETTLED = 5000;
 const SILENCE = 30_000;
 const DEAD = 10_000;
+/**
+ * How much of a topic may wait to be read, in characters. Each message counts for some more than its
+ * length: many short ones take room too. The longest that is read has room when nothing waits.
+ */
+const UNREAD = 2_000_000;
+const EACH = 1000;
 
 /** A question that waits for its answer. */
 interface Call {
@@ -85,6 +93,7 @@ interface Call {
 /** A message, for everyone who listens to its topic. */
 interface Delivery {
   readonly message: Incoming;
+  readonly topic: Topic;
   readonly acknowledge: Effect.Effect<void>;
   /** How many of them are not done with it. */
   left: number;
@@ -102,8 +111,15 @@ interface Topic {
   readonly inboxes: Set<Inbox>;
   /** Done once the relay was asked for its messages. */
   heard: Deferred.Deferred<void, RelayError>;
-  /** Open while there is a connection on which the relay said that it follows the topic. */
+  /**
+   * Open while there is a connection on which the relay said that it follows the topic, and nothing
+   * was left with it since.
+   */
   readonly given: Latch.Latch;
+  /** How much of it waits to be read. */
+  size: number;
+  /** Whether something was left with the relay, and is to be asked for again. */
+  isBehind: boolean;
 }
 
 /** The socket that is open. */
@@ -321,7 +337,12 @@ export const make = (
           Effect.match({
             onFailure: (error) => (heard(wanted, Exit.fail(error)), error),
             onSuccess: () => {
-              for (const name of wanted) topics.get(name)?.given.openUnsafe();
+              for (const name of wanted) {
+                const topic = topics.get(name);
+                if (topic === undefined) continue;
+                topic.isBehind = false;
+                topic.given.openUnsafe();
+              }
               heard(wanted, Exit.void);
             },
           }),
@@ -342,19 +363,36 @@ export const make = (
 
     // --- what the relay says ------------------------------------------------------------------
 
+    const sizeOf = ({ message }: Incoming) => message.length + EACH;
+
     const deliver = (to: Link, id: unknown, params: unknown) => {
-      const { topic, message, tag, publishedAt } = Read.fields(Read.fields(params)["data"]);
+      const {
+        topic: name,
+        message: text,
+        tag,
+        publishedAt,
+      } = Read.fields(Read.fields(params)["data"]);
       const acknowledge = to.write(JSON.stringify({ id, jsonrpc: "2.0", result: true }));
-      const inboxes = topics.get(Read.text(topic))?.inboxes;
+      const topic = topics.get(Read.text(name));
       // Not listened to any more, and not answered either: it is still there for who comes back.
-      if (inboxes === undefined) return Effect.void;
+      if (topic === undefined) return Effect.void;
+      const message: Incoming = {
+        topic: Read.text(name),
+        message: Read.text(text),
+        tag: Read.count(tag) ?? 0,
+        publishedAt: Read.count(publishedAt) ?? 0,
+      };
+      // Nor is what there is no room for, and what follows it: they come again, in their order.
+      if (topic.isBehind || topic.size + sizeOf(message) > UNREAD) {
+        topic.isBehind = true;
+        topic.given.closeUnsafe();
+        return Effect.void;
+      }
+      const { inboxes } = topic;
+      topic.size += sizeOf(message);
       const delivery: Delivery = {
-        message: {
-          topic: Read.text(topic),
-          message: Read.text(message),
-          tag: Read.count(tag) ?? 0,
-          publishedAt: Read.count(publishedAt) ?? 0,
-        },
+        message,
+        topic,
         // To the connection it came by: on another one the relay has given it again.
         acknowledge: Effect.suspend(() => (link === to ? acknowledge : Effect.void)),
         left: inboxes.size,
@@ -373,7 +411,12 @@ export const make = (
       Effect.suspend(() => {
         if (!unread.delete(delivery) || --delivery.left > 0) return Effect.void;
         Deferred.doneUnsafe(delivery.read, Exit.void);
-        return delivery.acknowledge;
+        const { acknowledge, message, topic } = delivery;
+        topic.size -= sizeOf(message);
+        // on another connection, the relay was asked for it already
+        return topic.isBehind && topic.size === 0 && link !== undefined
+          ? Effect.andThen(acknowledge, follow(link, [message.topic]))
+          : acknowledge;
       });
 
     /**
@@ -388,7 +431,7 @@ export const make = (
           const at = topic?.given.isOpen() === true ? link : undefined;
           yield* ask("irn_subscribe", { topic: name });
           if (topic === undefined || topics.get(name) !== topic) return;
-          if (at !== undefined && at === link) break;
+          if (at !== undefined && at === link && !topic.isBehind) break;
           yield* topic.given.await;
         }
         for (const { unread } of topic.inboxes) {
@@ -561,7 +604,18 @@ export const make = (
           const frames = yield* Effect.mapError(socket.pull, ending);
           heard = yield* Clock.currentTimeMillis;
           for (const frame of frames) {
-            yield* dispatch(open, frame);
+            // No relay gives one so long. It is not answered, like any that is not read.
+            if (frame.length > FRAME) {
+              yield* Effect.logWarning(
+                `Left out a frame of the relay ${name}: it has ${frame.length} characters, and ${FRAME} are read at most`,
+              );
+              continue;
+            }
+            // One it cannot read ends nothing: with this loop, no message would ever come again.
+            yield* Effect.catchDefect(
+              Effect.suspend(() => dispatch(open, frame)),
+              () => Effect.logDebug(`Ignored what is no frame of a relay, from ${name}`),
+            );
           }
         }
       });
@@ -700,6 +754,8 @@ export const make = (
                 inboxes: new Set(),
                 heard: Deferred.makeUnsafe(),
                 given: Latch.makeUnsafe(false),
+                size: 0,
+                isBehind: false,
               };
               followed.inboxes.add(inbox);
               topics.set(topic, followed);

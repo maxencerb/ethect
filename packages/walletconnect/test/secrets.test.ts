@@ -126,7 +126,7 @@ describe("secrets", () => {
         // what is kept has the keys, which is how this test knows them
         for (const name of yield* Effect.orDie(own.keys)) {
           const text = (yield* Effect.orDie(own.get(name)))!;
-          const key: unknown = name === "walletconnect/relay" ? text : JSON.parse(text).key;
+          const key: unknown = name.startsWith("walletconnect/relay") ? text : JSON.parse(text).key;
           assert.match(String(key), /^[0-9a-f]{64}$/);
           secrets.push(String(key));
         }
@@ -305,7 +305,7 @@ describe("secrets", () => {
 
         for (const name of yield* Effect.orDie(own.keys)) {
           const text = (yield* Effect.orDie(own.get(name)))!;
-          const key: unknown = name === "walletconnect/relay" ? text : JSON.parse(text).key;
+          const key: unknown = name.startsWith("walletconnect/relay") ? text : JSON.parse(text).key;
           if (typeof key === "string") secrets.push(key);
         }
         live.unreachable = true;
