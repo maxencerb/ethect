@@ -97,6 +97,9 @@ const patiently = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E,
     return yield* Fiber.join(fiber);
   });
 
+/** What a service answers a proposal with when it writes no hash: nothing makes a text of this one. */
+const NO_HASH = '{"safeTxHash":{"toString":1}}';
+
 describe("The queue of a service", () => {
   it.effect("proposes a transaction to Safe's service", () =>
     Effect.gen(function* () {
@@ -484,6 +487,9 @@ describe("The queue of a service", () => {
         "an error with status 200": () => new Response(JSON.stringify({ error: "No" })),
         "another transaction": () =>
           new Response(JSON.stringify({ safeTxHash: other.safeTxHash }), { status: 201 }),
+        "its hash in a list": () =>
+          new Response(JSON.stringify({ safeTxHash: [transaction.safeTxHash] }), { status: 201 }),
+        "an object in the place of its hash": () => new Response(NO_HASH, { status: 201 }),
         nothing: () => new Response(null, { status: 204 }),
       };
       for (const [name, answer] of Object.entries(answers)) {
@@ -526,6 +532,7 @@ describe("The queue of a service", () => {
       const taken = {
         "it has it already": () => new Response("{}", { status: 409 }),
         "it says nothing of it": () => new Response(null, { status: 204 }),
+        "it says it in a way that cannot be read": () => new Response(NO_HASH, { status: 201 }),
       };
       for (const [name, answer] of Object.entries(answers)) {
         for (const [what, took] of Object.entries(taken)) {
@@ -551,6 +558,27 @@ describe("The queue of a service", () => {
               : new Response("{}", { status: 409 }),
       });
       expect((yield* Safe.propose(both).pipe(patiently, over(closed))).queued).toBe("Unknown");
+    }),
+  );
+
+  it.effect("is read again when the owners of the signatures it took cannot be read", () =>
+    Effect.gen(function* () {
+      const both = yield* signedBy([alice, bob]);
+      const kept = Service.make(owners);
+      yield* Safe.propose(yield* signedBy([alice])).pipe(over(kept));
+      const service = Service.make(owners, {
+        before: ({ body, method, path }) => {
+          if (method === "GET") {
+            return new Response(JSON.stringify(kept.kept.get(both.safeTxHash)));
+          }
+          if (!path.endsWith("/signatures")) return new Response("{}", { status: 409 });
+          const taken = kept.kept.get(both.safeTxHash)!;
+          const signature = { owner: getAddress(bob.address), signature: body.signatures[0] };
+          taken.confirmations = [...taken.confirmations, signature];
+          return new Response('[{"owner":{"toString":1}},{"owner":null},7]');
+        },
+      });
+      expect((yield* Safe.propose(both).pipe(over(service))).queued).toBe("Signed");
     }),
   );
 
