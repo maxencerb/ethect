@@ -5,7 +5,7 @@ import { invite, readJoining, ServerError } from "./ask.ts";
 import { known, type Opened } from "./device.ts";
 import { useLive } from "./live.ts";
 import { letIn } from "./intents.ts";
-import { codeOf } from "./shared.ts";
+import { codeOf, inGroups, LENGTH } from "./shared.ts";
 import { useAction } from "./useAction.ts";
 
 type Props = { readonly device: Opened; readonly busy: boolean };
@@ -17,7 +17,7 @@ export function Devices({ device, busy }: Props) {
   const [typed, setTyped] = useState("");
   const action = useAction();
   const letters = typed.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  const code = `${letters.slice(0, 5)}-${letters.slice(5)}`;
+  const code = inGroups(letters);
 
   const find = Effect.gen(function* () {
     const { name, publicKey } = yield* readJoining(code);
@@ -57,14 +57,14 @@ export function Devices({ device, busy }: Props) {
           Add a device: open this page there, choose “Join the account of another device”, and type
           its code here
           <input
-            placeholder="ABCDE-FGHJK"
+            placeholder="ABCDE-FGHJK-MNPQR"
             autoComplete="off"
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
           />
         </label>
         <p>Type only a code you see on a device of yours. Who gets in can take everything.</p>
-        <button disabled={busy || action.busy || letters.length !== 10}>Add a device</button>
+        <button disabled={busy || action.busy || letters.length !== LENGTH}>Add a device</button>
         {action.problem && <p role="alert">{action.problem}</p>}
       </form>
     </section>

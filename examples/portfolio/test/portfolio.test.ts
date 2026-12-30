@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { assert, describe, it, layer } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Call } from "@ethect/core";
+import { Abi, Address, Call, Fn } from "@ethect/core";
 import { startChains } from "../contracts/deploy.ts";
 import { ethect } from "../src/ethect.ts";
 import { type Portfolio, portfolio } from "../src/portfolio.ts";
@@ -39,6 +39,11 @@ const fresh =
       Effect.provideService(FetchHttpClient.Fetch, noted),
     );
   };
+
+// An error is written as the call of a function is: a name that is kept on a server says where.
+const { OffchainLookup } = Abi.parse([
+  "function OffchainLookup(address sender, string[] urls, bytes data, bytes4 callback, bytes extra)",
+]);
 
 /** What an account holds on a chain, as `symbol: units`. */
 const held = ({ chains }: Portfolio, id: number, owner: string) =>
@@ -141,6 +146,33 @@ layer(Chains, { excludeTestServices: true, timeout: "60 seconds" })("a portfolio
       assert.strictEqual(held(found, 1, ALICE)["USDC"], 2_501_000_000n);
       assert.strictEqual(unnamed.accounts[0]!.problem, "This name cannot be looked up now.");
       assert.strictEqual(other.chains[1]!.problem, "Base does not answer.");
+    }),
+  );
+
+  it.effect("asks no server that it was not told of, whatever a name says", () =>
+    Effect.gen(function* () {
+      const elsewhere: Array<string> = [];
+      const answer: typeof fetch = async (input, init) => {
+        const request = new Request(input, init);
+        if (request.url.startsWith("https:")) {
+          elsewhere.push(new URL(request.url).host);
+          return new Response(null, { status: 404 });
+        }
+        const { id, method, params } = await request.json();
+        if (method === "eth_chainId") return Response.json({ jsonrpc: "2.0", id, result: "0x1" });
+        const to = Address.makeUnsafe(params[0].to);
+        const urls = ["https://inside.example/{data}", "https://api.coinbase.com/{data}"];
+        const lookup = OffchainLookup(to, urls, "0x", "0x12345678", "0x");
+        const data = Effect.runSync(Fn.encodeCall(lookup));
+        return Response.json({ jsonrpc: "2.0", id, error: { code: 3, message: "reverted", data } });
+      };
+      const settings = { chains: [{ id: 1, url: "http://node.example", tokens: [] }] };
+      const found = yield* portfolio(settings, ["kept.elsewhere.eth"]).pipe(
+        Effect.provide(ethect(settings)),
+        Effect.provideService(FetchHttpClient.Fetch, answer),
+      );
+      assert.strictEqual(found.accounts[0]!.problem, "This name cannot be looked up now.");
+      assert.deepStrictEqual(elsewhere, ["api.coinbase.com"]);
     }),
   );
 
