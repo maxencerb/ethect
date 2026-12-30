@@ -115,11 +115,14 @@ const costOf = ({ value, gas, cap }: Entry) => value + gas * cap;
 const tooLong = (to: Address.Address | null | undefined, data: Hex.Hex = "0x") =>
   !to && data.length > 2 + 2 * MAX_INIT_CODE;
 
-/** A request that says two things, which a node takes for neither. */
+/** What is wrong with a request that says two things: a node takes it for neither. */
 const contradicts = (request: TransactionRequest.TransactionRequest) => {
   const { gasPrice, maxFeePerGas, maxPriorityFeePerGas, input, data } = request;
   if (gasPrice !== undefined && (maxFeePerGas ?? maxPriorityFeePerGas) !== undefined) {
     return "both gasPrice and (maxFeePerGas or maxPriorityFeePerGas) specified";
+  }
+  if (maxFeePerGas !== undefined && (maxPriorityFeePerGas ?? 0n) > maxFeePerGas) {
+    return "Invalid input: `max_priority_fee_per_gas` greater than `max_fee_per_gas`";
   }
   return input !== undefined && data !== undefined && input.toLowerCase() !== data.toLowerCase()
     ? 'both "data" and "input" are set and not equal. Please use "input" to pass transaction call data'
@@ -465,19 +468,25 @@ export const node = ({
     } as Fields;
   };
 
+  /** Why a request is neither estimated nor sent, whoever it is from. */
+  const unfit = (request: TransactionRequest.TransactionRequest) => {
+    if (request.authorizationList) return unserved("eip7702");
+    if (request.blobVersionedHashes ?? request.blobs) return unserved("eip4844");
+    if (request.chainId !== undefined && request.chainId !== chainId) {
+      return refused("invalid chain id for signer", -32003);
+    }
+    const contradiction = contradicts(request);
+    return contradiction === undefined ? undefined : refused(contradiction, -32602);
+  };
+
   const sent = (request: TransactionRequest.TransactionRequest) => {
     const from = request.from;
     if (from === undefined || !(accounts as ReadonlyArray<string>).includes(from)) {
       return refused("unknown account");
     }
     if (request.type !== undefined && !isServed(request.type)) return unserved(request.type);
-    if (request.authorizationList) return unserved("eip7702");
-    if (request.blobVersionedHashes ?? request.blobs) return unserved("eip4844");
-    if (request.chainId !== undefined && request.chainId !== chainId) {
-      return refused(`invalid chain id for signer: have ${request.chainId} want ${chainId}`);
-    }
-    const contradiction = contradicts(request);
-    if (contradiction !== undefined) return refused(contradiction, -32602);
+    const why = unfit(request);
+    if (why !== undefined) return why;
     const fields = filled(request, from);
     return Transaction.digest(fields).pipe(
       Effect.catch((error) => refused(error.message, -32602)),
@@ -513,10 +522,8 @@ export const node = ({
   };
 
   const estimate = (request: TransactionRequest.TransactionRequest) => {
-    if (request.authorizationList) return unserved("eip7702");
-    if (request.blobVersionedHashes ?? request.blobs) return unserved("eip4844");
-    const contradiction = contradicts(request);
-    if (contradiction !== undefined) return refused(contradiction, -32602);
+    const why = unfit(request);
+    if (why !== undefined) return why;
     const { from = Address.zero } = request;
     const { value, ...call } = filled(request, from);
     if (tooLong(call.to, call.data)) return refused("max initcode size exceeded", -32003);

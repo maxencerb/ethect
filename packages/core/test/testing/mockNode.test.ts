@@ -158,6 +158,30 @@ describe("MockProvider.node", () => {
     }).pipe(asKey, on(...MockProvider.node())),
   );
 
+  it.live("sends for the accounts it has, and the types of transaction it knows", () =>
+    Effect.gen(function* () {
+      const said = <A, R>(asked: Effect.Effect<A, { readonly message: string }, R>) =>
+        Effect.map(Effect.flip(asked), ({ message }) => message);
+      const pay = { from: alice, to: bob };
+      const type = "transaction type not supported by MockProvider.node:";
+      assert.strictEqual(
+        yield* said(Eth.sendTransaction({ ...pay, from: stranger })),
+        "unknown account",
+      );
+      assert.strictEqual(
+        yield* said(Eth.sendTransaction({ ...pay, type: "eip7702" })),
+        `${type} eip7702`,
+      );
+      const blobs = { ...pay, blobVersionedHashes: [`0x01${"00".repeat(31)}`] } as const;
+      assert.strictEqual(yield* said(Eth.sendTransaction(blobs)), `${type} eip4844`);
+      assert.strictEqual(yield* said(Eth.estimateGas(blobs)), `${type} eip4844`);
+      assert.include(yield* said(Eth.sendRawTransaction("0x1234")), "type 0x12 cannot be read");
+      assert.strictEqual(yield* said(Eth.getBalance(alice, 5n)), "header not found");
+      assert.deepStrictEqual(yield* Eth.accounts(), TestSigner.accounts);
+      assert.strictEqual(yield* Eth.blockNumber(), 0n);
+    }).pipe(on(...MockProvider.node())),
+  );
+
   it.live("counts a transaction that is replaced once, in what the account has to pay", () =>
     Effect.gen(function* () {
       const fields = { from: alice, to: bob, nonce: 0, value: 6_000n * ETHER } as const;

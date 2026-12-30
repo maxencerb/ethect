@@ -105,6 +105,8 @@ const requests: Record<string, Partial<TransactionRequest.TransactionRequest>> =
   "the gas it costs": { gas: 21_000n },
   "a fee below the base fee": { maxFeePerGas: 1n, maxPriorityFeePerGas: 1n },
   "a price below the base fee": { gasPrice: 1n },
+  "a tip above the most it pays": { maxFeePerGas: 2n * GWEI, maxPriorityFeePerGas: 3n * GWEI },
+  "the id of another chain": { chainId: 1 },
   "both styles of fee": { gasPrice: 3n * GWEI, maxFeePerGas: 3n * GWEI },
   "a price and a tip": { gasPrice: 3n * GWEI, maxPriorityFeePerGas: 1n },
   "an input that is not its data": { input: "0x01", data: "0x02" },
