@@ -1,11 +1,12 @@
 import { Effect } from "effect";
+import { TransportError } from "../../src/errors/TransportError.ts";
 import { RpcError, Transport } from "../../src/index.ts";
 
 /** What a node does not do. */
 export interface Refusals {
-  /** Methods it does not have: answered `-32601`, or what `says` holds. */
+  /** Methods it does not have: answered `-32601`, or what `says` holds, which may be no JSON-RPC. */
   readonly methods?: ReadonlyArray<string>;
-  readonly says?: { readonly code: number; readonly message: string };
+  readonly says?: { readonly code: number; readonly message: string } | TransportError;
   /** `eth_call` and `eth_estimateGas` with a state override: answered `-32602`. */
   readonly stateOverrides?: boolean;
   /** `eth_call` and `eth_estimateGas` with a block override: answered `-32602`, as Scroll does. */
@@ -60,7 +61,9 @@ export const over = (refusals: Refusals) =>
         Effect.gen(function* () {
           const args = Array.isArray(params) ? (params as ReadonlyArray<unknown>) : [];
           if (absent.has(method)) {
-            const { code, message } = refusals.says ?? {
+            const { says } = refusals;
+            if (says instanceof TransportError) return yield* Effect.fail(says);
+            const { code, message } = says ?? {
               code: -32601,
               message: `the method ${method} does not exist`,
             };
