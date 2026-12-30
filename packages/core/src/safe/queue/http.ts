@@ -61,6 +61,7 @@ import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import {
   attributesOf,
+  named,
   reveal,
   throughout,
   withoutCarried,
@@ -257,7 +258,10 @@ const asking = (
 ) => {
   const base = absolute(reveal(url))?.replace(/\/+$/, "") ?? "";
   const key = hosted?.apiKey;
-  const ask = spanned(attributesOf(Redacted.isRedacted(url) ? url : base));
+  const address = Redacted.isRedacted(url) ? url : base;
+  const ask = spanned(attributesOf(address));
+  // a path is one of the site. Of anything else nobody knows what is in it
+  const where = Redacted.isRedacted(url) || !String(url).startsWith("/") ? named(url) : url;
   /** What every request is made of: a post has a body, and nothing else has. */
   const requested = ({ at, body }: Requested) =>
     requestOf(
@@ -268,14 +272,10 @@ const asking = (
       },
       body === undefined ? undefined : JSON.stringify(body),
     );
-  const secrets: ReadonlyArray<(text: string) => string> = [
-    ...(key === undefined
-      ? []
-      : [(text: string) => text.replaceAll(Redacted.value(key) || "\0", "<redacted>")]),
-    withoutCarried(base, headers),
-    ...(Redacted.isRedacted(url) ? [withoutUrl(url)] : []),
-  ];
-  const hidden = (text: string) => secrets.reduce((said, hide) => hide(said), text);
+  // the URL of the service of Safe{Wallet} is everybody's
+  const withoutIt = hosted === undefined ? withoutUrl(address) : (text: string) => text;
+  const without = withoutCarried(base, key === undefined ? headers : { authorization: key });
+  const hidden = (text: string) => without(withoutIt(text));
 
   const path = `${base}/api/v1/multisig-transactions`;
 
@@ -394,7 +394,7 @@ const asking = (
       ? Effect.fail(
           failed(
             { _tag: "Refused" },
-            `The address of the queue service is ${reveal(url)}: outside of a page it has to be absolute, https://…`,
+            `The address of the queue service is ${where}: outside of a page it has to be absolute, https://…`,
           ),
         )
       : Effect.flatMap(patiently(request, onLost), refusals);
