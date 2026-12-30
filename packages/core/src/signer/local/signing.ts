@@ -240,8 +240,9 @@ export const signTransaction: <const C extends Tx.Sendable>(
  * Whoever holds it can send it, until the account uses that nonce. The contract can then move all
  * the account holds, and stays until replaced or revoked on chain.
  *
- * A node that reports no contract stops the signature, as the account would lose its code. No
- * answer is no refusal. The zero address, `deployedLater` and `everyChain` skip the check.
+ * A node that reports no contract stops the signature, as the account would lose its code.
+ * If the node does not answer, signing goes on. The zero address, `deployedLater` and
+ * `everyChain` skip the check.
  *
  * ```text
  * service   Authorizer, Transport

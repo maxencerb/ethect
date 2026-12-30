@@ -160,7 +160,8 @@ export const Delegating: Context.Reference<
  * calls run on an account that has the code.
  *
  * If the node reports no contract at `address`, a send fails with `Tx.NoContract` before anything
- * is signed. No answer lets the send go on. The zero address stops delegation, as `Delegation.revoke` does.
+ * is signed. If the node does not answer, the send goes on. The zero address stops delegation,
+ * as `Delegation.revoke` does.
  *
  * Without a call there is no transaction, and nothing carries it: `Delegation.set` sends one that
  * does nothing else.

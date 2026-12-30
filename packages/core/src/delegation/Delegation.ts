@@ -105,8 +105,8 @@ export const check = (
  * zero address, with no ether and no data. It replaces the contract the account runs, whatever it
  * is, and stays until replaced or revoked. To run calls in the same transaction, pipe
  * `Tx.delegate` after them. What is said around it holds: `Tx.from`, `Tx.confirmations`. If the node
- * reports no contract, it fails with `Tx.NoContract` and nothing is sent. No answer lets the send
- * go on. The zero address is how the account stops, as with {@link revoke}.
+ * reports no contract, it fails with `Tx.NoContract` and nothing is sent. If the node does not
+ * answer, the send goes on. The zero address is how the account stops, as with {@link revoke}.
  *
  * ```text
  * service   Sender and Authorizer (a signer with a key), Transport

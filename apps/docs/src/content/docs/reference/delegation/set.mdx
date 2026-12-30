@@ -84,8 +84,8 @@ The contract. Its code can [move everything the account holds](/guides/batch-fro
 - **It replaces what the account delegates to**, whatever it is.
 - **The contract has to be there.** The chain takes an address with no code, and the account would then
   run nothing. If the node reports no code, `set` fails with
-  [`Tx.NoContract`](/reference/tx/failures/#txnocontract). No answer lets the send go on.
-  The zero address skips the check and [revokes](#revoke) the delegation.
+  [`Tx.NoContract`](/reference/tx/failures/#txnocontract). If the node does not answer, the
+  send goes on. The zero address skips the check and [revokes](#revoke) the delegation.
 - **It takes two nonces**: one for the transaction, one for the authorization.
 
 ## Errors
