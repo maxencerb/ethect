@@ -24,6 +24,7 @@
  */
 import { Effect, Result } from "effect";
 import type { AbiError } from "../../errors/AbiError.ts";
+import { logsIn } from "../../events/criteria.ts";
 import { ask } from "../../internal/ask.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -141,12 +142,10 @@ const toldBy = (
   from: bigint,
 ): Effect.Effect<Fate | undefined, Error, Transport> =>
   Effect.map(
-    ask(
-      getLogs({
-        address: entryPoint.address,
-        topics: [event, null, topicOf(sender)],
-        fromBlock: from > 0n ? from : 0n,
-      }),
+    // a log of another account that has the same nonce would say that this operation is over
+    logsIn(
+      { address: entryPoint.address, topics: [event, null, topicOf(sender)] },
+      { fromBlock: from > 0n ? from : 0n },
     ),
     (logs) => {
       const usesNonce = event === RAN;
