@@ -2,6 +2,8 @@
 import { type Component, View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { title } from "./look/head.ts";
+import { noLogo, OrElse } from "./look/picture.ts";
+import type { ShownAccount } from "./look/shown.ts";
 import { isInDialog, type Within } from "./panels.ts";
 
 /** What a component can be drawn in. */
@@ -73,3 +75,13 @@ export const textPart = <M>(
     isThere,
     p.part(["p", "div", "span"], (b) => b.attr("role", "status").forward(orSays(words ?? ""))),
   );
+
+/**
+ * The picture of the account, or the landscape that is drawn from its address. The server of a picture, which
+ * the owner of a name chose, is not told which page shows it.
+ */
+export const avatarPart = <M>(p: Parts<M>, account: ShownAccount | undefined) =>
+  p.part("img", (b) => {
+    const { landscape: instead = noLogo, picture: src = instead } = account ?? {};
+    return b.attrs({ ...PICTURE, src }).onMount(OrElse({ instead }));
+  });

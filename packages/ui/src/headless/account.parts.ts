@@ -1,9 +1,8 @@
 import { Component } from "effect/ui";
 import { canOf } from "../internal/capabilities.ts";
-import { noLogo, OrElse } from "../internal/look/picture.ts";
 import { balanceOf, shownOf } from "../internal/look/shown.ts";
 import { canGoBack } from "../internal/panels.ts";
-import { only, orSays, press, ROOTS, titlePart, PICTURE } from "../internal/parts.ts";
+import { avatarPart, only, orSays, press, ROOTS, titlePart } from "../internal/parts.ts";
 import { linkTo } from "../internal/phone.ts";
 import { nameText, textsOf } from "../internal/text/say.ts";
 import { WalletAccountMessage as Message } from "./account.def.ts";
@@ -58,14 +57,8 @@ export const walletAccountParts = (
           ),
         ),
     ),
-    /**
-     * The picture of the account, or the landscape that is drawn from its address. The server of a
-     * picture, which the owner of a name chose, is not told which page shows it.
-     */
-    avatar: p.part("img", (b) => {
-      const { landscape: instead = noLogo, picture: src = instead } = account ?? {};
-      return b.attrs({ ...PICTURE, src }).onMount(OrElse({ instead }));
-    }),
+    /** The picture of the account, or the landscape that is drawn from its address. */
+    avatar: avatarPart(p, account),
     /** Copies the address, once the wallet has said that it is still the one of the person. */
     copy: press(
       p,

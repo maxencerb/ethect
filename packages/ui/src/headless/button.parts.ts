@@ -6,7 +6,7 @@ import { type Panel } from "../internal/data.ts";
 import { Place } from "../internal/following.ts";
 import { balanceOf, shownOf } from "../internal/look/shown.ts";
 import { nameOf, walletOf } from "../internal/look/wallets.ts";
-import { orSays, press, ROOTS } from "../internal/parts.ts";
+import { avatarPart, orSays, press, ROOTS } from "../internal/parts.ts";
 import { isKnown } from "../internal/reading.ts";
 import type { Texts } from "../internal/text/language.ts";
 import { nameText, textsOf } from "../internal/text/say.ts";
@@ -128,6 +128,8 @@ export const walletButtonParts = (p: P, model: typeof WalletButtonModel.Type) =>
         button: View.wrapPart(button, <B extends View.PartTarget<"button">>(element: B) =>
           isFromNetwork ? button(element) : finalFocus(button(element)),
         ),
+        /** The picture of the account, or the landscape that is drawn from its address. */
+        avatar: avatarPart(p, account),
         /** Opens the networks. */
         network: View.wrapPart(network, <B extends View.PartTarget<"button">>(element: B) =>
           isFromNetwork ? finalFocus(network(element)) : network(element),

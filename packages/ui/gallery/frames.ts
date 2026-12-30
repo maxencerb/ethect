@@ -3,9 +3,11 @@
  * them, and the tests of the views read them.
  */
 import { Effect, Layer } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import type { Capability, Failure } from "../src/internal/data.ts";
-import { WalletAccountDef, type WalletAccountModel } from "../src/internal/account/def.ts";
-import { walletAccountView } from "../src/internal/account/view.ts";
+import { WalletAccountDef, type WalletAccountModel } from "../src/headless/account.def.ts";
+import { walletAccountParts } from "../src/headless/account.parts.ts";
+import { walletAccountOver } from "../src/internal/account/view.ts";
 import { GetBalance } from "../src/internal/balances.ts";
 import { WalletButtonDef, type WalletButtonModel } from "../src/internal/button/def.ts";
 import { walletButtonView } from "../src/internal/button/view.ts";
@@ -439,8 +441,15 @@ export const requests = {
   },
 } satisfies Record<string, Request>;
 
-/** Why the balance of a frame cannot be read. */
-export const offline = new Unavailable({ message: "The node is offline" });
+const offline = new Unavailable({ message: "The node is offline" });
+
+/** What a frame says is read: nothing asks a node for it. */
+const read = <A>(value: A | null | undefined): AsyncResult.AsyncResult<A, Unavailable> =>
+  value === undefined
+    ? AsyncResult.initial(true)
+    : value === null
+      ? AsyncResult.fail(offline)
+      : AsyncResult.success(value);
 
 /** Layer: what a frame says is read. */
 export const reads = ({ balance, can }: Reads = {}) =>
@@ -495,12 +504,16 @@ export const list = ({ model }: List, device: Device = data.computer) => {
   });
 };
 
-export const account = ({ model }: Account) =>
-  WalletAccountDef.make({
-    init: () => ({ state: data.here, left: null, isCopied: false, ...model }),
-    update: ($) => $.model,
-    view: walletAccountView,
-  });
+export const account = ({ model, reads: { balance, can } = {} }: Account) => {
+  const queries = { balance: read(balance), capabilities: read(can) };
+  return walletAccountOver(
+    WalletAccountDef.make({
+      init: () => ({ state: data.here, left: null, isCopied: false, ...model }),
+      update: ($) => $.model,
+      parts: (p, model) => walletAccountParts({ ...p, queries }, model),
+    }),
+  );
+};
 
 export const network = ({ model }: Networks, device: Device = data.computer) =>
   walletNetworksOver(

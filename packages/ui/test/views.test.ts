@@ -74,13 +74,9 @@ const states = (
     ...all(lists, (frame, device) =>
       HtmlScene.start(frames.list(frame, device), { ...panel, ...frame.props }),
     ),
-    ...all(accounts, (frame) => {
-      const { balance, can } = frame.reads ?? {};
-      const scene = HtmlScene.start(frames.account(frame), { ...panel, ...frame.props });
-      if (balance === null) scene.loadFailed("balance", frames.offline);
-      else if (balance !== undefined) scene.loaded("balance", balance);
-      return can === undefined ? scene : scene.loaded("capabilities", can);
-    }),
+    ...all(accounts, (frame) =>
+      HtmlScene.start(frames.account(frame), { ...panel, ...frame.props }),
+    ),
     ...all(networks, (frame, device) =>
       HtmlScene.start(frames.network(frame, device), { ...panel, ...frame.props }),
     ),
