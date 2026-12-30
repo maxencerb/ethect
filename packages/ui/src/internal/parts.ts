@@ -56,7 +56,7 @@ export const press = <M>(p: Parts<M>, message: M, words: string, isReady = true)
 export const titlePart = <M>(p: Parts<M> & Within, words: string) =>
   p.part(["h1", "h2", "h3"], (b) =>
     b
-      .ref(title as never)
+      .ref(title)
       .attrs({
         id: p.id("title"),
         tabindex: "-1",
@@ -76,10 +76,7 @@ export const textPart = <M>(
     p.part(["p", "div", "span"], (b) => b.attr("role", "status").forward(orSays(words ?? ""))),
   );
 
-/**
- * The picture of the account, or the landscape that is drawn from its address. The server of a picture, which
- * the owner of a name chose, is not told which page shows it.
- */
+/** The picture of the account, or the landscape that is drawn from its address. */
 export const avatarPart = <M>(p: Parts<M>, account: ShownAccount | undefined) =>
   p.part("img", (b) => {
     const { landscape: instead = noLogo, picture: src = instead } = account ?? {};

@@ -13,8 +13,7 @@ export const systemOf = ({ maxTouchPoints, userAgent }: Navigator): Device["syst
  * The scheme of a link as a browser reads it, which passes over the case, spaces and new lines. Empty
  * for a path of the page.
  */
-export const schemeOf = (href: string): string =>
-  URL.canParse(href) ? new URL(href).protocol : "";
+const schemeOf = (href: string): string => (URL.canParse(href) ? new URL(href).protocol : "");
 
 /** What runs in the page, or is shown as a page of it: no app opens with it. */
 const NOT_AN_APP = /^(?:javascript|vbscript|data|blob):$/;
