@@ -104,7 +104,11 @@ describe("http", () => {
     ["a sign", "+5", undefined],
     ["a fraction", "1.5", undefined],
     ["nothing", "", undefined],
-    ["more digits than a wait has", "9".repeat(400), undefined],
+    [
+      "a number of any length",
+      "9".repeat(400),
+      Duration.nanos(BigInt("9".repeat(400)) * 10n ** 9n),
+    ],
     ["a date of another kind", "1970-01-01T00:01:00Z", undefined],
     ["a date that is none", "Thu, 99 Jan 1970 00:01:00 GMT", undefined],
   ] as const)("keeps how long a server asks to wait: %s", ([, header, wait]) =>
