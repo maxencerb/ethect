@@ -6,7 +6,6 @@ import {
   Effect,
   Exit,
   Layer,
-  PubSub,
   Stream,
   SubscriptionRef,
 } from "effect";
@@ -15,6 +14,7 @@ import * as Socket from "effect/socket/Socket";
 import { TransportError } from "../errors/TransportError.ts";
 import { growing } from "../internal/growing.ts";
 import { closed } from "./closed.ts";
+import { MOST, tooLong } from "./most.ts";
 import type { Framing } from "./framing.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import * as Liveness from "./liveness.ts";
@@ -134,7 +134,8 @@ export const layer = (
 
       const state = yield* SubscriptionRef.make<State>({ _tag: "Connecting" });
       const pending = new Map<string, Deferred.Deferred<unknown, Error>>();
-      const items = yield* PubSub.unbounded<SubscriptionsOver.Item>();
+      const most = options.maxAnswerBytes ?? MOST;
+      const { push, listen } = SubscriptionsOver.listeners(most);
       let nextId = 0;
       let connections = 0;
       /** Since when there is no connection that lasts, and whether the log says so. */
@@ -168,11 +169,12 @@ export const layer = (
           return Deferred.done(call, outcome());
         });
 
-      const dispatch = (raw: unknown) => {
+      /** Reads one message. `size` is how many characters it was written in. */
+      const dispatch = (raw: unknown, size: number) => {
         const message = JsonRpc.read(raw);
         switch (message._tag) {
           case "Notification":
-            return PubSub.publish(items, message);
+            return Effect.sync(() => push(message, size));
           case "Unreadable":
             return complete(message.id, () => Exit.fail(JsonRpc.malformed(raw)));
           case "Answer": {
@@ -242,14 +244,17 @@ export const layer = (
         const since = yield* Clock.currentTimeMillis;
         yield* SubscriptionRef.set(state, { _tag: "Connected", connection: ++connections, since });
         if (outage !== undefined) yield* Effect.forkScoped(lasted(since));
-        const split = framing.splitter();
+        const split = framing.splitter(most);
         const read = Effect.gen(function* () {
           while (true) {
             for (const chunk of yield* Effect.mapError(reader.pull, connectionLost)) {
-              for (const text of split(chunk)) {
-                const messages = yield* JsonRpc.parse(text);
-                for (const message of Array.isArray(messages) ? messages : [messages]) {
-                  yield* dispatch(message);
+              const texts = split(chunk);
+              if (texts === undefined) return yield* Effect.fail(tooLong(name, most));
+              for (const text of texts) {
+                const parsed = yield* JsonRpc.parse(text);
+                const messages: ReadonlyArray<unknown> = Array.isArray(parsed) ? parsed : [parsed];
+                for (const message of messages) {
+                  yield* dispatch(message, text.length / messages.length);
                 }
               }
             }
@@ -335,9 +340,9 @@ export const layer = (
         Context.add(
           Subscriptions,
           Liveness.mark(
-            SubscriptionsOver.make({
+            SubscriptionsOver.over({
               request: inTime,
-              items,
+              listen,
               scope,
               isLive: (connection) => {
                 const current = SubscriptionRef.getUnsafe(state);

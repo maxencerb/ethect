@@ -19,6 +19,7 @@ import * as JsonRpc from "./jsonRpc.ts";
 import { type Batching, batched } from "./batched.ts";
 import { type Connector, located } from "./connector.ts";
 import { isHeld, isRead } from "./methods.ts";
+import { MOST, tooLong } from "./most.ts";
 import { type Error, Transport } from "./service.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
 import { limited } from "./timeout.ts";
@@ -46,13 +47,6 @@ const retryAfter = (header: string | undefined): Effect.Effect<Pick<Http, "retry
     retryAfter: Duration.millis(Math.max(0, date - now)),
   }));
 };
-
-/**
- * How many bytes of an answer are read when nothing is said: 256 MiB. Reth sends 160 MiB at most, and
- * the gateways that say a limit no more: it is for a trace of a whole block. A text has 512 MiB at most
- * in V8.
- */
-const MOST = 2 ** 28;
 
 /** `fetch` follows no redirect, unless the `RequestInit` of the program says so. */
 const told: Told = (given) => ({ redirect: "manual", ...given });
@@ -121,12 +115,7 @@ export const over = (
       const most = options.maxAnswerBytes ?? MOST;
       const read = (response: HttpClientResponse) =>
         Effect.flatMap(textWithin(response, most), (text) =>
-          text === undefined
-            ? new TransportError({
-                reason: { _tag: "MalformedResponse", body: undefined },
-                message: `${name} answered with more than ${most} bytes, the most that is read: maxAnswerBytes says how many`,
-              })
-            : Effect.succeed(text),
+          text === undefined ? tooLong(name, most) : Effect.succeed(text),
         );
       // the key of a secret URL may be in the host it leads to
       let nextId = 0;

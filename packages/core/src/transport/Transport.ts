@@ -166,6 +166,13 @@ export interface SocketOptions {
    * for one call.
    */
   readonly timeout?: Duration.Input;
+  /**
+   * The most characters that are read of one message of the node, and the most that wait for the
+   * reader of a subscription. A longer message ends the connection. A reader who is further behind is
+   * given what waits, then a failure with the reason `ConnectionLost`. 256 MiB by default, and
+   * `Infinity` for no limit.
+   */
+  readonly maxAnswerBytes?: number;
 }
 
 /** An item a node pushed, under the id of the subscription it is for. */
