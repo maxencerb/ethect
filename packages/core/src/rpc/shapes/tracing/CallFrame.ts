@@ -3,6 +3,7 @@ import { Effect, Schema, SchemaGetter, SchemaTransformation } from "effect";
 import * as Address from "../../../primitives/Address.ts";
 import * as Hash from "../../../primitives/Hash.ts";
 import * as Hex from "../../../primitives/Hex.ts";
+import { TOO_DEEP } from "../../../internal/codec.ts";
 import { nullish, optional } from "../../../internal/schema.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 
@@ -114,7 +115,7 @@ const DEEPEST = 2_048;
 const isShallow = Schema.makeFilter((top: unknown) => {
   let level: ReadonlyArray<any> = [top];
   for (let depth = 0; level.length > 0; depth++) {
-    if (depth === DEEPEST) return "It nests deeper than can be read";
+    if (depth === DEEPEST) return TOO_DEEP;
     level = level.flatMap((each) => (Array.isArray(each?.calls) ? each.calls : []));
   }
   return true;

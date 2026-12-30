@@ -34,7 +34,8 @@ export const encodeParams = <S extends Codec>(
 const isTooDeep = (defect: unknown): boolean =>
   defect instanceof Error && /call stack|too much recursion/i.test(defect.message);
 
-const tooDeep = () => new Error("It nests deeper than can be read");
+/** What is said of an answer whose values are inside each other more often than can be read. */
+export const TOO_DEEP = "It nests deeper than can be read";
 
 /** `cause`, whose message can be written: Schema writes one from the place, which may be as deep. */
 const readable = (cause: Error): Error => {
@@ -42,7 +43,7 @@ const readable = (cause: Error): Error => {
     // written once, here: the program that reads it may be deeper in the stack
     return Object.defineProperty(cause, "message", { value: cause.message });
   } catch {
-    return tooDeep();
+    return new Error(TOO_DEEP);
   }
 };
 
@@ -57,11 +58,11 @@ const readable = (cause: Error): Error => {
 export const decodeResult = <S extends Codec>(method: string, schema: S) => {
   const decode = Schema.decodeUnknownEffect(schema);
   const read = (answer: unknown): Effect.Effect<S["Type"], Error> =>
-    Effect.catchDefect(decode(answer), (defect) =>
-      isTooDeep(defect) ? Effect.fail(tooDeep()) : Effect.die(defect),
+    Effect.catchDefect(Effect.mapError(decode(answer), readable), (defect) =>
+      isTooDeep(defect) ? Effect.fail(new Error(TOO_DEEP)) : Effect.die(defect),
     );
   const failing = (value: unknown, cause: Error) =>
-    Effect.fail(new CodecError({ method, on: "result", value, cause: readable(cause) }));
+    Effect.fail(new CodecError({ method, on: "result", value, cause }));
   return (result: unknown): Effect.Effect<S["Type"], CodecError> =>
     Effect.catch(read(result), (cause) =>
       Effect.withFiber(({ context }) => {
@@ -69,6 +70,8 @@ export const decodeResult = <S extends Codec>(method: string, schema: S) => {
         const transport = Context.getOrUndefined(context, Transport);
         const said = (transport && nodeOf(transport).clean?.(result)) ?? result;
         if (said === result) return failing(result, cause);
+        // what is written may end where it was too deep, and be read
+        if (cause.message === TOO_DEEP) return failing(said, new Error(TOO_DEEP));
         return Effect.matchEffect(read(said), {
           onFailure: (cause) => failing(said, cause),
           onSuccess: () => failing(said, new Error("It repeats what was asked with")),
