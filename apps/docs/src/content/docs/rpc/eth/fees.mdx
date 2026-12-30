@@ -14,8 +14,8 @@ price and a priority fee, and the base fee and blob base fee of the next block.
 | [`blobBaseFee`](#blobbasefee) | `bigint \| null` | The blob base fee of the next block. |
 
 None of them takes a parameter, and each returns an
-[`Effect<bigint, Method.Error, Transport>`](/rpc/method/#calling-a-method). For fees over
-a range of blocks, use [`Eth.feeHistory`](/rpc/eth/fee-history/).
+[`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method) of the type in the table.
+For fees over a range of blocks, use [`Eth.feeHistory`](/rpc/eth/fee-history/).
 
 ## gasPrice
 
@@ -99,7 +99,5 @@ const blobFee = Eth.blobBaseFee().pipe(
 
 - **A suggestion, not a quote.** `gasPrice` and `maxPriorityFeePerGas` are the node's own
   estimates. Two providers can answer differently for the same block.
-- **`bigint` throughout.** Fees are wei and never lose precision. See
-  [values on the wire](/rpc/guides/values/).
 - **Together in one request.** With [batching](/rpc/guides/batching/) on, the four calls made with
   `Effect.all` and `concurrency: "unbounded"` leave as one HTTP request.

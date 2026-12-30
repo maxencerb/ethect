@@ -98,9 +98,6 @@ None.
   an object. Both are read, with geth's own keys (`CurrentBlock`) and its JSON numbers.
 - **A progress names a block.** An object with none of the three block numbers is refused, and
   `{ syncing: false }` is read as `false`.
-- **Unsubscribes when the stream ends.** When the stream ends or is interrupted, the transport
-  sends `eth_unsubscribe`.
-- **Carries on over a reconnection.** The subscription is issued again on the new connection.
 
 ## Errors
 

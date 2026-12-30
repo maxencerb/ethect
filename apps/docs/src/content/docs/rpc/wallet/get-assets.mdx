@@ -137,40 +137,20 @@ The account, and which of its assets to report.
 | `assetTypeFilter` | `ReadonlyArray<string>` (optional) | the asset types to keep, such as `"native"` or `"erc20"` |
 | `chainFilter` | `ReadonlyArray<number>` (optional) | the chains to keep |
 
-```ts
-import { Address } from "@ethect/core";
-import { Wallet } from "@ethect/core/rpc";
-
-const ACCOUNT = Address.makeUnsafe(
-  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
-);
-
-const onBase = Wallet.getAssets({ account: ACCOUNT, chainFilter: [8453] });
-```
-
 ## Behavior
 
 - **A draft.** ERC-7811 is not final: its shapes can change, and a wallet may not serve the
   method.
-- **Chain ids are numbers.** The key `"0x2105"` of the answer decodes to `8453`, and
-  `chainFilter: [10, 8453]` is sent as `["0xa", "0x2105"]`. The keys of `assetFilter` are
-  encoded the same way.
 - **A missing chain is `undefined`.** `assets[8453]` is typed as a list, and is `undefined`
   when the answer has no key for the chain.
 - **Every key must be a chain id.** A key of the answer that is not a hex quantity, such as
   `"1"` or `"eip155:1"`, fails the call with a `CodecError` on the result. A key of
   `assetFilter` that is not a number fails it on the params, and nothing is sent.
-- **Balances are `bigint`.** `"0xcaaea35047fe5702"` decodes to `14604790206809659138n`.
-- **`"native"` or an address.** The `address` of an asset is the literal `"native"` for the
-  chain's own currency, and a lowercase `Address` for a token.
-- **`metadata` is open.** It is typed `unknown`: what it holds depends on the asset type and
-  on the wallet.
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, checked with a [`MockProvider`](/reference/testing/mock-provider/) and against
-anvil 1.11:
+The three [errors](/reference/errors/) of every method, and what gives them here, checked with
+a [`MockProvider`](/reference/testing/mock-provider/) and against anvil 1.11:
 
 | Error | Reason | When |
 | --- | --- | --- |

@@ -161,15 +161,6 @@ matched.
 
 The hash of a mined transaction.
 
-```ts
-import { Debug } from "@ethect/core/rpc";
-
-const trace = Debug.traceTransaction(
-  "0xa219263389834d0af83a08dd013ddff84317a5ba432c60207e0be8d56f66980b",
-  { tracer: "callTracer" },
-);
-```
-
 ### options (optional)
 
 - **Type:** an object, whose fields depend on the tracer
@@ -183,19 +174,6 @@ Which tracer to run and how. Left out, the struct logger runs with its defaults.
 | `timeout` | `string` (optional) | how long the trace may take, as a Go duration such as `"10s"` |
 | `reexec` | `number` (optional) | how many blocks the node may run again to rebuild a state it no longer has |
 | `enableMemory`, `disableStack`, `disableStorage`, `enableReturnData`, `debug`, `limit` | | the settings of the struct logger, accepted only without `tracer`: see [`StructLog.Config`](/rpc/types/struct-log/) |
-
-```ts
-import { Debug } from "@ethect/core/rpc";
-import type { Hash } from "@ethect/core";
-
-const top = (hash: Hash.Hash) =>
-  Debug.traceTransaction(hash, {
-    tracer: "callTracer",
-    tracerConfig: { onlyTopCall: true },
-    timeout: "5s",
-    reexec: 128,
-  });
-```
 
 ## Behavior
 
@@ -214,8 +192,8 @@ const top = (hash: Hash.Hash) =>
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

@@ -293,9 +293,9 @@ anvil("Tx.GasMargin in the tests of a program", (it) => {
   it.effect("TestWallet adds it, for one call and for several as one", () =>
     Effect.gen(function* () {
       const { vault, call } = yield* savings;
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       // a wallet has the margin of where it is made: that of a program is not its own
-      const none = yield* bare(TestWallet.make({ accounts: [alice] }));
+      const none = yield* bare(TestWallet.make({ accounts: [alice], permitted: true }));
       for (const calls of [[call], [call, call]]) {
         const submit = Tx.submit(calls);
         const by = ({ provider }: TestWallet.TestWallet) =>
@@ -315,7 +315,7 @@ anvil("Tx.GasMargin in the tests of a program", (it) => {
     Effect.gen(function* () {
       const refuses = made(42);
       yield* Anvil.setCode(refuses, "0x5f5ffd");
-      const { provider } = yield* TestWallet.make({ accounts: [alice] });
+      const { provider } = yield* TestWallet.make({ accounts: [alice], permitted: true });
       // ether to a contract that refuses it: 21,000 would run out of gas, and say so
       const failed = yield* Effect.flip(Tx.send({ to: refuses, value: 1n })).pipe(
         Effect.provide(Signer.wallet(provider)),

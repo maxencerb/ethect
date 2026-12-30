@@ -107,49 +107,22 @@ A transfer of ether to an account that exists, and has no code, gives `{ accessL
 The transaction to run. The fields are those of
 [`Eth.estimateGas`](/rpc/eth/estimate-gas/#request).
 
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-
-const list = Eth.createAccessList({ from: FROM, to: TO, value: 1n }, "latest");
-// { accessList: [], gasUsed: 21000n }
-```
-
 ### block (optional)
 
 - **Type:** [`BlockId.BlockId`](/rpc/types/block-id/)
 
 The block whose state the transaction runs on: a number, a tag, or an object that names the
-block by hash.
-
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-
-const list = Eth.createAccessList({ from: FROM, to: TO, value: 1n }, "pending");
-```
+block by hash. Left out, [the node chooses](/rpc/guides/calling-methods/#naming-a-block).
 
 ## Behavior
 
-- **A revert is in the result.** A transaction that would revert does not fail the call. Test
-  `result.error` before using the list.
 - **Not always cheaper.** `gasUsed` is the gas with the list, and a list can cost more than it
   saves. Compare it with [`Eth.estimateGas`](/rpc/eth/estimate-gas/) of the same request.
-- **No default block.** Left out, the param is not sent and the node chooses the block:
-  see [Naming a block](/rpc/guides/calling-methods/#naming-a-block).
-- **Lowercase addresses.** The addresses of the list are lowercase, like every address in a
-  result.
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

@@ -265,7 +265,8 @@ const audited = Transport.wrap({
 const Base = Transport.layer(
   base.pipe(Transport.http("https://base.example"), audited),
 );
-// Layer<Transport, Transport.UnknownChain, HttpClient | Audit>
+// Layer<Transport | Transport.Chains | Call.Reader,
+//   Transport.UnknownChain, HttpClient | Audit>
 
 declare const AuditLive: Layer.Layer<Audit>;
 const Provided = Base.pipe(Layer.provide([AuditLive, FetchHttpClient.layer]));
@@ -298,7 +299,7 @@ const Chains = Transport.chains(chains.map(logged)).pipe(
     FetchHttpClient.layer,
   ]),
 );
-// Layer<Transport.Chains>
+// Layer<Transport.Chains | Call.Reader>
 ```
 
 The list says what each of its transports needs, in a variable and after `map`: see

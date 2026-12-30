@@ -189,4 +189,5 @@ It gives one blob for each of `hashes`, in the same order.
 - **One request for each blob.** An answer lists blobs in the order of their block, and does not
   name them.
 - **A failure is not kept.** A node that did not say when its chain began is asked again.
-- **No request of a beacon node is traced.** A span is named by the URL, and yours may hold a key.
+- **A span per request**, named `GET`. It says the host, and never the rest of the URL, which may hold a key.
+  Of a `Redacted` URL it says `<redacted>`.

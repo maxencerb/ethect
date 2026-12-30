@@ -350,7 +350,7 @@ anvil("Deploy: the block a contract was deployed at", (it) => {
 anvil("Deploy: in a wallet", (it) => {
   const wallet = Effect.gen(function* () {
     const alice = yield* first;
-    const made = yield* TestWallet.make({ accounts: [alice] });
+    const made = yield* TestWallet.make({ accounts: [alice], permitted: true });
     const signed = Effect.map(made.requests, (requests) =>
       requests
         .map(({ method }) => method)

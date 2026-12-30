@@ -99,18 +99,6 @@ const logs = Subscription.make<[filter?: unknown]>()(
 
 The name of the kind, sent as the first param of `eth_subscribe`.
 
-```ts
-import { Schema } from "effect";
-import { Hash } from "@ethect/core";
-import { Subscription } from "@ethect/core/rpc";
-
-const pendingHashes = Subscription.make()(
-  "newPendingTransactions",
-  [],
-  Hash.schema,
-);
-```
-
 ### params
 
 - **Type:** `ReadonlyArray<Schema>`
@@ -119,37 +107,16 @@ One schema per param after the kind, in order. Wrap a trailing one in `Schema.op
 let the caller leave it out. A required param after an optional one does not compile, as in
 [`Method.make`](/rpc/method/make/#an-optional-param).
 
-```ts
-import { Schema } from "effect";
-import { Filter, Log, Subscription } from "@ethect/core/rpc";
-
-const logs = Subscription.make<[filter?: unknown]>()(
-  "logs",
-  [Schema.optionalKey(Filter.schema)],
-  Log.schema,
-);
-```
-
 ### item
 
 - **Type:** `Schema`
 
 The schema of each item pushed. Its decoded type is the item type of the stream.
 
-```ts
-import { Schema } from "effect";
-import { Block, Subscription } from "@ethect/core/rpc";
-
-const newHeads = Subscription.make()("newHeads", [], Block.headerSchema);
-
-newHeads(); // Stream<Block.Header, Method.Error, Subscriptions>
-```
-
 ## Behavior
 
 - **Always `eth_subscribe`.** The request is `eth_subscribe` with the kind and the encoded
   params, and items are the notifications that carry the id the node answered with.
-- **Pure.** Defining a subscription sends nothing.
 - **Same lifecycle as the built-in kinds**: unsubscribed when the stream ends, issued again
   after a reconnection. See
   [Opening a subscription](/rpc/subscription/#opening-a-subscription).

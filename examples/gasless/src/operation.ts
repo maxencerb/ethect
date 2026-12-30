@@ -1,5 +1,5 @@
 import { Data, Effect, Schema } from "effect";
-import { Address, type Call, Erc20, Quantity, Tx } from "@ethect/core";
+import { Address, Amount, type Call, Erc20, Quantity, Tx } from "@ethect/core";
 import { Bundler, EntryPoint, SmartAccount, UserOperation } from "@ethect/core/erc4337";
 import { Method, UserOperation as Shapes } from "@ethect/core/rpc";
 import { type ContractError, errors, USDC } from "./contracts.ts";
@@ -47,7 +47,6 @@ const getTokenQuotes = Method.make()(
   Schema.Struct({ quotes: Schema.NonEmptyArray(Quote) }),
 );
 
-const ETHER = 10n ** 18n;
 const usdc = Erc20(USDC);
 
 /** The calls as one operation, its gas and its fees known, and paid for. Nobody has signed it. */
@@ -69,13 +68,13 @@ export const prepare = (device: Opened, intent: Intent, payer: Payer) =>
     ).pipe(Bundler.ask);
     const [{ paymaster, postOpGas, exchangeRate }] = quotes;
     const draft = yield* UserOperation.prepareSponsored(account, [
-      usdc.approve(paymaster, 2n ** 256n - 1n),
+      usdc.approve(paymaster, Amount.maxUint256),
       ...calls,
     ]);
     const { callGasLimit, verificationGasLimit, preVerificationGas } = draft;
     const { maxFeePerGas, maxPriorityFeePerGas } = draft;
     const gas = callGasLimit + verificationGasLimit + preVerificationGas + postOpGas;
-    const most = (gas * maxFeePerGas * exchangeRate) / ETHER + 1n;
+    const most = (gas * maxFeePerGas * exchangeRate) / Amount.ether + 1n;
     const held = yield* usdc.balanceOf(account.address);
     if (spends + most > held) {
       const left = held - most;

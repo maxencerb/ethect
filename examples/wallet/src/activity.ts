@@ -1,4 +1,4 @@
-import { Effect, Schedule } from "effect";
+import { Effect, Option, Schedule, Schema } from "effect";
 import { useSyncExternalStore } from "react";
 import { Hash, type Hex, Transport, Tx } from "@ethect/core";
 import { Wallet } from "@ethect/walletconnect/wallet";
@@ -6,21 +6,26 @@ import { Wallet } from "@ethect/walletconnect/wallet";
 // What the wallet did for each app. It is written before a thing is done, so that a wallet which is
 // closed in the middle still knows of it.
 
-export interface Deed {
-  readonly id: string;
-  readonly at: number;
+const Deed = Schema.Struct({
+  id: Schema.String,
+  at: Schema.Number,
   /** The app, and what it asked in the words the person said yes to. */
-  readonly app: string;
-  readonly title: string;
-  readonly chainId: number;
+  app: Schema.String,
+  title: Schema.String,
+  chainId: Schema.Number,
   /** `unclear`: nobody can tell what became of it. */
-  readonly state: "begun" | "sent" | "done" | "failed" | "unclear";
-  readonly hashes: ReadonlyArray<Hash.Hash>;
-  readonly why?: string;
-}
+  state: Schema.Literals(["begun", "sent", "done", "failed", "unclear"]),
+  hashes: Schema.Array(Hash.schema),
+  why: Schema.optionalKey(Schema.String),
+});
+export type Deed = typeof Deed.Type;
+const Text = Schema.fromJsonString(Schema.Array(Deed));
 
 const PLACE = "wallet.activity";
+/** What this wallet cannot read, as from a later version of it. The page says that it is there. */
+const ASIDE = "wallet.activity.unread";
 const KEPT = 50;
+const isOpen = (state: Deed["state"]) => state === "begun" || state === "sent";
 const listeners = new Set<() => void>();
 
 let text: string | null = null;
@@ -30,12 +35,16 @@ const read = () => {
   const now = localStorage.getItem(PLACE);
   if (now !== text) {
     text = now;
-    deeds = JSON.parse(now ?? "[]") as ReadonlyArray<Deed>;
+    const known = Schema.decodeUnknownOption(Text)(now ?? "[]");
+    if (now !== null && Option.isNone(known)) localStorage.setItem(ASIDE, now);
+    deeds = Option.getOrElse(known, () => []);
   }
   return deeds;
 };
 const write = (next: ReadonlyArray<Deed>) => {
-  localStorage.setItem(PLACE, JSON.stringify(next.slice(0, KEPT)));
+  // However long the list is, what is not over stays in it.
+  const kept = next.filter(({ state }, index) => index < KEPT || isOpen(state));
+  localStorage.setItem(PLACE, Schema.encodeSync(Text)(kept));
   for (const listener of listeners) listener();
 };
 const change = (id: string, to: (deed: Deed) => Partial<Deed>) =>
@@ -51,7 +60,15 @@ const subscribe = (listener: () => void) => {
     window.removeEventListener("storage", listener);
   };
 };
-export const useActivity = () => useSyncExternalStore(subscribe, read);
+export const useActivity = () => ({
+  deeds: useSyncExternalStore(subscribe, read),
+  hasUnread: useSyncExternalStore(subscribe, () => localStorage.getItem(ASIDE) !== null),
+});
+
+export const forgetUnread = () => {
+  localStorage.removeItem(ASIDE);
+  for (const listener of listeners) listener();
+};
 
 const isSent = (id: string) => read().some((deed) => deed.id === id && deed.hashes.length > 0);
 
@@ -77,7 +94,7 @@ const follow = (id: string) =>
 /** Follows again what was on its way when the wallet was closed. */
 export const resume = Effect.suspend(() =>
   Effect.forEach(
-    read().filter(({ state }) => state === "begun" || state === "sent"),
+    read().filter(({ state }) => isOpen(state)),
     ({ id }) => follow(id),
     { concurrency: "unbounded", discard: true },
   ),

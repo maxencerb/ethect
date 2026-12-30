@@ -122,7 +122,7 @@ and closes:
 ```ts title="plain.test.ts"
 import { expect, test } from "vitest";
 import { Effect, Layer } from "effect";
-import { Eip1193, Signer, Tx } from "@ethect/core";
+import { Connection, Eip1193, Signer, Tx, Wallets } from "@ethect/core";
 import { MockProvider, TestSigner, TestWallet } from "@ethect/core/testing";
 
 const [alice, bob] = TestSigner.accounts;
@@ -139,10 +139,15 @@ test("sends with a key", async () => {
 
 test("connects a wallet", async () => {
   const send = Effect.gen(function* () {
-    const wallet = yield* TestWallet.make({ accounts: [alice] });
-    return yield* Tx.send({ to: bob, value: 1n }).pipe(
-      Effect.provide(Signer.wallet(wallet.provider)),
-    );
+    const { wallet } = yield* TestWallet.make({ accounts: [alice] });
+    const Page = Connection.page({
+      wallets: Wallets.of([wallet]),
+      remember: false,
+    });
+    return yield* Effect.gen(function* () {
+      yield* Connection.connect(wallet);
+      return yield* Tx.send({ to: bob, value: 1n });
+    }).pipe(Effect.provide(Page));
   });
   const receipt = await Effect.runPromise(
     send.pipe(Effect.scoped, Effect.provide(node())),

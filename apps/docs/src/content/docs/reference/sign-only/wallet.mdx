@@ -108,6 +108,7 @@ What the wallet answers, by its error code.
 | `SignerError` | `ChainMismatch` | the wallet is on another chain, and stays there |
 | `SignerError` | `UnknownChain` | `4902`, alone or inside a `-32603` (Rabby), or `-32600` (Rainbow): the wallet does not know the chain to switch to |
 | `SignerError` | `RequestPending` | the wallet has a request open, or still asks its user to change chain: see [one signature at a time](/reference/signer/wallet/#one-signature-at-a-time) |
+| `SignerError` | `Unsupported` | `4200`, `-32601`, `-32004`: the wallet, or the network it uses, does not have the method |
 | `SignerError` | `Unknown` | any other answer, with the wallet's error as `cause` |
 
 ## Under the hood
