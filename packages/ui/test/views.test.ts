@@ -570,6 +570,33 @@ describe("beside what the gallery shows", () => {
     expect(found("métamask")).toEqual(["MetaMask"]);
   });
 
+  it("two wallets that look the same say who they are, whatever else is said of them", () => {
+    const rows = (names: ReadonlyArray<string>, model: object = {}) => {
+      const wallets = names.map((name, index) => ({
+        id: `org.wallet${index}`,
+        name,
+        kind: "extension" as const,
+      }));
+      const state = data.changed(data.away, {
+        wallets,
+        connection: { _tag: "Disconnected", left: "org.wallet0" },
+      });
+      const list = { about: "", model: { step: Step.AllWallets(), state, ...model } };
+      return controlsOf(states({}, { lists: { list } })["list"]!).slice(3);
+    };
+    const [recent, installed] = ["Recent", "Installed"];
+    const both = [`One org.wallet0 ${recent}`, `One org.wallet1 ${installed}`];
+    expect(rows(["One", "Two"])).toEqual([`One ${recent}`, `Two ${installed}`]);
+    expect(rows(["One", "One"])).toEqual(both);
+    expect(rows(["One", "One"], { pressed: "org.wallet1" })).toEqual([both[0], "One org.wallet1"]);
+    for (const hidden of ["O\u{200B}ne", "One\u{2060}", "\u{FF2F}ne", "ONE"]) {
+      const row = `${hidden} org.wallet1 ${installed}`;
+      expect(rows(["One", hidden]).toSorted(), hidden).toEqual([both[0], row].toSorted());
+    }
+    // one with nothing to read is called by its id
+    expect(rows(["One", "\u{200B}\u{3164}"])).toContain(`org.wallet1 ${installed}`);
+  });
+
   it("a hint is for the wallet that it is true of", () => {
     const { passkey, inApp } = states(
       {},
