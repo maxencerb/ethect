@@ -146,7 +146,8 @@ The account that will sign.
 
 - **Type:** [`Tx.Fields`](/reference/tx/submit/#txfields) `| ReadonlyArray<Tx.Fields>`
 
-What is set is kept as it is. In a list, the nonces go on from the last one that is set.
+What is set is kept as it is. In a list, the nonces go on from the last one that is set. After a call with an
+`authorizationList`, the next one has to set its `nonce`.
 
 A `sidecar` gives the transaction the names of its blobs. Once it is signed,
 [`Blob.attach`](/reference/blob/attach/) puts the blobs beside it.
@@ -163,7 +164,8 @@ The most to pay for a unit of gas: see [`Tx.limit`](/reference/tx/options/#limit
   [`Tx.estimate`](/reference/tx/estimate/), the [margin](/reference/tx/gas-margin/) included. So it works for an
   account that cannot pay yet.
 - **It takes no `Tx.delegate`**, which signs an authorization. Give one that is signed, in
-  `fields: { authorizationList }`.
+  `fields: { authorizationList }`. One that the account signs for itself takes a nonce too, the one after its
+  transaction's. So set the `nonce` of the call that comes next in a list.
 
 ## Errors
 
@@ -171,7 +173,7 @@ The most to pay for a unit of gas: see [`Tx.limit`](/reference/tx/options/#limit
 | --- | --- | --- |
 | [`Tx.NoContract`](/reference/tx/failures/#txnocontract) | | there is no contract at the address of the first call |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert. `reason` is typed |
-| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Signing` | the fields do not go together, or `Tx.delegate` is piped around it |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Signing` | the fields do not go together, or `Tx.delegate` is piped around it. Or an authorization is signed for another chain, or the call after one that carries authorizations has no `nonce` |
 | [`Signer.Error`](/reference/signer/#failures) | `FeeTooHigh` | gas costs more than the `limit` |
 | [`AbiError`](/reference/abi/error/) | | an argument is not a value its type takes |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node refused a request, or could not be reached |

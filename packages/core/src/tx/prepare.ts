@@ -7,7 +7,8 @@
  * the gas, the fees, the blobs          as Tx.estimate finds them: estimate.ts
  * the chain        eth_chainId, once per transport
  * the nonce        eth_getTransactionCount(from, "pending"), and the ones after it for a list. A set
- *                  of `fields` with a nonce keeps it, and those after it go on from there
+ *                  of `fields` with a nonce keeps it, and those after it go on from there. After a
+ *                  call that carries authorizations it has to be set
  * ```
  *
  * No nonce is held: the counter of a key in this program does not know of it.
@@ -21,6 +22,7 @@ import { merge } from "../internal/merge.ts";
 import type * as Address from "../primitives/Address.ts";
 import { getTransactionCount } from "../rpc/namespaces/eth/state.ts";
 import type { SignerError } from "../signer/errors.ts";
+import { elsewhere } from "../signer/local/authorizations.ts";
 import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { there } from "./contract.ts";
@@ -43,6 +45,13 @@ import type {
 const isAsked = ([first]: ReadonlyArray<Fields>) =>
   first !== undefined && first.nonce === undefined;
 
+/** The nonce of a call after one that carries authorizations: any of them may have taken it. */
+const unnumbered = (index: number) =>
+  new TxUnsupported({
+    reason: { _tag: "Signing" },
+    message: `calls[${index}] comes after a call with an \`authorizationList\`, and each authorization of the account itself takes a nonce too: set the \`nonce\` of calls[${index}] in \`fields\`. It is the nonce of the call before it, plus one, plus one for each authorization there that the account signed`,
+  });
+
 /**
  * Gives the whole transaction of a call, for somebody else to sign: a cold wallet, or a service
  * that holds the key. The nonce, the chain, the gas and the fees are in it. A list gives one for each
@@ -54,7 +63,9 @@ const isAsked = ([first]: ReadonlyArray<Fields>) =>
  *
  * What is set in `fields` is kept. The blobs of a `sidecar` are not in the transaction, which has their
  * names: `Blob.attach` puts them beside it once it is signed. It takes no `Tx.delegate`, which signs an
- * authorization: give one that is signed, in `fields.authorizationList`.
+ * authorization: give one that is signed, in `fields.authorizationList`. One of the account itself is
+ * signed for the nonce after the one of its transaction, and takes that nonce: the next call of a list
+ * needs a `nonce` in its fields.
  *
  * ```ts
  * const unsigned = yield* Tx.prepare(Erc20(USDC).transfer(to, amount), { from: treasury });
@@ -109,11 +120,18 @@ export const prepare: <
   const { each, others: count } = yield* costs(input, { ...given, from }, (from, fields) =>
     isAsked(fields) ? ask(getTransactionCount(from, "pending")) : Effect.succeed(0),
   );
-  let next = count;
-  const all = each.map(({ call, fields }): Prepared => {
-    const nonce = fields.nonce ?? next;
-    next = nonce + 1;
-    return { ...call, ...Struct.omit(fields, ["sidecar"]), nonce, chainId: chain };
-  });
+  let next: number | undefined = count;
+  const all: Array<Prepared> = [];
+  for (const [index, { call, fields }] of each.entries()) {
+    const nonce: number | undefined = fields.nonce ?? next;
+    if (nonce === undefined) return yield* unnumbered(index);
+    const { authorizationList = [] } = fields;
+    for (const [at, authorization] of authorizationList.entries()) {
+      yield* Effect.fromResult(elsewhere(at, authorization, chain));
+    }
+    // who signed an authorization takes the curve to say, and one of the account takes a nonce too
+    next = authorizationList.length > 0 ? undefined : nonce + 1;
+    all.push({ ...call, ...Struct.omit(fields, ["sidecar"]), nonce, chainId: chain });
+  }
   return Array.isArray(input) ? all : all[0];
 }) as never;

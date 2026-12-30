@@ -123,6 +123,28 @@ anvil("Tx.prepare: a transaction that another process signs", (it) => {
     }),
   );
 
+  it.effect("an authorization of the account takes a nonce, so the next call says its own", () =>
+    Effect.gen(function* () {
+      yield* Anvil.setCode(simple7702.address, simple7702.code);
+      const nonce = yield* Eth.getTransactionCount(from, "pending");
+      const own = yield* Signer.signAuthorization(simple7702.address, { nonce: nonce + 1 }).pipe(
+        Effect.provide(Alice),
+      );
+      const all = (second: Tx.Fields) =>
+        Tx.prepare([pay, pay], { from, fields: [{ authorizationList: [own] }, second] });
+      const refused = yield* Effect.flip(all({}));
+      assert(refused._tag === "TxUnsupported");
+      assert.include(refused.message, "set the `nonce` of calls[1]");
+      const prepared = yield* all({ nonce: nonce + 2 });
+      const receipts = yield* Effect.forEach(prepared, sent);
+      assert.deepStrictEqual(
+        receipts.map(({ status }) => status),
+        ["success", "success"],
+      );
+      assert.strictEqual(yield* Eth.getTransactionCount(from), nonce + 3);
+    }),
+  );
+
   it.effect("blobs are beside it, and their names in it", () =>
     Effect.gen(function* () {
       const sidecar = yield* sidecarOf(blob);
@@ -163,6 +185,16 @@ anvil("Tx.prepare: a transaction that another process signs", (it) => {
       const unsigned = yield* Tx.prepare(pay, { from, fields });
       assert.strictEqual((yield* sent(unsigned)).status, "success");
       assert.include(yield* Eth.getCode(from, "latest"), simple7702.address.slice(2).toLowerCase());
+    }),
+  );
+
+  it.effect("an authorization for another chain is refused: this one would pass over it", () =>
+    Effect.gen(function* () {
+      const other = { chainId: 1n, address: simple7702.address, nonce: 1n, yParity: 0 } as const;
+      const authorizationList = [{ ...other, r: "0x1", s: "0x1" } as const];
+      const refused = yield* Effect.flip(Tx.prepare(pay, { from, fields: { authorizationList } }));
+      assert(refused._tag === "TxUnsupported");
+      assert.include(refused.message, "is signed for chain 1");
     }),
   );
 
