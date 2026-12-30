@@ -607,6 +607,16 @@ anvil("A Safe, one step at a time", (it) => {
       const { safe } = yield* Safes.make({ owners: ABC });
       const created = yield* Effect.flip(Safe.prepare(safe, [{ data: ProbeCode.creation }]));
       expect(created).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: "Creation" } });
+      // what the types refuse, in a program that has none
+      const empty = Safe.prepare(safe, []);
+      const untyped = Safe.prepare as (safe: string, calls: unknown) => typeof empty;
+      for (const [reason, call] of [
+        ["Read", Erc20(nobody).balanceOf(safe)],
+        ["Creation", { value: 1n }],
+      ] as const) {
+        const refused = yield* Effect.flip(untyped(safe, [call]));
+        expect(refused).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: reason } });
+      }
 
       const prepared = yield* Safe.prepare(safe, []);
       const elsewhere = { ...prepared, chainId: 1 };

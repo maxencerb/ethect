@@ -1,15 +1,27 @@
 // @vitest-environment happy-dom
 /** Whole flows of a person and their wallet, over the real service, up to what is drawn. */
 import { afterEach, assert, describe, it, vi } from "@effect/vitest";
-import { Cause, Effect, Exit, Fiber, Scope } from "effect";
-import { TestClock } from "effect/testing";
+import { Effect, Exit, Fiber, Scope } from "effect";
 import { Connection, Signer } from "@ethect/core";
 import { fr } from "../src/locales.ts";
 import { WalletAccount } from "../src/WalletAccount.ts";
 import { WalletButton, type WalletButtonProps } from "../src/WalletButton.ts";
 import { WalletList } from "../src/WalletList.ts";
 import * as WalletUi from "../src/WalletUi.ts";
-import { alice, bob, nodes, page, reaches, sees, showing, turn, wallet } from "./app.ts";
+import {
+  after,
+  alice,
+  bob,
+  nodes,
+  page,
+  reaches,
+  sees,
+  showing,
+  told,
+  turn,
+  waiting,
+  wallet,
+} from "./app.ts";
 import { draw } from "./drawn.ts";
 
 afterEach(() => {
@@ -18,24 +30,6 @@ afterEach(() => {
 });
 
 const button = (props: WalletButtonProps = {}) => draw(WalletButton, props);
-const after = (time: Parameters<typeof TestClock.adjust>[0]) =>
-  Effect.andThen(TestClock.adjust(time), turn);
-
-/** A program that waits for the connection. */
-const waiting = Effect.gen(function* () {
-  const fiber = yield* Effect.forkScoped(WalletUi.connect);
-  yield* turn;
-  return fiber;
-});
-/** What a program that waited was told: nothing yet, a wallet, or a refusal. */
-const told = (fiber: Fiber.Fiber<Connection.Connected, Signer.Rejected>) => {
-  const exit = fiber.pollUnsafe();
-  if (exit === undefined) return "waits";
-  if (Exit.isSuccess(exit)) return exit.value.wallet;
-  return Cause.hasInterruptsOnly(exit.cause)
-    ? "interrupted"
-    : (Cause.squash(exit.cause) as Signer.Rejected)._tag;
-};
 
 describe("a balance", () => {
   it.effect("is shown for its own account and its own network, and for no other", () => {
@@ -108,6 +102,24 @@ describe("a balance", () => {
 });
 
 describe("a wallet that is asked", () => {
+  it.effect("and says no puts another button in the place of the one that opened its window", () =>
+    Effect.gen(function* () {
+      const key = yield* showing("key", { kind: "passkey" });
+      yield* Effect.gen(function* () {
+        const app = yield* button();
+        yield* app.press("Connect wallet");
+        yield* app.press("key");
+        yield* key.window;
+        const before = app.find(".ethect-action");
+        assert.include(before?.textContent, "Open key");
+        yield* key.no;
+        const after = app.find(".ethect-action");
+        assert.include(after?.textContent, "Try again");
+        assert.notStrictEqual(after, before, "a finger was on it, or the focus");
+      }).pipe(page({ wallets: [key.wallet] }));
+    }),
+  );
+
   it.effect("and is slow is shown as asked, once the list is closed too", () => {
     const one = wallet("one");
     return Effect.gen(function* () {
@@ -125,7 +137,7 @@ describe("a wallet that is asked", () => {
       yield* app.press("Close");
       yield* one.yes;
       assert.include(app.text(), "0xf39F…2266");
-      assert.isNull(app.model().panel);
+      assert.isNull(app.panel());
       assert.deepStrictEqual(app.events, [
         { _tag: "Connected", wallet: "one", accounts: [alice], chainId: 1 },
       ]);
@@ -174,7 +186,7 @@ describe("a wallet that is asked", () => {
       yield* one.yes;
       yield* after("1 second");
       assert.notInclude(app.text(), "Confirm in one");
-      assert.isNull(app.model().panel);
+      assert.isNull(app.panel());
     }).pipe(page({ wallets: [one.wallet] }));
   });
 
@@ -266,7 +278,7 @@ describe("a program that waits for the connection", () => {
     return Effect.gen(function* () {
       const app = yield* button();
       const first = yield* waiting;
-      assert.strictEqual(app.model().panel, "wallets");
+      assert.strictEqual(app.panel(), "wallets");
       yield* app.press("Close");
       assert.strictEqual(told(first), "SignerRejected");
       const second = yield* waiting;
@@ -280,7 +292,7 @@ describe("a program that waits for the connection", () => {
       yield* app.press("one");
       yield* one.yes;
       assert.strictEqual(told(third), "one");
-      assert.isNull(app.model().panel);
+      assert.isNull(app.panel());
     }).pipe(page({ wallets: [one.wallet] }));
   });
 
@@ -291,12 +303,12 @@ describe("a program that waits for the connection", () => {
       const first = yield* waiting;
       yield* Fiber.interrupt(first);
       yield* turn;
-      assert.isNull(app.model().panel);
+      assert.isNull(app.panel());
       yield* app.press("Connect wallet");
       const second = yield* waiting;
       yield* Fiber.interrupt(second);
       yield* turn;
-      assert.strictEqual(app.model().panel, "wallets");
+      assert.strictEqual(app.panel(), "wallets");
     }).pipe(page({ wallets: [one.wallet] }));
   });
 
@@ -318,7 +330,7 @@ describe("a program that waits for the connection", () => {
     return Effect.gen(function* () {
       const [first, second] = [yield* button(), yield* button()];
       const program = yield* waiting;
-      assert.deepStrictEqual([first.model().panel, second.model().panel], [null, "wallets"]);
+      assert.deepStrictEqual([first.panel(), second.panel()], [null, "wallets"]);
       yield* second.press("one");
       yield* one.yes;
       assert.strictEqual(told(program), "one");
@@ -366,9 +378,9 @@ describe("an account", () => {
       const app = yield* connected(one);
       for (const panel of ["0xf39F", "Switch network"]) {
         yield* app.press(panel);
-        assert.isNotNull(app.model().panel);
+        assert.isNotNull(app.panel());
         yield* one.locks;
-        assert.isNull(app.model().panel);
+        assert.isNull(app.panel());
         assert.strictEqual(app.text(), "Connect walletDisconnected");
         yield* one.has([alice]);
         assert.include(app.text(), "0xf39F…2266");
@@ -418,7 +430,7 @@ describe("an account", () => {
       yield* app.press("Base");
       assert.include(app.text(), "Confirm the network change in one");
       yield* one.yes;
-      assert.strictEqual(app.model().panel, "account");
+      assert.strictEqual(app.panel(), "account");
       yield* app.press("Close");
       yield* app.press("Switch network");
       yield* app.press("Ethereum");
@@ -426,7 +438,7 @@ describe("an account", () => {
       assert.include(app.text(), "The network change wasn’t approved in one.");
       yield* app.press("Try again");
       yield* one.yes;
-      assert.isNull(app.model().panel);
+      assert.isNull(app.panel());
       assert.deepStrictEqual(
         app.events.flatMap((event) => (event._tag === "SwitchedNetwork" ? event.chainId : [])),
         [8453, 1],
@@ -526,7 +538,7 @@ describe("a page with no button", () => {
       assert.strictEqual(told(first), "SignerRejected");
       const app = yield* button();
       yield* waiting;
-      assert.strictEqual(app.model().panel, "wallets");
+      assert.strictEqual(app.panel(), "wallets");
     }).pipe(page({ wallets: [one.wallet] }));
   });
 });

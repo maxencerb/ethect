@@ -12,7 +12,7 @@
  */
 import { Predicate } from "effect";
 import type { Signer } from "@ethect/core";
-import type { Failure, Moving } from "./data.ts";
+import type { Failure, MovingFailure } from "./data.ts";
 
 /** What a wallet that is no extension says in the `data` of its error, by its `reason`. */
 const known: ReadonlyMap<unknown, Failure["reason"]> = new Map([
@@ -49,17 +49,15 @@ export const failureOf = (error: Signer.Rejected | Signer.Error): Failure => {
 };
 
 /** Why a wallet did not go to another network. */
-export const movingFailure = (
-  error: Signer.Rejected | Signer.Error,
-): NonNullable<Moving["failure"]> => {
-  if (error._tag === "SignerRejected") return "refused";
+export const movingFailure = (error: Signer.Rejected | Signer.Error): MovingFailure => {
+  if (error._tag === "SignerRejected") return { reason: "refused" };
   switch (error.reason._tag) {
     case "RequestPending":
-      return "pending";
+      return { reason: "pending" };
     case "UnknownChain":
     case "Unsupported":
-      return "cannot";
+      return { reason: "cannot" };
     default:
-      return "unknown";
+      return { reason: "unknown" };
   }
 };

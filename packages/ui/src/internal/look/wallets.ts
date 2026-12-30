@@ -47,13 +47,20 @@ export const plain = (name: string): string =>
     .replace(/[\p{M}\p{Default_Ignorable_Code_Point}]/gu, "")
     .toLowerCase();
 
+/** An extension may give a name of any length. A sentence that has it keeps its button on the screen. */
+const LONGEST = 64;
+const cut = (name: string) => {
+  const letters = Array.from(name);
+  return letters.length > LONGEST ? `${letters.slice(0, LONGEST - 1).join("")}…` : name;
+};
+
 /**
  * The name of a wallet, where something else says that it is reached with a passkey. One that says none
  * is called by its `id`: a row has to say what a press on it asks.
  */
 export const nameOf = ({ id, kind, name }: Wallets.Info): string => {
   const said = (kind === "passkey" ? name.replace(/ *\(passkey\)$/i, "") : name).trim();
-  return plain(said).trim() === "" ? id : said;
+  return cut(plain(said).trim() === "" ? id : said);
 };
 
 /** The page that gives a wallet to somebody who has this device. */
