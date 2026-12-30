@@ -40,7 +40,7 @@ given a resolver in the ENS app, not here.
 | [`Ens.namehash(name)`](/reference/ens/normalize/#namehash) | the hash the contracts of ENSv1 know a name by |
 | [`Ens.Error`](#failures) | what each of them fails with: a name that cannot be asked about, a resolver that misbehaves, a gateway that fails |
 | [`Ens.EACUnauthorizedAccountRoles`](/reference/ens/records/#eacunauthorizedaccountroles) | what a resolver of ENSv2 reverts with when the account may not write |
-| [`Ens.Ens`](#the-service) | the service, for a test or another naming system |
+| [`Ens.Ens`](#the-service) | the service, which `Ens.layer` gives, and `TestEns.layer` in a test |
 
 ## Read
 
@@ -227,6 +227,10 @@ And it is bounded:
 | bytes one lookup sends to gateways and reads from them, all together | 10 MiB |
 | time a lookup takes, from its first request | 30 seconds |
 
+A lookup that waits for one of the 16 requests loses none of its time, so a long list of names is read to
+its end. An avatar that is an NFT can take three lookups. On a server, put `Effect.timeout` around either: it
+also ends one that waits.
+
 - **The Universal Resolver batches the lookups of the resolvers it asks.** The batch is not sent
   to a batch gateway: each query is asked of its own gateway from your program, as viem does.
   No server in between sees them all.
@@ -270,9 +274,9 @@ ships nothing of it. The tables of ENSIP-15 are the largest part.
 | An application that | Minified | Gzipped |
 | --- | --- | --- |
 | imports nothing from `@ethect/core/ens` | none of it | none of it |
-| already reads contracts, and adds the names | 65 kB more | 28 kB more |
+| already reads contracts, and adds the names | 62 kB more | 26 kB more |
 | of which normalisation: the tables and the algorithm | 44 kB | 20 kB |
-| does nothing but look a name up, Effect included | 305 kB | 112 kB |
+| does nothing but look a name up, Effect included | 302 kB | 110 kB |
 
 The rest is what any read of a contract ships: the ABI codec, and the reader that merges reads.
 The tables are read the first time a name needs them, not when the module loads: a name of plain
@@ -282,29 +286,22 @@ the module itself later, when somebody types a name, with
 
 ## The service
 
-`Ens.Ens` is a service with the lookups, the resolver of a name, and whether an account may write
-to it. `Ens.layer` provides ENS. A test, or another naming system, provides its own.
+Every lookup asks `Ens.Ens`. It is opaque: a layer makes it, and a program does not write one.
+
+**In a test**, [`TestEns`](/reference/testing/test-ens/) takes the names, and asks no node:
 
 ```ts
-import { Effect, Layer, Option } from "effect";
-import { Address } from "@ethect/core";
+import { Effect } from "effect";
 import { Ens } from "@ethect/core/ens";
+import { TestEns, TestSigner } from "@ethect/core/testing";
 
-// In a test: one name, and no node.
-const Fixed = Layer.succeed(Ens.Ens)({
-  address: (name) =>
-    Effect.succeed(
-      name === "alice.eth" ? Option.some(Address.zero) : Option.none(),
-    ),
-  addressBytes: () => Effect.succeedNone,
-  name: () => Effect.succeedNone,
-  text: () => Effect.succeedNone,
-  avatar: () => Effect.succeedNone,
-  resolver: () => Effect.succeedNone,
-  canWrite: () => Effect.succeed(false),
-});
+const [alice] = TestSigner.accounts;
+const Names = TestEns.layer({ "alice.eth": { address: alice } });
 
-const found = Ens.address("alice.eth").pipe(Effect.provide(Fixed));
+const found = Ens.address("alice.eth").pipe(Effect.provide(Names));
 ```
+
+**Another naming system** is a contract that answers as the Universal Resolver does. Give its address
+as the [`resolver`](/reference/ens/layer/#another-resolver) of `Ens.layer`.
 
 A name is never accepted where an address is expected: resolving one is a step you write.

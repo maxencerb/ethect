@@ -42,6 +42,7 @@ const refused = Effect.gen(function* () {
 | [`TestWallet`](/reference/testing/test-wallet/) | module | A wallet over a node, whose user is the test. |
 | [`TestSafe`](/reference/testing/test-safe/) | module | A Safe\{Wallet} page around an app, whose owners are the test. |
 | [`TestSigner`](/reference/testing/test-signer/) | module | A `Signer` over the accounts a node has unlocked. |
+| [`TestEns`](/reference/testing/test-ens/) | module | [ENS names](/reference/ens/) that the test writes. |
 | [`TestCoinbase`](/reference/testing/test-coinbase/) | module | [Coinbase Wallet](/reference/coinbase/) over a node: its popup, and the user in it. |
 | [`TestBundler`](/reference/testing/test-bundler/) | module | A bundler that runs the operations of [smart accounts](/guides/smart-accounts/) on a node. |
 | [`TestPaymaster`](/reference/testing/test-paymaster/) | module | A paymaster on a node, that pays or refuses as the test says. |
@@ -60,6 +61,7 @@ const refused = Effect.gen(function* () {
 | a page in a real browser, or an app in development with no extension | [Test a page in a real browser](/guides/browser-wallet/) |
 | a wallet that batches calls, one that asks to upgrade first, one that cannot | `TestWallet`, with its `atomic` option |
 | an app opened in Safe\{Wallet}, and what its owners do | `TestSafe`, over an `AnvilNode` |
+| a field that takes a name, or a page that changes one | `TestEns` |
 | a popup the browser blocks, or the user closes | `TestCoinbase`, over an `AnvilNode` |
 | sending, without a wallet and without a key | `TestSigner`, over an `AnvilNode` |
 | a program that runs on a smart account, without a service | `TestBundler`, over an `AnvilNode` |
@@ -83,6 +85,7 @@ and nonces, and runs no contract: test a contract on `AnvilNode`.
 | `TestWallet` | a `Transport`, or the `Transport.Chains` of `TestWallet.onChains`, to a node that has the wallet's accounts unlocked: anvil, or `MockProvider.node` for a wallet that connects and sends. A batch and a signature need anvil. A `Scope`, which a test has. |
 | `TestSafe` | a `Transport` to anvil, and a `Scope`. |
 | `TestSigner` | nothing to be built. To send, the same node as `TestWallet`. |
+| `TestEns` | nothing. |
 | `TestCoinbase` | what `TestWallet` needs. |
 | `TestBundler` | a `Transport` to anvil. The contracts of the account have to be on it: on a fork, they are. |
 | `TestPaymaster` | a `Transport` to anvil, with an entry point. |

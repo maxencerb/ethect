@@ -198,6 +198,7 @@ npx vitest run
 | a send, its receipt, its failures | `MockProvider.node` | a call that would revert: it runs no contract. To see a send fail, `MockProvider.node({ outcome: () => Effect.succeed({ status: "reverted" }) })` |
 | what a user does with a wallet | `TestWallet` | the windows of a real wallet. A batch and a signature need `anvil` under it |
 | a script, with no key | `TestSigner` | the signing: the node signs. With a key, take `Signer.privateKey` |
+| a field that takes an ENS name | [`TestEns`](/reference/testing/test-ens/) | the servers some names are kept on |
 | your contracts | `AnvilNode` | other people: a block is mined at once, and nobody else sends |
 | the page itself, with its clicks | [Browser tests](/guides/browser-wallet/) | the window of an extension |
 
