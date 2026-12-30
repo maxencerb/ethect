@@ -407,7 +407,7 @@ What the wallet answers, by its error code.
 | `SignerError` | `Unauthorized` | `4100`: the account is not connected to the app. Also a Rabby that holds no account |
 | `SignerError` | `Disconnected` | `4900`, `4901`: the wallet has lost the chain |
 | `SignerError` | `ChainMismatch` | the wallet is on another chain, and stays there. Or it refuses what it is asked to sign, because it is for another chain |
-| `SignerError` | `UnknownChain` | `4902`, alone or inside a `-32603` (Rabby), or `-32600` (Rainbow): the wallet does not know the chain to switch to |
+| `SignerError` | `UnknownChain` | `4902`, alone or inside a `-32603` (Rabby), or `-32600` (Rainbow): the wallet does not know the chain to switch to. Also `4902` to a signature |
 | `SignerError` | `UnknownBatch` | `5730`, or `-32602`: the wallet does not know the batch it is asked about. Or it says that it gave up on it, or it has no `wallet_getCallsStatus`, or the handle is not one a wallet gives |
 | `SignerError` | `RequestPending` | the wallet has a request open. It answers `-32002`, or says so in its message. Rabby's message comes with `4001`. Or the wallet would change chain under a request that waits |
 | `SignerError` | `InsufficientFunds`, `FeeTooLow`, `GasTooLow`, `AlreadyKnown`, `ReplacementUnderpriced` | the node behind the wallet refused the transaction, and the wallet passed on why |
@@ -427,7 +427,7 @@ that failure as its `cause`: tell the person to look at the activity of their wa
 
 | Asked to send, the wallet answers | The failure |
 | --- | --- |
-| `4001`, `5000`, or a refusal of its node that is known: no funds, a fee too low | `SignerRejected`, `SignerError` |
+| `4001`, `5000`, or a refusal that is known: no funds, a fee too low, a page that changed chain meanwhile | `SignerRejected`, `SignerError` |
 | `4100`, `4200`, `4901`, `4902`, `-32004`, `-32600`, `-32601`, `-32602` | the request was not taken: `SignerError`, or `TxUnsupported` for a batch |
 | the revert of a call | [`TxReverted`](/reference/tx/failures/#txreverted) |
 | the revert of a transaction that it, or its node, saw mined | `TxLost` |

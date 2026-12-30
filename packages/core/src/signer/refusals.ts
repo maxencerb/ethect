@@ -213,7 +213,8 @@ export const accountless: ReadonlyArray<string> = ["must has at least one accoun
 
 /**
  * What a wallet writes, in lowercase, when what it is asked to sign names another chain than the
- * one it is on. No code says it: these come with -32600, -32602 and -32603.
+ * one it is on: it signed nothing. No code says it: these come with -32600, -32602, -32603 and
+ * 4902, the code of a chain that it does not know.
  */
 export const elsewhere: ReadonlyArray<string> = [
   "chainid should be same as current chainid", // Rabby: a transaction, and typed data
@@ -221,6 +222,9 @@ export const elsewhere: ReadonlyArray<string> = [
   "must match the active chainid", // MetaMask: typed data
   "chain id mismatch", // Rainbow: typed data
   "does not match the current network chainid", // Ambire: typed data
+  "does not match the chain id set on the extension", // Uniswap: a transaction, a batch, typed data
+  "dapp changed chains while this request was pending", // Uniswap: approved after a switch
+  "mismatched chainid", // Uniswap: the same, as it signs
 ];
 
 /**

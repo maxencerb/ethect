@@ -10,6 +10,7 @@
  * | what it signs is for another chain | `SignerError` `ChainMismatch`                  |
  * | 4100                               | `SignerError` `Unauthorized`                   |
  * | 4900, 4901                         | `SignerError` `Disconnected`                   |
+ * | 4902                               | `SignerError` `UnknownChain`                   |
  * | why the node refused a transaction | `SignerError`, as `unsent.ts` says it          |
  * | 4200, -32601, -32004               | `SignerError` `Unsupported`                    |
  * | what cannot be read                | `SignerError` `Unknown`, with the `CodecError` |
@@ -36,6 +37,7 @@ const reasons: Partial<Record<Code, SignerError["reason"]>> = {
   Unauthorized: { _tag: "Unauthorized" },
   Disconnected: { _tag: "Disconnected" },
   ChainDisconnected: { _tag: "Disconnected" },
+  UnrecognizedChain: { _tag: "UnknownChain" },
   UnsupportedMethod: { _tag: "Unsupported" },
   MethodNotFound: { _tag: "Unsupported" },
   MethodNotSupported: { _tag: "Unsupported" },
