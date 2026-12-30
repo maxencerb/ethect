@@ -85,10 +85,8 @@ const joined = (built: ReadonlyArray<Both>): Both => {
       ),
       replace: (request) => senders.ask(request.from, (sender) => sender.replace(request)),
       status: (handle) => senders.ask(handle.from, (sender) => sender.status(handle)),
-      signTransaction: (account, call, fields, maxGasPrice) =>
-        senders.ask(account, (sender) =>
-          sender.signTransaction(account, call, fields, maxGasPrice),
-        ),
+      signTransaction: (account, call, fields, maxima) =>
+        senders.ask(account, (sender) => sender.signTransaction(account, call, fields, maxima)),
     },
   };
 };

@@ -62,9 +62,16 @@ const replaced = (replace: typeof Tx.cancel, calls: ReadonlyArray<Call.Encoded>)
 
 const asked = {
   "several calls in one": said(Tx.submit(two, { batch: "atomic" })),
-  limit: said(Tx.submit(pay(1n), { maxGasPrice: 100n * gwei })),
-  "a limit that is too low": said(Tx.submit(pay(1n), { maxGasPrice: 1n })),
-  "a limit below `fields`": said(Tx.submit(pay(1n), { maxGasPrice: 10n * gwei, fields: fees })),
+  maxGasPrice: said(Tx.submit(pay(1n), { maxGasPrice: 100n * gwei })),
+  "a maxGasPrice that is too low": said(Tx.submit(pay(1n), { maxGasPrice: 1n })),
+  maxFee: said(Tx.submit(pay(1n), { maxFee: ether / 10n })),
+  "a maxFee that is too low": said(Tx.submit(pay(1n), { maxFee: 1n })),
+  "a maxFee below `fields`": said(
+    Tx.submit(pay(1n), { maxFee: 21_000n * 49n * gwei, fields: fees }),
+  ),
+  "a maxGasPrice below `fields`": said(
+    Tx.submit(pay(1n), { maxGasPrice: 10n * gwei, fields: fees }),
+  ),
   "Tx.Fees": ruled(),
   "Tx.Fees and `fields`": ruled({ fields: fees }),
   paymasterService: said(
@@ -86,9 +93,12 @@ const Kept = Layer.merge(SafeQueue.memory, TestBundler.layer());
 
 const local: Column = {
   "several calls in one": "TxUnsupported Atomic",
-  limit: "yes",
-  "a limit that is too low": "SignerError GasPriceTooHigh",
-  "a limit below `fields`": "SignerError GasPriceTooHigh",
+  maxGasPrice: "yes",
+  "a maxGasPrice that is too low": "SignerError GasPriceTooHigh",
+  "a maxGasPrice below `fields`": "SignerError GasPriceTooHigh",
+  maxFee: "yes",
+  "a maxFee that is too low": "SignerError FeeTooHigh",
+  "a maxFee below `fields`": "SignerError FeeTooHigh",
   "Tx.Fees": "yes, the rule used",
   "Tx.Fees and `fields`": "yes, the rule not used",
   paymasterService: "TxUnsupported Capability",
@@ -99,9 +109,12 @@ const local: Column = {
 };
 /** What picks no fee of its own, and sends in its own way. */
 const other = {
-  limit: "TxUnsupported Signing",
-  "a limit that is too low": "TxUnsupported Signing",
-  "a limit below `fields`": "TxUnsupported Signing",
+  maxGasPrice: "TxUnsupported Signing",
+  "a maxGasPrice that is too low": "TxUnsupported Signing",
+  "a maxGasPrice below `fields`": "TxUnsupported Signing",
+  maxFee: "TxUnsupported Signing",
+  "a maxFee that is too low": "TxUnsupported Signing",
+  "a maxFee below `fields`": "TxUnsupported Signing",
   paymasterService: "TxUnsupported Capability",
   signTransaction: "TxUnsupported Signing",
   "Tx.speedUp": "TxUnsupported Replacement",
@@ -174,9 +187,12 @@ const signers: Readonly<Record<string, Row>> = {
       ...local,
       ...other,
       "several calls in one": "yes",
-      limit: "yes",
-      "a limit that is too low": "SignerError GasPriceTooHigh",
-      "a limit below `fields`": "SignerError GasPriceTooHigh",
+      maxGasPrice: "yes",
+      "a maxGasPrice that is too low": "SignerError GasPriceTooHigh",
+      "a maxGasPrice below `fields`": "SignerError GasPriceTooHigh",
+      maxFee: "yes",
+      "a maxFee that is too low": "SignerError FeeTooHigh",
+      "a maxFee below `fields`": "SignerError FeeTooHigh",
       "Tx.Fees": "yes, the rule not used",
       "a nonce in `fields`": "TxUnsupported Signing",
     },

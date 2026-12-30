@@ -30,6 +30,7 @@ import { Effect, Result } from "effect";
 import type * as Call from "../call/Call.ts";
 import { ask } from "../internal/ask.ts";
 import { contentOf, empty } from "../internal/content.ts";
+import { smaller } from "../internal/bigint.ts";
 import { blobbed } from "../internal/fields.ts";
 import { asking, leaves, relaying } from "../internal/limit.ts";
 import { merge } from "../internal/merge.ts";
@@ -41,12 +42,12 @@ import * as Market from "../signer/local/fees.ts";
 import { onChain } from "../signer/onChain.ts";
 import { Sender, type Signed } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
-import { TxLost, TxPartial, TxUnsupported } from "./errors.ts";
+import { renamed, TxLost, TxPartial, TxUnsupported } from "./errors.ts";
 import { limited, type Reached } from "./limited.ts";
 import { nonceAt } from "./nonceAt.ts";
 import { checked as handed, raised as failing, saving } from "./onSigned.ts";
 import { Options } from "./options.ts";
-import { raise, raiseMore } from "./replace/raise.ts";
+import { raise, raiseMore, under } from "./replace/raise.ts";
 import type { Fields, OnSigned, Pending, ReplaceOptions, Transactions } from "./Tx.ts";
 import { besideSend } from "./unsent.ts";
 
@@ -154,6 +155,19 @@ const after = (
   };
 };
 
+/** The options for one place, whose `maxGasPrice` is what the others leave of a `maxFee`. */
+const held = (
+  options: ReplaceOptions,
+  { gas }: Placed["fields"],
+  costs: ReadonlyArray<bigint>,
+  at: number,
+): ReplaceOptions => {
+  const { maxGasPrice, maxFee } = options;
+  if (maxFee === undefined || gas === 0n) return options;
+  const others = costs.reduce((sum, cost, index) => (index === at ? sum : sum + cost), 0n);
+  return { ...options, maxGasPrice: smaller((maxFee - others) / gas, maxGasPrice) };
+};
+
 /** Whether a signer can send for the account of a pending, on the chain in context. */
 const checked = Effect.fnUntraced(function* (
   signer: Sender["Service"],
@@ -178,6 +192,8 @@ const replacing = (
     pending: Pending,
     options: ReplaceOptions & OnSigned<unknown, any> = {},
   ) {
+    const old = renamed(options);
+    if (old !== undefined) return yield* old;
     const signer = yield* Sender;
     if (pending._tag === "Handle") {
       return yield* unsupported(
@@ -208,23 +224,31 @@ const replacing = (
     );
     const [count, raised] = yield* Effect.all([used, raises], { concurrency: "unbounded" });
     const left = ordered(places).filter(({ fields }) => fields.nonce >= count);
-    // every raise is known before anything is sent
-    const instead = yield* Effect.forEach(left, (place) =>
-      Effect.map(Effect.fromResult(raised[place.index]!), (fees): readonly [Placed, Instead] => {
-        const { nonce, gas } = place.fields;
-        const { call, replaces } = insteadOf(place, pending);
-        const isSame = call === place.call;
-        const { accessList, authorizationList, type } = place.fields;
-        const kept = {
-          ...(isSame && accessList !== undefined && { accessList }),
-          ...(isSame && authorizationList !== undefined && { authorizationList }),
-          ...(isSame && type !== undefined && { type }),
-        };
-        return [place, { call, replaces, fields: { nonce, gas, ...fees, ...kept } }];
-      }),
+    // every raise is known before anything is sent, and all of them together fit
+    const each = yield* Effect.forEach(left, ({ index }) => Effect.fromResult(raised[index]!));
+    const most = yield* under(
+      left.map(({ fields }) => fields),
+      each,
+      options,
+      market,
     );
+    const instead = left.map((place, at): readonly [Placed, Instead] => {
+      const { nonce, gas } = place.fields;
+      const fees = most[at]!;
+      const { call, replaces } = insteadOf(place, pending);
+      const isSame = call === place.call;
+      const { accessList, authorizationList, type } = place.fields;
+      const kept = {
+        ...(isSame && accessList !== undefined && { accessList }),
+        ...(isSame && authorizationList !== undefined && { authorizationList }),
+        ...(isSame && type !== undefined && { type }),
+      };
+      return [place, { call, replaces, fields: { nonce, gas, ...fees, ...kept } }];
+    });
+    /** What each one takes at the most. */
+    const costs = instead.map(([, { fields }]) => Market.mostOf(fields));
     let sent: Transactions = pending;
-    for (const [place, { call, fields, replaces }] of instead) {
+    for (const [at, [place, { call, fields, replaces }]] of instead.entries()) {
       let paid = fields;
       const kind = contentWith(call, fields) === place.content ? "raise" : "cancel";
       const saves = save && {
@@ -245,9 +269,10 @@ const replacing = (
         Effect.catchIf(
           (error) => error._tag === "SignerError" && error.reason._tag === "ReplacementUnderpriced",
           (refused) =>
-            Effect.flatMap(raiseMore(fields, options, market), (fees) => {
+            Effect.flatMap(raiseMore(fields, held(options, fields, costs, at), market), (fees) => {
               if (fees === undefined) return Effect.fail(refused);
               paid = { ...fields, ...fees };
+              costs[at] = Market.mostOf(paid);
               return sending;
             }),
         ),
@@ -263,8 +288,8 @@ const replacing = (
     return sent;
   });
   return (pending, given) =>
-    Effect.flatMap(Options, ({ timeout, maxGasPrice }) => {
-      const options = merge({ timeout, maxGasPrice }, given);
+    Effect.flatMap(Options, ({ timeout, maxGasPrice, maxFee }) => {
+      const options = merge({ timeout, maxGasPrice, maxFee }, given);
       const over = Effect.fnUntraced(function* ({ left }: Reached) {
         // what was sent before is out all along
         const stands = typeof left === "string" ? pending : left;
@@ -279,9 +304,10 @@ const replacing = (
  * Sends what waits to be mined again, with more fees, at the same nonce: one of the two is mined.
  * What is mined already is left alone.
  *
- * Each fee is an eighth higher, or what the node suggests now if that is more, and never above the
- * `maxGasPrice`. `fees` of your own that are above it fail with a `Signer.Error` `GasPriceTooHigh`: nothing is
- * signed. After a {@link cancel}, it is the cancellation that is sped up.
+ * Each fee is an eighth higher, or what the node suggests now if that is more, and never above
+ * `maxGasPrice` or `maxFee`. `fees` of your own that are above one fail with a `Signer.Error`, and so
+ * does a raise that has no room under `maxFee`: nothing is signed, and what was sent stands. Since one
+ * of the two is mined, `maxFee` is for the new one alone. After a {@link cancel}, it is the cancellation that is sped up.
  */
 export const speedUp: <E = never, R = never>(
   pending: Pending,
@@ -301,8 +327,7 @@ export const speedUp: <E = never, R = never>(
  * the pending it gives says which one was mined. It gives the receipts of the calls, or fails with
  * `Tx.Dropped`, reason `Cancelled`.
  *
- * It pays what a {@link speedUp} pays, under the same `maxGasPrice`: `fees` above it fail with a
- * `Signer.Error` `GasPriceTooHigh`.
+ * It pays what a {@link speedUp} pays, under the same `maxGasPrice` and `maxFee`.
  */
 export const cancel: <E = never, R = never>(
   pending: Pending,

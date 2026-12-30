@@ -80,9 +80,9 @@ export const feesOf = (
 /**
  * What is impossible is found before the node is asked anything: a type that
  * is not sent from here, a deployment that carries authorizations, a tip
- * above its cap, a price above `maxGasPrice`, several calls on a chain that measures none together. Each
- * transaction is tried with nothing for what is still to be asked. A chain that
- * is not known decides none of it.
+ * above its cap, what was set and is above `maxGasPrice` or `maxFee`, several calls on a chain that
+ * measures none together. Each transaction is tried with nothing for what is still to be asked. A
+ * chain that is not known decides none of it.
  *
  * | `trial`           | Who gives it | It refuses                                       |
  * | ----------------- | ------------ | ------------------------------------------------ |
@@ -95,13 +95,13 @@ export const possible = Effect.fnUntraced(function* (
   chainId: number | undefined,
   calls: ReadonlyArray<Call.Encoded>,
   fields: ReadonlyArray<Tx.Fields>,
-  maxGasPrice: bigint | undefined,
+  { maxGasPrice, maxFee }: Tx.Maxima,
   trial: Trial,
 ) {
   yield* Gas.measurable(chainId, fields);
   const fees = yield* Effect.forEach(fields, (fields) => feesOf(fields, Fees.nothing, maxGasPrice));
   const gas = fields.map(({ gas }) => gas);
-  yield* Effect.forEach(assemble(chainId ?? 1, calls, fields, fees, gas), (draft) =>
-    signable({ ...draft, nonce: draft.nonce ?? 0 }, trial),
-  );
+  const drafts = assemble(chainId ?? 1, calls, fields, fees, gas);
+  yield* Effect.forEach(drafts, (draft) => signable({ ...draft, nonce: draft.nonce ?? 0 }, trial));
+  yield* Fees.fitted(drafts, fields, Fees.nothing.base, maxFee);
 });

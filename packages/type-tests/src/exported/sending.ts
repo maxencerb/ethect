@@ -35,6 +35,9 @@ export const deep = Tx.wait(pending, {
 
 // something in the place of what is not mined yet
 export const faster = Tx.speedUp(pending, { maxGasPrice: 1n });
+export const heldTo = (call: Tx.Sendable, maxFee: bigint) => Tx.send(call, { maxFee });
+export const held = Effect.map(Tx.Options, ({ maxFee, maxGasPrice }) => ({ maxFee, maxGasPrice }));
+export const maxima: Tx.Maxima = { maxFee: 1n };
 export const cancelled = Tx.cancel(pending);
 export const raisedUntil = (awaited: Tx.Pending, maxGasPrice: bigint) =>
   Effect.flatMap(Tx.speedUp(awaited, { maxGasPrice }), (raised) => Tx.wait(raised));

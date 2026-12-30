@@ -3,39 +3,19 @@ import { Effect, Fiber, Layer, Struct } from "effect";
 import { TestClock } from "effect/testing";
 import { parseTransaction } from "viem";
 import * as Mark from "../../src/internal/mark.ts";
-import { type Hex, Signer, Transport, Tx } from "../../src/index.ts";
+import { type Hex, Signer, Tx } from "../../src/index.ts";
 import { TestSigner } from "../../src/testing.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
 import * as Ledger from "../signer/local/ledger.ts";
 import { Alice, alice, bob, carol, keyOf, pay } from "../signer/local/kit.ts";
 import { scripted } from "./kit.ts";
+import { market, unlocked } from "./market.ts";
 import { table } from "./table.ts";
 
 // The most that is paid for a unit of gas. Everything here is read in what the node was sent.
 
 const gwei = 10n ** 9n;
 const payment = pay(bob.address, 7n);
-
-/** A node whose base fee is 10 gwei, and which suggests a tip. */
-const market = (tip = gwei) => {
-  const node = Ledger.make();
-  node.state.base = 10n * gwei;
-  const asked: Array<string> = [];
-  const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    effect.pipe(
-      Effect.updateService(Transport.Transport, (transport) => ({
-        ...transport,
-        request: (method, params) => {
-          asked.push(method);
-          return method === "eth_maxPriorityFeePerGas"
-            ? Effect.succeed(`0x${tip.toString(16)}`)
-            : transport.request(method, params);
-        },
-      })),
-      node.provide,
-    );
-  return { ...node, asked, provide };
-};
 
 /** Fails when it is no `GasPriceTooHigh`, with both numbers in what it says. */
 const tooHigh = (error: unknown, gasPrice: bigint, maxGasPrice: bigint) => {
@@ -334,26 +314,6 @@ describe("TestSigner, under a limit", { concurrent: true }, () => {
   // as a key: it says that it asks nobody, and takes several calls in one go
   const One = TestSigner.layer({ accounts: [alice.address], unattended: true });
   const Whole = TestSigner.layer({ accounts: [alice.address], atomic: "supported" });
-  /** A node that signs for the account, and what it was asked to send. */
-  const unlocked = () => {
-    const node = market();
-    const sent: Array<Record<string, unknown>> = [];
-    const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      effect.pipe(
-        Effect.updateService(Transport.Transport, (transport) => ({
-          ...transport,
-          request: (method, params) => {
-            if (method === "anvil_setCode") return Effect.succeed(null);
-            if (method === "eth_getCode") return Effect.succeed("0x");
-            if (method !== "eth_sendTransaction") return transport.request(method, params);
-            sent.push((params as [Record<string, unknown>])[0]);
-            return Effect.succeed(`0x${"11".repeat(32)}`);
-          },
-        })),
-        node.provide,
-      );
-    return { ...node, sent, provide };
-  };
   const quantity = (wei: bigint) => `0x${wei.toString(16)}`;
 
   it.effect.each([

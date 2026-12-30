@@ -12,7 +12,7 @@
  * | `Signer.Error`, what the transaction lacks     | -32000, in the words nodes have for it  |
  * | `Signer.Error` `Unauthorized`                  | 4100                                    |
  * | `Signer.Error` `UnknownChain`, `ChainMismatch` | 4901                                    |
- * | `Signer.Error` `GasPriceTooHigh`               | -32603, with `{ sent: false }`, and     |
+ * | `Signer.Error` `GasPriceTooHigh`, `FeeTooHigh` | -32603, with `{ sent: false }`, and     |
  * |                                                | that gas costs more than it pays        |
  * | anything else                                  | -32603, with `{ sent: false }`          |
  * | `Tx.Lost`                                      | -32603, and that it may have been sent  |
@@ -107,7 +107,7 @@ const refusalOf = (error: Failure): Refusal => {
       ? "The node of the wallet did not answer"
       : error._tag === "RpcError"
         ? "The node of the wallet did not take this"
-        : error.reason._tag === "GasPriceTooHigh"
+        : error.reason._tag === "GasPriceTooHigh" || error.reason._tag === "FeeTooHigh"
           ? // what the maximum is, is between the wallet and its owner
             "The gas costs more than the wallet pays: ask again later, or with a lower fee"
           : "The wallet could not do this";

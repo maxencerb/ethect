@@ -1,10 +1,10 @@
 /**
- * The most the wallet pays for a unit of gas: the `Tx.maxGasPrice` said around it. An app says the rest of
- * its transaction, so no other option around the wallet is read.
+ * The most the wallet pays: the `Tx.maxGasPrice` and the `Tx.maxFee` said around it. An app says the
+ * rest of its transaction, so no other option around the wallet is read. A `maxFee` is for each request.
  *
  * ```text
  * none                                 the signer is asked as the app asks
- * the signer picks its fees            it is given that one: with gas above it, it signs nothing
+ * the signer picks its fees            it is given them: it signs nothing above them
  * it does not, as a wallet or a Safe   it is not asked: the app is refused, and the log says why
  * ```
  */
@@ -14,15 +14,19 @@ import { Sender } from "@ethect/core/Signer";
 import * as Tx from "@ethect/core/Tx";
 import { refusing } from "./refusals.ts";
 
-/** The maximum for what this account signs now, once its signer said that it holds one. */
-export const maxGasPriceOf = Effect.fnUntraced(function* (from: Address.Address) {
-  const { maxGasPrice } = yield* Tx.Options;
-  if (maxGasPrice === undefined) return undefined;
+/** The maxima for what this account signs now, once its signer said that it holds them. */
+export const maximaOf = Effect.fnUntraced(function* (from: Address.Address) {
+  const { maxGasPrice, maxFee } = yield* Tx.Options;
+  const maxima: Tx.Maxima = {
+    ...(maxGasPrice !== undefined && { maxGasPrice }),
+    ...(maxFee !== undefined && { maxFee }),
+  };
+  const [name] = Object.keys(maxima).reverse();
+  if (name === undefined) return maxima;
   const { capsFees } = yield* Sender;
-  if (capsFees !== undefined && (yield* capsFees(from))) return maxGasPrice;
+  if (capsFees !== undefined && (yield* capsFees(from))) return maxima;
   return yield* new Tx.Unsupported({
     reason: { _tag: "Signing" },
-    message:
-      "This signer works as a wallet does: it holds no `maxGasPrice`. Nothing was sent. Use a signer with a key, or no `Tx.maxGasPrice` around the wallet",
+    message: `This signer works as a wallet does: it holds no \`${name}\`. Nothing was sent. Use a signer with a key, or no \`Tx.${name}\` around the wallet`,
   });
 }, Effect.catch(refusing));

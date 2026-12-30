@@ -43,6 +43,7 @@ const signer: Reasons<Signer.Error> = {
   InsufficientFunds: true,
   FeeTooLow: true,
   GasPriceTooHigh: true,
+  FeeTooHigh: true,
   GasTooLow: true,
   ReplacementUnderpriced: true,
   RequestPending: true,

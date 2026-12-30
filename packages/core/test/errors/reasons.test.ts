@@ -125,6 +125,12 @@ failure<Signer.Error>(
     MissingNonce: [[{ nonce: 0 }], [{ nonce: 7 }]],
     InsufficientFunds: bare,
     FeeTooLow: bare,
+    FeeTooHigh: [
+      [
+        { fee: 2n, maxFee: 1n },
+        { fee: "2", maxFee: "1" },
+      ],
+    ],
     GasPriceTooHigh: [
       [
         { gasPrice: 31n, maxGasPrice: 30n },

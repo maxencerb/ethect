@@ -46,7 +46,7 @@ import * as Gas from "../signer/local/gas.ts";
 import type { Sender } from "../signer/service.ts";
 import { explained } from "../signer/unsent.ts";
 import * as Transport from "../transport/service.ts";
-import { nowhereAmong, type TxUnsupported } from "./errors.ts";
+import { nowhereAmong, renamed, type TxUnsupported } from "./errors.ts";
 import { Delegating, Options } from "./options.ts";
 import type {
   Reverted,
@@ -93,21 +93,25 @@ const gasOf = (
 
 const free: Costing["blobs"] = { fee: 0n, maxFee: 0n };
 
-/** What a transaction pays for one unit of gas, and for its blobs: now, and at most. */
+/** The fees of a transaction, and what its blobs cost: now, and at most. */
 const priced = Effect.fnUntraced(function* (
   fields: Fields,
   market: Fees.Market,
   maxGasPrice?: bigint,
 ) {
   const fees = yield* feesOf(fields, market, maxGasPrice);
-  const blobs = fields.sidecar === undefined ? free : yield* fields.sidecar.cost(fees, fields);
-  if (fees.gasPrice !== undefined) {
-    return { fees, blobs, price: fees.gasPrice, cap: fees.gasPrice };
-  }
-  const { maxFeePerGas: cap = 0n, maxPriorityFeePerGas: tip = 0n } = fees;
-  const base = yield* market.base;
-  return { fees, blobs, price: base === undefined || base + tip > cap ? cap : base + tip, cap };
+  return {
+    fees,
+    blobs: fields.sidecar === undefined ? free : yield* fields.sidecar.cost(fees, fields),
+  };
 });
+
+/** What a unit of gas costs with these fees: now, and at most. */
+const perGas = (fees: Fees.Fees, base: bigint | undefined) => {
+  const { gasPrice, maxFeePerGas: cap = gasPrice ?? 0n, maxPriorityFeePerGas: tip = 0n } = fees;
+  const isCap = gasPrice !== undefined || base === undefined || base + tip > cap;
+  return { price: isCap ? cap : base + tip, cap };
+};
 
 /** What one call would use and pay. */
 export interface Costing {
@@ -136,7 +140,10 @@ export const costs = Effect.fnUntraced(function* <A>(
     fields: ReadonlyArray<Fields>,
   ) => Effect.Effect<A, Transport.Error, Transport.Transport>,
 ) {
-  const { from: said, fields: asked, maxGasPrice }: EstimateOptions = merge(yield* Options, given);
+  const options: EstimateOptions = merge(yield* Options, given);
+  const old = renamed(options);
+  if (old !== undefined) return yield* old;
+  const { from: said, fields: asked, maxGasPrice, maxFee } = options;
   const calls: ReadonlyArray<Call.Call<unknown, unknown, unknown>> = Array.isArray(input)
     ? input
     : [input];
@@ -161,7 +168,7 @@ export const costs = Effect.fnUntraced(function* <A>(
       ? fields
       : fields.map((each, index) => (index === 0 ? carrying(each, unsigned(delegate, 0)) : each));
   const chain = chainOf(yield* Transport.Transport)?.id;
-  yield* possible(chain, encoded, drafts, maxGasPrice, Layouts.typeOf);
+  yield* possible(chain, encoded, drafts, options, Layouts.typeOf);
   const runsCode =
     delegate !== undefined || encoded.some(({ to }) => to?.toLowerCase() === from.toLowerCase());
   const market = yield* Fees.market;
@@ -180,17 +187,20 @@ export const costs = Effect.fnUntraced(function* <A>(
   // where the limit is what is paid, and it is known: the chain the transport was given for
   const whole = chargesLimit(chain);
   const buys = gas.some(({ code }) => code > 0n) && (yield* ask(getCode(from, "latest"))) === "0x";
-  const each = gas.map(({ used, code, limit }, index): Costing => {
-    const { fees, blobs, price, cap } = prices[index]!;
-    return {
-      call: encoded[index]!,
-      fields: { ...fields[index], ...fees, gas: limit },
-      used: whole ? limit : buys ? used + code : used,
-      price,
-      cap,
-      blobs,
-    };
-  });
+  const base = yield* market.base;
+  const filled = yield* Fees.fitted(
+    gas.map(({ limit }, index) => ({ ...fields[index], ...prices[index]!.fees, gas: limit })),
+    fields,
+    Effect.succeed(base),
+    maxFee,
+  );
+  const each = gas.map(({ used, code, limit }, index): Costing => ({
+    call: encoded[index]!,
+    fields: filled[index]!,
+    used: whole ? limit : buys ? used + code : used,
+    ...perGas(filled[index]!, base),
+    blobs: prices[index]!.blobs,
+  }));
   return { each, delegate, others };
 });
 
@@ -208,10 +218,17 @@ export const summed = (each: ReadonlyArray<Costing>): Cost => ({
 });
 
 /**
- * Says what the calls cost to send. Sends nothing, and works even when the account cannot pay. `fee` is what they would cost now, `maxFee` the most they can cost, and
- * `fields` what a send needs to stay under it: `Tx.send(calls, { fields })`. The `value` of the
- * calls is in neither. Several calls are priced as a transaction each. For a batch from a key,
- * price the call of the account to itself, with `Delegation.simple7702.encode(calls)` as its data.
+ * Says what the calls cost to send. Sends nothing, and works even when the account cannot pay. `fee`
+ * is what they would cost now, and `maxFee` the most they can cost. The `value` of the calls is in
+ * neither. Show `maxFee`, then hold the send to it: what gas costs meanwhile changes nothing.
+ *
+ * ```ts
+ * const { maxFee } = yield* Tx.estimate(call);
+ * yield* Tx.send(call, { maxFee });
+ * ```
+ *
+ * Several calls are priced as a transaction each. For a batch from a key, price the call of the
+ * account to itself, with `Delegation.simple7702.encode(calls)` as its data.
  *
  * On a chain of the OP Stack it is the cost of the gas alone: `Fee.estimate` of
  * `@ethect/core/op-stack` counts the rest too. The gas limit alone, for one call:

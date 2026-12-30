@@ -71,6 +71,7 @@ export {
   delegate,
   fields,
   from,
+  maxFee,
   maxGasPrice,
   Options,
   sync,
@@ -140,8 +141,22 @@ export interface Fields {
     | undefined;
 }
 
+/** What a send pays at the most. With both, both hold. */
+export interface Maxima {
+  /**
+   * The most to pay for a unit of gas, tip included, in wei. No maximum by default. While gas costs
+   * more, nothing is signed: a `Signer.Error` `GasPriceTooHigh`. See {@link maxGasPrice}.
+   */
+  readonly maxGasPrice?: bigint;
+  /**
+   * The most that one send takes in fees, in wei, all of its calls together. No maximum by default.
+   * What does not fit is not signed: a `Signer.Error` `FeeTooHigh`. See {@link maxFee}.
+   */
+  readonly maxFee?: bigint;
+}
+
 /** Who the cost is for, and what is already decided of the transactions. */
-export interface EstimateOptions {
+export interface EstimateOptions extends Maxima {
   /**
    * The sender of every call. Default the one of `Tx.from`, else the first account of the signer.
    * With it here, no signer is needed.
@@ -149,8 +164,10 @@ export interface EstimateOptions {
   readonly from?: Address.Address | undefined;
   /** Fields for every transaction, or one set per call. What is set is kept as it is. */
   readonly fields?: Fields | ReadonlyArray<Fields>;
-  /** The most to pay for a unit of gas, in wei, as the send will have it. See {@link maxGasPrice}. */
-  readonly maxGasPrice?: bigint;
+  /** The name of `maxGasPrice` before. It is refused: give `maxGasPrice`, or `maxFee`. */
+  readonly limit?:
+    | "It is `maxGasPrice`, for a unit of gas. `maxFee` is for the whole send"
+    | undefined;
 }
 
 /** The {@link Fields} an estimate gives for one call: the gas limit is always there. */
@@ -230,7 +247,7 @@ export interface OnSigned<E = never, R = never> {
 }
 
 /** What a step is submitted with. */
-export interface SubmitOptions {
+export interface SubmitOptions extends Maxima {
   readonly from?: Address.Address;
   /** The id given to a wallet batch. Chosen here, it can be asked about after a reload. */
   readonly id?: string;
@@ -241,11 +258,10 @@ export interface SubmitOptions {
    * A list of another length than the calls is a {@link Unsupported} `Signing`.
    */
   readonly fields?: Fields | ReadonlyArray<Fields>;
-  /**
-   * The most to pay for a unit of gas, tip included, in wei. No maximum by default. While gas
-   * costs more, nothing is signed: a `Signer.Error` `GasPriceTooHigh`. See {@link maxGasPrice}.
-   */
-  readonly maxGasPrice?: bigint;
+  /** The name of `maxGasPrice` before. It is refused: give `maxGasPrice`, or `maxFee`. */
+  readonly limit?:
+    | "It is `maxGasPrice`, for a unit of gas. `maxFee` is for the whole send"
+    | undefined;
   /**
    * How long it may take, a wallet's prompt included. No limit by default. Giving up takes nothing
    * back: the failure says what may have left. See {@link timeout}.
@@ -280,16 +296,15 @@ export interface WaitOptions<
 }
 
 /** What {@link speedUp} and {@link cancel} pay, and how long they may take. */
-export interface ReplaceOptions {
-  /**
-   * The most paid for a unit of gas, tip included, in wei. No maximum by default. A raise that
-   * is picked here is held under it. See {@link maxGasPrice}.
-   */
-  readonly maxGasPrice?: bigint;
+export interface ReplaceOptions extends Maxima {
+  /** The name of `maxGasPrice` before. It is refused: give `maxGasPrice`, or `maxFee`. */
+  readonly limit?:
+    | "It is `maxGasPrice`, for a unit of gas. `maxFee` is for the whole send"
+    | undefined;
   /**
    * The fees to pay. One that is not given is raised by an eighth. By default both are, and are
-   * what the node suggests when that is more. One that is above `maxGasPrice` fails with a
-   * `Signer.Error` `GasPriceTooHigh`: nothing is signed.
+   * what the node suggests when that is more, held under `maxGasPrice` and `maxFee`. One given here
+   * that is above them fails with a `Signer.Error`, and nothing is signed.
    */
   readonly fees?: Pick<Fields, "maxFeePerGas" | "maxPriorityFeePerGas" | "gasPrice">;
   /**
@@ -411,6 +426,8 @@ export interface Misplaced {
   readonly timeout?: "Give it in the options: { timeout }" | undefined;
   /** Not on a call. It goes in the options: `Tx.send(call, { maxGasPrice })`. */
   readonly maxGasPrice?: "Give it in the options: { maxGasPrice }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { maxFee })`. */
+  readonly maxFee?: "Give it in the options: { maxFee }" | undefined;
   /** Not on a call. It is `maxGasPrice`, in the options: `Tx.send(call, { maxGasPrice })`. */
   readonly limit?: "Give `maxGasPrice` in the options: { maxGasPrice }" | undefined;
   /** Not on a call. It goes in the options: `Tx.send(call, { sync })`. */

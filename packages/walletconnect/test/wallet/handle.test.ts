@@ -314,6 +314,16 @@ describe("a signer that does not do it", () => {
       "The gas costs more than the wallet pays",
     ],
     [
+      "all of it costs more than its limit",
+      new Signer.Error({
+        reason: { _tag: "FeeTooHigh", fee: 9n, maxFee: 7n },
+        message: "9 wei, marker",
+      }),
+      -32603,
+      true,
+      "The gas costs more than the wallet pays",
+    ],
+    [
       "it was cut off",
       new Signer.Error({ reason: { _tag: "Disconnected" }, message: "Gone." }),
       -32603,
@@ -437,22 +447,33 @@ describe("a limit said around the wallet", () => {
     ["eth_signTransaction", [pay]],
     ["wallet_sendCalls", [{ id: "mine", calls: [pay] }]],
   ] as const;
-  /** A signer of this kind under a limit of 7 wei, and the limits it was given. */
-  const under = Effect.fnUntraced(function* (capsFees?: Signer.Sender["Service"]["capsFees"]) {
-    const given: Array<bigint | undefined> = [];
+  const both = <A, E, R>(wallet: Effect.Effect<A, E, R>) =>
+    wallet.pipe(Tx.maxGasPrice(7n), Tx.maxFee(9n));
+  /** A signer of this kind under these maxima, and what it was given of them. */
+  const under = Effect.fnUntraced(function* (
+    capsFees?: Signer.Sender["Service"]["capsFees"],
+    maxima: typeof both = both,
+  ) {
+    const given: Array<Tx.Maxima | undefined> = [];
     const { ask, session, wallet } = yield* answering(
       {
-        submit: ({ maxGasPrice: limit }) => (given.push(limit), sent("1")),
-        signTransaction: (from, _call, _fields, limit) =>
+        submit: ({ maxGasPrice, maxFee }) => (
+          given.push({
+            ...(maxGasPrice !== undefined && { maxGasPrice }),
+            ...(maxFee !== undefined && { maxFee }),
+          }),
+          sent("1")
+        ),
+        signTransaction: (from, _call, _fields, maxima) =>
           Effect.sync(() => {
-            given.push(limit);
+            given.push(maxima);
             return { raw: "0x02", hash: hash("1"), nonce: 0, from, chainId: 1 };
           }),
         ...(capsFees && { capsFees }),
       },
       {},
       // what an app wants of its transaction is not said by the wallet
-      (wallet) => wallet.pipe(Tx.maxGasPrice(7n), Tx.from(bob), Tx.fields({ nonce: 3 })),
+      (wallet) => wallet.pipe(maxima, Tx.from(bob), Tx.fields({ nonce: 3 })),
     );
     return { ask, given, batch: wallet.batches.get(session, "mine") };
   });
@@ -461,14 +482,20 @@ describe("a limit said around the wallet", () => {
     Effect.gen(function* () {
       const { ask, given } = yield* under((account) => Effect.succeed(account === alice));
       for (const [method, params] of ways) yield* ask(method, params);
-      assert.deepStrictEqual(given, [7n, 7n, 7n]);
+      const all = { maxGasPrice: 7n, maxFee: 9n };
+      assert.deepStrictEqual(given, [all, all, all]);
     }),
   );
 
   it.effect("is not dropped by a signer that cannot keep it: it is not asked", () =>
     Effect.gen(function* () {
-      for (const capsFees of [undefined, () => Effect.succeed(false)]) {
-        const { ask, batch, given } = yield* under(capsFees);
+      for (const [capsFees, maxima] of [
+        [undefined, both],
+        [() => Effect.succeed(false), both],
+        [undefined, Tx.maxFee(9n) as typeof both],
+        [undefined, Tx.maxGasPrice(7n) as typeof both],
+      ] as const) {
+        const { ask, batch, given } = yield* under(capsFees, maxima);
         for (const [method, params] of ways) {
           assert.strictEqual((yield* Effect.flip(ask(method, params))).code, 4200, method);
         }

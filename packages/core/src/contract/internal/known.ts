@@ -87,6 +87,7 @@ export const signerError = once<typeof SignerError>(() =>
         gasPrice: Schema.BigInt,
         maxGasPrice: Schema.BigInt,
       }),
+      Schema.TaggedStruct("FeeTooHigh", { fee: Schema.BigInt, maxFee: Schema.BigInt }),
       bare<SignerError["reason"]["_tag"]>([
         "Unauthorized",
         "ChainMismatch",

@@ -58,9 +58,10 @@ export class Sender extends Context.Service<
      */
     readonly signsHere?: (account: Address.Address) => Effect.Effect<boolean, SignerError>;
     /**
-     * Whether the fees of an account are picked here, under the `maxGasPrice` of a send. A signer
-     * whose fees somebody else picks, such as a wallet, leaves it out: a send with a `maxGasPrice`
-     * then fails with `Tx.Unsupported`, and nothing is asked of it.
+     * Whether this signer holds both maxima of a send for an account: `submit` and
+     * `signTransaction` then read `maxGasPrice` and `maxFee`, and sign nothing above them. A signer
+     * whose fees somebody else picks, such as a wallet, leaves it out: a send with either of them then
+     * fails with `Tx.Unsupported`, and nothing is asked of it.
      */
     readonly capsFees?: (account: Address.Address) => Effect.Effect<boolean, SignerError>;
     /**
@@ -92,6 +93,13 @@ export class Sender extends Context.Service<
        * that `capsFees`.
        */
       readonly maxGasPrice?: bigint;
+      /**
+       * The most that all of the request takes in fees, in wei: the gas limit of each transaction
+       * at its cap, its blobs, and what is sent beside them. The caps that are picked here are
+       * lowered to what fits, down to the base fee. When it does not fit, or what `fields` set does
+       * not, nothing is signed: `SignerError` `FeeTooHigh`. Given only to a signer that `capsFees`.
+       */
+      readonly maxFee?: bigint;
       /**
        * The contract whose code the account takes in the first transaction (EIP-7702), as
        * `Tx.delegate` asks. `authorize` signs it for a nonce: the one the account has when the
@@ -153,8 +161,8 @@ export class Sender extends Context.Service<
       account: Address.Address,
       call: Call.Encoded,
       fields: Tx.Fields,
-      /** As that of `submit`. */
-      maxGasPrice?: bigint,
+      /** As those of `submit`. */
+      maxima?: Tx.Maxima,
     ) => Effect.Effect<
       Signed,
       SignerRejected | TxUnsupported | SignerError | Transport.Error,

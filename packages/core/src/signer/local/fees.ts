@@ -139,7 +139,11 @@ export const of: (fields: Tx.Fields, market: Market) => Asked<Fees, Error | Sign
     return yield* ruled(market, tip);
   });
 
-/** What to do about a price above `maxGasPrice`, by what is in the way. */
+/** In ether, and in what is readable for less than a millionth of one. */
+export const ether = (wei: bigint): string =>
+  wei < 10n ** 12n ? gwei(wei) : `${Number(wei) / 1e18} ether`;
+
+/** What to do about what is above `maxGasPrice` or `maxFee`, by what is in the way. */
 const advice = {
   /** The base fee, which falls again. */
   market: "Send it later, or raise it",
@@ -165,6 +169,30 @@ export const tooHigh = (
   });
 };
 
+/** Refuses fees above `maxFee`: `fee` is the least that they come to. */
+const costly = (fee: bigint, maxFee: bigint, by: keyof typeof advice): SignerError =>
+  new SignerError({
+    reason: { _tag: "FeeTooHigh", fee, maxFee },
+    message: `The fees take ${ether(fee)} or more, and \`maxFee\` is ${ether(maxFee)}: nothing was signed. ${by === "own" ? "Lower the fee or the gas, or raise it" : advice[by]}`,
+  });
+
+/** The least cap that is not below a fee, with the mark of a key in it. */
+const leastOf = (marks: Marks | undefined, fee: bigint): bigint =>
+  marks?.({ maxFeePerGas: fee || 1n, maxPriorityFeePerGas: 0n }).maxFeePerGas ?? fee;
+
+/** What writes the mark of a key in fees that were picked. One that was `set` is never changed. */
+const marksOf = (set: Fees, cap: bigint | undefined, mark: Marks | undefined) =>
+  (set.gasPrice ?? set.maxFeePerGas ?? set.maxPriorityFeePerGas) === undefined && cap
+    ? mark
+    : undefined;
+
+/** The fees that were picked, with a cap and a tip that are not above `most`. */
+const lowered = <A extends Fees>(picked: A, cap: bigint, most: bigint): A => ({
+  ...picked,
+  maxFeePerGas: BigInts.min(cap, most),
+  maxPriorityFeePerGas: smaller(most, picked.maxPriorityFeePerGas),
+});
+
 /**
  * The fees that were picked, with the mark of a key, and under the `maxGasPrice` of a send.
  *
@@ -186,29 +214,136 @@ export const within = Effect.fnUntraced(function* <A extends Fees, E, R>(
   maxGasPrice: bigint | undefined,
   mark?: Marks,
 ): Effect.fn.Return<A, E | SignerError, R> {
-  const { maxFeePerGas: cap, maxPriorityFeePerGas: tip } = picked;
+  const { maxFeePerGas: cap } = picked;
   const own = set.gasPrice ?? set.maxFeePerGas ?? set.maxPriorityFeePerGas;
-  const marks = own === undefined && cap ? mark : undefined;
+  const marks = marksOf(set, cap, mark);
   if (maxGasPrice !== undefined) {
     const now = (yield* base) ?? 0n;
     const pays = own ?? picked.gasPrice ?? 0n;
     const paid = pays > now ? pays : now;
-    /** The least cap over a fee, with the mark in it. */
-    const least = (fee: bigint) =>
-      marks?.({ maxFeePerGas: fee || 1n, maxPriorityFeePerGas: 0n }).maxFeePerGas ?? fee;
-    const fee = least(paid);
+    const fee = leastOf(marks, paid);
     if (fee > maxGasPrice) {
       // one with no room for the mark over nothing never has it, whatever the base fee is
-      const isMark = marks !== undefined && (paid <= maxGasPrice || least(0n) > maxGasPrice);
+      const isMark =
+        marks !== undefined && (paid <= maxGasPrice || leastOf(marks, 0n) > maxGasPrice);
       return yield* tooHigh(fee, maxGasPrice, isMark ? "key" : fee === own ? "own" : "market");
     }
     if (cap !== undefined && set.maxFeePerGas === undefined) {
-      picked = {
-        ...picked,
-        maxFeePerGas: BigInts.min(cap, maxGasPrice),
-        maxPriorityFeePerGas: smaller(maxGasPrice, tip),
-      };
+      picked = lowered(picked, cap, maxGasPrice);
     }
   }
   return marks ? marks(picked, maxGasPrice) : picked;
+});
+
+/** A transaction whose gas and fees are known. */
+interface Priced extends Fees {
+  readonly gas: bigint;
+  readonly maxFeePerBlobGas?: bigint | undefined;
+  readonly blobVersionedHashes?: ReadonlyArray<unknown> | undefined;
+}
+
+/** What the blobs of a transaction take at the most: 2^17 units of blob gas each. */
+const blobsOf = ({ maxFeePerBlobGas = 0n, blobVersionedHashes = [] }: Priced): bigint =>
+  (maxFeePerBlobGas * BigInt(blobVersionedHashes.length)) << 17n;
+
+/** The most that a transaction takes in fees: all of its gas at its cap, and its blobs. */
+export const mostOf = (transaction: Priced): bigint =>
+  transaction.gas * (transaction.gasPrice ?? transaction.maxFeePerGas ?? 0n) + blobsOf(transaction);
+
+/** The sum of the most that each transaction takes. */
+export const mostOfAll = (all: ReadonlyArray<Priced>): bigint =>
+  all.reduce((sum, transaction) => sum + mostOf(transaction), 0n);
+
+/** One of several caps under one maximum. */
+interface Share {
+  readonly gas: bigint;
+  /** The least cap it can have. */
+  readonly least: bigint;
+  /** Whether it can have more than that. */
+  readonly isOpen: boolean;
+}
+
+/**
+ * Divides what is left of a maximum between the caps that can move: each has as much above its
+ * least, for each unit of gas. `undefined` when they do not fit at their least, with what that is.
+ */
+export const divided = (
+  shares: ReadonlyArray<Share>,
+  maxFee: bigint,
+): { readonly fee: bigint; readonly caps: ReadonlyArray<bigint> | undefined } => {
+  let fee = 0n;
+  let open = 0n;
+  for (const { gas, least, isOpen } of shares) {
+    fee += gas * least;
+    if (isOpen) open += gas;
+  }
+  if (fee > maxFee) return { fee, caps: undefined };
+  const more = open === 0n ? 0n : (maxFee - fee) / open;
+  return { fee, caps: shares.map(({ least, isOpen }) => (isOpen ? least + more : least)) };
+};
+
+/**
+ * The transactions of a send under its `maxFee`, all together: `set` has what the program gave of
+ * each, which is never changed.
+ *
+ * | They take at the most                        | They are                                      |
+ * | -------------------------------------------- | --------------------------------------------- |
+ * | no more than `maxFee`                        | the same                                      |
+ * | more, and less with the base fee as each cap | the same, with the caps that were picked here |
+ * |                                              | lowered to what fits                          |
+ * | more with that too                           | none: `FeeTooHigh`, nothing is signed         |
+ *
+ * All of a `gasPrice` is paid, so it is not lowered. With `isFixed`, no cap is: somebody signed over
+ * them.
+ */
+export const fitted = Effect.fnUntraced(function* <A extends Priced, E, R>(
+  all: ReadonlyArray<A>,
+  set: ReadonlyArray<Fees>,
+  base: Effect.Effect<bigint | undefined, E, R>,
+  maxFee: bigint | undefined,
+  mark?: Marks,
+  isFixed = false,
+): Effect.fn.Return<ReadonlyArray<A>, E | SignerError, R> {
+  if (maxFee === undefined || mostOfAll(all) <= maxFee) return all;
+  const now = (yield* base) ?? 0n;
+  /** What it comes to over a base fee, with the marks and without. */
+  const over = (base: bigint, marked: boolean) =>
+    all.map((transaction, index): Share => {
+      const { gas, gasPrice, maxFeePerGas: cap = 0n } = transaction;
+      const own = set[index]!;
+      if (isFixed || gasPrice !== undefined || own.maxFeePerGas !== undefined) {
+        return { gas, least: gasPrice ?? cap, isOpen: false };
+      }
+      const tip = own.maxPriorityFeePerGas ?? 0n;
+      const fee = tip > base ? tip : base;
+      const least = marked ? leastOf(marksOf(own, cap, mark), fee) : fee;
+      // the cap of a bundler may be below the base fee: it waits there, and is not raised
+      return { gas, least: BigInts.min(least, cap), isOpen: true };
+    });
+  const blobs = all.reduce((sum, transaction) => sum + blobsOf(transaction), 0n);
+  const left = maxFee - blobs;
+  const { fee, caps } = divided(over(now, true), left);
+  if (caps === undefined) {
+    const owned = all.reduce((sum, transaction, index) => {
+      const { gasPrice, maxFeePerGas, maxPriorityFeePerGas, maxFeePerBlobGas } = set[index]! as A;
+      const price = gasPrice ?? maxFeePerGas ?? maxPriorityFeePerGas ?? 0n;
+      return sum + transaction.gas * price + (maxFeePerBlobGas ? blobsOf(transaction) : 0n);
+    }, 0n);
+    const fits = (base: bigint, marked: boolean) =>
+      divided(over(base, marked), left).caps !== undefined;
+    // one with no room for the mark over nothing never has it, whatever the base fee is
+    const isMark = fits(now, false) || (fits(0n, false) && !fits(0n, true));
+    return yield* costly(fee + blobs, maxFee, owned > maxFee ? "own" : isMark ? "key" : "market");
+  }
+  return all.map((transaction, index) => {
+    const own = set[index]!;
+    const { maxFeePerGas: cap } = transaction;
+    if (isFixed || transaction.gasPrice !== undefined || own.maxFeePerGas !== undefined || !cap) {
+      return transaction;
+    }
+    const most = caps[index]!;
+    if (cap <= most) return transaction;
+    const fits = lowered(transaction, cap, most);
+    return marksOf(own, cap, mark)?.(fits, most) ?? fits;
+  });
 });
