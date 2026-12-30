@@ -129,7 +129,7 @@ export const status = (pending: Tx.Pending): Effect.Effect<Safe.Status, SafeAppE
   Status.status(pending);
 
 /** Every 5 seconds at first, and every 15 in the end. */
-const growing = Schedule.spaced("5 seconds").pipe(
+const slowing = Schedule.spaced("5 seconds").pipe(
   Schedule.modifyDelay(({ elapsed }) => Effect.succeed(Duration.millis(pause(elapsed, 5_000)))),
 );
 
@@ -151,7 +151,7 @@ export const changes = (
     Stream.flatMap((safeTxHash) =>
       Stream.fromEffectSchedule(
         Status.persistently(Status.safeOf(pending), safeTxHash),
-        options?.interval === undefined ? growing : Schedule.spaced(options.interval),
+        options?.interval === undefined ? slowing : Schedule.spaced(options.interval),
       ),
     ),
     Stream.changes,

@@ -9,8 +9,8 @@ import { isInDialog, type Within } from "./panels.ts";
 /** What a component can be drawn in. */
 export const ROOTS = ["div", "section", "main", "aside", "article", "form", "span"] as const;
 
-/** What each picture has: its name is said beside it, and its server is not told which page shows it. */
-export const PICTURE = { alt: "", decoding: "async", referrerpolicy: "no-referrer" } as const;
+/** What each picture has: its name is said beside it. */
+export const PICTURE = { alt: "", decoding: "async" } as const;
 
 /**
  * The words of a part, in the language of the app. They are there for a view that gives it no children: the
@@ -76,9 +76,14 @@ export const textPart = <M>(
     p.part(["p", "div", "span"], (b) => b.attr("role", "status").forward(orSays(words ?? ""))),
   );
 
-/** The picture of the account, or the landscape that is drawn from its address. */
+/**
+ * The picture of the account, or the landscape that is drawn from its address. The owner of a name chose
+ * the server of that picture, which is not told what page shows it.
+ */
 export const avatarPart = <M>(p: Parts<M>, account: ShownAccount | undefined) =>
   p.part("img", (b) => {
     const { landscape: instead = noLogo, picture: src = instead } = account ?? {};
-    return b.attrs({ ...PICTURE, src }).onMount(OrElse({ src, instead }));
+    return b
+      .attrs({ ...PICTURE, referrerpolicy: "no-referrer", src })
+      .onMount(OrElse({ src, instead }));
   });

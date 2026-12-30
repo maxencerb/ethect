@@ -16,6 +16,7 @@ import { RESOLVING } from "../ens/resolving.ts";
 import type { Servers } from "../internal/http.ts";
 import { typed } from "../internal/quoted.ts";
 import * as Address from "../primitives/Address.ts";
+import * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 
 /** What a name says in a test. What is left out, it does not say. */
@@ -46,8 +47,6 @@ interface Known {
   readonly addresses: ReadonlyMap<bigint, Hex.Hex>;
   readonly text: ReadonlyMap<string, string>;
 }
-
-const ZERO = `0x${"00".repeat(32)}` as const;
 
 /** Never asked: an avatar that would need a server is refused with the table. */
 const nobody = () => () => Effect.die("TestEns asks no server");
@@ -199,7 +198,7 @@ export const layer = (names: {
             const resolver = known?.resolver ?? Address.zero;
             return yield* Fn.encodeOutput(Universal.findResolver, {
               resolver,
-              node: ZERO,
+              node: Hash.zero,
               offset: 0n,
             });
           }

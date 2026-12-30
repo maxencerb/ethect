@@ -14,7 +14,7 @@ import { metamask } from "./quirks/metamask.ts";
 import { rabby } from "./quirks/rabby.ts";
 import { rainbow } from "./quirks/rainbow.ts";
 import { safe } from "./quirks/safe.ts";
-import { alreadyAsking, type Quirks, refusal, sendCallsOf, type Wallet } from "./quirks/shared.ts";
+import { alreadyAsking, type Quirks, refusal, requestOf, type Wallet } from "./quirks/shared.ts";
 import type { Profile } from "./TestWallet.ts";
 
 export { ELSEWHERE } from "./quirks/rabby.ts";
@@ -43,7 +43,7 @@ export const waysOf = (profile: Profile | undefined) =>
 
 /** A transaction without the chain it names. */
 const withoutChain = (params: unknown) => {
-  const { chainId: _, ...transaction } = sendCallsOf(params);
+  const { chainId: _, ...transaction } = requestOf(params);
   return [transaction];
 };
 
