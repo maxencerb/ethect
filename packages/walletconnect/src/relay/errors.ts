@@ -26,3 +26,8 @@ export class RelayError extends Data.TaggedError("RelayError")<{
   readonly message: string;
   readonly cause?: unknown;
 }> {}
+
+/** Whether nothing was sent, for a relay that is away: the same may be tried again. */
+export const isUnreachable = (
+  error: RelayError | { readonly _tag: "WalletConnectError" | "Refusal" },
+): boolean => error._tag === "RelayError" && error.reason._tag === "Unreachable";

@@ -8,6 +8,7 @@
  * All of this runs before a person is asked, on what a stranger wrote: its time goes with the
  * length of the message, whatever is in it.
  */
+import { Predicate } from "effect";
 import type * as Signer from "@ethect/core/Signer";
 import * as Read from "../protocol/read.ts";
 
@@ -87,8 +88,7 @@ const structsIn = (types: unknown): Structs | string => {
 
 /** Whether a value holds values, one in the other, more often than `left` times. */
 const isDeeper = (value: unknown, left: number): boolean =>
-  typeof value === "object" &&
-  value !== null &&
+  Predicate.isObjectOrArray(value) &&
   (left === 0 || Object.values(value).some((item) => isDeeper(item, left - 1)));
 
 /** What a value of a type is signed as. A value of another shape stays: the signer refuses it. */
@@ -98,7 +98,7 @@ const signed = (structs: Structs, type: string, value: unknown): unknown => {
     return Array.isArray(value) ? value.map((one) => signed(structs, item, one)) : value;
   }
   const struct = structs.get(type);
-  if (struct === undefined || typeof value !== "object" || value === null) return value;
+  if (struct === undefined || !Predicate.isObjectOrArray(value)) return value;
   // By what the value has, and not by what the type declares: a list may hold many empty ones.
   return Object.fromEntries(
     Object.entries(value)

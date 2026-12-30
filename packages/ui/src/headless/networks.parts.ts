@@ -1,16 +1,17 @@
+import type { Component } from "effect/ui";
+import type { Html } from "effect/ui/html";
 import { OrElse } from "../internal/look/picture.ts";
 import type { Asks } from "../internal/look/screen.ts";
 import type { ShownNetwork } from "../internal/look/shown.ts";
 import { allNetworks, oneNetwork } from "../internal/networks/screen.ts";
-import { canGoBack } from "../internal/panels.ts";
+import { canGoBack, type Within } from "../internal/panels.ts";
 import { only, press, ROOTS, textPart, titlePart, PICTURE } from "../internal/parts.ts";
 import { textsOf } from "../internal/text/say.ts";
-import { WalletNetworksMessage as Message } from "./networks.def.ts";
-import type { WalletNetworksProps } from "./networks.def.ts";
-import type { WalletNetworksModel } from "./networks.def.ts";
-import type { Html } from "effect/ui/html";
-import type { Component } from "effect/ui";
-import type { Within } from "../internal/panels.ts";
+import {
+  WalletNetworksMessage as Message,
+  type WalletNetworksModel,
+  type WalletNetworksProps,
+} from "./networks.def.ts";
 
 /** What the parts are made from. */
 type P = Component.PartsHelper<Message, WalletNetworksProps, Html.Elements> & Within;
