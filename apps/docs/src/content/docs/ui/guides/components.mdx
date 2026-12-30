@@ -128,7 +128,7 @@ export const Balance = Html.component({
     balance: {
       query: WalletUi.GetBalance,
       args: ({ props }) => ({ address: props.owner, chainId: base.id }),
-      dropPrevious: true, // what one account has is not what another one does
+      dropPrevious: true, // shows no balance of another account
     },
   },
 }).make({

@@ -32,7 +32,7 @@ const seen = Effect.flatMap(Query.Visibility, (page) =>
  *   balance: {
  *     query: WalletUi.GetBalance,
  *     args: ({ props }) => ({ address: props.payer, chainId: 1 }),
- *     dropPrevious: true, // what one account has is not what another one does
+ *     dropPrevious: true, // shows no balance of another account
  *   },
  * },
  * ```

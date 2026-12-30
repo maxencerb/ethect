@@ -160,7 +160,7 @@ export const PayNoDeps = Html.component({
     balance: {
       query: GetBalance,
       args: ({ model: { account } }) => (account === null ? undefined : { account }),
-      dropPrevious: true, // what one account holds is not what another one does
+      dropPrevious: true, // shows no balance of another account
     },
   },
 }).make({
