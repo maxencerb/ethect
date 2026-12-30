@@ -58,13 +58,12 @@ import { noted } from "../protocol/noted.ts";
 import * as Read from "../protocol/read.ts";
 import { seconds } from "../protocol/seconds.ts";
 import type * as Sessions from "../protocol/sessions.ts";
-import * as Store from "../protocol/store.ts";
 import { alone } from "../relay/locks.ts";
 import { pauses } from "../relay/pauses.ts";
-import * as Asks from "./asks.ts";
+import { outside, reading } from "./allowed.ts";
 import { codes, internal, refusal } from "./codes.ts";
-import { methods, reads } from "./methods.ts";
-import { expiryOf, LATE, nameOf, withAnswer, Written } from "./records.ts";
+import * as Records from "./records.ts";
+import { expiryOf, LATE, nameOf, withAnswer, type Written } from "./records.ts";
 import type { Ask, Request, Session, Wallet } from "./service.ts";
 import * as Waiting from "./waiting.ts";
 
@@ -117,24 +116,6 @@ interface Ended {
   readonly isUnread?: boolean;
 }
 
-/** Why a session does not allow a request, if it does not. */
-const outside = (
-  grants: ReadonlyArray<Namespaces.Grant>,
-  chainId: number | undefined,
-  method: string,
-): Messages.Refusal | undefined => {
-  if (chainId === undefined || !Namespaces.chainsOf(grants).includes(chainId)) {
-    return refusal(
-      codes.unauthorized,
-      `This session has no account on chain ${chainId ?? "of this name"}: connect again with this chain`,
-    );
-  }
-  if (Namespaces.allows(grants, chainId, method)) return undefined;
-  return methods.includes(method)
-    ? refusal(codes.unauthorized, `This session does not allow ${method} on chain ${chainId}`)
-    : refusal(codes.unsupported, `This wallet does not answer ${Read.short(method)}`);
-};
-
 /** How long a request is as text. */
 const sizeOf = (params: unknown): number => JSON.stringify(params ?? null).length;
 
@@ -164,14 +145,12 @@ export const make = ({
 }): Effect.Effect<Requests, never, Scope.Scope> =>
   Effect.gen(function* () {
     const scope = yield* Effect.scope;
-    const records = Store.collection(store, "walletconnect/wallet/request/", Written);
+    const records = Records.make(store);
+    const { done, isKept, lockOf, settled, unwritten } = records;
     const waiting = yield* Waiting.make<Request>();
     const lives = new Map<string, Live>();
     /** Open once what an earlier program left is read: until then nothing new is. */
     const ready = Latch.makeUnsafe(false);
-
-    const { lockOf } = records;
-    const isKept = ({ method }: Written) => !reads.has(method);
 
     /** Nobody is to answer it any more. */
     const close = Effect.fnUntraced(function* (live: Live) {
@@ -219,44 +198,6 @@ export const make = ({
         noted,
       );
       yield* Effect.timeoutOption(Fiber.await(yield* Effect.forkIn(sending, scope)), "5 seconds");
-    });
-
-    /**
-     * Writes down what came of a request that was begun. If it cannot, its record still says that
-     * it was.
-     */
-    const done = Effect.fnUntraced(function* (name: string, begun: Written, outcome: Outcome) {
-      const record = withAnswer(begun, outcome);
-      if (isKept(record)) yield* noted(records.set(name, record));
-      return record;
-    });
-
-    /**
-     * Writes down the answer to a request of which nothing was done. A store that does not take it
-     * is to forget the request, or it would be asked again. `false` when it does not do that
-     * either.
-     */
-    const settled = (name: string, record: Written): Effect.Effect<boolean> =>
-      isKept(record)
-        ? records.set(name, record).pipe(
-            Effect.catch((error) =>
-              Effect.andThen(Effect.logWarning(error.message, error), records.remove(name)),
-            ),
-            Effect.as(true),
-            Effect.catch((error) => Effect.as(Effect.logWarning(error.message, error), false)),
-          )
-        : Effect.succeed(true);
-
-    /** The answer to a request the store could not take, of which nothing was done. */
-    const unwritten = Effect.fnUntraced(function* (name: string, record: Written) {
-      const nothing = withAnswer(
-        record,
-        Result.fail(internal("The wallet could not write down this request, and did nothing")),
-      );
-      if (yield* settled(name, nothing)) return nothing;
-      const again =
-        "The wallet could not write down this request, and has not done it. It may ask its user again when it next starts";
-      return withAnswer(record, Result.fail(internal(again)));
     });
 
     // --- an answer ------------------------------------------------------------------------------
@@ -490,22 +431,6 @@ export const make = ({
       yield* timing(live);
       if (isKept(record)) yield* forgetting(session, name, record.expiry);
     });
-
-    /** Reads what an app asks, for a session that allows it. */
-    const reading = (
-      grants: ReadonlyArray<Namespaces.Grant>,
-      chainId: number | undefined,
-      method: string,
-      params: unknown,
-    ): Result.Result<{ readonly ask: Ask; readonly chainId: number }, Messages.Refusal> => {
-      const why = outside(grants, chainId, method);
-      if (chainId === undefined || why !== undefined) return Result.fail(why!);
-      const accounts = Namespaces.accountsOn(grants, chainId);
-      return Result.map(Asks.read(method, params, { chainId, accounts }), (ask) => ({
-        ask,
-        chainId,
-      }));
-    };
 
     /** Why one more request of a session cannot wait beside the others. */
     const crowded = (session: Kept, ask: Ask, size: number): Messages.Refusal | undefined => {

@@ -230,8 +230,7 @@ export const make = ({
       );
     const list = Effect.map(sessions.all, listed);
 
-    // --- what apps ask
-    // ----------------------------------------------------------------------------
+    // --- what apps ask --------------------------------------------------------------------------
 
     const requests = yield* Requests.make({ batches, channel, seen, sessions, store });
     yield* Deferred.succeed(asked, requests);

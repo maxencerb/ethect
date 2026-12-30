@@ -2,11 +2,14 @@
  * What is kept of a request, and until when. Its record stays until its time is over, though it was
  * answered: a relay may give a message again, and what was paid once must not be asked for twice.
  */
-import { Result, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
+import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import * as Messages from "../protocol/messages.ts";
+import { noted } from "../protocol/noted.ts";
 import * as Read from "../protocol/read.ts";
-import { nameIn } from "../protocol/store.ts";
+import { collection, nameIn } from "../protocol/store.ts";
 import { internal } from "./codes.ts";
+import { reads } from "./methods.ts";
 
 export const Written = Schema.Struct({
   topic: Schema.String,
@@ -65,4 +68,56 @@ export const withAnswer = (
   const answer =
     Messages.answer(id, outcome) ?? Messages.answer(id, Result.fail(internal(unwritable)))!;
   return { ...record, params: null, state: "done", answer };
+};
+
+/** The requests of a store, and how the end of one is written down. */
+export const make = (store: KeyValueStore) => {
+  const records = collection(store, "walletconnect/wallet/request/", Written);
+
+  /** What only reads the wallet is not written down. */
+  const isKept = ({ method }: Written) => !reads.has(method);
+
+  /**
+   * Writes down what came of a request that was begun. If it cannot, its record still says that
+   * it was.
+   */
+  const done = Effect.fnUntraced(function* (
+    name: string,
+    begun: Written,
+    outcome: Result.Result<unknown, Messages.Refusal>,
+  ) {
+    const record = withAnswer(begun, outcome);
+    if (isKept(record)) yield* noted(records.set(name, record));
+    return record;
+  });
+
+  /**
+   * Writes down the answer to a request of which nothing was done. A store that does not take it
+   * is to forget the request, or it would be asked again. `false` when it does not do that
+   * either.
+   */
+  const settled = (name: string, record: Written): Effect.Effect<boolean> =>
+    isKept(record)
+      ? records.set(name, record).pipe(
+          Effect.catch((error) =>
+            Effect.andThen(Effect.logWarning(error.message, error), records.remove(name)),
+          ),
+          Effect.as(true),
+          Effect.catch((error) => Effect.as(Effect.logWarning(error.message, error), false)),
+        )
+      : Effect.succeed(true);
+
+  /** The answer to a request the store could not take, of which nothing was done. */
+  const unwritten = Effect.fnUntraced(function* (name: string, record: Written) {
+    const nothing = withAnswer(
+      record,
+      Result.fail(internal("The wallet could not write down this request, and did nothing")),
+    );
+    if (yield* settled(name, nothing)) return nothing;
+    const again =
+      "The wallet could not write down this request, and has not done it. It may ask its user again when it next starts";
+    return withAnswer(record, Result.fail(internal(again)));
+  });
+
+  return { ...records, isKept, done, settled, unwritten };
 };
