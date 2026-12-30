@@ -116,6 +116,43 @@ describe("WalletConnect as a wallet of the list", () => {
     }),
   );
 
+  it.effect("shows a code again once its session hears nothing: the relay is another one", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const kept = yield* store;
+      const approved = Effect.gen(function* () {
+        const connecting = yield* Effect.forkChild(connect);
+        const { uri } = yield* code;
+        yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1], [bob]) });
+        return yield* Fiber.join(connecting);
+      });
+      const first = yield* approved.pipe(Effect.provide(page(relay, kept)));
+      yield* TestClock.adjust("1 hour");
+      const moved = { ...relay, id: Effect.succeed("another") };
+      yield* Effect.gen(function* () {
+        // connected, it would fail each signature, and give the same session to who connects again
+        assert.deepStrictEqual(yield* Connection.reconnect, { _tag: "Disconnected" });
+        const [before] = yield* WalletConnect.sessions;
+        assert.deepStrictEqual(yield* approved, first);
+        const [now, other] = yield* WalletConnect.sessions;
+        assert.notStrictEqual(now?.topic, before?.topic);
+        // it is there still for a program that gives the relay its identity back
+        assert.strictEqual(other?.topic, before?.topic);
+        yield* Connection.disconnect;
+        assert.deepStrictEqual(yield* WalletConnect.sessions, []);
+      }).pipe(
+        Effect.provide(
+          page(moved, kept, {
+            _tag: "Reconnecting",
+            wallet: WalletConnect.id,
+            accounts: first.accounts,
+            chainId: 1,
+          }),
+        ),
+      );
+    }),
+  );
+
   it.effect(
     "is as it was before when the person closes the code: `connect` is interrupted, and nothing fails",
     () =>

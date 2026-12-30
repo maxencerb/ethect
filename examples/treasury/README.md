@@ -66,6 +66,7 @@ waits, and the next owner sees the same.
   Safe has no field for them. It costs some gas, and anyone can read them for ever. Leave them empty
   and there is no such call.
 - **In a tab**, there is no queue. The list is kept in the browser until it is paid, notes included.
+  One that the page cannot read stays too, and no other is paid before its user says that they looked.
 
 ## What it leaves out
 

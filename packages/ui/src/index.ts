@@ -1,3 +1,5 @@
+/** The components with no look, for your own. */
+export * as Headless from "./Headless.ts";
 /** The wallet interface of a page. */
 export * as WalletUi from "./WalletUi.ts";
 export * from "./AddressAvatar.ts";

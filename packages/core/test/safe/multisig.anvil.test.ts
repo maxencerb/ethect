@@ -1,9 +1,11 @@
 import { expect } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { concat, hashTypedData, keccak256, pad, toHex } from "viem";
+import { Passkey, SmartAccount } from "../../src/erc4337.ts";
 import { type Address, Erc20, Err, type Hex, Revert, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
+import { TestBundler, TestPasskey } from "../../src/testing.ts";
 import { bytesOf as hashed } from "../../src/safe/hash.ts";
 import { Token } from "../contract/definitions.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
@@ -599,6 +601,16 @@ anvil("A Safe, one step at a time", (it) => {
       const { safe } = yield* Safes.make({ owners: ABC });
       const created = yield* Effect.flip(Safe.prepare(safe, [{ data: ProbeCode.creation }]));
       expect(created).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: "Creation" } });
+      // what the types refuse, in a program that has none
+      const empty = Safe.prepare(safe, []);
+      const untyped = Safe.prepare as (safe: string, calls: unknown) => typeof empty;
+      for (const [reason, call] of [
+        ["Read", Erc20(nobody).balanceOf(safe)],
+        ["Creation", { value: 1n }],
+      ] as const) {
+        const refused = yield* Effect.flip(untyped(safe, [call]));
+        expect(refused).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: reason } });
+      }
 
       const prepared = yield* Safe.prepare(safe, []);
       const elsewhere = { ...prepared, chainId: 1 };
@@ -624,5 +636,33 @@ anvil("A Safe, one step at a time", (it) => {
         yield* Effect.flip(Safe.sign(prepared, { owner: bob.address }).pipe(as(alice))),
       ).toMatchObject({ reason: { _tag: "NotAnOwner" } });
     }),
+  );
+
+  it.effect.each([
+    [
+      "1.4.1",
+      "is a contract, and a Safe of version 1.4.1 takes no signature that",
+      "with Safe.Contract(safe).approveHash(safeTxHash)",
+    ],
+    [
+      "1.5.0",
+      "is a smart account that is not deployed yet",
+      "send a transaction with it first, then sign again",
+    ],
+  ] as const)("says what an owner that is not deployed yet can do: %s", ([version, why, what]) =>
+    Effect.gen(function* () {
+      const passkey = SmartAccount.coinbasePasskey(yield* Passkey.create({ name: "Ada" }));
+      const { address } = yield* passkey;
+      const Ada = SmartAccount.signer(passkey).pipe(Layer.provide(TestBundler.layer()));
+      const { safe } = yield* Safes.make({ version, owners: [address] });
+      const refused = yield* Safe.prepare(safe, []).pipe(
+        Effect.flatMap(Safe.sign),
+        Effect.provide(Ada),
+        Effect.flip,
+      );
+      expect(refused).toMatchObject({ _tag: "SafeError", reason: { _tag: "Contract" } });
+      expect(refused.message).toContain(`${address} ${why}`);
+      expect(refused.message).toContain(what);
+    }).pipe(Effect.provide(TestPasskey.layer())),
   );
 });

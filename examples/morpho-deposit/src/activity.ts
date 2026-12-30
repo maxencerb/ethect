@@ -54,20 +54,27 @@ export const start = (
   if (isBusy(activityOf(account))) return;
   show(account, { status: "checking" });
   let attempt = followed;
-  const tell: Tell = (progress) => {
-    if (progress.status === "pending") {
-      if (attempt) keep((attempt = { ...attempt, pending: progress.pending }));
-    } else {
-      // Something else is asked for: what came before it is over.
-      if (attempt) forget(attempt);
-      attempt = undefined;
-      if (progress.status === "sending") {
-        const { doing, done } = progress;
-        keep((attempt = { id: crypto.randomUUID(), account, doing, done }));
+  const tell: Tell = (progress) =>
+    Effect.gen(function* () {
+      if (progress.status === "pending") {
+        if (attempt) {
+          attempt = { ...attempt, pending: progress.pending };
+          // It is sent: this page goes on when there is no room for its hash.
+          yield* Effect.ignore(keep(attempt));
+        }
+      } else {
+        // Something else is asked for: what came before it is over.
+        if (attempt) forget(attempt);
+        attempt = undefined;
+        if (progress.status === "sending") {
+          const { doing, done } = progress;
+          const next = { id: crypto.randomUUID(), account, doing, done };
+          yield* keep(next);
+          attempt = next;
+        }
       }
-    }
-    show(account, progress);
-  };
+      show(account, progress);
+    });
   run(
     Effect.match(action(tell), {
       onSuccess: (text): Activity => ({ status: "done", text }),
@@ -95,10 +102,11 @@ const resume = (account: Address.Address, isVisit: boolean) => {
   const sent = left.find(({ pending }) => pending !== undefined);
   if (sent?.pending !== undefined) {
     const { doing, done, pending } = sent;
-    const follow = (tell: Tell) => {
-      tell({ status: "pending", doing, pending });
-      return Effect.as(settle(pending), done);
-    };
+    const follow = (tell: Tell) =>
+      tell({ status: "pending", doing, pending }).pipe(
+        Effect.andThen(settle(pending)),
+        Effect.as(done),
+      );
     return start(account, follow, sent);
   }
   // What another tab asks now is shown there. What is found by a visit was left without an answer.

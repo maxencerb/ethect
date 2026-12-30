@@ -64,6 +64,13 @@ export class Sender extends Context.Service<
      */
     readonly picksFees?: (account: Address.Address) => Effect.Effect<boolean, SignerError>;
     /**
+     * Whether an account can take the code of a contract as it sends: `submit` reads `delegate`, and
+     * `signTransaction` the `authorizationList` of its fields. A signer that leaves it out does not:
+     * `Tx.delegate`, `Delegation.set` and `Delegation.revoke` then fail with `Tx.Unsupported`, and
+     * nothing is asked of it.
+     */
+    readonly delegates?: (account: Address.Address) => Effect.Effect<boolean, SignerError>;
+    /**
      * Signs the calls as one and hands them to the network. Calls arrive encoded: a signer never
      * sees an ABI.
      *
@@ -89,8 +96,8 @@ export class Sender extends Context.Service<
        * The contract whose code the account takes in the first transaction (EIP-7702), as
        * `Tx.delegate` asks. `authorize` signs it for a nonce: the one the account has when the
        * chain reads the authorization, so one more than the nonce of a transaction the account
-       * sends itself. A sender that cannot do it fails with `Tx.Unsupported`: the chain passes
-       * over what it is not given in silence.
+       * sends itself. Given only to a signer that `delegates`. Asked all the same, one that cannot do
+       * it fails with `Tx.Unsupported`: the chain says nothing of what it is not given.
        */
       readonly delegate?: {
         readonly address: Address.Address;

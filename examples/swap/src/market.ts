@@ -30,11 +30,11 @@ export const usePrice = (from: Token, to: Token, amountIn: bigint): Price => {
   return live.offline ? { status: "offline" } : (live.value ?? { status: "loading" });
 };
 
-/** What an account holds of a token, or of ether. `undefined` until it is known. */
+/** What an account holds of a token, or of ether. */
 export const useBalance = (token: Token, account: Address.Address | undefined) =>
   useLive(
     useMemo(() => {
       if (account === undefined) return Effect.succeed(undefined);
       return token.native ? Call.balance(account) : Erc20(token.address).balanceOf(account);
     }, [token, account]),
-  ).value;
+  );

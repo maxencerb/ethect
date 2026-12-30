@@ -142,8 +142,8 @@ keeps: [`SmartAccount.coinbasePasskey`](/reference/erc4337/smart-account/coinbas
 
 :::caution[You pay for whatever a signed-in person does]
 The route does not look at how much gas an operation takes, nor at how often they come. Set both limits in the policy of
-your service. The [`gasless`](https://github.com/maxencerb/ethect/blob/main/examples/gasless/src/server/gas.ts) example also
-checks which calls it pays for.
+your service. The [`gasless`](https://github.com/maxencerb/ethect/blob/main/examples/gasless/src/server/gas.ts) example counts
+both, and checks which calls it pays for.
 :::
 
 ## A paymaster of your own

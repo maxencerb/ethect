@@ -1,4 +1,4 @@
-import { Context, Data, Effect, Redacted, Schema } from "effect";
+import { Context, Data, Effect, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { Address, Erc20, Fn, type Hex, Quantity } from "@ethect/core";
 import { EntryPoint } from "@ethect/core/erc4337";
@@ -48,6 +48,11 @@ const Priced = Schema.Struct({
   preVerificationGas: Quantity.schema,
   maxFeePerGas: Quantity.schema,
 });
+/** The answer of a service that signs at the first question, and is asked no second one. */
+const Final = Schema.fromJsonString(
+  Schema.Struct({ result: Schema.Struct({ isFinal: Schema.Literal(true) }) }),
+);
+const isFinal = (text: string) => Option.isSome(Schema.decodeUnknownOption(Final)(text));
 const PaidInToken = Schema.Struct({ token: Address.wireSchema });
 
 // What a page may ask with an operation, and without one.
@@ -112,8 +117,19 @@ export const gas = Effect.gen(function* () {
   const store = yield* Store;
   const { id, method, params: asked } = yield* HttpServerRequest.schemaBodyJson(Asked);
 
-  const params = Effect.gen(function* () {
-    if (questions.has(method)) return asked;
+  const ask = (params: ReadonlyArray<unknown>) =>
+    HttpClientRequest.post(typeof url === "string" ? url : Redacted.value(url)).pipe(
+      HttpClientRequest.bodyJsonUnsafe({ jsonrpc: "2.0", id, method, params }),
+      HttpClient.execute,
+      Effect.flatMap(({ status, text }) => Effect.map(text, (text) => ({ status, text }))),
+      Effect.timeout("30 seconds"),
+      // The URL holds the key: what failed is not said to the page, and no trace has it.
+      Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+      Effect.catch(() => Effect.succeed({ status: 502, text: "{}" })),
+    );
+
+  const answer = Effect.gen(function* () {
+    if (questions.has(method)) return yield* ask(asked);
     if (!operations.has(method)) {
       return yield* new Refused({ code: -32601, message: `Not served: ${method}` });
     }
@@ -124,12 +140,14 @@ export const gas = Effect.gen(function* () {
     }
     const entryPoint = EntryPoint.v06.address;
     // Sent as it is: who pays was settled before, by a signature over these very calls.
-    if (!method.startsWith("pm_")) return [asked[0], entryPoint];
+    if (!method.startsWith("pm_")) return yield* ask([asked[0], entryPoint]);
 
     const terms = (context: object) => [asked[0], entryPoint, `0x${chainId.toString(16)}`, context];
     // The person pays, in a token: they may do what they like.
     const paidIn = Schema.decodeUnknownOption(PaidInToken)(asked[3]);
-    if (paidIn._tag === "Some" && isSame(paidIn.value.token, USDC)) return terms({ token: USDC });
+    if (paidIn._tag === "Some" && isSame(paidIn.value.token, USDC)) {
+      return yield* ask(terms({ token: USDC }));
+    }
 
     const calls = yield* callsOf(callData as Hex.Hex);
     const ours = yield* Effect.forEach(calls, isOurs(sender));
@@ -137,18 +155,25 @@ export const gas = Effect.gen(function* () {
     if (!isOurFactory || ours.includes(false)) {
       return yield* new Refused({ message: "The app does not pay for this" });
     }
+    const count = (cost: bigint) =>
+      Effect.gen(function* () {
+        if (yield* store.pay({ account: sender, nonce, cost }, { perDay, inAll })) return;
+        const message = `The app pays for ${perDay} operations a day, while its budget lasts`;
+        return yield* new Refused({ message });
+      });
     // The estimate is free. The signature that follows it is what costs.
     if (method === "pm_getPaymasterData") {
       const cost = yield* costOf(asked[0]);
       if (cost > most) {
         return yield* new Refused({ message: "The gas costs more than the app pays for" });
       }
-      if (!(yield* store.pay({ account: sender, nonce, cost }, { perDay, inAll }))) {
-        const message = `The app pays for ${perDay} operations a day, while its budget lasts`;
-        return yield* new Refused({ message });
-      }
+      yield* count(cost);
     }
-    return terms(policy);
+    const said = yield* ask(terms(policy));
+    // Signed already, before the gas is known: it counts as the dearest, and the policy of the
+    // service is what bounds it.
+    if (method === "pm_getPaymasterStubData" && isFinal(said.text)) yield* count(most);
+    return said;
   }).pipe(
     Effect.catchTags({
       AbiError: () => new Refused({ message: "The app does not pay for this" }),
@@ -156,24 +181,9 @@ export const gas = Effect.gen(function* () {
     }),
   );
 
-  return yield* params.pipe(
-    Effect.flatMap((params) =>
-      HttpClientRequest.post(typeof url === "string" ? url : Redacted.value(url)).pipe(
-        HttpClientRequest.bodyJsonUnsafe({ jsonrpc: "2.0", id, method, params }),
-        HttpClient.execute,
-        Effect.flatMap((answer) =>
-          Effect.map(answer.text, (text) =>
-            HttpServerResponse.text(text, {
-              status: answer.status,
-              contentType: "application/json",
-            }),
-          ),
-        ),
-        Effect.timeout("30 seconds"),
-        // The URL holds the key: what failed is not said to the page, and no trace has it.
-        Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-        Effect.catch(() => HttpServerResponse.json({}, { status: 502 })),
-      ),
+  return yield* answer.pipe(
+    Effect.map(({ status, text }) =>
+      HttpServerResponse.text(text, { status, contentType: "application/json" }),
     ),
     // -32501: "rejected by the paymaster", as bundlers say it (ERC-7769).
     Effect.catchTag("Refused", ({ code = -32501, message }) =>

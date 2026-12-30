@@ -115,6 +115,10 @@ export const Api = (site: URL, chainId: number) => {
         Effect.catchTag("Refused", ({ status, message }) =>
           HttpServerResponse.json({ message }, { status }),
         ),
+        // Another site could show the page under its own, and have the user click through.
+        Effect.map(
+          HttpServerResponse.setHeader("content-security-policy", "frame-ancestors 'none'"),
+        ),
         // The longest body: the signature of a wallet of many owners, 32 kB in hexadecimal.
         Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.kilobytes(150)),
       ),

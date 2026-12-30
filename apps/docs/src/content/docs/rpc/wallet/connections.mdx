@@ -60,13 +60,9 @@ Disconnects the app's accounts and revokes what [`connect`](#connect) granted (E
 draft).
 
 ```ts
-import { Effect } from "effect";
 import { Wallet } from "@ethect/core/rpc";
 
-const signOut = Effect.gen(function* () {
-  yield* Wallet.disconnect();
-  return "disconnected";
-});
+const signOut = Wallet.disconnect();
 ```
 
 - **JSON-RPC:** `wallet_disconnect`
@@ -141,9 +137,5 @@ const track = (
 
 - **Drafts.** ERC-7846 and ERC-7895 are not final: their shapes can change, and a wallet may
   not serve these methods.
-- **The chain id is a `number`.** The `chainId` of a sub-account is sent as a hex quantity:
-  `8453` leaves as `"0x2105"`.
-- **Lowercase addresses.** The addresses of the accounts and of `factory` decode to lowercase
-  [`Address`](/reference/primitives/address/) values.
 - **Not served by a node.** anvil 1.11 answers the three methods with the reason
   `MethodNotFound`.

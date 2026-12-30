@@ -110,4 +110,3 @@ const oldestLogs = Eth.capabilities().pipe(
 - **Not every node serves all four.** A method the node does not know fails with an `RpcError`
   whose reason is `MethodNotFound`. Recover from it with
   `Effect.catchReason("RpcError", "MethodNotFound", …)`, as the example above does.
-- **Nothing is cached.** Each call is a request. Keep the result when you need it often.

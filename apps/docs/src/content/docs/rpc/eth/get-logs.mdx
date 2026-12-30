@@ -123,19 +123,6 @@ Which logs to match. Every field is optional.
 | `toBlock` | `bigint` or a tag | the last block of the range |
 | `blockHash` | `Hash` | the one block to search, instead of a range |
 
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const TOKEN = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-
-const logs = Eth.getLogs({
-  address: TOKEN,
-  fromBlock: "finalized",
-  toBlock: "latest",
-});
-```
-
 ## Behavior
 
 - **No range means the latest block.** A filter without `fromBlock`, `toBlock` or `blockHash`
@@ -146,13 +133,11 @@ const logs = Eth.getLogs({
   or a number on the left.
 - **Nodes cap the work.** A hosted node limits the size of a range or the number of logs it
   returns, each in its own way. Ask for a range you can split.
-- **`null` on a pending log.** The position fields of a [`Log`](/rpc/types/log/) are
-  `null` while its transaction is pending.
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

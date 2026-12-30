@@ -227,7 +227,22 @@ export interface Registry {
   readonly kept: Set<{ deref(): Memory | undefined }>;
   /** Set by `Call.hydrate`. */
   hydrated?: Hydrated | undefined;
+  /**
+   * When `Call.forget` was run for a key, with its chain: the last 1,000. A store and a server can
+   * still give the answer of before.
+   */
+  readonly forgotten: Map<string, number>;
 }
+
+/** Whether an answer was forgotten since the time it was asked, or may have been: `at` is not known. */
+export const isForgotten = (
+  { forgotten }: Registry,
+  where: string,
+  at: number | undefined,
+): boolean => {
+  const since = forgotten.get(where);
+  return since !== undefined && (at === undefined || at <= since);
+};
 
 /** How a program keeps answers. */
 export interface Configuration {
@@ -251,6 +266,7 @@ export const registry = (): Registry => ({
   byChain: new Map(),
   byTransport: new WeakMap(),
   kept: new Set(),
+  forgotten: new Map(),
 });
 
 /**

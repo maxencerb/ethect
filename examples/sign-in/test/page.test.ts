@@ -9,7 +9,7 @@ const VITALIK = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
 
 type Page = App["page"];
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name });
-const status = ({ page }: App) => page.getByRole("status");
+const problem = ({ page }: App) => page.getByRole("alert");
 
 /** Two prompts: this wallet has no ERC-7846. */
 const signIn = async (app: App) => {
@@ -28,11 +28,11 @@ describe.concurrent("sign-in", () => {
     await signIn(app);
     await page.getByLabel("Address").fill("0x12");
     await button(page, "Follow").click();
-    await expect(status(app)).toHaveText(/This is not an address/);
+    await expect(problem(app)).toHaveText(/This is not an address/);
     await page.getByLabel("Address").fill(VITALIK);
     await button(page, "Follow").click();
     await expect(page.getByRole("listitem")).toHaveText(new RegExp(VITALIK));
-    await expect(status(app)).toBeHidden();
+    await expect(problem(app)).toBeHidden();
 
     await page.reload();
     await expect(page.getByRole("listitem")).toHaveText(new RegExp(VITALIK));
@@ -113,12 +113,12 @@ describe.runIf(process.env["NIGHT"]).concurrent("sign-in, at night", () => {
     const { page } = app;
     await button(page, "Plain Wallet").click();
     await app.reject();
-    await expect(status(app)).toHaveText("You refused in your wallet");
+    await expect(problem(app)).toHaveText("You refused in your wallet");
 
     await button(page, "Plain Wallet").click();
     await app.approve(); // connects
     await app.reject(); // does not sign
-    await expect(status(app)).toHaveText("You refused in your wallet");
+    await expect(problem(app)).toHaveText("You refused in your wallet");
     await button(page, "Sign in as 0x7099…79C8").click();
     await app.approve();
     await expect(button(page, "Sign out")).toBeVisible();
@@ -174,7 +174,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("sign-in, at night", () => {
     // This window has not heard of it, and still shows the list of the other account.
     await page.getByLabel("Address").fill(VITALIK);
     await button(page, "Follow").click();
-    await expect(status(app)).toHaveText("You are signed in with another account now");
+    await expect(problem(app)).toHaveText("You are signed in with another account now");
     await expect(button(page, "Sign in as 0x7099…79C8")).toBeVisible();
     await other.reload();
     await expect(button(other, "Sign out")).toBeVisible();
@@ -190,7 +190,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("sign-in, at night", () => {
     await expect(button(other, "Plain Wallet")).toBeVisible();
     await page.getByLabel("Address").fill(VITALIK);
     await button(page, "Follow").click();
-    await expect(status(app)).toHaveText("You are signed out. Sign in again");
+    await expect(problem(app)).toHaveText("You are signed out. Sign in again");
     await expect(button(page, "Sign out")).toBeHidden();
   });
 
@@ -203,7 +203,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("sign-in, at night", () => {
     await button(page, "Follow").click();
     await expect(button(page, "Follow")).toBeDisabled();
     await page.clock.fastForward("00:11");
-    await expect(status(app)).toHaveText(/The server does not answer/);
+    await expect(problem(app)).toHaveText(/The server does not answer/);
     await expect(button(page, "Follow")).toBeEnabled();
     await expect(button(page, "Sign out")).toBeEnabled();
   });
@@ -218,12 +218,24 @@ describe.runIf(process.env["NIGHT"]).concurrent("sign-in, at night", () => {
     await expect(button(page, "Sign out")).toBeVisible();
   });
 
+  test("can ask again when the server is away as the page opens", async ({ app }) => {
+    const { page } = app;
+    await signIn(app);
+    await page.route("**/api/**", (route) => route.abort());
+    await page.reload();
+    await expect(problem(app)).toHaveText(/The server does not answer/);
+    await page.unroute("**/api/**");
+    await button(page, "Try again").click();
+    await expect(button(page, "Sign out")).toBeVisible();
+    await expect(page.getByText("You follow nobody yet")).toBeVisible();
+  });
+
   test("says that the server is away", async ({ app }) => {
     const { page } = app;
     await signIn(app);
     await page.route("**/api/**", (route) => route.abort());
     await button(page, "Sign out").click();
-    await expect(status(app)).toHaveText(/The server does not answer/);
+    await expect(problem(app)).toHaveText(/The server does not answer/);
     await expect(button(page, "Sign out")).toBeEnabled();
   });
 });

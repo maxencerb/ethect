@@ -9,7 +9,6 @@ const copies: ReadonlyArray<readonly [file: string, apps: ReadonlyArray<string>]
   ["src/pending.ts", pages],
   ["src/ethect.ts", pages],
   ["src/Status.tsx", pages],
-  ["src/WalletPicker.tsx", pages],
   ["src/live.ts", [...pages, "treasury", "gasless"]],
   ["src/hooks.ts", all],
   ["src/main.tsx", [...all, "connect", "wallet"]],

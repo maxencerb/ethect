@@ -84,10 +84,11 @@ const nodeOf = (
   const groupFor: GroupFor = (memory, id) => groupOf(address, limits, memory, id);
   // a wallet given for no chain: what is learnt is kept by chain id where the reader says so,
   // else for no longer than a group
-  const group = !moving(transport)
+  const moves = moving(transport);
+  const group = !moves
     ? groupFor(Memory.make(since))
     : (keyed ?? ((fresh) => (requests) => fresh(Memory.make(undefined))(requests)))(groupFor);
-  return { group, wait: collector((reads) => answered(group, reads), window) };
+  return { group, wait: collector((reads) => answered(group, reads), window, moves) };
 };
 
 /** Whether a read may share an `eth_call` with others. A deployment has no address to aggregate. */

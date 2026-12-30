@@ -2,7 +2,7 @@
 "@ethect/core": patch
 ---
 
-A `TestWallet` starts as on a first visit: the page has no account until it connects. It had one before, so a page that forgot to connect paid in its test, and failed for each new person.
+**Breaking:** a `TestWallet` starts as on a first visit: the page has no account until it connects. It had one before, so a page that forgot to connect paid in its test, and failed for each new person.
 
 ```ts
 TestWallet.make({ accounts }); // before: the page was connected already

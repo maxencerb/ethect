@@ -95,6 +95,5 @@ const kinds = (grant: PermissionGrant.PermissionGrant) =>
   it is sent as you wrote it, and comes back as the wallet sent it.
 - **Less than asked.** `grantedPermissions` is what the wallet granted, which may be less than
   the `permissions` of the payload.
-- **Timestamps are numbers.** `expiry` is a JSON number, not a hex quantity.
 - **Not an EIP-2255 permission.** The permissions on a wallet's methods are another type: see
   [`Permission`](/rpc/types/permission/).
