@@ -22,6 +22,7 @@ import type * as Wallets from "../wallets/Wallets.ts";
 import * as Batch from "./batch.ts";
 import * as MockProvider from "./MockProvider.ts";
 import * as Quirks from "./quirks.ts";
+import { hex, refusal } from "./quirks/shared.ts";
 import * as SignIn from "./signIn.ts";
 
 export { announce } from "./announce.ts";
@@ -167,9 +168,6 @@ export interface TestWallet {
 
 type Failure = MockProvider.Failure;
 
-const refusal = (code: number, message: string): Effect.Effect<never, Failure> =>
-  Effect.fail({ code, message });
-
 const rejected = refusal(4001, "The user rejected the request");
 const disconnected: Failure = {
   code: 4900,
@@ -291,7 +289,7 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
     const switchTo = (id: number) => {
       added.add(id);
       picked = id;
-      events.emit("chainChanged", `0x${id.toString(16)}`);
+      events.emit("chainChanged", hex(id));
     };
 
     /** The page goes to a chain the wallet knows, once `agreed`. There already, nobody is asked. */
@@ -688,7 +686,7 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
       setChain: (id) =>
         Effect.sync(() => {
           // A request whose prompt is open stays on the chain it was made for, as in MetaMask.
-          if (!connected) events.emit("connect", { chainId: `0x${id.toString(16)}` });
+          if (!connected) events.emit("connect", { chainId: hex(id) });
           connected = true;
           switchTo(id);
         }),
