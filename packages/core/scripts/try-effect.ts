@@ -1,17 +1,18 @@
 /**
- * Tries the packages on the newest Effect, before somebody who installs them does: the job `effect` of
- * `.github/workflows/night.yml`.
+ * Tries the packages on another Effect than the one of the lockfile, before somebody who installs them
+ * does: the job `effect` of `.github/workflows/night.yml`.
  *
- *   node packages/core/scripts/newest-effect.ts            the newest of npm
- *   node packages/core/scripts/newest-effect.ts 4.3.0      this version
+ *   node packages/core/scripts/try-effect.ts newest     the newest of npm
+ *   node packages/core/scripts/try-effect.ts oldest     the first one that the packages accept
+ *   node packages/core/scripts/try-effect.ts 4.3.0      this version
  *
  * The packages accept each later 4.x, and their types name modules of Effect that a minor release may
  * change (`effect/http`, `effect/socket`), or a patch (`effect/ui`). The lockfile holds one version, so no
- * other check sees the next one.
+ * other check sees what a later one changed, nor a function that a package uses and the first one lacks.
  *
  * It clones the last commit in a temporary folder, writes the versions in the catalog there, and runs
  * what needs no node, though two tests of a keystore ask `cast`, of Foundry. Nothing changes in this
- * repository. With nothing newer, it says so and stops.
+ * repository. When the lockfile has that version, it says so and stops.
  */
 import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -66,14 +67,17 @@ const say = (text: string) => {
   if (summary) appendFileSync(summary, `${text}\n`);
 };
 
-const asked = process.argv[2];
+const which = process.argv[2] ?? "newest";
+/** The first version that a range takes: `^4.2.2` begins there. */
+const oldest = () => read(root).catalog["effect"]!.replace(/^\^/, "");
+const asked = which === "newest" ? undefined : which === "oldest" ? oldest() : which;
 const names = catalogs(read(root)).flatMap(Object.keys).filter(isEffect);
 const versions = new Map(
   await Promise.all(names.map(async (name) => [name, asked ?? (await newest(name))] as const)),
 );
 
 const changed = names.filter((name) => locked(name) !== versions.get(name));
-say("## The newest Effect\n");
+say(`## Effect ${versions.get("effect")}\n`);
 if (changed.length === 0) {
   say(`The lockfile has it: \`effect\` ${locked("effect")}. The other checks ran on it.`);
   process.exit();

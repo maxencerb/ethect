@@ -103,20 +103,25 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
-  # The packages accept each later 4.x of Effect, and the lockfile holds one version. The newest is taken in
-  # a copy of the repository, whatever the catalog says: the build, the types, the tests that need no node,
-  # and the page with the wallet button. A night with nothing newer ends at once.
+  # The packages accept each later 4.x of Effect, and the lockfile holds one version. The newest and the
+  # first one that they accept are taken in a copy of the repository, whatever the catalog says: the build,
+  # the types, the tests that need no node, and the page with the wallet button. When the lockfile has that
+  # one, the job ends at once.
   effect:
-    name: The newest Effect
+    name: The ${{ matrix.version }} Effect
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [newest, oldest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/foundry
-      - run: node packages/core/scripts/newest-effect.ts
+      - run: node packages/core/scripts/try-effect.ts ${{ matrix.version }}
 
   # GitHub tells nobody that a scheduled run failed but who wrote its schedule. An issue is seen.
   report:
