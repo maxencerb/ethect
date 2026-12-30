@@ -315,7 +315,12 @@ describe("a storage proof whose leaf is inside of its last branch", () => {
     () =>
       Effect.gen(function* () {
         const failure = yield* Effect.flip(proving(20, 2).call);
-        assert.strictEqual(failure._tag, "WithdrawalNoGame");
+        assert(failure._tag === "WithdrawalNoGame");
+        const tried = failure.games.map(({ index }) => index).join(", ");
+        assert.strictEqual(
+          failure.message,
+          `None of the dispute games ${tried} claims the state the node of the L2 has with the withdrawal ${withdrawal.hash}`,
+        );
       }),
   );
 });

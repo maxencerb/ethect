@@ -367,6 +367,7 @@ export const parts = [
               { label: "fromHex, toHex", slug: "reference/signature/from-hex" },
               { label: "toCompact, fromCompact", slug: "reference/signature/to-compact" },
               { label: "fromDer", slug: "reference/signature/from-der" },
+              { label: "unwrap", slug: "reference/signature/unwrap" },
               { label: "hashMessage, hashTypedData", slug: "reference/signature/hash-message" },
             ],
           },

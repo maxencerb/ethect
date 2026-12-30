@@ -65,7 +65,10 @@ describe("Deposit.transactions", () => {
       const deposits = Deposit.transactions(chain, receipt);
       const quantity = (value: bigint) => `0x${value.toString(16)}`;
       assert.lengthOf(deposits, arrived.length);
-      for (const [index, { serialized, mint, value, gas, ...rest }] of deposits.entries()) {
+      for (const [
+        index,
+        { serialized, mint, value, gas, isSystemTx, ...rest },
+      ] of deposits.entries()) {
         const wire = {
           ...rest,
           mint: quantity(mint),
@@ -74,6 +77,7 @@ describe("Deposit.transactions", () => {
         };
         assert.deepStrictEqual(wire, arrived[index] as never);
         assert.strictEqual(keccak256(serialized), rest.hash);
+        assert.isFalse(isSystemTx);
       }
       assert.deepStrictEqual(
         Deposit.of(chain, receipt).hashes,
@@ -176,6 +180,23 @@ describe("Deposit.retry", () => {
       assert.strictEqual(yield* gasAfter(20_000_000n), 16_777_216n);
     }),
   );
+});
+
+describe("what a failure says", () => {
+  it("names the chain a deposit was not made to, and where one is sent", () => {
+    assert.strictEqual(
+      new Deposit.Missing({ chainId: base.id }).message,
+      "There is no deposit to chain 8453 to wait for: the receipt holds none. A deposit is sent on the chain that chain 8453 settles on",
+    );
+  });
+
+  it("says that a withdrawal was given no game, and which function gives them", () => {
+    const hash = `0x${"11".repeat(32)}` as Hash.Hash;
+    assert.strictEqual(
+      new Withdrawal.NoGame({ withdrawal: hash, games: [] }).message,
+      `There is no dispute game to prove the withdrawal ${hash} with: Withdrawal.status gives those there are`,
+    );
+  });
 });
 
 describe("Tx.isOutcome", () => {

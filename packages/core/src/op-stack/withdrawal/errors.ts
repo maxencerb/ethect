@@ -25,6 +25,9 @@ export class WithdrawalNoGame extends Data.TaggedError("WithdrawalNoGame")<{
   readonly games: ReadonlyArray<Game>;
 }> {
   override get message(): string {
+    if (this.games.length === 0) {
+      return `There is no dispute game to prove the withdrawal ${this.withdrawal} with: Withdrawal.status gives those there are`;
+    }
     const tried = this.games.map(({ index }) => index).join(", ");
     return `None of the dispute games ${tried} claims the state the node of the L2 has with the withdrawal ${this.withdrawal}`;
   }

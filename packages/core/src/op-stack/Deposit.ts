@@ -23,6 +23,7 @@ import * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { call as ethCall } from "../rpc/namespaces/eth/execution.ts";
+import type { TransactionError } from "../crypto/errors.ts";
 import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as Transport from "../transport/Transport.ts";
@@ -33,6 +34,7 @@ import { waitedFor } from "../tx/wait.ts";
 import { bridgeERC20To, TOKEN_GAS, TRANSFER_GAS } from "./bridge.ts";
 import { describe as described } from "./deposit/describe.ts";
 import { DepositMissing, DepositUndelivered } from "./deposit/errors.ts";
+import { parse as parsed } from "./deposit/parse.ts";
 import { type Transaction, transactions as derived } from "./deposit/transactions.ts";
 import { again, FailedRelayedMessage, type Retry, successfulMessages } from "./messenger.ts";
 import type { Moved } from "./moved.ts";
@@ -155,6 +157,26 @@ export const transactions: (
   chain: Chain.OpStack,
   from: { readonly logs: Receipt.Receipt["logs"] },
 ) => ReadonlyArray<Transaction> = derived;
+
+/**
+ * Reads the bytes of a deposit transaction, type `0x7e`: those of a batch, of
+ * `debug_getRawTransaction`, or the `serialized` of {@link transactions}.
+ *
+ * ```ts
+ * const { from, to, mint, hash } = yield* Deposit.parse(raw);
+ * ```
+ *
+ * ```text
+ * service   none: it is arithmetic
+ * RPC       none
+ * ```
+ *
+ * Bytes written another way than a node writes them are refused, as `Transaction.parse` refuses
+ * them. Nobody signs a deposit: the bytes alone do not prove that `from` sent it, nor that it is
+ * on the chain. Ask the L2 for the transaction of this `hash`.
+ */
+export const parse = (raw: Hex.Hex): Effect.Effect<Transaction, TransactionError> =>
+  Effect.fromResult(parsed(raw));
 
 /**
  * What each deposit of a receipt moves: ether, a token, or a message. It is in the order of the
