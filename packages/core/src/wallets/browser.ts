@@ -88,8 +88,9 @@ const found = (
 const isProvider = (value: unknown): value is Eip1193.Provider =>
   Predicate.hasProperty(value, "request") && Predicate.isFunction(value.request);
 
-// Anything on the page can dispatch the event: what is not an announcement is left out.
-const isAnnouncement = Schema.is(
+// Anything on the page can dispatch the event: what is not an announcement is left out. It is read
+// once: its parts may be getters, which give something else the next time.
+const announcement = Schema.decodeUnknownOption(
   Schema.Struct({
     info: Schema.Struct({
       rdns: Schema.String,
@@ -102,10 +103,8 @@ const isAnnouncement = Schema.is(
 
 /** What a wallet announced about itself. */
 const announced = (page: Window, event: Event): Found | undefined => {
-  const detail: unknown = (event as CustomEvent<unknown>).detail;
-  return isAnnouncement(detail)
-    ? found(page, detail.provider, { ...detail.info, id: detail.info.rdns })
-    : undefined;
+  const detail = Option.getOrUndefined(announcement((event as CustomEvent<unknown>).detail));
+  return detail && found(page, detail.provider, { ...detail.info, id: detail.info.rdns });
 };
 
 const same = (one: Found, other: Found) =>

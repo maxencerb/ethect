@@ -213,6 +213,38 @@ describe("Wallets.browser", () => {
     }),
   );
 
+  it.effect("reads an announcement once: what it was checked with is what is listed", () =>
+    Effect.gen(function* () {
+      const window = yield* page;
+      /** An object whose parts are something else each time they are read. */
+      const changing = (parts: {
+        readonly [key: string]: readonly [unknown, ...Array<unknown>];
+      }) => {
+        const read = {};
+        for (const [key, values] of Object.entries(parts)) {
+          let times = 0;
+          const get = () => values[Math.min(times++, values.length - 1)];
+          Object.defineProperty(read, key, { enumerable: true, get });
+        }
+        return read;
+      };
+      const { info, provider } = metamask;
+      yield* Effect.gen(function* () {
+        const first = changing({
+          rdns: [info.rdns, 7],
+          name: [info.name, {}],
+          icon: [info.icon, 7],
+        });
+        const then = { rdns: 7, name: {}, icon: 7 };
+        window.announce(changing({ info: [first, then], provider: [provider, {}] }));
+        const wallets = yield* Wallets.get;
+        assert.deepStrictEqual(ids(wallets), ["io.metamask"]);
+        assert.deepStrictEqual([wallets[0]?.name, wallets[0]?.icon], [info.name, info.icon]);
+        assert.strictEqual(yield* wallets[0]!.provider, provider);
+      }).pipe(browser);
+    }),
+  );
+
   it.effect("throws nothing when the page or a wallet does", () =>
     Effect.gen(function* () {
       const window = yield* page;
