@@ -132,12 +132,11 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   }
 
   override get message(): string {
+    const { cause, reason } = this;
+    const isEmpty =
+      Predicate.isTagged(reason, "RevertUnknown") && (reason as Revert.Unknown).data === "0x";
     if (this.undone !== undefined) {
-      const { reason } = this;
-      const isEmpty = Predicate.isTagged(reason, "RevertUnknown") && "data" in reason;
-      return isEmpty && reason.data === "0x"
-        ? this.undone
-        : `${this.undone}. It reverted${named(reason)}`;
+      return isEmpty ? this.undone : `${this.undone}. It reverted${named(reason)}`;
     }
     const call = callOf(this);
     const which =
@@ -149,14 +148,11 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
     if (this.outOfGas) {
       return `${which} reverted: it ran out of gas. Send it with more: its \`gas\`, or \`Tx.GasMargin\``;
     }
-    const who = this.cause?._tag === "TransportError" ? "no answer" : "the node said";
-    const { cause, reason } = this;
-    const isEmpty =
-      Predicate.isTagged(reason, "RevertUnknown") && (reason as Revert.Unknown).data === "0x";
+    const who = cause?._tag === "TransportError" ? "no answer" : "the node said";
     // what the node says of it comes first: it ran out of gas, or met an opcode it does not have
     const said =
       cause !== undefined ? ` (${who}: ${words(cause.message)})` : isEmpty ? hint(this) : "";
-    return `${which} reverted${named(this.reason)}${said}`;
+    return `${which} reverted${named(reason)}${said}`;
   }
 }
 
