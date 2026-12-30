@@ -43,8 +43,10 @@ export const readOf = (state: State): Account | undefined => {
   return state.networks.some(({ id }) => id === account?.chainId) ? account : undefined;
 };
 
-/** View: the picture of an account, or its landscape. */
+/** View: the picture of an account, or its landscape. The owner of a name says where its picture is. */
 export const Avatar = <M>(h: Html.H<M>, { address, profile }: Account) =>
-  Picture(h, { src: profile?.picture, instead: addressOf(landscape(address)) }).class(
-    "ethect-avatar",
-  );
+  Picture(h, {
+    src: profile?.picture,
+    instead: addressOf(landscape(address)),
+    referrerpolicy: "no-referrer",
+  }).class("ethect-avatar");

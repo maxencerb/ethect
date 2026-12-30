@@ -203,6 +203,31 @@ it("a page asks for the pictures of the whole list as they are seen, and for the
   expect(new Set(asked(inEnglish["S1"]!))).toEqual(new Set([undefined]));
 });
 
+it("the server of the picture of an account is not told which page shows it", () => {
+  const { button } = states(
+    {},
+    {
+      buttons: {
+        button: {
+          about: "",
+          model: {
+            state: data.changed(data.here, {
+              profile: { address: data.address, picture: "https://pictures.example/1.png" },
+            }),
+          },
+        },
+      },
+    },
+  );
+  const [picture] = Locator.elements(button!).filter(
+    ({ attrs }) => attrs?.["src"] === "https://pictures.example/1.png",
+  );
+  expect(picture!.attrs!["referrerpolicy"]).toBe("no-referrer");
+  // a browser may ask for the picture as soon as it has its `src`
+  const names = Object.keys(picture!.attrs!);
+  expect(names.indexOf("referrerpolicy")).toBeLessThan(names.indexOf("src"));
+});
+
 /** The order of the keyboard, and what each state offers. */
 const offers: Record<string, ReadonlyArray<string>> = {
   B1: ["Connect wallet"],
