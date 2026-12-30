@@ -2,7 +2,7 @@
  * The logs of a chain, one range of blocks at a time, past then live: what `Ev.pages` gives, and
  * what `Ev.watch` reads.
  */
-import { Cause, Effect, identity, Queue, Stream } from "effect";
+import { Cause, Effect, identity, Order, Queue, Stream } from "effect";
 import * as Block from "../chain/Block.ts";
 import { remembered as followed } from "../chain/follow.ts";
 import { byNumber } from "../chain/heads.ts";
@@ -139,7 +139,7 @@ const kept = (ends: Blocks): Blocks =>
 
 /** Blocks in the order of their heights. */
 export const inOrder = (blocks: Blocks): Blocks =>
-  [...blocks].sort((a, b) => (a.number < b.number ? -1 : a.number > b.number ? 1 : 0));
+  blocks.toSorted(Order.mapInput(Order.BigInt, ({ number }) => number));
 
 /** What was read of some blocks: their logs, the hash of the last one, and the first one. */
 interface Read {
