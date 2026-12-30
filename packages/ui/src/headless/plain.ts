@@ -9,6 +9,7 @@ import {
   type ShownWallet,
   walletsOf as shownWallets,
 } from "../internal/look/shown.ts";
+import { ordered } from "../internal/look/wallets.ts";
 import { requestOf as waitsIn } from "../internal/reading.ts";
 import { requestScreen, type RequestScreen } from "../internal/request/screen.ts";
 import type { Language } from "../internal/text/language.ts";
@@ -29,7 +30,7 @@ const seenOf = (state: State, { language, system = "other" }: For): Seen => ({
   texts: textsOf(language),
   device: { system, isNarrow: false },
   state,
-  wallets: state.wallets,
+  wallets: ordered(state),
   pressed: null,
 });
 
