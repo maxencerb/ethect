@@ -1,7 +1,7 @@
 import type { Language } from "./language.ts";
 
 /** Japanese. */
-export const ja: Language = {
+export const ja: Required<Language> = {
   locale: "ja",
 
   "button.connect": "ウォレットを接続",

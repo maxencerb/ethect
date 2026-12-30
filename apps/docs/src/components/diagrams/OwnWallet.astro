@@ -1,0 +1,34 @@
+---
+// What the guide "Draw your own" ends with. The pictures are taken of the page of that guide, which the
+// tests of the button run: `PICTURES=1 vp test run --config browser.config.ts own`, in `packages/ui`.
+import account from "../own-wallet/account.png";
+import code from "../own-wallet/code.png";
+import list from "../own-wallet/list.png";
+import DiagramFrame from "./DiagramFrame.astro";
+
+const pictures = [list, code, account];
+---
+
+<DiagramFrame name="OwnWallet">
+  <div class="ethect-ow">
+    {pictures.map(({ height, src, width }) => (
+      <img src={src} width={width / 2} height={height / 2} loading="lazy" decoding="async" alt="" />
+    ))}
+  </div>
+</DiagramFrame>
+
+<style is:global>
+  .ethect-ow {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    gap: 1rem;
+    align-items: start;
+  }
+
+  .ethect-ow img {
+    display: block;
+    width: 100%;
+    max-width: 25rem;
+    height: auto;
+  }
+</style>

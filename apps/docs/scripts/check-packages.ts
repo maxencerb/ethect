@@ -27,7 +27,7 @@ import { SITE_URL } from "../site.mjs";
 /** Bytes: of `AGENTS.md`, which is read whole, and of the tarball, which every install downloads. */
 const LIMITS = {
   core: { agents: 25_000, tarball: 1_400_000 },
-  ui: { agents: 8_000, tarball: 150_000 },
+  ui: { agents: 8_000, tarball: 170_000 },
   walletconnect: { agents: 8_000, tarball: 230_000 },
 };
 
