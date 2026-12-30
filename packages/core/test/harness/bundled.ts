@@ -69,6 +69,9 @@ export const bundled = async (
         // they are: without effects of their own when a program imports them.
         external: external ? [/^effect/, /^@noble/] : [],
         treeshake: { moduleSideEffects: "no-external" },
+        // The comments of the sources are left out, for a program is not made of them: a mark is
+        // looked for in code. A licence stays, as an application ships it.
+        output: { comments: { legal: true, annotation: true, jsdoc: false } },
       },
     },
   });
