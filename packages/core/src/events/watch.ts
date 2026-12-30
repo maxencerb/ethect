@@ -3,7 +3,7 @@ import { asked } from "../chain/retry.ts";
 import * as Ev from "../contract/Ev.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type * as Transport from "../transport/service.ts";
-import { numberOf } from "./blocks.ts";
+import { heightOf, numberOf } from "./blocks.ts";
 import { criteriaFor } from "./criteria.ts";
 import { paced } from "./paced.ts";
 import { pages } from "./pages.ts";
@@ -47,7 +47,7 @@ export const watch: <
       const from =
         fromBlock === undefined
           ? (yield* asked(numberOf("latest"))) + 1n
-          : yield* asked(numberOf(fromBlock));
+          : yield* asked(heightOf(fromBlock));
       return source.logs({ ...criteria, fromBlock: from }).pipe(
         Stream.chunks,
         Stream.map((logs) => Ev.decode(events, logs)),

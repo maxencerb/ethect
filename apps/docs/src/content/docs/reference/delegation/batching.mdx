@@ -284,6 +284,8 @@ The contract the account runs its batches through.
 - **It never replaces another contract.** An account that delegates elsewhere fails a batch
   with `Tx.Unsupported` `Atomic`. That contract may hold owners and state. To replace it, say
   so: [`Tx.delegate`](/reference/tx/options/#delegate) or [`Delegation.set`](/reference/delegation/set/#set).
+- **[A sender of your own](/reference/signer/#a-sender-of-your-own) has to say that it `delegates`.**
+  One that does not runs a batch only for an account that has the contract already.
 - **A delegation outlives the batch.** It stays when the batch reverts in its block.
 - **The first batch takes two nonces.** See [nonces](/reference/signer/nonces/#an-account-that-delegates).
 - **To undo a first batch that waits, do not send at its nonce by hand.** The authorization is

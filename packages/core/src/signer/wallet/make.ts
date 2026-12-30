@@ -4,11 +4,13 @@ import type * as Eip1193 from "../../transport/Eip1193.ts";
 import { irreplaceable } from "../irreplaceable.ts";
 import type { Both, Signer } from "../service.ts";
 import type { WalletOptions } from "../Signer.ts";
+import { never } from "../undelegated.ts";
 import * as Account from "./account.ts";
 import * as Capabilities from "./capabilities.ts";
 import * as Chain from "./chain.ts";
 import { failure } from "./failures.ts";
 import { over, type Prompt, type Shares } from "./link.ts";
+import { unauthorized } from "./request.ts";
 import * as Signing from "./signing.ts";
 import * as Status from "./status.ts";
 import * as Submit from "./submit.ts";
@@ -81,6 +83,7 @@ export const make = (
         submit: Submit.make(wallet, prompt, Account.make(), capabilities),
         replace: irreplaceable("speed it up or cancel it in the wallet. `Tx.wait` follows it"),
         status: Status.make(wallet),
+        delegates: () => never(unauthorized),
         signTransaction: Signing.transaction(wallet, prompt),
       },
     };

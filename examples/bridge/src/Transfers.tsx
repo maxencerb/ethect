@@ -1,6 +1,6 @@
 import { DateTime, Effect } from "effect";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { type Address, Call, type Chain } from "@ethect/core";
+import { Address, Call, type Chain } from "@ethect/core";
 import { type Deposit, Withdrawal } from "@ethect/core/op-stack";
 import { fromOf, toOf } from "./bridge.ts";
 import { ethereum, l2, USUAL } from "./chains.ts";
@@ -8,7 +8,7 @@ import { type Failure, inWords } from "./errors.ts";
 import { run } from "./ethect.ts";
 import { useRun } from "./hooks.ts";
 import { useLive } from "./live.ts";
-import { complete, find } from "./find.ts";
+import { find, replace } from "./find.ts";
 import {
   advance,
   follow,
@@ -20,21 +20,40 @@ import {
 } from "./follow.ts";
 import { away, moment } from "./time.ts";
 import { showFee } from "./tokens.ts";
-import { hashOf, remove, type Transfer, useTransfers } from "./transfers.ts";
+import { hashOf, remove, type Transfer, type Unread, useKept } from "./transfers.ts";
 
 export function Transfers({ account }: { readonly account: Address.Address | undefined }) {
-  const transfers = useTransfers();
+  const { transfers, unread } = useKept();
   // Dates are said from the clock of the chain, which decides, and not from the one of this device.
   const { value: now } = useLive(Call.timestamp, ethereum);
   return (
     <section aria-label="Transfers">
       <h2>Transfers</h2>
-      {transfers.length === 0 && <p className="note">None on this device.</p>}
+      {transfers.length + unread.length === 0 && <p className="note">None on this device.</p>}
+      {unread.map((each) => (
+        <UnreadCard key={each.id} unread={each} />
+      ))}
       {transfers.map((transfer) => (
         <TransferCard key={transfer.id} transfer={transfer} account={account} now={now} />
       ))}
       <Find />
     </section>
+  );
+}
+
+/** A transfer is on its way behind it, maybe: it is said, and found again on the two chains. */
+function UnreadCard({ unread: { id, hash } }: { readonly unread: Unread }) {
+  return (
+    <article aria-label="A transfer that cannot be read">
+      <p className="warning">
+        A transfer is kept here that this page cannot read. What was moved is safe on the chains:
+        find it again with the hash of its first transaction. Your wallet has it.
+      </p>
+      <HashForm label="Hash" action="Find it" initial={hash} onHash={(text) => replace(id, text)} />
+      <button className="quiet" onClick={() => remove(id)}>
+        Remove from the list
+      </button>
+    </article>
   );
 }
 
@@ -248,6 +267,7 @@ function Standings({
     );
   };
   const isDue = status._tag === "ReadyToProve" || status._tag === "ReadyToFinalize";
+  const { to } = Withdrawal.describe(withdrawal);
   return (
     <>
       {status._tag !== "Paused" && <WithdrawalList current={WITHDRAWAL[status._tag]} />}
@@ -270,6 +290,11 @@ function Standings({
       )}
       {isDue && ready?.problem && !problem && <p role="alert">{ready.problem}</p>}
       {problem && <p role="alert">{problem}</p>}
+      {isDue && account && to && to !== account && (
+        <p className="warning">
+          It goes to {Address.checksum(to)}, and not to your account. You pay this step for them.
+        </p>
+      )}
       {isDue &&
         (account ? (
           <button onClick={act} disabled={isBusy || !ready || ready.problem !== undefined}>
@@ -338,7 +363,7 @@ function Unsure({ transfer }: { readonly transfer: Transfer }) {
         the activity of the wallet on {fromOf(transfer.direction).name}: give its hash here if it
         was sent, remove it if not.
       </p>
-      <HashForm label="Hash" action="Follow it" onHash={(text) => complete(transfer, text)} />
+      <HashForm label="Hash" action="Follow it" onHash={(text) => replace(transfer.id, text)} />
       <button className="quiet" onClick={() => remove(transfer.id)}>
         It was not sent
       </button>
@@ -384,13 +409,15 @@ function Find() {
 function HashForm({
   label,
   action,
+  initial = "",
   onHash,
 }: {
   readonly label: string;
   readonly action: string;
-  readonly onHash: (text: string) => ReturnType<typeof find> | ReturnType<typeof complete>;
+  readonly initial?: string | undefined;
+  readonly onHash: typeof find;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initial);
   const [answer, setAnswer] = useState("");
   const [isBusy, setBusy] = useState(false);
   const submit = (event: FormEvent) => {

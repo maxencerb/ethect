@@ -2,7 +2,7 @@
 "@ethect/core": minor
 ---
 
-**`Call.all` takes no option that it does not know**, in options kept in a variable too. `blockNumber`, the word of viem, compiled there beside a key such as `batch`, and the calls were read at the latest block. So it is for `Call.forget` and `Call.cacheKey`.
+**Breaking:** `Call.all` takes no option that it does not know, in options kept in a variable too. `blockNumber`, the word of viem, compiled there beside a key such as `batch`, and the calls were read at the latest block. So it is for `Call.forget` and `Call.cacheKey`.
 
 ```ts
 // before: compiled, and read the latest block

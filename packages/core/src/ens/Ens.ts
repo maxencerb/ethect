@@ -5,8 +5,10 @@
 import { Context, Effect, Layer, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Call from "../call/Call.ts";
+import { moving } from "../internal/chain.ts";
 import { chainId } from "../internal/chainId.ts";
 import { servers } from "../internal/http.ts";
+import { staying } from "../internal/onChain.ts";
 import * as Quoted from "../internal/quoted.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -260,6 +262,9 @@ export const namehash = (name: string): Effect.Effect<Hex.Hex, EnsError> =>
  * Its reads go through the `Call.Reader` it is built with (`Transport.layer` gives one), at the
  * latest block: the read options piped around a lookup do not reach them.
  *
+ * Over a wallet given for no chain (`Eip1193.layer`), the names are those of Ethereum: a lookup fails
+ * while the wallet is on another chain, unless `resolver` is given.
+ *
  * ```text
  * service   needs Transport, HttpClient and Call.Reader; gives Ens
  * RPC       eth_call to the Universal Resolver, through the reader. An NFT avatar: also
@@ -292,7 +297,14 @@ export const layer = (
     Effect.gen(function* () {
       // The names have a transport of their own: every read of a lookup is made on it.
       const transport = yield* Service.Transport;
-      const onTransport = Effect.provideService(Service.Transport, transport);
+      // the resolver of Ethereum has its address on test networks too, where a name is anybody's: a
+      // wallet that its user moved there answers nothing
+      const here =
+        options.resolver === undefined && moving(transport)
+          ? staying(1)
+          : <A, E, R>(asked: Effect.Effect<A, E, R>) => asked;
+      const onTransport = <A, E, R>(asked: Effect.Effect<A, E, R>) =>
+        Effect.provideService(here(asked), Service.Transport, transport);
       const asked = yield* servers(options.hosts);
       const reader = yield* Call.Reader;
       const reading = read(following(reader, asked));

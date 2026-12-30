@@ -19,8 +19,8 @@ Fourteen apps to read, run, and copy to start your own. Each is a folder with it
 | [`keeper`](./keeper)                 | A bot that liquidates positions of a Morpho market   | many transactions at once, fees that are raised, a cancel, a budget, a crash              |
 | [`script`](./script)                 | A payroll paid from the terminal, in one transaction | a key file and its password, a dry run, a batch from a key, a run cut in the middle       |
 
-`weth`, `pay`, `connect` and `bridge` have the wallet button of [`@ethect/ui`](../packages/ui). `swap`,
-`morpho-deposit`, `sign-in` and `treasury` draw a list of wallets of their own.
+`weth`, `pay`, `morpho-deposit`, `swap`, `connect` and `bridge` have the wallet button of
+[`@ethect/ui`](../packages/ui). `sign-in` and `treasury` draw a list of wallets of their own.
 
 [connect.ethect.dev](https://connect.ethect.dev) is the button online, with every kind of wallet. Its source is
 in [`apps/app`](../apps/app).

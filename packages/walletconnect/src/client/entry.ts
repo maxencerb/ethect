@@ -66,6 +66,9 @@ export const make = Effect.fnUntraced(function* (
   const used = yield* SubscriptionRef.make<Session | undefined>(undefined);
   const own = (sessions: ReadonlyArray<Session>) =>
     sessions.filter((session) => session.app?.id === app?.id);
+  /** Those of them whose wallet can be asked: with none, whoever connects is shown a code. */
+  const speaking = (sessions: ReadonlyArray<Session>) =>
+    Effect.filter(own(sessions), (session) => asked.get(session)?.speaks ?? Effect.succeed(true));
 
   // --- a code -------------------------------------------------------------------------------
 
@@ -225,10 +228,10 @@ export const make = Effect.fnUntraced(function* (
   };
 
   /** The one it speaks for, for as long as it is there. Then the latest. */
-  const pick = (sessions: ReadonlyArray<Session>): Effect.Effect<Session | undefined> =>
-    Effect.flatten(
+  const pick = Effect.fnUntraced(function* (sessions: ReadonlyArray<Session>) {
+    const all = yield* speaking(sessions);
+    return yield* Effect.flatten(
       SubscriptionRef.modify(used, (now) => {
-        const all = own(sessions);
         const next = now !== undefined && all.includes(now) ? now : all[0];
         if (next === now) return [Effect.succeed(next), next];
         // the one before is over: it has nothing more to say
@@ -236,6 +239,7 @@ export const make = Effect.fnUntraced(function* (
         return [Effect.as(show(next === undefined ? wallet : faced(next)), next), next];
       }),
     );
+  });
 
   return { wallet, pick };
 });

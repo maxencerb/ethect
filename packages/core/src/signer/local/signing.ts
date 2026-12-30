@@ -203,7 +203,7 @@ export const signTransaction: <const C extends Tx.Sendable>(
   }
   const signer = yield* Sender;
   const from = yield* sender(signer, options.from);
-  yield* checked(signer, options, Effect.succeed(from));
+  yield* checked(signer, options, Effect.succeed(from), "signed");
   const { fields: set, limit } = options;
   const refused = unsendable([call]) ?? miscounted(set, 1);
   if (refused !== undefined) return yield* refused;

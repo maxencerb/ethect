@@ -471,6 +471,7 @@ export const sender = (
     capabilities: (asked) => Effect.as(held(asked), capabilities),
     signsHere: (asked) => Effect.as(held(asked), true),
     picksFees: (asked) => Effect.as(held(asked), true),
+    delegates: (asked) => Effect.as(held(asked), true),
     submit: own(
       Effect.fnUntraced(function* (request) {
         const accepted = yield* accept(request);

@@ -1,8 +1,10 @@
 import { type Call, Err, type Signer, type Transport, type Tx } from "@ethect/core";
 import { type ContractError, errors } from "./contracts.ts";
+import type { NotKept } from "./pending.ts";
 
 /** What an action of the page fails with. */
 export type Failure =
+  | NotKept
   | Signer.Rejected
   | Signer.Error
   | Tx.Reverted<ContractError>
@@ -46,6 +48,8 @@ const reverted = (reason: Tx.Reverted<ContractError>["reason"]): string => {
 /** A failure, for the person in front of the page. */
 export const inWords = (error: Failure): string => {
   switch (error._tag) {
+    case "NotKept":
+      return "Your browser keeps nothing for this page, so a reload would lose what you sign. Make some room, or leave the private window, then try again";
     case "SignerRejected":
       return "You refused in your wallet. Nothing was swapped";
     case "TxReverted":

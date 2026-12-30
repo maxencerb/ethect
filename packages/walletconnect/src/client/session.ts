@@ -45,7 +45,7 @@ import * as Messages from "../protocol/messages.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
 import { quantity } from "../protocol/quantity.ts";
 import * as Read from "../protocol/read.ts";
-import type * as Sessions from "../protocol/sessions.ts";
+import * as Sessions from "../protocol/sessions.ts";
 import { codes, failure, make as provided, type Rejection, unsent } from "./provider.ts";
 import * as Record from "./record.ts";
 import type { Session } from "./service.ts";
@@ -66,6 +66,8 @@ export interface Asked {
     params: unknown,
     chainId: number | undefined,
   ) => Effect.Effect<unknown, Rejection>;
+  /** Whether its wallet can hear it. It is logged once when it cannot. */
+  readonly speaks: Effect.Effect<boolean>;
   /** The ids of the requests that wait for the person in their wallet, the latest last. */
   readonly prompts: SubscriptionRef.SubscriptionRef<ReadonlyArray<number>>;
 }
@@ -307,6 +309,15 @@ export const make = Effect.fnUntraced(function* (
 
   const { emit, provider } = provided(context, answer);
 
+  let isSaid = false;
+  // whatever else is wrong with it is said by its requests
+  const speaks = Effect.catch(Effect.as(sessions.speaking(live), true), (error) => {
+    if (error !== Sessions.deaf) return Effect.succeed(true);
+    const log = isSaid ? Effect.void : Effect.logWarning(error.message);
+    isSaid = true;
+    return Effect.as(log, false);
+  });
+
   const session: Session = {
     ...provider,
     topic: live.topic,
@@ -324,6 +335,7 @@ export const make = Effect.fnUntraced(function* (
   asked.set(session, {
     chain: () => SubscriptionRef.getUnsafe(live.record)?.chainId,
     ask: answer,
+    speaks,
     prompts,
   });
 
