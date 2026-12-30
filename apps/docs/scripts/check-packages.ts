@@ -19,10 +19,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { glob, readFile, readdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { missingFrom } from "../../../packages/core/scripts/tarball.ts";
 import { SITE_URL } from "../site.mjs";
+import { contentFiles, repoRoot, slugOf } from "./pages.ts";
 
 /** Bytes: of `AGENTS.md`, which is read whole, and of the tarball, which every install downloads. */
 const LIMITS = {
@@ -31,8 +31,6 @@ const LIMITS = {
   walletconnect: { agents: 8_000, tarball: 230_000 },
 };
 
-const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
-const contentDir = fileURLToPath(new URL("../src/content/docs", import.meta.url));
 const scratch = mkdtempSync(join(tmpdir(), "ethect-packages-"));
 process.on("exit", () => rmSync(scratch, { recursive: true, force: true }));
 
@@ -90,11 +88,7 @@ const headingsOf = (markdown: string): ReadonlySet<string> => {
   return found;
 };
 
-const sitePages = new Set(
-  (await readdir(contentDir, { recursive: true }))
-    .filter((file) => /\.mdx?$/.test(file))
-    .map((file) => file.replaceAll("\\", "/").replace(/(^|\/)?(index)?\.mdx?$/, "")),
-);
+const sitePages = new Set((await contentFiles()).map(slugOf));
 const isOnSite = (path: string): boolean => {
   const slug = path.replace(/[#?].*$/, "").replace(/^\/|\/$|\.md$/g, "");
   return sitePages.has(slug) || /^llms(-\w+)?\.txt$/.test(slug);

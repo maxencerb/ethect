@@ -958,17 +958,17 @@ export const guides = {
       },
       {
         label: "Nonce too low",
-        summary: "Check the original hash before deciding whether to refresh the nonce.",
+        summary: "Look for what took the nonce before signing the transfer again.",
         demo: {
           api: "Signer.Nonces.serial → retry",
           moves: [
             ["Node", "nonce 7", "Attempt", "Too low", true],
             ["Node", "find 0xa1…7e", "Lookup", "null"],
-            ["decode", "null", "Lookup", "Unknown"],
+            ["Node", "what is at 7?", "Lookup", "0x4b…c3"],
             ["Node", "retry nonce 8", "Attempt", "0xd8…4b"],
           ],
         },
-        names: ["Conflict", "Lookup", "Miss", "Refresh"],
+        names: ["Conflict", "Lookup", "Other", "Refresh"],
         steps: [
           ["Node", "Reject a submission because its nonce is too low.", "Nonce too low"],
           [
@@ -976,7 +976,11 @@ export const guides = {
             "Ask `eth_getTransactionByHash` in case this transaction already arrived.",
             "eth_getTransactionByHash",
           ],
-          ["Node", "Return `null` because the hash is unknown.", "Unknown hash"],
+          [
+            "Node",
+            "Show a block with another transaction of the account at this nonce.",
+            "Another transaction",
+          ],
           [
             "Signer",
             "Read the count again, sign with the new nonce and retry once.",

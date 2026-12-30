@@ -1,7 +1,6 @@
 import { destinations, type Demo, type Move } from "./demo.ts";
-import { arc, ease, write } from "./timeline.ts";
+import { arc, clamp, ease, write } from "./timeline.ts";
 
-const clamp = (x: number) => Math.max(0, Math.min(1, x));
 const isRow = (kind: Move[0]) => ["queue", "chain", "fork", "dedupe"].includes(kind);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const clock = (time: number) => (start: number, duration: number) =>

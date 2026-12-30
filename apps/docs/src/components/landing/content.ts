@@ -132,7 +132,7 @@ export const limits = [
   },
   {
     what: "Every chain",
-    so: "[`@ethect/core/chains`](/reference/chains/) has more than thirty. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node.",
+    so: "[`@ethect/core/chains`](/reference/chains/) has more than seventy. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node.",
   },
   {
     what: "ZKsync transactions, and messages between two OP Stack chains",
