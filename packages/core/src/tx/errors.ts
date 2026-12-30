@@ -15,7 +15,7 @@ import type { RpcError } from "../errors/RpcError.ts";
 import type { TransportError } from "../errors/TransportError.ts";
 import * as Beside from "../internal/beside.ts";
 import { callAt, placeOf } from "../internal/place.ts";
-import { unended } from "../internal/quoted.ts";
+import { idIn, unended } from "../internal/quoted.ts";
 import type { DepositMissing, DepositUndelivered } from "../op-stack/deposit/errors.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -191,7 +191,7 @@ export class TxDropped extends Data.TaggedError("TxDropped")<{
         this.replacedBy === undefined
           ? "something else took its place, or its time is over"
           : `another one took its place, in the transaction ${this.replacedBy}`;
-      return `What was submitted (${this.handle.kind} ${this.handle.id}) will not be mined: ${why}`;
+      return `What was submitted (${this.handle.kind} ${idIn(this.handle.id)}) will not be mined: ${why}`;
     }
     return this.reason._tag === "Cancelled"
       ? `The transaction ${this.transaction} was cancelled: ${this.replacedBy} took its nonce, and does nothing`
@@ -206,7 +206,7 @@ const isOperation = (pending: Pending | undefined): boolean =>
 /** What a wait was given, in a sentence. */
 const sentAs = (pending: Pending): string =>
   pending._tag === "Handle"
-    ? `the ${isOperation(pending) ? "operation" : "batch"} ${pending.id}`
+    ? `the ${isOperation(pending) ? "operation" : "batch"} ${idIn(pending.id)}`
     : pending.hashes.length === 1
       ? `the transaction ${pending.hashes[0]}`
       : `the ${pending.hashes.length} transactions`;

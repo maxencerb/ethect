@@ -21,6 +21,7 @@ import type { AbiError } from "../../errors/AbiError.ts";
 import { runtime } from "../../internal/bytecode/Reader.ts";
 import type { Input } from "../../internal/calls.ts";
 import type * as Address from "../../primitives/Address.ts";
+import * as Hex from "../../primitives/Hex.ts";
 import type { SignerError } from "../../signer/errors.ts";
 import type { Sender } from "../../signer/service.ts";
 import type * as Transport from "../../transport/service.ts";
@@ -101,9 +102,12 @@ const look = Effect.fnUntraced(function* (
   const read = (outcome: Outcome | undefined) => {
     if (!outcome?.success) return tooMuch(outcome?.cause?.message);
     const amounts = unpackAll(outcome.data);
-    return amounts?.length === balances.length + reads.length && amounts[0]!.success
+    const ether = amounts?.[0];
+    return amounts?.length === balances.length + reads.length &&
+      ether?.success &&
+      Hex.size(ether.data) === 32
       ? Effect.succeed({
-          ether: BigInt(amounts[0]!.data),
+          ether: BigInt(ether.data),
           asker: amounts[1]!.data,
           read: amounts.slice(2),
         })

@@ -54,7 +54,7 @@ And these, each where it applies:
 | --- | --- | --- |
 | `outcome` | `ethect_transport_requests`, `ethect_transport_duration` | how the request ended: `ok`, `failure`, or `interrupted` for one that was given up |
 | `error` | the span, `ethect_transport_failures` | on a failure, what failed: `RpcError`, `TransportError` |
-| `error.code` | the span, `ethect_transport_failures` | on an `RpcError`, the code the node answered: `3` |
+| `error.code` | the span, `ethect_transport_failures` | on an `RpcError`, the code the node answered: `3`. The metric counts the first 64 codes of a method apart, and the rest as `other` |
 
 ### Send them somewhere
 
