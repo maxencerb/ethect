@@ -58,8 +58,8 @@ const seriesOf = (about: Readonly<Record<string, string>>) => {
  * `yield* Metric.snapshot` reads what was counted, with no exporter: each entry has the `id` of a
  * metric, as `ethect_transport_requests`, its `attributes` and its `state`.
  *
- * `transport` is the name of where the request goes, the host of a URL or `<redacted>` for a
- * secret one: neither the URL nor the params are written anywhere.
+ * `transport` is the name of where the request goes, the host of a URL, or `<redacted:RPC_URL>` for a
+ * secret one that this variable says: neither the URL nor the params are written anywhere.
  *
  * Around one member of a `Transport.fallback` it measures that node: a request that fell
  * back shows once for each member asked. Around the fallback it measures each request of

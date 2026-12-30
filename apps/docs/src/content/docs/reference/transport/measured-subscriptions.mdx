@@ -49,7 +49,7 @@ Both have the same attributes:
 | --- | --- | --- |
 | `kind` | what is subscribed to: the first param of `eth_subscribe` | `newHeads`, `logs` |
 | `chain.id` | the id of the chain, as text | `8453` |
-| `transport` | the name of the transport, and never its URL | `base.example`, `<redacted>` for a secret URL, `fallback(a.example, b.example)` |
+| `transport` | the name of the transport, and never its URL | `base.example`, `<redacted:RPC_URL>` for a secret URL that this variable says, `fallback(a.example, b.example)` |
 
 ### Requests and subscriptions
 
@@ -154,7 +154,7 @@ The three others are updated by
 - **Only the kind is written.** `kind` is the first param of `eth_subscribe`. What follows
   it, the addresses and the topics of a filter of logs, is in no attribute. Neither is the
   URL: `transport` is the host, and `<redacted>` for a
-  [secret URL](/reference/transport/http/#url).
+  [secret URL](/reference/transport/http/#url), with the name of its variable.
 - **A kind that is no text is `unknown`.** A subscription whose first param is not a string
   is counted under `kind: unknown`.
 - **A subscription that is taken again counts again.** When a connection drops, the library
