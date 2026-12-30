@@ -480,13 +480,19 @@ const under = Effect.fnUntraced(function* (
   const signer = yield* Sender;
   // a signer that cannot say it says why once it is asked to sign
   const { signsHere } = signer;
-  const from =
+  // Until the key is read, a payment may already be on its way.
+  const here =
     signsHere &&
-    (yield* sender(signer, options.from).pipe(
+    sender(signer, options.from).pipe(
       Effect.flatMap((account) =>
         Effect.map(signsHere(account), (here) => (here ? account : undefined)),
       ),
       Effect.orElseSucceed(() => undefined),
+    );
+  const from =
+    here &&
+    (yield* limited(Effect.andThen(leaves("unnamed"), here), yield* options.left, (reached) =>
+      Effect.fail(timedOut(reached)),
     ));
   return yield* Effect.uninterruptibleMask((restore) =>
     Effect.scoped(
