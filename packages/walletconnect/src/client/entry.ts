@@ -156,13 +156,19 @@ export const make = Effect.fnUntraced(function* (
 
   // --- what the page shows for it -----------------------------------------------------------
 
+  /**
+   * What the links of the app begin with. An app may come from a store, or from a list that somebody else
+   * wrote, and there is a key in the link of a code.
+   */
+  const begins = Read.appLink({ universal: app?.link });
+
   /** The link to what waits in the app of the phone, when something does and an app can be opened. */
   const waiting = (session: Session | undefined): Stream.Stream<string | undefined> => {
     const prompts = session && asked.get(session)?.prompts;
     const opens =
       session &&
       (app !== undefined && isPicked(app, session.peer)
-        ? app.link
+        ? begins
         : Read.appLink(session.peer.redirect));
     if (prompts === undefined || opens === undefined) return Stream.make(undefined);
     return Stream.map(SubscriptionRef.changes(prompts), (ids) => {
@@ -178,7 +184,7 @@ export const make = Effect.fnUntraced(function* (
       const code = all.findLast(({ app: of }) => of?.id === app?.id);
       if (code !== undefined) {
         const { cancel, uri } = code;
-        const opens = app === undefined ? {} : { link: link(app.link, uri) };
+        const opens = begins === undefined ? {} : { link: link(begins, uri) };
         return Option.some({ _tag: "Code", uri, cancel, ...opens });
       }
       return request === undefined ? Option.none() : Option.some({ _tag: "App", link: request });

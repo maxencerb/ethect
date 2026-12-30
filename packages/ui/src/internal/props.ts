@@ -12,7 +12,8 @@ const text = Schema.optionalKey(Schema.String);
 
 /**
  * The look, where the CSS of the page does not give it. Each one is the CSS variable of its name,
- * `accent` for `--ethect-accent`, and wins over it. Any value of CSS will do, `light-dark()` too.
+ * `accent` for `--ethect-accent`, and wins over it. Any value of CSS will do, `light-dark()` too: it is
+ * written in the page as it is, so none is for a stranger to choose.
  */
 export interface Theme {
   /** `"dark"`, for a page that is dark and does not say so in its CSS. Default: as the page. */

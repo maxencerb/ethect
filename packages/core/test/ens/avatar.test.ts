@@ -228,6 +228,14 @@ describe("an avatar record that names a token", () => {
       { record: `eip155:1/erc20:${NFT}/42`, tokenUri: "https://api.test/42" },
       null,
     ],
+    "a standard with the name of what every object has": [
+      { record: `eip155:1/constructor:${NFT}/42`, tokenUri: "https://api.test/42" },
+      null,
+    ],
+    "a standard with the name of what every object comes from": [
+      { record: `eip155:1/__proto__:${NFT}/42`, tokenUri: "https://api.test/42" },
+      null,
+    ],
     "a record that names no token": [
       { record: "eip155:1/erc721", tokenUri: "https://api.test/42" },
       null,
