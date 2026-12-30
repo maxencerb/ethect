@@ -67,6 +67,9 @@ exported alone from `@ethect/core/Erc6909`, for a program that ships one functio
 The seven functions and the three events of the EIP, the `supportsInterface` of the
 [ERC-165](https://eips.ethereum.org/EIPS/eip-165) it requires, and its three optional extensions.
 
+No later version adds a name to `Erc6909`: in `Contract.extend(yours, Erc6909)`, what you declare under
+any other name stays.
+
 ```solidity
 function balanceOf(address owner, uint256 id) view returns (uint256)
 function allowance(address owner, address spender, uint256 id) view returns (uint256)

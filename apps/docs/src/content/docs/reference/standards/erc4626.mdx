@@ -96,6 +96,9 @@ The sixteen functions and the two events of the EIP, and
 its optional `name`, `symbol` and `decimals`. `name` and `symbol` are `Erc20`'s, and read
 [both shapes](/reference/standards/erc20/#name-and-symbol-in-two-shapes).
 
+No later version adds a name to `Erc4626`: in `Contract.extend(yours, Erc4626)`, what you declare under
+any other name stays.
+
 ```solidity
 function asset() view returns (address)
 function totalAssets() view returns (uint256)
