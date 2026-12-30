@@ -289,23 +289,16 @@ export const textOf = <E>(
   { stream }: HttpClientResponse,
   take: (length: number) => Effect.Effect<void, E>,
 ): Effect.Effect<string, HttpClientError | E> =>
-  Effect.suspend(() => {
-    const decoder = new TextDecoder();
-    let text = "";
-    return stream.pipe(
-      // an answer with no body, as a 204
-      Stream.catchIf(
-        ({ reason }) => reason._tag === "EmptyBodyError",
-        () => Stream.empty,
-      ),
-      Stream.runForEach((chunk) =>
-        Effect.map(take(chunk.length), () => {
-          text += decoder.decode(chunk, { stream: true });
-        }),
-      ),
-      Effect.map(() => text + decoder.decode()),
-    );
-  });
+  stream.pipe(
+    // an answer with no body, as a 204
+    Stream.catchIf(
+      ({ reason }) => reason._tag === "EmptyBodyError",
+      () => Stream.empty,
+    ),
+    Stream.tap((chunk) => take(chunk.length)),
+    Stream.decodeText,
+    Stream.mkString,
+  );
 
 /**
  * How many bytes are read of an answer: 32 MiB. The longest there is, a hundred transactions of a

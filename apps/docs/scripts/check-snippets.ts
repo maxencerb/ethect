@@ -1,7 +1,8 @@
 /**
  * Snippet typecheck gate for the docs site.
  *
- * Extracts every ```ts / ```typescript / ```tsx fence from src/content/docs into .snippets/, one
+ * Extracts every ```ts / ```typescript / ```tsx fence from src/content/docs, and from the
+ * `AGENTS.md` of each published package, into .snippets/, one
  * directory per page and one module per fence (an `export {}` is appended so identifiers never
  * collide across snippets), and runs `tsc --noEmit` over the lot, with `@ethect/core`,
  * `@ethect/walletconnect`, `effect`, `@effect/platform-node`, `@effect/vitest`, `viem` (for the pages that compare the two
@@ -211,8 +212,17 @@ async function readmes(): Promise<Array<{ readme: string; file: string; code: st
   return out;
 }
 
-const pages = (await collectPages(contentDir)).filter(
-  (page) => filters.length === 0 || filters.some((f) => relative(contentDir, page).includes(f)),
+/** The `AGENTS.md` of each published package: read as a page, so each of its fences stands alone. */
+const agents = ["core", "ui", "walletconnect"].map((name) =>
+  join(repoRoot, "packages", name, "AGENTS.md"),
+);
+
+/** `guides/errors.mdx` for a page of the site, `packages/core/AGENTS.md` for a file of a package. */
+const nameOf = (page: string) =>
+  relative(page.startsWith(contentDir) ? contentDir : repoRoot, page);
+
+const pages = [...(await collectPages(contentDir)), ...agents].filter(
+  (page) => filters.length === 0 || filters.some((f) => nameOf(page).includes(f)),
 );
 if (pages.length === 0) {
   console.error(`no page under src/content/docs matches: ${filters.join(", ")}`);
@@ -227,7 +237,7 @@ const rangeErrors: string[] = [];
 const useErrors: string[] = [];
 for (const page of pages) {
   const source = await readFile(page, "utf8");
-  const rel = relative(contentDir, page);
+  const rel = nameOf(page);
   const dir = rel.replace(/\.mdx?$/, "").replaceAll("/", "__");
   const fences = extractSnippets(page, source);
   if (rel === "index.mdx") {

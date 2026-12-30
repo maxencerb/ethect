@@ -170,6 +170,8 @@ The node collects the logs in a filter, and is asked for them at every interval:
   minutes, and loses them all when it restarts. A new one is installed, and what was missed is
   read, as on a new connection of a subscription: a reorg meanwhile is found, and the blocks next
   to the head are read once more 32 blocks later.
+- **So is a filter that gives a log that was not asked for**: it is one of another node, with the
+  same id.
 - **The filter is removed when the stream ends**: `eth_uninstallFilter`. The stream does not
   wait for the answer.
 - **A reorg is the node's to tell**: the lost logs come again with `removed` among the
@@ -224,7 +226,7 @@ The `Transport` is asked, and its `Subscriptions` by `Ev.subscription`.
     <Case when="32 blocks after that head">
       <Request to="node" method="eth_getLogs({ address, topics, fromBlock: head - 15, toBlock: head + 16 })" />
     </Case>
-    <Case when="the node answers it with an error">a new filter, from the top</Case>
+    <Case when="the node answers it with an error, or with a log that was not asked for">a new filter, from the top</Case>
     <Case when="the stream ends">
       <Request to="node" method="eth_uninstallFilter(id)" />
     </Case>

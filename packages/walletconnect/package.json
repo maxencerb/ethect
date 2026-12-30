@@ -15,6 +15,9 @@
   },
   "files": [
     "dist",
+    "docs",
+    "AGENTS.md",
+    "CLAUDE.md",
     "NOTICE.md"
   ],
   "type": "module",
@@ -35,7 +38,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "vp pack",
+    "build": "vp pack && node ../../apps/docs/scripts/package-docs.ts walletconnect",
     "dev": "vp pack --watch",
     "test": "vp test",
     "test:night": "NIGHT=1 vp test run",

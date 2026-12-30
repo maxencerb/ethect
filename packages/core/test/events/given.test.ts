@@ -37,12 +37,17 @@ const range = (
   ends: [{ number: BigInt(to), hash: hashOf(to, fork) }],
 });
 
-/** What a source gives, as `+block/index` or `-block/index`, with the fork when it is not the first. */
+/**
+ * What a source gives, as `+block/index` or `-block/index`, with the fork when it is not the first.
+ * Where it says that the blocks are to be read again, that.
+ */
 const shown = (logs: ReadonlyArray<Log.Log> | undefined) =>
-  (logs ?? []).map(({ removed, blockNumber, blockHash, logIndex }) => {
-    const fork = Number(blockHash!.slice(0, 4));
-    return `${removed ? "-" : "+"}${blockNumber}/${logIndex}${fork === 0 ? "" : ` of ${fork}`}`;
-  });
+  logs === undefined
+    ? ["read again"]
+    : logs.map(({ removed, blockNumber, blockHash, logIndex }) => {
+        const fork = Number(blockHash!.slice(0, 4));
+        return `${removed ? "-" : "+"}${blockNumber}/${logIndex}${fork === 0 ? "" : ` of ${fork}`}`;
+      });
 
 /** The heights a source goes on from. */
 const endsOf = (given: Given.Given) =>
@@ -116,10 +121,19 @@ describe("what a source remembers of the logs it gave", () => {
       // and what the node tells of it from then on is given
       assert.deepStrictEqual(shown(given.take(log(block + 1, 0, 1))), [`+${block + 1}/0 of 1`]);
     }
+    // so is one at the height of the first block of all, whose log is forgotten, and none is held
+    const old = Given.from(10n);
+    old.take(log(10));
+    old.take(range(11, 600, []));
+    assert.isUndefined(old.take(log(10, 0, 1)));
     // a node that takes its blocks back first tells of a reorg itself
     const given = held();
     assert.deepStrictEqual(shown(given.take(removed(log(95)))), ["-95/0"]);
     assert.deepStrictEqual(shown(given.take(log(94, 0, 1))), ["+94/0 of 1"]);
+    // at the same height too: nothing is read again for it
+    const same = held();
+    same.take(removed(log(95)));
+    assert.deepStrictEqual(shown(same.take(log(95, 0, 1))), ["+95/0 of 1"]);
   });
 
   it("asks about the last block it forgot when the chain is replaced before that one", () => {
@@ -220,6 +234,9 @@ describe("what a source remembers of the logs it gave", () => {
     assert.deepStrictEqual(lacked([log(80)]), { number: 70n, hash: hashOf(70) });
     assert.deepStrictEqual(lacked([log(70)]), { number: 80n, hash: hashOf(80) });
     assert.deepStrictEqual(lacked([log(70), log(80)]), undefined);
+    // the last block of the range is one of it, and the next one is not
+    assert.deepStrictEqual(given.lacked({ fromBlock: 71n, toBlock: 80n, logs: [] })?.number, 80n);
+    assert.isUndefined(given.lacked({ fromBlock: 71n, toBlock: 79n, logs: [] }));
     assert.strictEqual(given.lowest(), undefined);
     given.take(range(60, 90, [log(90)]));
     assert.strictEqual(given.lowest(), 70n);

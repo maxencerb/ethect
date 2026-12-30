@@ -2,6 +2,7 @@ import { Effect, Option, Stream } from "effect";
 import * as Pushed from "../../internal/pushed.ts";
 import { logs } from "../../rpc/namespaces/eth/subscribe.ts";
 import type { Subscriptions, Transport } from "../../transport/service.ts";
+import { isAsked } from "../criteria.ts";
 import type { Asked, Source } from "../Source.ts";
 import { installed } from "./filter.ts";
 import type { Failure } from "../reading.ts";
@@ -27,7 +28,9 @@ const pushed = (
 
   const over = (subscriptions: Subscriptions["Service"]) =>
     Pushed.opened(subscriptions, logs, criteria).pipe(
-      Stream.switchMap((pushes) => Pushed.untilItGoes(Given.readThen(asked, given, pushes))),
+      Stream.switchMap((pushes) =>
+        Pushed.untilItGoes(Given.readThen(asked, given, Stream.filter(pushes, isAsked(criteria)))),
+      ),
       // a node that does not push is asked through a filter instead
       Stream.catchTag("Refused", () => filtered),
     );

@@ -794,6 +794,31 @@ describe("Ev.subscription", () => {
     }),
   );
 
+  it.effect("leaves out a log that is pushed and was not asked for", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      const { push, socket, sent, run } = pushing(node);
+      yield* Effect.gen(function* () {
+        const { seen, has } = yield* watching(Ev.subscription);
+        yield* until(() => sent("eth_getLogs").length === 3);
+        node.emit();
+        const [log] = node.news() as ReadonlyArray<object>;
+        socket.push({
+          jsonrpc: "2.0",
+          method: "eth_subscription",
+          params: {
+            subscription: "0xsub1",
+            result: { ...log, address: `0x${"66".repeat(20)}` },
+          },
+        });
+        node.emit();
+        push();
+        yield* has(1);
+        assert.deepStrictEqual(seen, ["+2@4"]);
+      }).pipe(run);
+    }),
+  );
+
   it.effect("fails when the node is over its rate: that does not say it cannot push", () =>
     Effect.gen(function* () {
       const node = MockNode.make({ length: 3 });
