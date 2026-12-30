@@ -33,7 +33,7 @@ interface Nft {
   readonly tokenId: bigint;
 }
 
-const isStandard = (name: string): name is keyof typeof standards => Object.hasOwn(standards, name);
+const isStandard = (name: string): name is keyof typeof standards => Object.hasOwn(standards, name); // `in` finds what every object has too
 
 /**
  * `eip155:<chain>/<erc721|erc1155>:<contract>/<token>` (CAIP-22 and CAIP-29), or the same as a

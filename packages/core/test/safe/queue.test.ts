@@ -746,6 +746,10 @@ describe("The queue of a service", () => {
         "The queue service of the Safe answered with HTTP status 502: a page of HTML",
       );
       expect((yield* said(400, "x".repeat(5_000))).length).toBeLessThan(300);
+      // what a terminal would obey, or what turns the text around, is written as its code
+      const [escape, turn] = [String.fromCharCode(27), String.fromCodePoint(0x202e)];
+      const styled = JSON.stringify({ detail: `${escape}[2Jgone ${turn}back` });
+      expect(yield* said(400, styled)).toContain("<U+001B>[2Jgone <U+202E>back");
       expect(
         yield* said(429, JSON.stringify({ error_msg: "The free plan ends on 1 May" })),
       ).toContain("too many requests: The free plan ends on 1 May");
@@ -755,10 +759,6 @@ describe("The queue of a service", () => {
       expect(cut).not.toContain(marker.slice(0, 5));
       const detail = JSON.stringify({ detail: `The key ${marker} is not known` });
       expect(yield* said(400, detail, keyed)).toContain("The key <redacted> is not known");
-      // what a terminal would obey, or what turns the text around, is written as its code
-      const [escape, turn] = [String.fromCharCode(27), String.fromCodePoint(0x202e)];
-      const styled = JSON.stringify({ detail: `${escape}[2Jgone ${turn}back` });
-      expect(yield* said(400, styled)).toContain("<U+001B>[2Jgone <U+202E>back");
     }),
   );
 
