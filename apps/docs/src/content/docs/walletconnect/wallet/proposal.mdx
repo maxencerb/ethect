@@ -77,6 +77,7 @@ first, and sends through your node, never through the app's.
 | It fails with | When |
 | --- | --- |
 | `Unsupported` | You have no chain in common, or the app requires a chain or a method you do not offer. The app is told, and the proposal is over. |
+| `Unsupported` | A property of the offer holds what JSON cannot write, such as a `bigint`. The app is told nothing: write it as text, and call `approve` again. |
 | `Ended` | The proposal was answered already, or its time is over. |
 | a `Relay.Error` | The app was not told. Nothing is kept, and `approve` can be called again. |
 
