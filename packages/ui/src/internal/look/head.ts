@@ -15,25 +15,26 @@ export const Title = <M, C extends View.Input<M, any>>(
   h: Html.H<M>,
   { titleId }: Placed,
   children: C,
-) =>
-  h.h2
-    .class("ethect-title")
-    .ref(title)
-    .attrs({
-      id: titleId ?? h.id("title"),
-      tabindex: "-1",
-      autofocus: titleId === undefined ? undefined : "",
-    })
-    .children(children);
+  part?: View.Part<"h1" | "h2" | "h3", []>,
+) => {
+  const id = titleId ?? h.id("title");
+  const drawn = h.h2.class("ethect-title");
+  return part
+    ? part(drawn).attr("id", id).children(children)
+    : drawn
+        .ref(title)
+        .attrs({ id, tabindex: "-1", autofocus: titleId === undefined ? undefined : "" })
+        .children(children);
+};
 
 /** The part of a button. */
-type Press = View.Part<"button", []>;
+type Press = View.OptionalPart<"button", []>;
 
 const round = <M>(h: Html.H<M>, press: Press | M, words: string, icon: "back" | "close") => {
   const button = h.button.class("ethect-round").attrs({ type: "button", "aria-label": words });
-  return (
-    typeof press === "function" ? (press as Press)(button) : button.on("click", () => press as M)
-  ).children(Icon(h, icon));
+  return typeof press === "function"
+    ? (press as Press)(button)?.children(Icon(h, icon))
+    : button.on("click", () => press as M).children(Icon(h, icon));
 };
 
 /** View: the cross that closes. */

@@ -2,12 +2,11 @@ import { Effect, Schema } from "effect";
 import { Component, Mount } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { WalletRequestEvents as Events } from "../../headless/request.def.ts";
-import { WalletCode } from "../../headless/WalletCode.ts";
 import type { WalletRequest as Headless } from "../../headless/WalletRequest.ts";
 import { Cross, Head } from "../look/head.ts";
-import { Icon } from "../look/icons.ts";
 import { part } from "../look/part.ts";
 import { Asked } from "../look/picture.ts";
+import { ToDo } from "../look/todo.ts";
 import { type Look, look } from "../props.ts";
 import { said, textsOf } from "../text/say.ts";
 import type { RequestScreen } from "./screen.ts";
@@ -54,23 +53,6 @@ const AfterPanel = Mount.make("AfterPanel", { beforeCommit: true }, (dialog: Ele
   }),
 );
 
-/** What opens the wallet: a button for its window, or the link to its app. It has the focus. */
-const opener = Def.fragment((h, parts: Parts, { action, link }: RequestScreen) => {
-  const words = h.span(said(h, action?.text ?? ""));
-  const button = parts
-    .action(h.button.class("ethect-action").attr("autofocus", ""))
-    ?.children(words);
-  if (link === undefined || button === undefined) return button;
-  return WalletCode(h, {
-    props: link,
-    view: ({ link }) =>
-      link(h.a.class("ethect-action").attr("autofocus", ""))?.children(
-        words,
-        Icon(h, "external"),
-      ) ?? button,
-  });
-});
-
 /** The wallet opens in a press here, and nowhere else: the page waits for it. It is there at once. */
 const prompt = Def.fragment((h, parts: Parts, request: RequestScreen) => {
   const { text, title, wallet } = request;
@@ -92,7 +74,7 @@ const prompt = Def.fragment((h, parts: Parts, request: RequestScreen) => {
           .attrs({ id: h.id("title"), tabindex: "-1" })
           .children(said(h, title)),
         text !== undefined && h.p.class("ethect-description").children(said(h, text)),
-        opener(h, parts, request),
+        ToDo(h, parts.action, request, ""),
       ),
     );
 });

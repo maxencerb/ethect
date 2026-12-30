@@ -13,8 +13,9 @@ import { GetCapabilities } from "../src/internal/capabilities.ts";
 import type { Device } from "../src/internal/data.ts";
 import { Step, WalletListDef, type WalletListModel } from "../src/internal/list/def.ts";
 import { walletListView } from "../src/internal/list/view.ts";
-import { WalletNetworksDef, type WalletNetworksModel } from "../src/internal/networks/def.ts";
-import { walletNetworksView } from "../src/internal/networks/view.ts";
+import { WalletNetworksDef, type WalletNetworksModel } from "../src/headless/networks.def.ts";
+import { walletNetworksParts } from "../src/headless/networks.parts.ts";
+import { walletNetworksOver } from "../src/internal/networks/view.ts";
 import { WalletRequestDef, type WalletRequestModel } from "../src/headless/request.def.ts";
 import { walletRequestParts } from "../src/headless/request.parts.ts";
 import { walletRequestOver } from "../src/internal/request/view.ts";
@@ -502,11 +503,13 @@ export const account = ({ model }: Account) =>
   });
 
 export const network = ({ model }: Networks, device: Device = data.computer) =>
-  WalletNetworksDef.make({
-    init: () => ({ state: data.here, device, picked: null, isBack: false, ...model }),
-    update: ($) => $.model,
-    view: walletNetworksView,
-  });
+  walletNetworksOver(
+    WalletNetworksDef.make({
+      init: () => ({ state: data.here, device, picked: null, isBack: false, ...model }),
+      update: ($) => $.model,
+      parts: walletNetworksParts,
+    }),
+  );
 
 export const request = ({ model }: Request, device: Device = data.computer) =>
   walletRequestOver(
