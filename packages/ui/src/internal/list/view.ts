@@ -37,23 +37,32 @@ type Parts = Component.Headless.Parts<typeof Headless>;
 
 const icons: Partial<Record<string, IconName>> = { passkey: "key", scan: "qr", app: "mobile" };
 
+const rowLogo = Def.fragment((h, icon: string | undefined, loading: "lazy" | undefined) =>
+  Logo(h, { icon }, loading),
+);
+
+const rowName = Def.fragment((h, name: string, twin: string | undefined) =>
+  h.span
+    .class("ethect-name")
+    .children(
+      h.bdi(twin === undefined ? name : name.slice(0, -twin.length - 1)),
+      twin !== undefined && h.bdi.class("ethect-id").attr("dir", "ltr").children(twin),
+    ),
+);
+
+/** There may be hundreds, and a search draws them at each key: what is the same is not made again. */
 const walletRow = Def.fragment((h, parts: Parts, wallet: ShownWallet, loading?: "lazy") => {
   const { hasTwin, id, name, tag } = wallet;
   const icon = tag && icons[tag._tag];
   return parts.wallet(h.button.key(id).class("ethect-row"), wallet).children(
-    Logo(h, wallet, loading),
-    h.span
-      .class("ethect-name")
-      .children(
-        h.bdi(hasTwin ? name.slice(0, -id.length - 1) : name),
-        hasTwin && h.bdi.class("ethect-id").attr("dir", "ltr").children(id),
-      ),
+    h.lazy(rowLogo, wallet.icon, loading),
+    h.lazy(rowName, name, hasTwin ? id : undefined),
     tag !== undefined &&
       h.span
         .class("ethect-tag")
         .attr("data-tag", tag._tag)
         .children(icon && Icon(h, icon), h.span(tag.text)),
-    Icon(h, "next"),
+    h.lazy(Icon, "next"),
   );
 });
 
