@@ -4,6 +4,7 @@ import { type Address, Eip1193, Erc20, type Hex, Transport } from "../../src/ind
 import { Eth, Wallet } from "../../src/rpc.ts";
 import { encodeFunctionResult, multicall3Abi } from "viem";
 import { MockProvider } from "../../src/testing.ts";
+import { dateSet } from "../harness/dateSet.ts";
 import { chain } from "../harness/chains.ts";
 
 const account = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed";
@@ -449,6 +450,26 @@ describe("Eip1193.layer: what it logs", () => {
         // the very object the wallet gave: an `undefined` it holds is still there
         assert.strictEqual(log!.annotations["answer"], answer);
       }),
+  );
+
+  it.effect("the time that went by, when the date is set back meanwhile", () =>
+    Effect.gen(function* () {
+      const date = yield* dateSet;
+      const provider = MockProvider.make([
+        {
+          method: "wallet_getCallsStatus",
+          respond: () => Effect.as(date.by(-3_600_000), { status: 100 }),
+        },
+      ]);
+      const { logs, provide } = logged();
+      yield* Effect.ignore(Wallet.getCallsStatus("0xfeed")).pipe(
+        Effect.provide(Eip1193.layer(provider)),
+        debug,
+        provide,
+        date.provide,
+      );
+      assert.strictEqual(logs[0]!.annotations["ms"], 0);
+    }),
   );
 
   it.effect("a refusal, as the wallet rejected with it", () =>
