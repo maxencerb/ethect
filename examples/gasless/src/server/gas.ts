@@ -167,7 +167,9 @@ export const gas = Effect.gen(function* () {
             }),
           ),
         ),
-        // The URL holds the key: what failed is not said to the page.
+        Effect.timeout("30 seconds"),
+        // The URL holds the key: what failed is not said to the page, and no trace has it.
+        Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
         Effect.catch(() => HttpServerResponse.json({}, { status: 502 })),
       ),
     ),

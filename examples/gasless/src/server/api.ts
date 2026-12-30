@@ -1,5 +1,10 @@
-import { Data, Effect, Layer, Schema } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { ByteSize, Data, Effect, Layer, Schema } from "effect";
+import {
+  HttpIncomingMessage,
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerResponse,
+} from "effect/http";
 import type { Address } from "@ethect/core";
 import { Passkey, SmartAccount } from "@ethect/core/erc4337";
 import { Account } from "../contracts.ts";
@@ -107,6 +112,8 @@ const InWords = HttpRouter.middleware<{ handles: Refused | Schema.SchemaError }>
       Effect.catchTag("SchemaError", () =>
         HttpServerResponse.json({ message: "This is not what the page sends" }, { status: 400 }),
       ),
+      // The longest body: an operation, with its calls and its signature.
+      Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.kilobytes(100)),
     ),
   { global: true },
 );

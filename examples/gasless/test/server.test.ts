@@ -145,6 +145,17 @@ layer(App, { excludeTestServices: true, timeout: "60 seconds" })("the server", (
     }).pipe(Effect.scoped),
   );
 
+  it.effect("reads no body that is longer than what the page sends", () =>
+    Effect.gen(function* () {
+      const { passkey, post } = yield* somebody;
+      const long = { passkey, name: "a".repeat(200_000), joins: false };
+      assert.strictEqual((yield* post("devices", long)).status, 413);
+      const params = ["a".repeat(200_000)];
+      const { status } = yield* post("gas", { id: 1, method: "eth_chainId", params });
+      assert.strictEqual(status, 413);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("never changes the passkey it has, and serves no other method", () =>
     Effect.gen(function* () {
       const { passkey, post, register } = yield* somebody;
