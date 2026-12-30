@@ -3,11 +3,10 @@
  * names, or where an NFT keeps its metadata. It is bounded, and it carries
  * nothing but what is asked.
  */
-import { Clock, Deferred, Effect, Ref, Result, Semaphore, Stream } from "effect";
+import { Clock, Deferred, Effect, Ref, Result, Semaphore } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
-import type { HttpClientResponse } from "effect/http/HttpClientResponse";
 import { attributesOf } from "../transport/url.ts";
-import { type Ask, askingInSpan, requestOf, type Told } from "./client.ts";
+import { type Ask, askingInSpan, requestOf, textOf, type Told } from "./client.ts";
 import * as Now from "./now.ts";
 
 /** How long a server has to answer, its body included, in seconds. */
@@ -152,33 +151,6 @@ const spend = (left: Ref.Ref<number>): Effect.Effect<void, string> =>
 const weigh = (bytes: Budget["bytes"], length: number): Effect.Effect<void, string> =>
   Effect.suspend(() => ((bytes.left -= length) < 0 ? Effect.fail(SPENT) : Effect.void));
 
-/**
- * A body as text, for as long as the lookup may read: what is over is not waited for, and closes
- * the connection. What it fails with is the reason.
- */
-const textOf = (
-  { stream }: HttpClientResponse,
-  bytes: Budget["bytes"],
-): Effect.Effect<string, string> =>
-  Effect.suspend(() => {
-    const decoder = new TextDecoder();
-    let text = "";
-    return stream.pipe(
-      // an answer with no body, as a 204
-      Stream.catchIf(
-        ({ reason }) => reason._tag === "EmptyBodyError",
-        () => Stream.empty,
-      ),
-      Stream.mapError(() => "its answer cannot be read"),
-      Stream.runForEach((chunk) =>
-        Effect.map(weigh(bytes, chunk.length), () => {
-          text += decoder.decode(chunk, { stream: true });
-        }),
-      ),
-      Effect.map(() => text + decoder.decode()),
-    );
-  });
-
 /** Starts the time of a lookup, unless it has started, and gives the milliseconds it has left. */
 const started = ({ end }: Budget): Effect.Effect<number> =>
   Effect.flatMap(Clock.currentTimeMillis, (now) =>
@@ -265,7 +237,10 @@ const exchange = (
   ask = http.ask,
 ): Effect.Effect<Answer, string> =>
   ask(attributesOf(url))(requestOf(url, {}, body), (response) =>
-    textOf(response, http.budget.bytes),
+    Effect.mapError(
+      textOf(response, (length) => weigh(http.budget.bytes, length)),
+      (why) => (typeof why === "string" ? why : "its answer cannot be read"),
+    ),
   ).pipe(
     Effect.mapError((why) => (typeof why === "string" ? why : "it cannot be reached")),
     Effect.flatMap(({ elsewhere, headers, status, text }) => {

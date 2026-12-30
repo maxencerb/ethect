@@ -1,10 +1,10 @@
 /**
  * What talks HTTP in this library talks through here: the `HttpClient` a program gives.
  */
-import { Clock, Context, Effect, Exit, Fiber, References, Tracer } from "effect";
+import { Clock, Context, Effect, Exit, Fiber, References, Stream, Tracer } from "effect";
 import { RequestInit } from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
-import type { HttpClientError, StatusCodeError } from "effect/http/HttpClientError";
+import { DecodeError, HttpClientError, type StatusCodeError } from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type { HttpClientResponse } from "effect/http/HttpClientResponse";
 
@@ -249,8 +249,55 @@ export const asking = (
   });
 
 /**
+ * A body as text, for as long as `take` lets it be read: it is given the length of each piece in
+ * bytes, before that is kept. What it fails with ends the reading, and closes the connection.
+ */
+export const textOf = <E>(
+  { stream }: HttpClientResponse,
+  take: (length: number) => Effect.Effect<void, E>,
+): Effect.Effect<string, HttpClientError | E> =>
+  Effect.suspend(() => {
+    const decoder = new TextDecoder();
+    let text = "";
+    return stream.pipe(
+      // an answer with no body, as a 204
+      Stream.catchIf(
+        ({ reason }) => reason._tag === "EmptyBodyError",
+        () => Stream.empty,
+      ),
+      Stream.runForEach((chunk) =>
+        Effect.map(take(chunk.length), () => {
+          text += decoder.decode(chunk, { stream: true });
+        }),
+      ),
+      Effect.map(() => text + decoder.decode()),
+    );
+  });
+
+/**
+ * How many bytes are read of an answer: 32 MiB. The longest there is, a hundred transactions of a
+ * Safe that are each as large as a node takes one, has less. A server may never end one.
+ */
+const MOST = 32 * 1024 * 1024;
+
+const upToMost = (response: HttpClientResponse): Effect.Effect<string, HttpClientError> =>
+  Effect.suspend(() => {
+    const { request } = response;
+    let left = MOST;
+    return textOf(response, (length) => {
+      left -= length;
+      if (left >= 0) return Effect.void;
+      const description = "The answer is longer than 32 MiB";
+      return Effect.fail(
+        new HttpClientError({ reason: new DecodeError({ request, response, description }) }),
+      );
+    });
+  });
+
+/**
  * The same, for one server and no other, in a span that says of the request what `attributes` say.
- * What the client failed with is not in the span: it holds the URL.
+ * What the client failed with is not in the span: it holds the URL. An answer is read up to
+ * {@link MOST}, unless `read` says otherwise.
  */
 export const askingInSpan = (
   told: Told,
@@ -263,7 +310,7 @@ export const askingInSpan = (
     asking(told, unmoved),
     (ask) =>
       (attributes): Ask =>
-      (request, read, sent) =>
+      (request, read = upToMost, sent) =>
         inSpan(request, attributes, (answered) =>
           ask(request, read, sent).pipe(
             Effect.tap(({ status }) =>

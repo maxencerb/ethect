@@ -9,6 +9,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import { getAddress, hashTypedData } from "viem";
 import type { Address, Hex } from "../../src/index.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
+import { endless } from "../harness/endless.ts";
 import { assertSealed, marker, observed } from "../harness/leaks.ts";
 import * as Service from "../harness/safeService.ts";
 import { type Account, alice, bob, carol, nobody } from "./owners.ts";
@@ -610,6 +611,33 @@ describe("The queue of a service", () => {
       expect(refused.message).toContain(`to ${other}`);
       expect(elsewhere).toEqual([]);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("reads up to 32 MiB of an answer: a service may never end one", () =>
+    Effect.gen(function* () {
+      const answers: Array<ReturnType<typeof endless>["seen"]> = [];
+      const service = Service.make(owners, {
+        before: () => {
+          const { response, seen } = endless();
+          answers.push(seen);
+          return response;
+        },
+      });
+      const asked = getting(yield* signedBy([alice])).pipe(
+        Effect.flip,
+        over(service),
+        Effect.forkChild,
+      );
+      const fiber = yield* asked;
+      yield* TestClock.adjust("2 seconds");
+      expect(yield* Fiber.join(fiber)).toMatchObject({ reason: { _tag: "Unavailable" } });
+      // asked twice more, as any service that does not answer
+      expect(answers).toHaveLength(3);
+      for (const { isLeft, sent } of answers) {
+        expect(isLeft).toBe(true);
+        expect(sent).toBeLessThan(40 * 1024 * 1024);
+      }
+    }),
   );
 
   it.effect("says so in a page, which is not told where the service points", () =>

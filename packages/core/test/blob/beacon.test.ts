@@ -6,6 +6,7 @@ import { type Asked, json, make } from "../ens/fakeHttp.ts";
 import { blobOf, first, second, sidecarOf } from "../fixtures/blobs.ts";
 import { cut } from "../harness/cut.ts";
 import { assertSealed, marker, observed } from "../harness/leaks.ts";
+import { endless } from "../harness/endless.ts";
 import * as MockFetch from "../harness/mockFetch.ts";
 
 const GENESIS = 1_606_824_023;
@@ -214,6 +215,18 @@ describe("Blob.beacon", () => {
           }).pipe(over(beacon));
         }
       }),
+  );
+
+  it.effect("is read up to 32 MiB: a node may never end its answer", () =>
+    Effect.gen(function* () {
+      const { one, blobs } = yield* named;
+      const { response, seen } = endless();
+      const beacon = node(blobs, { "/config/spec": () => response });
+      const error = yield* Effect.flip(read([one]).pipe(over(beacon)));
+      assert.strictEqual(error.reason._tag, "Unreachable");
+      assert.isTrue(seen.isLeft);
+      assert.isBelow(seen.sent, 40 * 1024 * 1024);
+    }),
   );
 
   it.effect("does not follow a node that redirects, and says where to", () =>
