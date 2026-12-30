@@ -30,7 +30,7 @@ const App = WalletUi.element().pipe(
 const runtime = ManagedRuntime.make(App);
 
 const hello = Effect.gen(function* () {
-  yield* WalletUi.connect; // asks the host or opens the list if needed
+  yield* WalletUi.connect; // opens the list when nobody is connected
   return yield* Signer.signMessage("Hello");
 });
 const signature = await runtime.runPromise(hello);
@@ -44,7 +44,7 @@ const signature = await runtime.runPromise(hello);
 | [`WalletUi.Options`](#layer) | type | What both layers take: [the name and the picture](#a-name-and-a-picture) of an account, and a look. |
 | [`WalletUi.Needs`](#layer) | type | The services both are made over. |
 | [`WalletUi.Services`](#layer) | type | The services both give. |
-| [`WalletUi.connect`](#connect) | effect | The connection. It asks the host or opens the list when there is none. |
+| [`WalletUi.connect`](#connect) | effect | The connection. It opens the list when nobody is connected. |
 | [`WalletUi.open(panel)`](#open) | function | Opens the wallets, the account or the networks. |
 | [`WalletUi.Panel`](#open) | schema, type | Which one. |
 | [`WalletUi.close`](#close) | effect | Closes what is open. |
@@ -167,7 +167,7 @@ const tip = (to: Address.Address) =>
 | nobody is connected | opens the list, and gives the connection once a wallet said yes |
 | they close the list, and no wallet is asked | fails with `Signer.Rejected` |
 | they close the list while an extension is asked | goes on waiting: they may still say yes there |
-| they close the list on a code that no app has | gives up the code and fails with `Signer.Rejected` |
+| they close the list on a code whose link was neither opened nor copied | gives up the code and fails with `Signer.Rejected` |
 | the program is interrupted | closes the list that it opened unless another program waits for it |
 
 A failure of a wallet is said in the list, where the person can try again. Your program hears of it only when they
@@ -191,7 +191,8 @@ const changeNetwork = WalletUi.open("networks");
 
 - **Type:** `Effect<void, never, WalletUi>`
 
-Closes the panel that is open, as a person does. A code that no app has is given up. A request that waits in a wallet stays there.
+Closes the panel that is open, as a person does. A code whose link was neither opened
+nor copied is given up. A request that waits in a wallet stays there.
 
 ## changes
 
@@ -375,7 +376,7 @@ The others are each an `Effect<void>`:
 | Member | Does |
 | --- | --- |
 | `pick(wallet)` | asks a wallet to connect, by its `id`. `picked` says how it goes |
-| `leave` | the list was closed: gives up a code that no app has, and forgets a failure |
+| `leave` | the list was closed: gives up a code whose link was neither opened nor copied, and forgets a failure |
 | `handOver` | says that the code has left the page, by its link or a copy. `leave` does not give it up then |
 | `openApp` | on a phone, opens the app of the wallet that is asked, once for each request |
 | `move(chainId)` | asks the wallet to go to a network. `moving` says how it goes |

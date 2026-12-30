@@ -81,7 +81,7 @@ that is on the page. If none appears within a second, both log a warning. `conne
 | `balance` | [`Headless.Balance`](#what-is-shown), with the prop `balance: true` |
 | `waitsFor` | the name of the wallet that has not answered yet |
 | `panel`, `comes` | the panel to draw, and which way it came: `"on"` or `"back"`, for a transition |
-| `hasNetworks`, `isKnown`, `isNarrow` | whether there are several networks, whether a network, wallet or list with more to load is known, a narrow page |
+| `hasNetworks`, `isKnown`, `isNarrow` | whether there are several networks, whether anything is known yet (`false` on a server and in the first drawing), a narrow page |
 
 | Type | Holds |
 | --- | --- |
@@ -114,7 +114,7 @@ A drawn panel goes in `views` too, with the styles of [the components](/ui/guide
 | --- | --- |
 | `screen` | [`Headless.Screen`](#screens): draw its `wallets`, its `code` and its `offers` |
 | `wallets` | every wallet, for a list with no screens |
-| `isKnown`, `isPhone`, `isCopied`, `comes` | whether a network, wallet or list with more to load is known, a phone, a link that was just copied, the way the screen came |
+| `isKnown`, `isPhone`, `isCopied`, `comes` | whether anything is known yet (`false` on a server and in the first drawing), a phone, a link that was just copied, the way the screen came |
 
 | Type | Holds |
 | --- | --- |
