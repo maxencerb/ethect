@@ -126,6 +126,7 @@ count while it is `Confirming`.
 | `SafeError` | `NotASafe` | no Safe at this address |
 | `SafeQueueError` | | the queue failed, and the node does not say that it is over: see [its reasons](/reference/safe/queue/#failures) |
 | `TransportUnknownChain` | | the transaction is for another chain than the `Transport` |
+| `TransportError` | `WrongChain` | the user moved the wallet it is read through to another chain. It says nothing of the transaction |
 
 ## Under the hood
 
