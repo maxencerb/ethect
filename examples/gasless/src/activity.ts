@@ -1,5 +1,6 @@
 import { Effect, Option, Schedule, Schema } from "effect";
 import { useEffect, useSyncExternalStore } from "react";
+import { Tx } from "@ethect/core";
 import type { Opened } from "./device.ts";
 import { type Failure, inWords, isAway, isUnpaid } from "./errors.ts";
 import { type Payer, run, type Services } from "./ethect.ts";
@@ -15,10 +16,12 @@ export type Activity =
   | { readonly status: "pending"; readonly doing: string }
   | { readonly status: "done"; readonly text: string }
   /** `unpaid`: the app does not pay for it. The person can. */
-  | { readonly status: "failed"; readonly text: string; readonly unpaid?: Intent };
+  | { readonly status: "failed"; readonly text: string; readonly unpaid?: Intent }
+  /** Something was signed here, and this page cannot read it: nobody knows if it ran. */
+  | { readonly status: "unreadable" };
 
 export const isBusy = ({ status }: Activity) =>
-  ["preparing", "signing", "pending"].includes(status);
+  ["preparing", "signing", "pending", "unreadable"].includes(status);
 
 // Kept beside React: a click counts at once, and nothing starts twice.
 let activity: Activity = { status: "idle" };
@@ -35,28 +38,36 @@ const start = (effect: Effect.Effect<Activity, Failure, Services>) =>
     ),
   );
 
-/** What was signed, kept until the chain says how it ended: a reload goes on from there. */
-const KEY = "signed";
+/** Where an account keeps what it signed, until it is known how that ended. */
+const keyOf = ({ owner }: Opened) => `signed:${owner.address}`;
 const Text = Schema.fromJsonString(Schema.toCodecJson(Signed));
+
+/** Whether nothing of it is on its way any more. */
+const isOver = (error: Failure) => Tx.isOutcome(error) || error._tag === "UserOperationRefused";
 
 /** Sends what is kept, or sends it again, and says how it ends. */
 const follow = (device: Opened) => {
-  const text = localStorage.getItem(KEY);
+  if (activity.status === "pending") return;
+  const key = keyOf(device);
+  const text = localStorage.getItem(key);
+  if (text === null) {
+    if (activity.status === "unreadable") show({ status: "idle" }); // another tab let it go
+    return;
+  }
   const signed = Option.getOrUndefined(Schema.decodeUnknownOption(Text)(text));
-  // What another account signed on this device waits for it.
-  if (signed?.operation.sender !== device.owner.address || activity.status === "pending") return;
+  if (signed === undefined) return show({ status: "unreadable" });
   const { doing, done } = signed;
+  const forget = Effect.sync(() => {
+    if (localStorage.getItem(key) === text) localStorage.removeItem(key);
+  });
   show({ status: "pending", doing });
   start(
     settle(device, signed).pipe(
       // What was signed may be on its way: it is asked for until somebody says how it ended.
       Effect.retry({ while: isAway, schedule: Schedule.spaced("3 seconds") }),
+      Effect.tap(forget),
+      Effect.tapError((error) => (isOver(error) ? forget : Effect.void)),
       Effect.as<Activity>({ status: "done", text: done }),
-      Effect.ensuring(
-        Effect.sync(() => {
-          if (localStorage.getItem(KEY) === text) localStorage.removeItem(KEY);
-        }),
-      ),
     ),
   );
 };
@@ -85,7 +96,7 @@ export const confirm = (device: Opened, review: Review) => {
     Effect.match(sign(device, review), {
       onFailure: (error) => show({ status: "review", review, problem: inWords(error) }),
       onSuccess: (signed) => {
-        localStorage.setItem(KEY, Schema.encodeSync(Text)(signed));
+        localStorage.setItem(keyOf(device), Schema.encodeSync(Text)(signed));
         follow(device);
       },
     }),
@@ -94,6 +105,12 @@ export const confirm = (device: Opened, review: Review) => {
 
 export const close = () => {
   if (!isBusy(activity)) show({ status: "idle" });
+};
+
+/** Lets go of what cannot be read, once the person looked at their balance. */
+export const letGo = (device: Opened) => {
+  localStorage.removeItem(keyOf(device));
+  show({ status: "idle" });
 };
 
 const subscribe = (listener: () => void) => {
@@ -105,7 +122,7 @@ export function useActivity(device: Opened) {
   useEffect(() => {
     follow(device); // what the last visit left
     const onStorage = ({ key }: StorageEvent) => {
-      if (key === KEY) follow(device); // what another tab sends
+      if (key === keyOf(device)) follow(device); // what another tab sends
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);

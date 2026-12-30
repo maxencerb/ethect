@@ -10,7 +10,11 @@ export function WalletPicker({ connection }: { readonly connection: Connection.S
   const [error, setError] = useState("");
 
   if (connection._tag === "Connected" || connection._tag === "Reconnecting") {
-    return <button onClick={() => run(Connection.disconnect)}>Disconnect</button>;
+    return (
+      <div className="wallets">
+        <button onClick={() => run(Connection.disconnect)}>Disconnect</button>
+      </div>
+    );
   }
   const connect = (wallet: Wallets.Wallet) =>
     run(

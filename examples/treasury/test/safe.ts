@@ -84,7 +84,7 @@ export const test = appTest(fileURLToPath(new URL("..", import.meta.url)), {
       await context.route(`${SAFE}/**`, async (route) => {
         if (route.request().url().endsWith("/ask")) {
           speaksAt ??= Date.now() + silentFor;
-          await new Promise((done) => setTimeout(done, speaksAt! - Date.now()));
+          await new Promise((done) => setTimeout(done, Math.max(0, speaksAt! - Date.now())));
         }
         return pass(route, SAFE, local);
       });

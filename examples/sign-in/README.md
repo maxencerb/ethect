@@ -23,7 +23,7 @@ you signed in.
 | [`src/App.tsx`](src/App.tsx)                 | the wallets, then a wallet that has not signed, then the list          |
 | [`src/ethect.ts`](src/ethect.ts)             | the setup of a page that only signs: it needs no node                  |
 | [`src/server/api.ts`](src/server/api.ts)     | the nonce, the check of a signature, the cookie, a route that needs it |
-| [`src/server/Store.ts`](src/server/Store.ts) | nonces, sessions and lists in one file, which a restart keeps          |
+| [`src/server/Store.ts`](src/server/Store.ts) | nonces, sessions and lists in one file, which opens no session         |
 | [`src/server/main.ts`](src/server/main.ts)   | the server on mainnet: the page and its API on one port                |
 
 `dev.ts` runs the same API inside Vite, for `vp run dev`. You can skip it.
@@ -44,9 +44,8 @@ the server asks its node.
 - **Contracts of other chains.** A smart account signs in if it is on the chain the server reads.
 - **The inside of Safe{Wallet}.** There, the page is in a frame of another site, and a browser gives
   it no `SameSite=Lax` cookie. Over https, `sameSite: "none"` and `partitioned: true` bring it back.
+  The header that keeps other sites from showing the page, in `src/server/api.ts`, has to name Safe's.
 - **A limit on how often a visitor asks.** Effect has one: `HttpMiddleware.rateLimit`.
-- **A secret in the database.** Whoever reads its file has every open session. It is in a folder that
-  the user of the server alone can open: keep its backups as you keep a key.
 - **Several machines.** Two processes on one machine can share the file: a nonce still opens one
   session. For more, put the three tables in a database they share. `NoncesInSql` works on Postgres
   as it is, and the other two each have a word that only SQLite knows.

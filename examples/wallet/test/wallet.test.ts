@@ -176,6 +176,24 @@ describe.runIf(process.env["NIGHT"]).concurrent("the wallet and the shop, at nig
     expect(await world.run(Eth.getBalance(SOMEONE))).toBe(before + 3n * Amount.ether);
   });
 
+  test("keeps what it did when it cannot read it, and goes on beside it", async ({ world }) => {
+    const { wallet } = world;
+    const later = `{"version":9}`; // of a wallet that came after this one
+    await wallet.evaluate((text) => localStorage.setItem("wallet.activity", text), later);
+    await wallet.reload();
+    await unlock(wallet);
+    await expect(wallet.getByRole("alert")).toContainText("cannot read");
+    await buy(await customer(world));
+    await say(wallet, "Send");
+    await expect(activity(wallet)).toContainText("Done");
+    await expect(wallet.getByRole("alert")).toContainText("cannot read");
+    const kept = () => wallet.evaluate(() => Object.values(localStorage));
+    expect(await kept()).toContain(later);
+    await wallet.getByRole("button", { name: "I looked. Forget it" }).click();
+    await expect(wallet.getByRole("alert")).toHaveCount(0);
+    expect(await kept()).not.toContain(later);
+  });
+
   test("says that it cannot pay, and offers no yes", async ({ world }) => {
     const { wallet } = world;
     const shop = await world.shop();

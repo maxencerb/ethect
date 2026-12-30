@@ -23,7 +23,7 @@ To see a second device on one machine, open the page in another browser.
 | ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | [`src/operation.ts`](src/operation.ts)   | what a deposit costs before it is signed, the gas in USDC, and what is sent                    |
 | [`src/device.ts`](src/device.ts)         | a passkey that is made, kept, and found again                                                  |
-| [`src/activity.ts`](src/activity.ts)     | what was signed, kept before it leaves: a reload goes on from there                            |
+| [`src/activity.ts`](src/activity.ts)     | what was signed, kept until it is known how it ended: a reload goes on                         |
 | [`src/Devices.tsx`](src/Devices.tsx)     | the first device, that lets another one in                                                     |
 | [`src/Joining.tsx`](src/Joining.tsx)     | the second device, that waits with a code                                                      |
 | [`src/errors.ts`](src/errors.ts)         | each failure, in words                                                                         |
@@ -49,7 +49,10 @@ Each device can then spend everything on its own.
   Pimlico does (`pimlico_getTokenQuotes`). Its URL holds your key: it stays on the server.
 - **Limits.** `src/server/main.ts` has three: 10 operations a day for each account, 0.02 ether for one,
   and 0.5 ether a day for everybody. Above them, a person pays in USDC. Set the same in the policy of
-  the service: it holds when your server is wrong.
+  the service: it holds when your server is wrong, and it alone bounds what the service signs before
+  the gas is known (`isFinal`). Such an operation is counted as the dearest.
+- **One header, if another server gives the page:** `Content-Security-Policy: frame-ancestors 'none'`.
+  This one sends it. Without it, another site can show the page under its own.
 - **A backup of the database.** The browser says a public key once. Without it, an account cannot be
   found again.
 - **A chain with cheap gas.** The page is for Ethereum, whose addresses the local chain has. On Base
