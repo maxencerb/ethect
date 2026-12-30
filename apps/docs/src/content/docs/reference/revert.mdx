@@ -67,8 +67,9 @@ A `Revert.Reason` keeps the words of the contract alone, however many. Inside th
 [`Tx.Reverted`](/reference/tx/failures/#txreverted) they are cut after 1,034 characters.
 [`Call.callOf`](/reference/call/#callcallof) gives the read of any of the three as data.
 
-- **The contract writes the `message` of a `Revert.Reason`.** It is given as it came, line breaks
-  included. In the message of a `Tx.Reverted` it stays on one line.
+- **The contract writes the `message` of a `Revert.Reason`.** It is given whole, line breaks
+  included. What a terminal obeys, or what turns a text around, is written as its code, such as
+  `<U+001B>`. In the message of a `Tx.Reverted` it stays on one line.
 - **Two reverts are equal when their messages are.** `Equal.equals` tells apart two panics of
   different reads, and not two `Revert.Reason` of one text. In a test, compare the tag and the
   fields.
