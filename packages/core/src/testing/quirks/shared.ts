@@ -105,6 +105,7 @@ export const unknownChain = (wallet: Wallet, params: unknown) =>
     if (chainId === undefined) return undefined;
     return (yield* wallet.known).includes(Number(chainId)) ? undefined : chainId;
   });
+
 /**
  * The chains the app gave the wallet, and the handler that keeps them: it knows no more of them
  * than their node, where it batches on the chains it came with.

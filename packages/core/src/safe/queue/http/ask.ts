@@ -16,8 +16,9 @@
  * and whoever posted it has to know, whatever is answered later: `onLost` is told each time.
  *
  * The API key goes to the service of Safe{Wallet} alone. It is in no failure, and neither is a header, a
- * secret URL, or a user and a password in a URL: `fetch` refuses those, and they are a header. No trace header is added: it would tell the service about the program, and a browser
- * refuses a request that has one.
+ * secret URL, or a user and a password in a URL: `fetch` refuses those, and they are a header. No trace
+ * header is added: it would tell the service about the program, and a browser refuses a request that has
+ * one.
  */
 import { DateTime, Duration, Effect, Option, Predicate, Record, Redacted, Schedule } from "effect";
 import type { CodecError } from "../../../errors/CodecError.ts";
