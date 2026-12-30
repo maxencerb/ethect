@@ -16,7 +16,7 @@
  * `prove` fail on another one. The calls that `ether`, `erc20`, `prove` and `finalize` give do not
  * know where they are sent: ether withdrawn on the L1 by mistake is sent, and lost.
  */
-import { type DateTime, Duration, Effect, Equal, type Option, type Schema, Stream } from "effect";
+import { type DateTime, Duration, Effect, Equal, Option, type Schema, Stream } from "effect";
 import { bytes32 } from "../abi/types/fixedBytes.ts";
 import { address, bytes } from "../abi/types/hex.ts";
 import { indexed } from "../abi/types/indexed.ts";
@@ -520,7 +520,15 @@ export const schema: schema = stored;
 export const toJson = (withdrawal: Withdrawal): string => text.toJson(withdrawal);
 
 /**
- * The withdrawal a text holds. It never fails: nothing stored, and what is no withdrawal, are none.
+ * The withdrawal a text holds. Nothing stored, `null` or `undefined`, is none. A text that holds no
+ * withdrawal is a failure, `Unsupported` for the reason `Unreadable`: one may be waiting on the L1.
  */
-export const fromJson = (stored: string | null | undefined): Option.Option<Withdrawal> =>
-  text.fromJson(stored);
+export const fromJson = (
+  stored: string | null | undefined,
+): Effect.Effect<Option.Option<Withdrawal>, WithdrawalUnsupported> =>
+  stored === null || stored === undefined
+    ? Effect.succeedNone
+    : Option.match(text.fromJson(stored), {
+        onNone: () => Effect.fail(new WithdrawalUnsupported({ reason: { _tag: "Unreadable" } })),
+        onSome: Effect.succeedSome,
+      });

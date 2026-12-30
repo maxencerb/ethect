@@ -25,6 +25,28 @@ const block = Hash.keccak256Utf8("block");
 const word = (value: bigint) => value.toString(16).padStart(64, "0");
 const topic = (address: Address.Address): Hex.Hex => `0x${word(BigInt(address))}`;
 
+/** The block of the bundle, which the chain has. */
+const block100 = {
+  number: "0x64",
+  hash: block,
+  parentHash: `0x${"22".repeat(32)}`,
+  sha3Uncles: `0x${"33".repeat(32)}`,
+  miner: stranger,
+  stateRoot: `0x${"44".repeat(32)}`,
+  transactionsRoot: `0x${"55".repeat(32)}`,
+  receiptsRoot: `0x${"66".repeat(32)}`,
+  logsBloom: `0x${"00".repeat(256)}`,
+  gasLimit: "0x1c9c380",
+  gasUsed: "0x0",
+  timestamp: "0x1",
+  extraData: "0x",
+  mixHash: `0x${"77".repeat(32)}`,
+  nonce: "0x0000000000000000",
+  size: "0x1",
+  transactions: [],
+  uncles: [],
+};
+
 /** The receipt of a bundle, as a node writes it, in which an operation succeeded. */
 const receiptOf = (operation: Hash.Hash, transactionHash = bundle) => ({
   transactionHash,
@@ -118,6 +140,7 @@ const world = (bundler: Answers, node: Answers = {}) =>
         eth_blockNumber: "0x64",
         eth_call: `0x${word(3n)}`,
         eth_getTransactionReceipt: null,
+        eth_getBlockByNumber: block100,
         eth_getLogs: [],
         ...node,
       }),

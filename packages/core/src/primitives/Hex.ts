@@ -40,37 +40,10 @@ class HexError extends Data.TaggedError("HexError")<{
 
 export { HexError as Error };
 
-// What each character is worth as a hex digit, 16 for what is none. Built by a call, which the
-// build marks pure: a program that reads no hex drops it. `crypto/bytes.ts` and
-// `abi/codec/hex.ts` have a table of their own: one that is imported costs a third more here.
-const DIGITS = (() => {
-  const digits = new Uint8Array(128).fill(16);
-  for (let digit = 0; digit < 16; digit++) {
-    digits["0123456789abcdef".charCodeAt(digit)] = digit;
-    digits["0123456789ABCDEF".charCodeAt(digit)] = digit;
-  }
-  return digits;
-})();
-const digitAt = (value: string, index: number): number => {
-  const code = value.charCodeAt(index);
-  return code < 128 ? DIGITS[code]! : 16;
-};
-
-/**
- * Whether `value` is `0x` and hex digits. Read from the table, where a
- * character past it reads `undefined`, which is not below 16 either. On a
- * 32-byte hash this costs less than a regular expression.
- */
-const isHexText = (value: string): boolean => {
-  if (value.charCodeAt(0) !== 48 || value.charCodeAt(1) !== 120) return false;
-  for (let index = 2; index < value.length; index++) {
-    if (!(DIGITS[value.charCodeAt(index)]! < 16)) return false;
-  }
-  return true;
-};
+const HEX_REGEXP = /^0x[0-9a-fA-F]*$/;
 
 /** Whether `u` is a `0x`-prefixed hexadecimal string. */
-export const isHex = (u: unknown): u is Hex => typeof u === "string" && isHexText(u);
+export const isHex = (u: unknown): u is Hex => typeof u === "string" && HEX_REGEXP.test(u);
 
 /** Pure variant of {@link make}, for callers that compose `Result`s. */
 export const makeResult = (value: string): Result.Result<Hex, HexError> =>
@@ -137,12 +110,12 @@ const lowercased = (is: (value: string) => boolean, digits: string, expected: st
  * Schema for any `0x`-prefixed hexadecimal string. An odd number of digits is
  * allowed: quantities are hex too.
  */
-export const schema: schema = lowercased(isHexText, "[0-9a-f]*", "a 0x-prefixed hex string");
+export const schema: schema = lowercased(isHex, "[0-9a-f]*", "a 0x-prefixed hex string");
 
 /** Schema for exactly `size` bytes of hex, such as a 32-byte hash or an 8-byte nonce. */
 export const sized = (size: number): schema =>
   lowercased(
-    (value) => value.length === 2 + size * 2 && isHexText(value),
+    (value) => value.length === 2 + size * 2 && isHex(value),
     `[0-9a-f]{${size * 2}}`,
     `${size} bytes of 0x-prefixed hex`,
   );
@@ -169,32 +142,14 @@ const invalidHex = (hex: string) =>
 export const toBytesResult = (hex: string): Result.Result<Uint8Array, HexError> => {
   // a number out of a JSON body is no text, whatever its type says
   if (typeof hex !== "string" || !hex.startsWith("0x")) return invalidHex(hex);
-  const digits = hex.length - 2;
-  // Past 64 bytes, Effect's decoder hands the digits to the native `Uint8Array.fromHex` where
-  // there is one. Up to that, they are read here, in place: no copy of them, no closure.
-  if (digits > 128) {
-    // That of Node 26 reads a letter past U+00FF as its low byte, so that a Cyrillic letter is a
-    // digit: a text that takes more bytes than characters in UTF-8 has one, and is refused.
-    if (new TextEncoder().encode(hex).length !== hex.length) return invalidHex(hex);
-    const bytes = Encoding.decode(wholeBytes(hex.slice(2)));
-    return Result.isSuccess(bytes) ? Result.succeed(bytes.success) : invalidHex(hex);
+  // Past 64 bytes, Effect hands the digits to the engine's `Uint8Array.fromHex`. That of Node 26
+  // reads a letter past U+00FF as its low byte, so that a Cyrillic letter is a digit: a text that
+  // takes more bytes than characters in UTF-8 has one, and is refused.
+  if (hex.length > 130 && new TextEncoder().encode(hex).length !== hex.length) {
+    return invalidHex(hex);
   }
-  const bytes = new Uint8Array((digits + 1) >> 1);
-  // an odd first digit is a byte alone, as if a zero stood in front of it
-  let index = 2;
-  let at = 0;
-  if (digits % 2 === 1) {
-    const low = digitAt(hex, index++);
-    if (low === 16) return invalidHex(hex);
-    bytes[at++] = low;
-  }
-  for (; index < hex.length; index += 2) {
-    const high = digitAt(hex, index);
-    const low = digitAt(hex, index + 1);
-    if ((high | low) > 15) return invalidHex(hex);
-    bytes[at++] = (high << 4) | low;
-  }
-  return Result.succeed(bytes);
+  const bytes = Encoding.decode(wholeBytes(hex.slice(2)));
+  return Result.isSuccess(bytes) ? Result.succeed(bytes.success) : invalidHex(hex);
 };
 
 /**

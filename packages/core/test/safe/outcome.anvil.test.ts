@@ -7,6 +7,7 @@ import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import { placeMulticall3 } from "../../src/testing/multicall3.ts";
 import { anvil } from "../harness/anvil.ts";
+import { building } from "../harness/building.ts";
 import * as Safes from "../harness/safes.ts";
 import { aheadOfTime, more, quickly } from "../tx/kit.ts";
 import { alice, as, bob, bytesOf, carol, nobody, safeOf } from "./owners.ts";
@@ -208,6 +209,53 @@ anvil("What became of a transaction of a Safe", (it) => {
           cause: { _tag: "SignerError", message: expect.stringContaining("It may still be mined") },
         });
       }).pipe(clock.provide, Effect.provide(safeOf(safe, alice)));
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("is not executed while the node builds the block of its receipt", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const node = building();
+      const signed = yield* Safe.sign(yield* Safe.prepare(safe, [pay(7n)]));
+      const sent = yield* Safe.execute(signed);
+      const [receipt] = yield* Tx.wait(sent);
+      const handle = sentIn(yield* Safe.propose(signed), receipt!.transactionHash);
+      // the logs of the chain do not have it either: they are of the blocks that it has
+      const logs = yield* lateLogs;
+      yield* logs.hide(true);
+      const status = logs.provide(node.provide(Safe.status(handle)));
+      expect((yield* status)._tag).not.toBe("Executed");
+      node.sealed = true;
+      expect(yield* status).toMatchObject({ _tag: "Executed", hash: receipt!.transactionHash });
+    }).pipe(quickly, as(alice), Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("is not what the receipt of another transaction says", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      yield* Effect.gen(function* () {
+        const [first] = yield* Tx.wait(yield* Tx.submit([pay(1n)]));
+        yield* Anvil.setAutomine(false);
+        const pending = yield* Tx.submit([pay(2n)]);
+        // a cache in front of the node, that gives the last receipt it has
+        const cached = Effect.updateService(Transport.Transport, (inner) =>
+          Transport.Transport.of({
+            request: (method, params) =>
+              inner.request(
+                method,
+                method === "eth_getTransactionReceipt" ? [first!.transactionHash] : params,
+              ),
+          }),
+        );
+        expect((yield* Safe.status(pending).pipe(cached))._tag).toBe("Confirmed");
+        yield* Anvil.mine();
+        yield* Anvil.setAutomine(true);
+        const [second] = yield* Tx.wait(pending);
+        expect(yield* Safe.status(pending)).toMatchObject({
+          _tag: "Executed",
+          hash: second!.transactionHash,
+        });
+      }).pipe(Effect.provide(safeOf(safe, alice)));
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
 

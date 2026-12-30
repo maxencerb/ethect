@@ -23,7 +23,8 @@
  * out what became of the operation: it is never signed again on a guess.
  */
 import { Cause, Effect, Exit, Option } from "effect";
-import { AbiError } from "../../errors/AbiError.ts";
+import type { AbiError } from "../../errors/AbiError.ts";
+import { abiError } from "../../internal/abiError.ts";
 import type { RpcError } from "../../errors/RpcError.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
@@ -271,9 +272,10 @@ export const send = (
     const held = pending._tag === "Handle" ? yield* heldIn(pending) : Option.none();
     if (pending._tag !== "Handle" || Option.isNone(held)) {
       const what = pending._tag === "Handle" ? `handle ${pending.id}` : "transactions";
-      return yield* new AbiError({
-        message: `There is no operation in the ${what}: UserOperation.pending makes one that holds it`,
-      });
+      return yield* abiError(
+        "NotFound",
+        `There is no operation in the ${what}: UserOperation.pending makes one that holds it`,
+      );
     }
     yield* callsOnChain(yield* Bundler, pending.chainId);
     yield* sent(held.value.entryPoint, held.value.operation);

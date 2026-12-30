@@ -87,12 +87,12 @@ The same as a `Result`, for code that is not inside an `Effect`.
 
 ## Errors
 
-`Rlp.Error` has a `message`, which says which item, or at which byte.
+`Rlp.Error` has a `reason`, and a `message` which says which item, or at which byte.
 
-| From | When |
-| --- | --- |
-| `encode` | an item is no hex, has half a byte, or is no list |
-| `decode` | the bytes are no hex, are cut, are followed by others, or are written another way than `encode` writes them |
-| both | more than 64 lists are inside of each other |
+| From | `reason._tag` | When |
+| --- | --- | --- |
+| `encode` | `InvalidItem` | an item is no hex, has half a byte, or is no list |
+| `decode` | `InvalidBytes` | the bytes are no hex, are cut, are followed by others, or are written another way than `encode` writes them |
+| both | `TooDeep` | more than 64 lists are inside of each other |
 
 No request is made.

@@ -1164,7 +1164,7 @@ export const operations = {
         steps: [
           ["Signer", "Sign the transaction in your program.", "Local signature"],
           ["Node", "Take it, and answer once it is in a block.", "sendRawTransactionSync"],
-          ["Program", "The receipt came with the answer. No RPC.", "Receipt"],
+          ["Program", "The receipt came with the answer. The chain has its block.", "Receipt"],
         ],
       },
       {
@@ -1311,6 +1311,47 @@ export const operations = {
             "Skip capabilities",
           ],
           ["Program", "Return two single-call steps. Neither is signed yet.", "2 separate steps"],
+        ],
+      },
+    ],
+  },
+  "reference/tx/preconfirmed": {
+    question: "What is known before the block?",
+    paths: [
+      {
+        label: "Shown early",
+        summary: "The node shows the block while it is being built.",
+        demo: {
+          api: "Tx.preconfirmed(hash)",
+          moves: [
+            ["Node", "0xa1…7e", "Receipt", "null"],
+            ["Node", "0xa1…7e", "Early", "success"],
+            ["store", "success", "Screen", "Almost there"],
+          ],
+        },
+        names: ["Ask", "Early", "Show"],
+        steps: [
+          ["Node", "Say that there is no receipt yet.", "null"],
+          ["Node", "Asked again 200 ms later: a receipt of the block being built.", "Receipt"],
+          ["Program", "Give its status and its logs, with no block hash.", "Tx.Preconfirmed"],
+        ],
+      },
+      {
+        label: "With the block",
+        summary: "The node shows nothing early: it comes with the block.",
+        demo: {
+          api: "Tx.preconfirmed(hash)",
+          moves: [
+            ["Node", "0xa1…7e", "Receipt", "null"],
+            ["Node", "0xa1…7e", "Mined", "#105 ✓"],
+            ["store", "#105 ✓", "Status", "success"],
+          ],
+        },
+        names: ["Ask", "Mined", "Status"],
+        steps: [
+          ["Node", "Say that there is no receipt, every 200 ms.", "null"],
+          ["Node", "Give the receipt once the block is there.", "Mined receipt"],
+          ["Program", "Give the same value as on a chain that shows it early.", "Tx.Preconfirmed"],
         ],
       },
     ],
@@ -1694,6 +1735,47 @@ export const operations = {
       },
     ],
   },
+  "reference/tx/simulate-blocks": {
+    question: "What does a call give in a month?",
+    paths: [
+      {
+        label: "Two blocks",
+        summary: "One request runs a call now, and another one a month later.",
+        demo: {
+          api: "Tx.simulateBlocks([today, later], { from: user })",
+          moves: [
+            ["pack", ["deposit", "maxWithdraw"], "Blocks", "2"],
+            ["Node", "simulate × 2", "Reply", "2 blocks"],
+            ["decode", "2 blocks", "Results", "[90n], [101n]"],
+          ],
+        },
+        names: ["Encode", "Simulate", "Results"],
+        steps: [
+          ["Program", "Encode the calls of both blocks, with the time of the second.", "2 blocks"],
+          ["Node", "Run the second block on the state that the first one left.", "eth_simulateV1"],
+          ["Program", "Decode the results of each block. Nothing was sent.", "Results"],
+        ],
+      },
+      {
+        label: "One reverts",
+        summary: "The failure says which call it was, and why.",
+        demo: {
+          api: "Tx.simulateBlocks([today, later], { from: user })",
+          moves: [
+            ["pack", ["deposit", "redeem"], "Blocks", "2"],
+            ["Node", "simulate × 2", "Reply", "0x08c3…"],
+            ["decode", "0x08c3…", "Failure", "call 1"],
+          ],
+        },
+        names: ["Encode", "Simulate", "Failure"],
+        steps: [
+          ["Program", "Encode the calls of both blocks.", "2 blocks"],
+          ["Node", "Run them. The call of the second block reverts.", "eth_simulateV1"],
+          ["Program", "Fail with its place among the calls of all the blocks.", "Tx.Reverted"],
+        ],
+      },
+    ],
+  },
   "reference/tx/preview": {
     question: "What do the calls give and take?",
     paths: [
@@ -1938,7 +2020,7 @@ export const operations = {
           ],
           [
             "Program",
-            "The default depth is one confirmation. The receipt already proves it.",
+            "The default depth is one confirmation. The chain has the block of the receipt.",
             "1 confirmation",
           ],
           ["Program", "Return the receipt without starting `Block.watch`.", "Return receipt"],

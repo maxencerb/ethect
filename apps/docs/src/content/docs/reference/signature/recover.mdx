@@ -76,6 +76,40 @@ const signerOf = (digest: Hash.Hash, signature: Hex.Hex) =>
 - **Returns:** `Result<Address.Address, Signature.Error>`. `recover` is this function lifted
   into an `Effect`.
 
+## recoverPublicKey
+
+Gives the public key that signed a digest, to encrypt for an account, or to register its key with a
+service that asks for one. A chain knows the address alone, so the key is known once it signed.
+
+```ts
+import { Data, Effect } from "effect";
+import { Address, Signature, Signer } from "@ethect/core";
+
+class OtherKey extends Data.TaggedError("OtherKey") {}
+
+const publicKey = Effect.gen(function* () {
+  const text = "Read my public key";
+  const account = yield* Signer.address;
+  const signature = yield* Signer.signMessage(text);
+  const digest = yield* Signature.hashMessage(text);
+  // the signature of a contract account is of another key, or of none
+  const signer = yield* Signature.recover(digest, signature);
+  if (!Address.equals(signer, account)) return yield* new OtherKey();
+  return yield* Signature.recoverPublicKey(digest, signature);
+});
+```
+
+- **Parameters:** `digest`, `signature`, as above.
+- **Returns:** `Effect<Hex.Hex, Signature.Error>`: 65 bytes, uncompressed, the byte `04` then the two
+  coordinates. Its address is the end of the hash of the coordinates.
+
+It works with a key, a wallet or a KMS, since each signs a message. Any signature gives some key: compare
+the address first, as above.
+
+## recoverPublicKeyResult
+
+The same as a `Result`: `Result<Hex.Hex, Signature.Error>`.
+
 ## Behavior
 
 - **Recover from a digest your program hashed, never from one it was sent.** For any address,

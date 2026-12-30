@@ -25,6 +25,18 @@ export type Said = Pick<Safe.Transaction, "since"> &
   >;
 
 /**
+ * What is said beside what is signed, and nothing else that came with it. What is not said is left
+ * out.
+ */
+const beside = ({ confirmations, note, origin, proposedAt, proposedBy }: Omit<Said, "since">) => ({
+  confirmations: (confirmations ?? []).map((confirmation) => ({ ...confirmation })),
+  ...(note !== undefined && { note }),
+  ...(origin !== undefined && { origin }),
+  ...(proposedBy !== undefined && { proposedBy }),
+  ...(proposedAt !== undefined && { proposedAt }),
+});
+
+/**
  * A transaction of these fields: its hash and what it does are read from them, and from nothing
  * else.
  */
@@ -62,15 +74,7 @@ export const checked = (
   transaction: Safe.Transaction,
 ): Effect.Effect<Safe.Transaction, SafeError> => {
   // from the fields alone: nothing the transaction says of itself goes into what it is held to
-  const { confirmations, note, origin, proposedAt, proposedBy, since } = transaction;
-  const read = of(transaction, {
-    since,
-    confirmations: confirmations.map((confirmation) => ({ ...confirmation })),
-    ...(note !== undefined && { note }),
-    ...(origin !== undefined && { origin }),
-    ...(proposedBy !== undefined && { proposedBy }),
-    ...(proposedAt !== undefined && { proposedAt }),
-  });
+  const read = of(transaction, { since: transaction.since, ...beside(transaction) });
   if (Result.isFailure(read)) return Effect.fail(read.failure);
   const { safeTxHash, calls } = read.success;
   if (safeTxHash !== transaction.safeTxHash) {
@@ -98,18 +102,7 @@ export const ofEntry = (
   { fields, ...entry }: Entry,
   since: Safe.Transaction["since"],
 ): Result.Result<Safe.Transaction, SafeError> => {
-  const { confirmations, note, origin, proposedBy, proposedAt } = entry;
-  const read = of(
-    { safe, chainId, fields },
-    {
-      since,
-      confirmations,
-      ...(note !== undefined && { note }),
-      ...(origin !== undefined && { origin }),
-      ...(proposedBy !== undefined && { proposedBy }),
-      ...(proposedAt !== undefined && { proposedAt }),
-    },
-  );
+  const read = of({ safe, chainId, fields }, { since, ...beside(entry) });
   return Result.flatMap(read, (transaction) =>
     transaction.safeTxHash === safeTxHash
       ? Result.succeed(transaction)

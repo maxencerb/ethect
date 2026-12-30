@@ -31,7 +31,8 @@ const isEmptyList = (value: unknown) => Array.isArray(value) && value.length ===
  *
  * None when no log can match: no event, no address, or a field given a list of
  * no value. A node reads an empty list as "any", so the node is not asked. It
- * fails where a value is not one its field takes.
+ * fails where a value is not one its field takes, and where an anonymous event is asked of no
+ * contract in particular.
  */
 export const criteriaOf = (
   events: Ev.Events,
@@ -39,7 +40,7 @@ export const criteriaOf = (
 ): Result.Result<Criteria | undefined, Failed> =>
   isEmptyList(events) || isEmptyList(address) || Object.values(args).some(isEmptyList)
     ? Result.succeed(undefined)
-    : Result.map(topicsOf(events, args as Args), (topics) =>
+    : Result.map(topicsOf(events, args as Args, address === undefined), (topics) =>
         address === undefined ? { topics } : { address, topics },
       );
 

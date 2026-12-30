@@ -2,7 +2,7 @@
  * How deep in the chain a receipt is, against what was asked.
  *
  * ```text
- * a number n            head - block + 1 >= n. 1, the default: a receipt is a block, nothing is asked
+ * a number n            head - block + 1 >= n. 1, the default: its block is there, nothing is asked
  * "safe", "finalized"   that block reached it: eth_getBlockByNumber(tag)
  * ```
  */
@@ -38,7 +38,7 @@ export const checkedDepth = (
 
 /**
  * How far the chain is, for the depth asked: the number of its latest block, or of the block
- * of the tag. Nothing when one block is deep enough, which a receipt says by being there.
+ * of the tag. Nothing when one block is deep enough: who gives the receipt has seen its block.
  *
  * With a head, the head says it, and the block of a tag is asked for once per head by every
  * wait of the transport. With none, it is one request: `eth_blockNumber`, or the block of the tag.

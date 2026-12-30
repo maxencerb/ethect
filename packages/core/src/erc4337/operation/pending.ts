@@ -20,7 +20,8 @@
  */
 import { Effect, Option, Result } from "effect";
 import * as Base64Url from "effect/encoding/Base64Url";
-import { AbiError } from "../../errors/AbiError.ts";
+import type { AbiError } from "../../errors/AbiError.ts";
+import { abiError } from "../../internal/abiError.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
@@ -90,7 +91,7 @@ export const textOf = (
     Result.mapBoth(Result.all(parts.map(written)), {
       onSuccess: (all) => [version.slice(2), ...all].join("."),
       onFailure: ({ message }) =>
-        new AbiError({ message: `Cannot write the operation: ${message}` }),
+        abiError("InvalidValue", `Cannot write the operation: ${message}`),
     }),
   );
 };

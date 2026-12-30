@@ -55,6 +55,37 @@ const isWithoutGas = (error: Error): boolean =>
   (error.reason._tag === "IntrinsicGasTooLow" || error.reason._tag === "BlockGasLimitExceeded");
 
 /**
+ * Runs `count` calls, `first(count)` those that come first. When the node refuses them for one that
+ * has no gas left, the first one that failed is looked for: `until` cuts what was made after it. It is
+ * nothing when none failed, and "starved" when that one failed for want of gas.
+ */
+export const upToFailure = <Ran>(
+  count: number,
+  first: (count: number) => Effect.Effect<Ran, Error, Transport>,
+  until: (made: Ran) => Ran | "starved" | undefined,
+): Effect.Effect<Ran, Error, Transport> => {
+  const search = Effect.fnUntraced(function* (refusal: Error) {
+    // that many calls run together, and that many are refused
+    let [ran, refused] = [0, count];
+    while (refused - ran > 1) {
+      const some = (ran + refused) >> 1;
+      const answer = yield* Effect.result(first(some));
+      if (Result.isFailure(answer)) {
+        if (!isWithoutGas(answer.failure)) break;
+        refused = some;
+        continue;
+      }
+      const made = until(answer.success);
+      if (made === "starved") break;
+      if (made !== undefined) return made;
+      ran = some;
+    }
+    return yield* Effect.fail(refusal);
+  });
+  return Effect.catchIf(first(count), isWithoutGas, search);
+};
+
+/**
  * The block that the calls make: an outcome for each, or up to the first one that failed. The block
  * before it is always named: some nodes refuse a request that leaves it out.
  */
@@ -81,26 +112,10 @@ export const run = (
         return { ...made, on: block === "pending" ? block : { blockHash: blocks[0]!.parentHash } };
       },
     );
-  const search = Effect.fnUntraced(function* (refusal: Error) {
-    // that many calls run together, and that many are refused
-    let [ran, refused] = [0, calls.length];
-    while (refused - ran > 1) {
-      const count = (ran + refused) >> 1;
-      const answer = yield* Effect.result(first(count));
-      if (Result.isFailure(answer)) {
-        if (!isWithoutGas(answer.failure)) break;
-        refused = count;
-        continue;
-      }
-      const made = answer.success;
-      const failed = made?.calls.findIndex(({ status }) => status === "failure") ?? -1;
-      if (made !== undefined && failed !== -1) {
-        if (isStarved(made.calls[failed]!, made)) break;
-        return { ...made, calls: made.calls.slice(0, failed + 1) };
-      }
-      ran = count;
-    }
-    return yield* Effect.fail(refusal);
+  return upToFailure(calls.length, first, (made) => {
+    const failed = made?.calls.findIndex(({ status }) => status === "failure") ?? -1;
+    if (made === undefined || failed === -1) return undefined;
+    if (isStarved(made.calls[failed]!, made)) return "starved";
+    return { ...made, calls: made.calls.slice(0, failed + 1) };
   });
-  return Effect.catchIf(first(calls.length), isWithoutGas, search);
 };
