@@ -21,6 +21,7 @@ import type * as Fn from "../contract/Fn.ts";
 import { placement } from "../contract/internal/contract.ts";
 import { encodeInput, TypeId } from "../contract/internal/function.ts";
 import * as Bytes from "../crypto/bytes.ts";
+import { coded } from "../internal/quoted.ts";
 import * as Address from "../primitives/Address.ts";
 import * as Amount from "../primitives/Amount.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -64,10 +65,7 @@ const said = (value: unknown): string => {
     return value.length === 42 ? Address.checksum(value as Address.Address) : value;
   }
   if (typeof value === "string") {
-    return JSON.stringify(value).replace(
-      COMMANDS,
-      (character) => `<${character.codePointAt(0)!.toString(16)}>`,
-    );
+    return JSON.stringify(value).replace(COMMANDS, coded);
   }
   if (Array.isArray(value)) return `[${value.map(said).join(", ")}]`;
   if (typeof value !== "object" || value === null) return String(value);

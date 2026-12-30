@@ -48,7 +48,7 @@ import * as Transport from "../transport/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import { changed, type TxLost, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
-import { type Reads, standing } from "./account.ts";
+import { onItsChain, type Reads, standing } from "./account.ts";
 import { send } from "./execute.ts";
 import { handleOf, read, type Sent } from "./handle.ts";
 import { messageTypedData } from "./hash.ts";
@@ -344,6 +344,8 @@ const build = Effect.fnUntraced(function* (
         message: `This handle was not given by the signer of the Safe ${safe}`,
       });
     }
+    // a wallet may be on another chain by now, where the same Safe has used this nonce for its own
+    yield* onItsChain(sent.value);
     const found = yield* outcome(sent.value);
     // what was sent did come to nothing, also when someone can execute it again
     const ended = found._tag === "Open" ? found.sent : found;
@@ -438,17 +440,17 @@ const build = Effect.fnUntraced(function* (
   };
 });
 
+const isOfQueue = (error: unknown): error is SafeQueueError =>
+  Predicate.isTagged(error, "SafeQueueError");
+
 /** Says what to do when the queue cannot tell the next nonce. */
 const unlessGiven = <A, E, R>(nonce: Effect.Effect<A, E | SafeQueueError, R>) =>
   Effect.mapError(nonce, (error) =>
-    typeof error === "object" &&
-    error !== null &&
-    "_tag" in error &&
-    error._tag === "SafeQueueError"
+    isOfQueue(error)
       ? new SignerError({
           reason: { _tag: "Unknown" },
-          message: `${(error as SafeQueueError).message}. The next nonce of the Safe is read there: give one with Tx.fields({ nonce }) to go on without it`,
-          cause: error as SafeQueueError,
+          message: `${error.message}. The next nonce of the Safe is read there: give one with Tx.fields({ nonce }) to go on without it`,
+          cause: error,
         })
       : (error as Exclude<E, SafeQueueError>),
   );

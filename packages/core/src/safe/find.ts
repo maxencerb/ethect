@@ -35,8 +35,8 @@ import type * as Transport from "../transport/service.ts";
 import { nonceAt, type Reads, type Standing, standing } from "./account.ts";
 import { confirmed } from "./confirmations.ts";
 import { Contract } from "./contract.ts";
+import { type Execution, executions, RAN } from "./executions.ts";
 import { bytesOf, type Of } from "./hash.ts";
-import { type Execution, executions, RAN } from "./outcome.ts";
 import type * as Safe from "./Safe.ts";
 import { SafeQueue } from "./queue/service.ts";
 import { unpack } from "./signatures.ts";
@@ -143,11 +143,12 @@ const inCalldata = (
   since: Since,
   input: Hex.Hex,
 ): Safe.Transaction | undefined => {
+  // once: whoever sent it may have written the selector thousands of times before the call
+  const bytes = Bytes.fromDigits(input, 2);
   for (let at = input.indexOf(SELECTOR, 2); at !== -1; at = input.indexOf(SELECTOR, at + 1)) {
     // the digits of two halves of bytes are no selector
     if (at % 2 !== 0) continue;
-    const digits = `0x${input.slice(at + SELECTOR.length)}` as Hex.Hex;
-    const read = decodeParameters(inputs, Bytes.fromDigits(digits, 2));
+    const read = decodeParameters(inputs, bytes.subarray((at + SELECTOR.length) / 2 - 1));
     if (Result.isFailure(read)) continue;
     const [to, value, data, operation, safeTxGas, baseGas, gasPrice, gasToken, refundReceiver, by] =
       read.success as unknown as Executed;
@@ -166,8 +167,8 @@ const inCalldata = (
       const hashed = { safe, chainId, fields: { ...fields, nonce } };
       const made = Result.getOrUndefined(of(hashed, { since }));
       if (made?.safeTxHash !== safeTxHash) continue;
-      const bytes = Result.getOrUndefined(bytesOf(made));
-      return { ...made, confirmations: bytes === undefined ? [] : unpack(bytes, by) };
+      const signed = Result.getOrUndefined(bytesOf(made));
+      return { ...made, confirmations: signed === undefined ? [] : unpack(signed, by) };
     }
   }
   return undefined;

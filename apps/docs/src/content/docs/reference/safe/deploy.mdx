@@ -48,7 +48,7 @@ No request is made.
 | `owners` | `ReadonlyArray<Address.Address>` | who can sign |
 | `threshold` | `number` | how many of them have to |
 | `salt` | `bigint`, optional | another Safe of the same setup. `0n` by default |
-| `version` | `"1.4.1"` or `"1.5.0"`, optional | `"1.4.1"` by default, the one Safe\{Wallet} makes |
+| `version` | `"1.4.1"` or `"1.5.0"`, optional | `"1.4.1"` by default, the one Safe\{Wallet} makes. [The default stays](#behavior) |
 | `fallbackHandler` | `Address.Address`, optional | what answers for the Safe. By default Safe's own, which says what the Safe signed and takes NFTs |
 | `init` | `{ to, data }`, optional | code to run once as the Safe, by `delegatecall`: one that enables a module, for example |
 
@@ -67,6 +67,8 @@ of Safe, which has to be on that chain. A second one, for a Safe that is there a
 - **It is the address other tools of Safe give** for the same setup and the same salt: the tests hold it
   to what Safe's `protocol-kit` 9 gives. Safe\{Wallet} adds a mark of its own to the Safes it makes, so its
   addresses differ.
+- **The defaults never change**, in any version of ethect: with another one, the same setup would be another
+  address, and what was sent to the first one would wait there.
 - **On any chain but Ethereum, the Safe writes one more event per transaction**, which Safe's service
   reads. The Safe finds out by itself when it is made, and the address stays the same.
 - **No 1.3.0.** Safes of this version are read, signed for and executed. Safe\{Wallet} makes no new
