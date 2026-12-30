@@ -113,6 +113,13 @@ export const accountsOf = (grants: ReadonlyArray<Grant>): ReadonlyArray<Account>
     ({ address, chainId }) => `${chainId}:${address}`,
   );
 
+/** All that the grants of a session allow, as one. */
+export const whole = (grants: ReadonlyArray<Grant>): Grant => ({
+  accounts: accountsOf(grants),
+  methods: [...new Set(grants.flatMap(({ methods }) => methods))],
+  events: [...new Set(grants.flatMap(({ events }) => events))],
+});
+
 /** The chains approved: those with an account. */
 export const chainsOf = (grants: ReadonlyArray<Grant>): ReadonlyArray<number> => [
   ...new Set(accountsOf(grants).map(({ chainId }) => chainId)),
@@ -136,10 +143,6 @@ export const allows = (grants: ReadonlyArray<Grant>, chainId: number, method: st
 /** Whether an event was approved for a chain. */
 export const tells = (grants: ReadonlyArray<Grant>, chainId: number, event: string): boolean =>
   on(grants, chainId).some(({ events }) => events.includes(event));
-
-/** Addresses as they are written: in their EIP-55 form. */
-export const checksummed = (addresses: ReadonlyArray<Address.Address>): ReadonlyArray<string> =>
-  addresses.map(Address.checksum);
 
 /** What an app asks for: one namespace with all of it, none of which the wallet has to approve. */
 export const proposed = (
@@ -186,12 +189,15 @@ const chainsIn = (name: string, namespace: unknown): ReadonlyArray<unknown> => {
   return NAME.exec(name)?.[2] === undefined ? chains : [name, ...chains];
 };
 
+/** The events that change a session: an app asks for them, and a wallet tells them. */
+export const EVENTS: ReadonlyArray<string> = ["chainChanged", "accountsChanged"];
+
 /**
  * The longest name of an event that is read, and how many are: a wallet approves them all, and
  * keeps them.
  */
 const LONGEST = 100;
-const EVENTS = 50;
+const MOST = 50;
 
 const isEvent = (name: string) => name.trim() !== "" && name.length <= LONGEST;
 
@@ -206,7 +212,7 @@ const scopeOf = (namespaces: unknown): Scope => {
   return {
     chains: [...new Set(chains)],
     methods: all("methods"),
-    events: all("events").filter(isEvent).slice(0, EVENTS),
+    events: all("events").filter(isEvent).slice(0, MOST),
   };
 };
 
@@ -307,7 +313,7 @@ export const agreed = (
     methods: anything
       ? [...new Set(has.methods)]
       : methods.filter((name) => has.methods.includes(name)),
-    events: anything ? ["chainChanged", "accountsChanged"] : events,
+    events: anything ? EVENTS : events,
   });
 };
 

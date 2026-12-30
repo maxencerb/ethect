@@ -22,6 +22,7 @@
  */
 import {
   Clock,
+  DateTime,
   Deferred,
   Effect,
   Exit,
@@ -42,7 +43,7 @@ import { type AskOptions, type Channel, over, type Room } from "./channel.ts";
 import { WalletConnectError } from "./errors.ts";
 import * as Messages from "./messages.ts";
 import { Metadata } from "./metadata.ts";
-import { Grant } from "./namespaces.ts";
+import * as Namespaces from "./namespaces.ts";
 import { noted } from "./noted.ts";
 import * as Params from "./params.ts";
 import { seconds } from "./seconds.ts";
@@ -55,7 +56,7 @@ export const fields = {
   /** The identity at the relay it was made under: under another one, it hears nothing. */
   relay: Schema.String,
   peer: Metadata,
-  grants: Schema.Array(Grant),
+  grants: Schema.Array(Namespaces.Grant),
   /** Seconds since 1970. */
   expiry: Schema.Int,
   /** Milliseconds since 1970: the latest is the first of the list. */
@@ -64,12 +65,23 @@ export const fields = {
   applied: Schema.Record(Schema.String, Schema.Number),
 };
 
-export const Kept = Schema.Struct(fields);
-export type Kept = typeof Kept.Type;
+export const Record = Schema.Struct(fields);
+export type Record = typeof Record.Type;
 
 /** Whether a message comes after the last one of its kind, by the ids of both. */
-export const isLate = ({ applied }: Pick<Kept, "applied">, kind: string, order: number): boolean =>
-  order <= (applied[kind] ?? 0);
+export const isLate = (
+  { applied }: Pick<Record, "applied">,
+  kind: string,
+  order: number,
+): boolean => order <= (applied[kind] ?? 0);
+
+/** What a session allows, as either side gives it. Nothing, once it is over. */
+export const approvedOf = (
+  { expiry, grants }: Pick<Record, "expiry" | "grants"> = { grants: [], expiry: 0 },
+) => ({
+  ...Namespaces.whole(grants),
+  expiresAt: DateTime.makeUnsafe(expiry * 1000),
+});
 
 /** A session that is over, whose other side was not told yet. */
 const Leaving = Schema.Struct({ key: Store.Key, until: Schema.Int });
@@ -176,7 +188,7 @@ export const closed = new WalletConnectError({
     "This WalletConnect layer is closed: use the session inside the program the layer is given to, or keep the layer open with a ManagedRuntime",
 });
 
-export const make = <A extends Kept>(options: {
+export const make = <A extends Record>(options: {
   readonly channel: Channel;
   readonly relay: Relay["Service"];
   readonly store: KeyValueStore;
