@@ -223,6 +223,10 @@ A node that reads fewer still says so, and is asked for fewer.
   none: `fromBlock` and `toBlock` take `{ blockHash }`.
 - **One block, named by its hash at both ends, is that block**, and it still is after a reorg replaced
   it. It is one `eth_getLogs({ blockHash })`. A node that has forgotten the block refuses.
+- **A node that is behind gives the logs it has, and no error.** Behind a URL with several nodes, a range
+  read right after a transaction may lack its events. Name the block by its hash, at both ends:
+  `{ blockHash: receipt.blockHash }`. A node that does not have it refuses. The events of the
+  transaction alone are in its receipt: [`Ev.decode(event, receipt.logs)`](/reference/ev/decode/).
 - **The end of a longer range has to be on the chain** when it is named by its hash. The logs at the height
   of a block that was replaced are those of another one: the read fails.
 - **Only logs that are in a block.** A log of a pending transaction is left out.
