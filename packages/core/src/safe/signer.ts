@@ -48,7 +48,7 @@ import * as Transport from "../transport/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import { changed, type TxLost, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
-import { type Reads, standing } from "./account.ts";
+import { onItsChain, type Reads, standing } from "./account.ts";
 import { send } from "./execute.ts";
 import { handleOf, read, type Sent } from "./handle.ts";
 import { messageTypedData } from "./hash.ts";
@@ -344,6 +344,8 @@ const build = Effect.fnUntraced(function* (
         message: `This handle was not given by the signer of the Safe ${safe}`,
       });
     }
+    // a wallet may be on another chain by now, where the same Safe has used this nonce for its own
+    yield* onItsChain(sent.value);
     const found = yield* outcome(sent.value);
     // what was sent did come to nothing, also when someone can execute it again
     const ended = found._tag === "Open" ? found.sent : found;
