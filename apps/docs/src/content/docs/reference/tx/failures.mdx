@@ -142,6 +142,8 @@ export const patiently = (call: Call.Call) =>
 | `Tx.OnceError`, `Transport.UnknownChain` | `false`: a payment may be under the key |
 | what your own `onSigned` fails with, or a type of your own | `false`: it is yours to know |
 
+- **It is the word of who refused it.** A node or a bundler that says no, and keeps what it was given, can
+  still have it mined. Use one you trust with a program that sends again by itself.
 - **Put it on the send alone.** A read that fails after the send, in the same program, fails with the
   `TransportError` of a send that never left.
 - **A failure of `Tx.wait`, `Tx.speedUp` or `Tx.cancel` is `false`.** What they follow was sent, also when

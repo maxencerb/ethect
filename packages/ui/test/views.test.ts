@@ -183,6 +183,15 @@ it("the wallet of the last visit, asked with no window, has nobody wait for an a
   expect(controlsOf(withCode(view)).join(" ")).not.toContain("waits");
 });
 
+it("the address of an account of the last visit is not to copy before its wallet said yes", () => {
+  const button = (state: string) =>
+    Locator.elements(inEnglish[state]!)
+      .filter(({ attrs, tag }) => tag === "button" && attrs?.["class"] === "ethect-link")
+      .map((node) => [textsOf(node).join(" "), node.attrs?.["disabled"] !== undefined]);
+  expect(button("A1-unsure")).toEqual([["0xf39F…2266 Checking your wallet", true]]);
+  expect(button("A1")).toEqual([["0xf39F…2266 Copy address", false]]);
+});
+
 it("a picture has its words beside it, and says none itself, but for the code", () => {
   const said = (node: Locator.Node): ReadonlyArray<Locator.Node> =>
     node.attrs?.["aria-hidden"] === "true" ? [] : [node, ...(node.children ?? []).flatMap(said)];
@@ -201,6 +210,31 @@ it("a page asks for the pictures of the whole list as they are seen, and for the
   expect(asked(inEnglish["S5-many"]!).length).toBeGreaterThan(300);
   expect(new Set(asked(inEnglish["S5-many"]!))).toEqual(new Set(["lazy"]));
   expect(new Set(asked(inEnglish["S1"]!))).toEqual(new Set([undefined]));
+});
+
+it("the server of the picture of an account is not told which page shows it", () => {
+  const { button } = states(
+    {},
+    {
+      buttons: {
+        button: {
+          about: "",
+          model: {
+            state: data.changed(data.here, {
+              profile: { address: data.address, picture: "https://pictures.example/1.png" },
+            }),
+          },
+        },
+      },
+    },
+  );
+  const [picture] = Locator.elements(button!).filter(
+    ({ attrs }) => attrs?.["src"] === "https://pictures.example/1.png",
+  );
+  expect(picture!.attrs!["referrerpolicy"]).toBe("no-referrer");
+  // a browser may ask for the picture as soon as it has its `src`
+  const names = Object.keys(picture!.attrs!);
+  expect(names.indexOf("referrerpolicy")).toBeLessThan(names.indexOf("src"));
 });
 
 /** The order of the keyboard, and what each state offers. */
@@ -568,6 +602,33 @@ describe("beside what the gallery shows", () => {
     for (const text of ["cafe", " CAFÉ ", "Cafe\u0301"])
       expect(found(text)).toEqual(["Café Wallet"]);
     expect(found("métamask")).toEqual(["MetaMask"]);
+  });
+
+  it("two wallets that look the same say who they are, whatever else is said of them", () => {
+    const rows = (names: ReadonlyArray<string>, model: object = {}) => {
+      const wallets = names.map((name, index) => ({
+        id: `org.wallet${index}`,
+        name,
+        kind: "extension" as const,
+      }));
+      const state = data.changed(data.away, {
+        wallets,
+        connection: { _tag: "Disconnected", left: "org.wallet0" },
+      });
+      const list = { about: "", model: { step: Step.AllWallets(), state, ...model } };
+      return controlsOf(states({}, { lists: { list } })["list"]!).slice(3);
+    };
+    const [recent, installed] = ["Recent", "Installed"];
+    const both = [`One org.wallet0 ${recent}`, `One org.wallet1 ${installed}`];
+    expect(rows(["One", "Two"])).toEqual([`One ${recent}`, `Two ${installed}`]);
+    expect(rows(["One", "One"])).toEqual(both);
+    expect(rows(["One", "One"], { pressed: "org.wallet1" })).toEqual([both[0], "One org.wallet1"]);
+    for (const hidden of ["O\u{200B}ne", "One\u{2060}", "\u{FF2F}ne", "ONE"]) {
+      const row = `${hidden} org.wallet1 ${installed}`;
+      expect(new Set(rows(["One", hidden])), hidden).toEqual(new Set([both[0], row]));
+    }
+    // one with nothing to read is called by its id
+    expect(rows(["One", "\u{200B}\u{3164}"])).toContain(`org.wallet1 ${installed}`);
   });
 
   it("a hint is for the wallet that it is true of", () => {

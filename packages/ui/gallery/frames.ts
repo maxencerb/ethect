@@ -341,6 +341,11 @@ export const accounts = {
     about: "On a network that the site does not use",
     model: { state: data.changed(data.here, { connection: data.elsewhere }) },
   },
+  "A1-unsure": {
+    about: "The account of the last visit, until its wallet says that it is still so",
+    model: { state: data.changed(data.here, { connection: data.reconnecting }) },
+    reads: { balance: data.balance },
+  },
   A2: {
     about: "No name, and the balance is on its way",
     model: { state: data.changed(data.here, { profile: null }) },

@@ -102,7 +102,8 @@ The [message](/reference/siwe/parse/#message): the fields, and the `text` a wall
   gives `undefined` when the server refused, and no prompt opens for it.
 - **A field cannot forge another line.** The text is read back before it is given to you.
 - **A message has 65,536 characters at most**, a [ReCap](/reference/siwe/recap/) included.
-- **An empty `statement` or `requestId` is left out**, as if it were not given.
+- **An empty `statement` or `requestId` is written**, as an empty line and as `Request ID: `. To have
+  none, leave the field out or give `undefined`.
 
 ## Malformed
 

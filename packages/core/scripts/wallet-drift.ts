@@ -150,7 +150,8 @@ const releases: Record<string, (path: string) => Promise<Release>> = {
     return shipped(name);
   },
   "MetaMask/metamask-extension": () => latestRelease("MetaMask/metamask-extension"),
-  "rainbow-me/browser-extension": () => latestRelease("rainbow-me/browser-extension"),
+  // its releases on GitHub stop at 1.6.11, and the Chrome Web Store has a later one
+  "rainbow-me/browser-extension": async () => ({ name: "master", ref: "master" }),
   "rainbow-me/provider": () => latestRelease("rainbow-me/provider"),
   "RabbyHub/Rabby": () => latestRelease("RabbyHub/Rabby"),
   // the monorepo releases the web app, and tags its mobile app apart

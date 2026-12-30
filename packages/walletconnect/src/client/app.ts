@@ -10,7 +10,10 @@ export type App = {
   readonly id: string;
   readonly name: string;
   readonly icon?: string;
-  /** What its links begin with, which its site gives: `"https://rnbwapp.com"`, `"wallet://"`. */
+  /**
+   * What its links begin with, which its site gives: `"https://rnbwapp.com"`, `"wallet://"`. With
+   * anything else, `http:` too, there is no link: the page has the code alone.
+   */
   readonly link: string;
   /** Where a person who does not have it gets it. */
   readonly get?: Wallets.Get;

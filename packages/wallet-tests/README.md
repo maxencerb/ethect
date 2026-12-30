@@ -11,7 +11,7 @@ The same scenarios run in two places. Install the repository first (`vp install`
 |                                   | Runs on                                                 | Takes                     | Downloads, the first time      |
 | --------------------------------- | ------------------------------------------------------- | ------------------------- | ------------------------------ |
 | [In Node](#in-node)               | `TestWallet`, and the code MetaMask and Rainbow publish | half a minute to two      | 29 MB of npm packages          |
-| [The extensions](#the-extensions) | MetaMask, Rabby, Rainbow and Ambire, in Chromium        | under a minute per wallet | 93 MB of wallets, and Chromium |
+| [The extensions](#the-extensions) | MetaMask, Rabby, Rainbow and Ambire, in Chromium        | under a minute per wallet | 94 MB of wallets, and Chromium |
 
 What is downloaded is kept outside the repository, in `~/.cache/ethect-wallet-tests` (or
 `WALLET_TESTS_CACHE`): about 600 MB once the four wallets are unpacked and set up. Delete the folder
@@ -87,10 +87,15 @@ vp test run test/node/page.test.ts -u
 
 ## A new version of a wallet
 
+Every night, `scripts/latest.ts` says in the summary of the run which wallet has one.
+
 For Rabby, in `packages/wallet-tests`:
 
 1. In `src/extension/wallets/rabby.ts`, change `release`: the version, the address of the archive,
    and its SHA-256 (`shasum -a 256 <archive>`).
+   Rainbow puts no archive on GitHub: its file is the one of the Chrome Web Store, and
+   [the store says where it is](https://clients2.google.com/service/update2/crx?response=updatecheck&prodversion=140.0.0.0&acceptformat=crx3&x=id%3Dopfgelmcmbiajamepnmloijbpoleiama%26uc),
+   in `codebase`, with its version and its SHA-256.
 2. Run `vp test run test/extensions/rabby.test.ts`. A scenario that fails is one of two things. A
    button has moved: correct `hands` or `setUp` in the same file. Or the wallet does something
    else: write it in `differs`, with the reason.
