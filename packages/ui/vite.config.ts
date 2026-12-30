@@ -54,6 +54,8 @@ export default defineConfig({
     testTimeout: process.env["CI"] ? 60_000 : 20_000,
     hookTimeout: process.env["CI"] ? 60_000 : 20_000,
     isolate: false,
+    // a test that asks another machine fails
+    setupFiles: "../core/test/harness/offline.ts",
     environmentOptions: { happyDOM: { settings: { navigation } } },
   },
 });

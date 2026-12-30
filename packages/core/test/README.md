@@ -13,6 +13,9 @@ vp test run test/tx --maxWorkers=3         # leaves the machine some room
 
 Take the first line that is enough. Each file says how it is used, at its top.
 
+No test asks another machine: one that does fails, and says which host. An invented host ends with `.example` or `.test`,
+which nobody can own.
+
 | The test is about                              | Take                                                                           | What answers                                       |
 | ---------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------- |
 | A value: an encoding, a parser, a hash         | `it.effect`, and viem beside it to compare                                     | nothing                                            |
