@@ -223,6 +223,10 @@ describe("types of Tx.send", () => {
     void Tx.send({ to: me, value: 1n, gas: 21_000n });
     // @ts-expect-error The field is `value`, in wei
     void Tx.send({ to: me, data: "0x", amount: 1n });
+    // @ts-expect-error The field is `data`
+    void Tx.send({ to: me, value: 1n, input: "0x" });
+    // @ts-expect-error Give `gas` in the options: { fields: { gas } }
+    void Tx.send({ to: me, value: 1n, gasLimit: 21_000n });
     // @ts-expect-error beside the bytes of a function
     void Tx.send({ ...deposit, from: me });
     // @ts-expect-error nor to submit

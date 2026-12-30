@@ -7863,10 +7863,12 @@ export interface Misplaced {
   readonly account?: "Give `from` in the options: { from }" | undefined;
   readonly address?: "The field is `to`" | undefined;
   readonly amount?: "The field is `value`, in wei" | undefined;
+  readonly input?: "The field is `data`" | undefined;
   readonly chain?: "The transport says the chain: Transport.on(chain)" | undefined;
   readonly chainId?: "The transport says the chain: Transport.on(chain)" | undefined;
   readonly nonce?: "Give it in the options: { fields: { nonce } }" | undefined;
   readonly gas?: "Give it in the options: { fields: { gas } }" | undefined;
+  readonly gasLimit?: "Give `gas` in the options: { fields: { gas } }" | undefined;
   readonly maxFeePerGas?: "Give it in the options: { fields: { maxFeePerGas } }" | undefined;
   readonly maxPriorityFeePerGas?: "Give it in the options: { fields: { maxPriorityFeePerGas } }" | undefined;
   readonly gasPrice?: "Give it in the options: { fields: { gasPrice } }" | undefined;

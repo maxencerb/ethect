@@ -358,11 +358,11 @@ How a call is sent goes in the options, never on the call. `from`, `chainId` or 
 | On a call | Write |
 | --- | --- |
 | `from`, `account` | `Tx.send(call, { from })` |
-| `gas`, `nonce`, `maxFeePerGas` and the other [fields](/reference/tx/submit/#txfields) | `Tx.send(call, { fields: { gas } })` |
+| `gas`, `nonce`, `maxFeePerGas` and the other [fields](/reference/tx/submit/#txfields), `gasLimit` | `Tx.send(call, { fields: { gas } })` |
 | `maxFee`, `timeout`, `batch` and the other options | `Tx.send(call, { maxFee })` |
 | `key`, `onSent` | [`Tx.sendOnce(call, { key })`](/reference/tx/send-once/) |
 | `chain`, `chainId` | [`Transport.on(chain)`](/reference/transport/chains/#on), around the send |
-| `amount`, `address` | `{ to, value }` |
+| `address`, `input`, `amount` | `{ to, data, value }` |
 
 ```ts
 import { type Address, Tx } from "@ethect/core";
@@ -379,6 +379,10 @@ These names are `Tx.Misplaced`. [`Safe.prepare`](/reference/safe/prepare/),
 [`UserOperation.prepare`](/reference/erc4337/user-operation/prepare/) and
 [`Signer.signTransaction`](/reference/signer/sign-transaction/) refuse them too. Any other name on a call is let through, and is not read: a row of your own, with its
 `id` or its `name`, can be sent as it is.
+
+What a server answers has any type, so all of this compiles there. Then it fails with
+[`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `InvalidOption`, before anybody is asked. Take the three fields with
+[a Schema](/guides/transactions/#variations).
 
 ### options.batch (optional)
 

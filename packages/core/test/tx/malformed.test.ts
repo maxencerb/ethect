@@ -20,9 +20,12 @@ import { Alice, alice, bob, pay } from "../signer/local/kit.ts";
 import { onChain, scripted } from "./kit.ts";
 import { table } from "./table.ts";
 
+// The types refuse the calls of this file. These are those of a program that has no types, of an
+// address that is not there, and of the answer of a server, which has any type.
+//
 // Ether that is sent to nobody, with no code to deploy, makes a contract with no code: the receipt says
-// success, and nobody can take it back. The types refuse such a call. These are the calls of a
-// program that has no types, or whose address is not there.
+// success, and nobody can take it back. And what a call has no place for, its `from` or its `gas`,
+// would be passed over: the payment would leave from another account, at another price.
 
 const from = alice.address;
 const payment = pay(bob.address, 7n);
@@ -71,6 +74,18 @@ const refused = (error: unknown, words: string) => {
   assert.isTrue(Tx.isUnsent(error));
 };
 
+/** What a server answers, once a program made its value a bigint. */
+const beside = (more: Readonly<Record<string, unknown>>) =>
+  ({ to: bob.address, data: "0x", value: 7n, ...more }) as Tx.Sendable;
+
+const misplaced = (error: unknown, words: string) => {
+  assert.instanceOf(error, Tx.Unsupported);
+  assert.deepStrictEqual(error.reason, { _tag: "InvalidOption" });
+  assert.include(error.message, words);
+  assert.include(error.message, "{ to, data, value }");
+  assert.isTrue(Tx.isUnsent(error));
+};
+
 describe.each(Object.entries(verbs))("a call that goes nowhere: Tx.%s", (_, verb) => {
   it.effect.each(Object.entries(lost))("%s", ([, call]) =>
     Effect.gen(function* () {
@@ -90,6 +105,85 @@ describe.each(Object.entries(verbs))("a call that goes nowhere: Tx.%s", (_, verb
       assert.strictEqual(rows.size, 0, "the key of the payment is free");
     }),
   );
+});
+
+describe("a call that holds what it has no place for", { concurrent: true }, () => {
+  it.effect.each(Object.entries(verbs))("Tx.%s", ([, verb]) =>
+    Effect.gen(function* () {
+      const node = MockPool.make();
+      const { rows, Table } = table();
+      const wallet = scripted({});
+      const call = beside({ from: bob.address, gas: "0x5208", chainId: 1 });
+      const run = (calls: Parameters<Verb>[0]) =>
+        verb(calls).pipe(Effect.flip, Effect.provide(Table, { local: true }));
+      const key = run(call).pipe(Effect.provide(Alice), node.provide);
+      misplaced(yield* key, "The call has `from`");
+      const list = run([payment, call]).pipe(Effect.provide(Alice), node.provide);
+      misplaced(yield* list, "Call 2 of 2 has `from`");
+      misplaced(yield* run([payment, call]).pipe(wallet.provide, onChain(1)), "Call 2 of 2");
+      assert.deepStrictEqual(node.sends, []);
+      assert.deepStrictEqual(wallet.asked, { capabilities: [], submits: [] });
+      assert.strictEqual(rows.size, 0, "the key of the payment is free");
+    }),
+  );
+
+  // the names that change what is paid, by whom or where, as servers and other libraries write them
+  it.effect.each([
+    { account: alice.address },
+    { amount: 7n },
+    { input: "0xd0e30db0" },
+    { chainId: 1 },
+    { nonce: 0 },
+    { gas: 21_000n },
+    { gasLimit: "21000" },
+    { gasPrice: "1000000000" },
+    { maxFeePerGas: 1n },
+    { maxFee: 1n },
+  ])("%o", (more) =>
+    Effect.gen(function* () {
+      const node = MockPool.make();
+      const error = yield* Effect.flip(Tx.send(beside(more))).pipe(
+        Effect.provide(Alice),
+        node.provide,
+      );
+      misplaced(error, `\`${Object.keys(more)[0]}\``);
+      assert.deepStrictEqual(node.sends, []);
+    }),
+  );
+
+  it.effect("a step, a signature, a Safe, and an operation", () => {
+    const node = MockPool.make();
+    const call = beside({ from: bob.address }) as Call.Call;
+    const calls = [payment, call];
+    const step: Tx.Step = { _tag: "Calls", calls, atomic: false, from, chainId: 31337 };
+    return Effect.gen(function* () {
+      const doors: ReadonlyArray<Effect.Effect<unknown, unknown, unknown>> = [
+        Tx.submit(step),
+        Safe.prepare(from, calls),
+        UserOperation.prepare({} as SmartAccount.SmartAccount, calls),
+        UserOperation.prepareSponsored({} as SmartAccount.SmartAccount, calls),
+      ];
+      for (const door of doors) {
+        misplaced(yield* Effect.flip(door as typeof door & Effect.Effect<unknown>), "Call 2 of 2");
+      }
+      misplaced(yield* Effect.flip(Signer.signTransaction(call)), "The call has `from`");
+      assert.deepStrictEqual(node.sends, []);
+    }).pipe(
+      Effect.provideService(Paymaster.Paymaster, asksNobody),
+      Effect.provide(Alice),
+      node.provide,
+    );
+  });
+
+  it.effect("what is not set, and names of your own, are let through", () => {
+    const node = MockPool.make();
+    const fields = { gas: 21_000n, maxFeePerGas: 2n, maxPriorityFeePerGas: 1n };
+    const call = beside({ from: undefined, nonce: null, id: 7, name: "Rent", hash: "0x01" });
+    return Effect.gen(function* () {
+      yield* Tx.submit(call, { fields });
+      assert.lengthOf(node.sends, 1);
+    }).pipe(Effect.provide(Alice), node.provide);
+  });
 });
 
 describe("a call that goes nowhere, where no plan is made", { concurrent: true }, () => {

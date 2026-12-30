@@ -22,7 +22,7 @@ import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { SignerError, SignerRejected } from "../signer/errors.ts";
 import type { Error } from "../transport/service.ts";
-import type { Reverted, Pending, Transactions } from "./Tx.ts";
+import type { Misplaced, Reverted, Pending, Transactions } from "./Tx.ts";
 
 const hasWords = (reason: unknown): reason is { readonly message: string } =>
   Predicate.hasProperty(reason, "message") &&
@@ -418,7 +418,8 @@ export const isOutcome = <E>(
  *   a wallet sent.
  * - `Read`: a call that only reads was given to be sent. Nobody was asked.
  * - `InvalidOption`: a `timeout` that is no duration, `confirmations` that are no depth, or a maximum
- *   that is no bigint. The message says which option, and what it is. Nobody was asked.
+ *   that is no bigint. The message says which option, and what it is. Or one of `Tx.Misplaced`, on a
+ *   call. Nobody was asked.
  * - `OtherCalls`: other calls were sent under the key of a `Tx.sendOnce`. They are `sent`.
  *
  * `Atomic`, `UpgradeRejected` and `Gas` say "not together": each call may still go alone,
@@ -460,6 +461,10 @@ const readAmong = (calls: ReadonlyArray<Any>): TxUnsupported | undefined => {
   );
 };
 
+/** Which of the calls it is, in words. */
+const which = (index: number, { length }: ReadonlyArray<Any>): string =>
+  length === 1 ? "The call" : `Call ${index + 1} of ${length}`;
+
 /** Whether there may be code to deploy in the data of a call: bytes, or what a constructor makes. */
 const hasCode = (data: Any["data"]): boolean =>
   typeof data === "object" && data !== null
@@ -477,13 +482,71 @@ export const nowhereAmong = (calls: ReadonlyArray<Any>): TxUnsupported | undefin
     ? undefined
     : new TxUnsupported({
         reason: { _tag: "Creation" },
-        message: `${calls.length === 1 ? "The call" : `Call ${index + 1} of ${calls.length}`} has no \`to\` and no code to deploy: its ether would be lost at a new address. Give who it goes to, as { to, value }`,
+        message: `${which(index, calls)} has no \`to\` and no code to deploy: its ether would be lost at a new address. Give who it goes to, as { to, value }`,
       });
 };
 
-/** A call that no send takes: one that only reads, or that goes nowhere. */
+/** The names of `Tx.Misplaced`: one that is missing here does not compile. */
+const misplaced: Readonly<Record<keyof Misplaced, true>> = {
+  from: true,
+  account: true,
+  address: true,
+  amount: true,
+  input: true,
+  chain: true,
+  chainId: true,
+  nonce: true,
+  gas: true,
+  gasLimit: true,
+  maxFeePerGas: true,
+  maxPriorityFeePerGas: true,
+  gasPrice: true,
+  maxFeePerBlobGas: true,
+  accessList: true,
+  authorizationList: true,
+  sidecar: true,
+  blobVersionedHashes: true,
+  type: true,
+  fields: true,
+  batch: true,
+  confirmations: true,
+  timeout: true,
+  maxGasPrice: true,
+  maxFee: true,
+  limit: true,
+  sync: true,
+  capabilities: true,
+  onSigned: true,
+  key: true,
+  onSent: true,
+};
+
+/**
+ * A call that is given to be sent or simulated, and cannot be: it goes nowhere, or it holds what a
+ * call has no place for. The types refuse that too, but not in what a server answered, which has any
+ * type. Its `from`, its `gas` and its `chainId` would be passed over, and the payment leave from
+ * another account, on another chain, at any price.
+ */
+export const malformed = (calls: ReadonlyArray<Any>): TxUnsupported | undefined => {
+  const nowhere = nowhereAmong(calls);
+  if (nowhere !== undefined) return nowhere;
+  for (const [index, call] of calls.entries()) {
+    const name = Object.keys(misplaced).find((name) =>
+      Predicate.isNotNullish((call as Readonly<Record<string, unknown>>)[name]),
+    );
+    if (name !== undefined) {
+      return new TxUnsupported({
+        reason: { _tag: "InvalidOption" },
+        message: `${which(index, calls)} has \`${name}\`, and a call is { to, data, value }: it would be passed over. How a call is sent goes in the options, as { from, fields: { gas } }, and the transport says the chain`,
+      });
+    }
+  }
+  return undefined;
+};
+
+/** A call that no send takes: one that only reads, or that is malformed. */
 export const unsendable = (calls: ReadonlyArray<Any>): TxUnsupported | undefined =>
-  readAmong(calls) ?? nowhereAmong(calls);
+  readAmong(calls) ?? malformed(calls);
 
 /** An option that is not what it should be, from a configuration for one. It `is` said what it is. */
 export const invalidOption = (option: string, is: string, given: unknown): TxUnsupported =>

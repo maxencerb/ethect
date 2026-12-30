@@ -123,6 +123,31 @@ const deposit = (vault: Address.Address, amount: bigint) =>
   });
 ```
 
+**A call that an API made**, for a swap or a bridge. A Schema takes the three fields of a call. What else is in the
+answer, such as `from` or `gas`, [has no place on one](/reference/tx/send/#txsendable).
+
+```ts title="swap.ts"
+import { Effect, Schema } from "effect";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import { Address, Hex, Tx } from "@ethect/core";
+
+const Quote = Schema.Struct({
+  to: Address.schema,
+  data: Hex.schema,
+  value: Schema.BigIntFromString, // in wei, such as "1000"
+});
+
+export const swap = (url: string) =>
+  Effect.gen(function* () {
+    const http = yield* HttpClient.HttpClient;
+    const answer = yield* http.get(url);
+    const call = yield* HttpClientResponse.schemaBodyJson(Quote)(answer);
+    return yield* Tx.send(call);
+  });
+```
+
+Somebody else wrote this call. [Simulate it](/guides/simulation/), and show what leaves the account before you send it.
+
 **What it did.** The events of the transaction are in its receipt:
 
 ```ts

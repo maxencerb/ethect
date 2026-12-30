@@ -39,7 +39,7 @@ import { unsigned } from "../../signer/local/authorizations.ts";
 import type { Sender } from "../../signer/service.ts";
 import * as Transport from "../../transport/service.ts";
 import type { Known } from "../declared.ts";
-import { nowhereAmong, TxReverted, TxUnsupported } from "../errors.ts";
+import { malformed, TxReverted, TxUnsupported } from "../errors.ts";
 import { Delegating, Options as Sending } from "../options.ts";
 import type {
   Reverted,
@@ -188,8 +188,8 @@ export const simulatedOf = Effect.fnUntraced(function* (
   calls: ReadonlyArray<Call<unknown, any>>,
   options: SimulateOptions | undefined,
 ) {
-  const nowhere = nowhereAmong(calls);
-  if (nowhere !== undefined) return yield* nowhere;
+  const malformedCall = malformed(calls);
+  if (malformedCall !== undefined) return yield* malformedCall;
   const reading = yield* Reading;
   const asked: Simulated = {
     from: yield* origin(options?.from ?? (yield* Sending).from, calls),

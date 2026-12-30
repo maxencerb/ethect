@@ -371,7 +371,8 @@ export interface SendOnceOptions<R = never> extends Omit<SendOptions, "sync"> {
 /**
  * What a call has no place for: how it is sent, and the names that others give to its fields. Beside
  * `to`, `data` and `value` they would be dropped in silence, and the payment leave from another account
- * or at another price. So each says where it goes.
+ * or at another price. So each says where it goes. In what has any type, as the answer of a server, a
+ * `Tx.Unsupported` says it when the program runs, before anybody is asked.
  */
 export interface Misplaced {
   /** Not on a call. It goes in the options: `Tx.send(call, { from })`. */
@@ -382,6 +383,8 @@ export interface Misplaced {
   readonly address?: "The field is `to`" | undefined;
   /** Not on a call. It is `value`, in wei: `{ to, value }`. */
   readonly amount?: "The field is `value`, in wei" | undefined;
+  /** Not on a call. It is `data`: `{ to, data, value }`. */
+  readonly input?: "The field is `data`" | undefined;
   /** Not on a call. It is the transport's: a call goes to the chain it is given for. */
   readonly chain?: "The transport says the chain: Transport.on(chain)" | undefined;
   /** Not on a call. It is the transport's: a call goes to the chain it is given for. */
@@ -390,6 +393,8 @@ export interface Misplaced {
   readonly nonce?: "Give it in the options: { fields: { nonce } }" | undefined;
   /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { gas } })`. */
   readonly gas?: "Give it in the options: { fields: { gas } }" | undefined;
+  /** Not on a call. It is `gas`, in the `fields` of the options: `Tx.send(call, { fields: { gas } })`. */
+  readonly gasLimit?: "Give `gas` in the options: { fields: { gas } }" | undefined;
   /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { maxFeePerGas } })`. */
   readonly maxFeePerGas?: "Give it in the options: { fields: { maxFeePerGas } }" | undefined;
   /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { maxPriorityFeePerGas } })`. */

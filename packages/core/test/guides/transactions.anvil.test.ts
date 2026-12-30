@@ -1,9 +1,10 @@
 import { assert } from "@effect/vitest";
 import { Effect, Logger } from "effect";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import {
   Address,
   type Amount,
-  type Call,
+  Call,
   Erc20,
   Erc4626,
   type Hash,
@@ -43,6 +44,13 @@ interface Guide {
     to: Address.Address,
     amount: bigint,
   ) => Sends<ReadonlyArray<Receipt.Receipt>, unknown>;
+  readonly swap: (
+    url: string,
+  ) => Effect.Effect<
+    Receipt.Receipt,
+    unknown,
+    Signer.Sender | Transport.Transport | HttpClient.HttpClient
+  >;
 }
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
@@ -57,6 +65,7 @@ const page = Effect.gen(function* () {
     "pay.ts",
     "agreed.ts",
     "submit.ts",
+    "swap.ts",
   ]);
   return { ...guide, alice, bob, held: Erc20(USDC).balanceOf(bob) };
 });
@@ -88,6 +97,37 @@ anvil("guides/transactions", (it) => {
         Effect.flip,
       );
       assert.strictEqual(refused._tag, "SignerRejected");
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), before);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("swap.ts: of the answer of an API, only the three fields of a call are sent", () =>
+    Effect.gen(function* () {
+      const { swap, alice, bob, held } = yield* page;
+      const transfer = yield* Call.encode(Erc20(USDC).transfer(bob, UNIT));
+      const answer = {
+        from: bob,
+        to: USDC,
+        data: transfer.data,
+        value: "0",
+        gas: "21000",
+        gasPrice: "1",
+        chainId: 1,
+      };
+      const api = HttpClient.make((request) =>
+        Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(answer))),
+      );
+      const { from, status } = yield* swap("https://api.example/quote").pipe(
+        Effect.provideService(HttpClient.HttpClient, api),
+      );
+      assert.deepStrictEqual([from, status], [alice, "success"]);
+      assert.strictEqual(yield* held, UNIT);
+      // as it is, with its value made a bigint: nothing is sent
+      const before = yield* Eth.getTransactionCount(alice, "pending");
+      const whole: any = { ...answer, value: BigInt(answer.value) };
+      const refused = yield* Effect.flip(Tx.send(whole));
+      assert.instanceOf(refused, Tx.Unsupported);
+      assert.include(refused.message, "The call has `from`");
       assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), before);
     }).pipe(Effect.provide(Alice), quickly),
   );
