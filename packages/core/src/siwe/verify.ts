@@ -92,8 +92,8 @@ const isSigned = Effect.fnUntraced(function* (
  * nonce, which it takes. Gives the message, whose `address` is who signed in.
  *
  * The signature is that of a key, of a contract account (ERC-1271) or of one
- * that is not deployed yet (ERC-6492). A nonce is taken last: a sign-in that
- * fails for another reason can be sent again.
+ * that is not deployed yet (ERC-6492). The nonce is taken last. If its store fails,
+ * it may already be gone. An earlier failure leaves it alone.
  *
  * ```text
  * service   Nonces, Transport
