@@ -150,7 +150,7 @@ export const patiently = (call: Call.Call) =>
   the failure looks the same.
 - **Around `Tx.sendOnce`, nobody has to ask.** The same key never pays twice: call it again after any
   failure that `Transport.isTransient` tells. `Tx.isUnsent` is `false` there while another program may be
-  signing under the key.
+  signing under the key, or sends what this one signed.
 
 | Signature | Gives |
 | --- | --- |

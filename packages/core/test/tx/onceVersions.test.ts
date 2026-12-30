@@ -1,7 +1,10 @@
+import { readFileSync } from "node:fs";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
 import { type Address, type Call, type Hash, Signer, Tx } from "../../src/index.ts";
+import * as Kept from "../../src/tx/once/kept.ts";
 import * as MockPool from "../harness/mockPool.ts";
+import { nobody } from "../safe/owners.ts";
 import { scripted } from "./kit.ts";
 
 // What `Tx.sendOnce` keeps outlives the release that wrote it. A page that was open before a deploy, a
@@ -70,6 +73,19 @@ const paid = Effect.gen(function* () {
   return wrote.map((text): Record<string, unknown> => JSON.parse(text));
 });
 
+/**
+ * What the published alpha.13 wrote on a new anvil, by what sent it. Each paid 7 wei to nobody: in one
+ * call, or 3 and 4 in two.
+ */
+const byAlpha13: Record<string, { readonly calls: string }> = JSON.parse(
+  readFileSync(new URL("../fixtures/keptByAlpha13.json", import.meta.url), "utf8"),
+);
+const one = [{ to: nobody, value: 7n }];
+const two = [
+  { to: nobody, value: 3n },
+  { to: nobody, value: 4n },
+];
+
 describe("what another release kept", () => {
   it.effect("says its version", () =>
     Effect.gen(function* () {
@@ -93,6 +109,18 @@ describe("what another release kept", () => {
       assert.strictEqual(signed(), 0);
     }),
   );
+
+  // Read in part, or as other calls, a payment would be lost, or made again.
+  for (const [who, kept] of Object.entries(byAlpha13)) {
+    it.effect(`by alpha.13, of ${who}: all of it is read, for the same calls`, () =>
+      Effect.gen(function* () {
+        const read = yield* Effect.fromOption(Kept.fromJson(JSON.stringify(kept)));
+        assert.deepStrictEqual(JSON.parse(Kept.toJson(read)), { ...kept, version: 1 });
+        const contents = yield* Effect.forEach([one, two], Kept.contentsOf);
+        assert.include(contents, kept.calls);
+      }),
+    );
+  }
 
   for (const _tag of ["Unsigned", "Asked", "Sent", "Reverted"]) {
     it.effect(`by a later version, "${_tag}": nothing is signed, and it stays as it is`, () =>
