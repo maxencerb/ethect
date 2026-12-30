@@ -35,6 +35,8 @@ import type * as Err from "../../contract/Err.ts";
 import type * as Fn from "../../contract/Fn.ts";
 import type * as Revert from "../../contract/Revert.ts";
 import { chainOf, moving } from "../../internal/chain.ts";
+import { nowIn } from "../../internal/now.ts";
+import { LATE } from "../../internal/shared.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import { type Kept, Keeping } from "../../transport/keeping.ts";
@@ -108,8 +110,14 @@ export const isOfNode = (error: unknown): boolean => {
 /** The time a failure of a node was given: another read of its transport may have waited for it. */
 export const under = new WeakMap<object, ReturnType<typeof patienceOf>>();
 
-/** The transport each lookup asks: a read of another one does not wait for it. */
-const asking = new WeakMap<Fiber.Fiber<unknown, unknown>, Node["Service"]>();
+/**
+ * The transport each lookup asks, as a read of another one does not wait for it, and since when, in
+ * milliseconds of `now.ts`: a date that is set back would keep a read that is late young.
+ */
+const asking = new WeakMap<
+  Fiber.Fiber<unknown, unknown>,
+  { readonly transport: Node["Service"]; readonly since: number }
+>();
 
 /** The lookups whose answer nobody could say the chain of: it is given, and not kept. */
 const doubted = new WeakSet<Fiber.Fiber<unknown, unknown>>();
@@ -293,7 +301,7 @@ const make = (
         return answered.exit;
       }
       ages.set(fiber, { at: fiber.getRef(Clock.Clock).currentTimeMillisUnsafe() });
-      asking.set(fiber, transportOf(fiber));
+      asking.set(fiber, { transport: transportOf(fiber), since: nowIn(fiber.context) });
       const keep = fiber.getRef(Caching).keep;
       // none: a program's own `Cache.get` on `Call.cacheOf`, which says how to read a key
       const served =
@@ -352,13 +360,13 @@ const make = (
    */
   const lookAside = (key: string): Effect.Effect<unknown, unknown, Node | Reader> =>
     Effect.withFiber((fiber) => {
-      const before = entryOf(memory, key);
+      const before = entryOf(cache, key);
       return Effect.flatMap(Effect.exit(lookup(key)), (exit) => {
         const pending = readIn(fiber, key);
         return pending === undefined ||
           ofNode(exit) ||
           doubted.has(fiber) ||
-          entryOf(memory, key) !== before
+          entryOf(cache, key) !== before
           ? exit
           : Effect.provideService(Cache.refresh(cache, key), Pending, {
               ...pending,
@@ -396,12 +404,17 @@ const make = (
   return memory;
 };
 
-/** What a memory holds under a key: an answer, or a read on its way. */
-const entryOf = (memory: Memory, key: string): Cache.Entry<unknown, unknown> | undefined =>
-  Option.getOrUndefined(MutableHashMap.get(memory.cache.map, key));
+/** What a cache holds under a key: an answer, or a read on its way. */
+const entryOf = (cache: Reads, key: string): Cache.Entry<unknown, unknown> | undefined =>
+  Option.getOrUndefined(MutableHashMap.get(cache.map, key));
 
-/** How long a read is on its way before nobody joins it any more, in milliseconds. */
-const LATE = 5000;
+/** What is asked under a key now, by which transport and since when. None once it is answered. */
+const onItsWay = (cache: Reads, key: string) => {
+  const reading = entryOf(cache, key)?.fiber;
+  return reading === undefined || reading.pollUnsafe() !== undefined
+    ? undefined
+    : asking.get(reading);
+};
 
 /**
  * The answer of a read: asked again when it is fresh, else kept, or the one of the same read on
@@ -414,14 +427,14 @@ const LATE = 5000;
 export const answerOf = ({ memory, key, fresh }: Pending) =>
   Effect.withFiber((fiber: Fiber.Fiber<unknown, unknown>) => {
     if (fresh) return Cache.refresh(memory.cache, key);
-    const reading = entryOf(memory, key)?.fiber;
-    if (reading === undefined || reading.pollUnsafe() !== undefined) {
-      return Cache.get(memory.cache, key);
-    }
     const transport = transportOf(fiber);
-    if (asking.get(reading) !== transport) return Cache.get(memory.aside(transport), key);
-    const since = fiber.getRef(Clock.Clock).currentTimeMillisUnsafe() - ages.get(reading)!.at;
-    return since < LATE ? Cache.get(memory.cache, key) : Cache.refresh(memory.cache, key);
+    const first = onItsWay(memory.cache, key);
+    const isOwn = first === undefined || first.transport === transport;
+    const cache = isOwn ? memory.cache : memory.aside(transport);
+    const joined = isOwn ? first : onItsWay(cache, key);
+    return joined !== undefined && nowIn(fiber.context) - joined.since >= LATE
+      ? Cache.refresh(cache, key)
+      : Cache.get(cache, key);
   });
 
 /** The map at a key of a registry, made empty at its first use. */
