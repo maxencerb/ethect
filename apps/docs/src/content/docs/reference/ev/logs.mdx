@@ -244,7 +244,7 @@ A node that reads fewer still says so, and is asked for fewer.
 | `RpcError` | the node has no logs for these blocks, such as history it pruned |
 | [`TransportError`](/reference/errors/transport-error/) | the node could not be reached, or did not answer. The range is not halved for that. After a `Timeout`, HTTP 504 or 524, the message names `maxRange` |
 | `TransportError` | a block named by a tag or by its hash is one the node does not have |
-| `TransportError` | an end of the range is named by its hash, and a reorg replaced that block. The message names the one in its place |
+| `TransportError` | a check of an end named by hash finds a replacement block, or the logs at that end have another hash |
 
 ## Under the hood
 

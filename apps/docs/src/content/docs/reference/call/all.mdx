@@ -85,8 +85,8 @@ own, `Fn.firstOf` and `Fn.optional`. A move the wallet reports fails the group w
 | with `Call.blockHash` of a block [the chain no longer holds](/reference/call/state/#blockhash) | the `eth_call`, then `eth_getBlockByNumber` for that hash |
 | more than [the limits](/reference/call/batching/#the-limits) | `eth_blockNumber` first, then one `eth_call` per piece at that number |
 
-On each reader, for a `Call.all` of N calls, k of them kept and m on their way. Only a call of a
-function with a rule, or at a block hash, is among k and m:
+For N contract calls that each ask one function, k are kept and m on their way.
+Only a call of a function with a rule, or at a block hash, is among k and m.
 
 | Reader | Requests | Calls asked |
 | --- | --- | --- |
