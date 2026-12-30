@@ -2155,7 +2155,7 @@ describe("Connection: a chain changed for a signature", () => {
       const given = logs.slice(before);
       assert.strictEqual(given.length, 1);
       assert.include(given[0], "eth_chainId");
-      assert.include(given[0], "interrupted=true");
+      assert.include(given[0], "outcome=interrupted");
       yield* TestClock.adjust("10 seconds");
       assert.deepStrictEqual(yield* Connection.get, {
         _tag: "Disconnected",
