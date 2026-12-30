@@ -2,7 +2,9 @@
  * What the page keeps of the wallet, from one visit to the next and between two tabs.
  *
  * ```text
- * coinbase/<host of the wallet>   { keys, wallet, accounts, chain, chains, capabilities }, as JSON
+ * coinbase/<host of the wallet>   { v, keys, wallet, accounts, chain, chains, capabilities }, as JSON.
+ *                                 One of another version than `v: 1` is as nothing: the user connects
+ *                                 again. One without a version is of before there was one, and reads
  * a request                       reads it first: another tab may have changed it
  * an answer                       reads it again, and is kept only if it still belongs to what is there
  * the store refuses               it is logged once, and kept in memory from then on: until the page
@@ -30,9 +32,18 @@ const Session = Schema.Struct({
 });
 export type Session = typeof Session.Type;
 
-const written = Schema.fromJsonString(Session);
-const encode = Schema.encodeEffect(written);
-const decode = Schema.decodeUnknownOption(written);
+const VERSION = 1;
+const Written = Schema.fromJsonString(
+  Schema.Struct({ v: Schema.optionalKey(Schema.Literal(VERSION)), ...Session.fields }),
+);
+const encoded = Schema.encodeEffect(Written);
+const encode = (session: Session) => encoded({ v: VERSION, ...session });
+const decoded = Schema.decodeUnknownOption(Written);
+const decode = (text: string): Option.Option<Session> =>
+  Option.map(decoded(text), (record) => {
+    const { v: _, ...session } = record;
+    return session;
+  });
 
 /** The session of a page the wallet knows nothing of. */
 export const none = (chain: number): Session => ({

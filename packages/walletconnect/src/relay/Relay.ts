@@ -17,6 +17,7 @@ import {
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { WebSocketConstructor } from "effect/socket/Socket";
 import type { RelayError } from "./errors.ts";
+import { nameAt } from "./identity.ts";
 import { make as inMemory } from "./memory.ts";
 import { reown as onReown } from "./reown.ts";
 import { Relay } from "./service.ts";
@@ -100,19 +101,16 @@ export interface Options {
  * It opens with the `WebSocketConstructor` in context: `Socket.layerWebSocketConstructorGlobal`
  * where there is a global `WebSocket`, or the one of your platform. The socket opens for the first
  * topic and closes with the last one, and is opened again when it is lost. The identity this program
- * has at the relay is drawn once, and kept in the `KeyValueStore`.
+ * has at this relay is drawn once, and kept in the `KeyValueStore`. At another relay it has another
+ * one, and so a session is of the relay it was made on.
  */
 export const webSocket = (
   url: string | URL | Redacted.Redacted<string>,
   options: Options = {},
-): Layer.Layer<Relay, never, KeyValueStore | WebSocketConstructor> =>
-  Layer.effect(Relay)(
-    overSocket({
-      ...options,
-      url: Redacted.isRedacted(url) ? url : String(url),
-      keptAs: "walletconnect/relay",
-    }),
-  );
+): Layer.Layer<Relay, never, KeyValueStore | WebSocketConstructor> => {
+  const address = Redacted.isRedacted(url) ? url : String(url);
+  return Layer.effect(Relay)(overSocket({ ...options, url: address, keptAs: nameAt(address) }));
+};
 
 /** The relay every existing wallet is on: Reown's. It asks for the id of a project. */
 export const reown = (options: {

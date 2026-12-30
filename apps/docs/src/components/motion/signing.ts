@@ -2701,7 +2701,7 @@ export const signing = {
           ["Program", "Percent-encode the text as the value of `connection`.", "Encode cookie"],
           [
             "Program",
-            "Append `Path=/`, `Max-Age=31536000` and `SameSite=Lax` by default.",
+            "Append `Path=/`, `Max-Age=31536000` and `SameSite=Lax` by default, and `Secure` on `https:`.",
             "Cookie attributes",
           ],
           [

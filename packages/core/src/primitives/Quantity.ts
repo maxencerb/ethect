@@ -26,6 +26,10 @@ const DIGITS = (() => {
 // `0x` and 13 digits: what they read to is below 2^52, which a number holds exactly.
 const SHORT = 15;
 
+// Nothing of a chain is above a word, 64 digits. What is sixteen times that is read by nobody: written
+// in decimal, a megabyte of digits takes a fifth of a second, and ten of them three seconds.
+const LONGEST = 1024;
+
 /**
  * What a short quantity is worth, read in one pass over its digits: a block
  * number, an index, a timestamp. -1 for a longer one, and for what is no hex.
@@ -57,7 +61,7 @@ const quantity = <T extends bigint | number>(parse: (digits: string | number) =>
     if (typeof hex !== "string") return undefined;
     const value = short(hex);
     if (value >= 0) return parse(value);
-    return Hex.isHex(hex) ? parse(hex) : undefined;
+    return hex.length <= LONGEST && Hex.isHex(hex) ? parse(hex) : undefined;
   };
   return SchemaTransformation.transformEffect<T, string>({
     decode: Plain.reads((hex: string, options: SchemaAST.ParseOptions) => {

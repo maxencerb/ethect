@@ -155,6 +155,11 @@ describe("the hosts Call.ccipRead asks", () => {
         "[::1]:2376",
         "[::ffff:127.0.0.1]",
         "[2606:4700::1111]",
+        // a URL takes them, and DNS has none of them
+        "-a.example.com",
+        "a-.example.com",
+        ".example.com",
+        `${"a".repeat(64)}.example.com`,
       ]) {
         const url = `https://${host}/{data}`;
         assert.strictEqual(
@@ -219,6 +224,20 @@ describe("a server with no answer, in a read by Call.ccipRead", () => {
       const why = `The gateway ${url} gave no answer: it did not answer within 10 seconds`;
       assert.strictEqual(error.message, why);
       assert.deepStrictEqual(error.reason, { _tag: "Unreachable" });
+    }),
+  );
+
+  it.effect.each([
+    [400, 1],
+    [500, 2],
+  ] as const)("a status of %i, with the hex of an answer, is none: %i asked", ([status, asked]) =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(({ url }) =>
+        FakeHttp.json({ data: "0x12" }, url.includes("first.test") ? status : 200),
+      );
+      const urls = ["https://first.test/{data}", "https://second.test/{data}"];
+      yield* Effect.exit(raw(at(1)).pipe(reads(asking(...urls), http)));
+      assert.lengthOf(http.requests, asked);
     }),
   );
 

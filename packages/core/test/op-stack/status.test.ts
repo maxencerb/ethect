@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { DateTime, Duration, Effect, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { encodeFunctionData, keccak256, parseAbi } from "viem";
 import { optimism, unichain } from "../../src/chains.ts";
 import type { Hash } from "../../src/index.ts";
 import { Withdrawal } from "../../src/op-stack.ts";
@@ -490,9 +491,13 @@ describe("a proof that fell with its claim", () => {
 
 describe("a withdrawal that is over", () => {
   const messenger = "0x4200000000000000000000000000000000000007" as Withdrawal.Withdrawal["sender"];
-  const token = { ...withdrawal, sender: messenger, data: "0x1234" as const };
-  /** keccak256(0x1234) */
-  const HASH = "0x56570de287d73cd1cb6092bb8fdee6173974955fdef345ae579ee9f475ea7432";
+  // a call of `relayMessage`, as the messenger of the L2 writes it: the message is known by its hash
+  const data = encodeFunctionData({
+    abi: parseAbi(["function relayMessage(uint256, address, address, uint256, uint256, bytes)"]),
+    args: [1n << 240n, account(2), account(3), 0n, 100_000n, "0x1234"],
+  });
+  const token = { ...withdrawal, sender: messenger, data };
+  const HASH = keccak256(data);
   const over = (message: { readonly failed: boolean; readonly succeeded: boolean }) =>
     L1.make({
       type: SUPER,
@@ -504,7 +509,7 @@ describe("a withdrawal that is over", () => {
         return message;
       },
     });
-  const undelivered = { messageHash: HASH, messenger: account(1), data: "0x1234", gas: 100_000n };
+  const undelivered = { messageHash: HASH, messenger: account(1), data, gas: 100_000n };
 
   it.effect("says that its message failed, until it is run again", () =>
     Effect.gen(function* () {
@@ -524,6 +529,8 @@ describe("a withdrawal that is over", () => {
     Effect.gen(function* () {
       const l1 = over({ failed: true, succeeded: false });
       assert.notProperty(yield* l1.status(withdrawal), "undelivered");
+      // it comes from the messenger, and is no message: whoever ran it again would send any call
+      assert.notProperty(yield* l1.status({ ...token, data: "0x1234" }), "undelivered");
       assert.deepStrictEqual(
         l1.asked.filter((name) => name.endsWith("Messages")),
         [],

@@ -786,7 +786,9 @@ describe("The queue of a service", () => {
       const cut = yield* said(400, `${"x".repeat(195)}${marker}`, keyed);
       expect(cut).not.toContain(marker.slice(0, 5));
       const detail = JSON.stringify({ detail: `The key ${marker} is not known` });
-      expect(yield* said(400, detail, keyed)).toContain("The key <redacted> is not known");
+      expect(yield* said(400, detail, keyed)).toContain(
+        "The key <redacted:authorization> is not known",
+      );
     }),
   );
 
@@ -800,10 +802,14 @@ describe("The queue of a service", () => {
       expect(refused).toMatchObject({ _tag: "SafeQueueError", reason: { _tag: "Refused" } });
       expect(refused.message).toContain("/safe: outside of a page it has to be absolute");
       expect(service.received).toEqual([]);
-      const secret = yield* observed(
-        Safe.propose(transaction).pipe(over(service, SafeQueue.at(Redacted.make(`/${marker}`)))),
-      );
-      assertSealed(secret);
+      // one with no scheme is no address, and may hold a key
+      for (const url of [Redacted.make(`/${marker}`), `queue.example.com/${marker}`]) {
+        const seen = yield* observed(
+          Safe.propose(transaction).pipe(over(service, SafeQueue.at(url))),
+        );
+        assertSealed(seen);
+        expect(seen.error.message).toContain("outside of a page it has to be absolute");
+      }
       yield* Effect.acquireUseRelease(
         Effect.sync(() => vi.stubGlobal("location", { href: "https://example.com/pay?to=1" })),
         () => Safe.propose(transaction).pipe(over(service, SafeQueue.at("/safe/"))),
@@ -857,6 +863,8 @@ describe("The queue of a service", () => {
         SafeQueue.at(url),
         SafeQueue.at("https://queue.example.com", { headers: { "X-Token": apiKey } }),
         SafeQueue.at(url, { headers: { Authorization: `Bearer ${marker}` } }),
+        // the path of a plain URL may hold a key too
+        SafeQueue.at(`https://queue.example.com/${marker}`),
       ];
       for (const layer of layers) {
         for (const { before, one } of asked) {

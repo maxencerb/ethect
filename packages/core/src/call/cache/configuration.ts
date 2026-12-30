@@ -163,6 +163,10 @@ export type Keep = (
  * through an `Abi.oneOf` read by a type that is not its first), when its node was asked, and when
  * it ends, in the milliseconds of the clock (since 1970 on the default one). No `until`: never. No
  * `at`: it is not known, and counts as asked when it is taken.
+ *
+ * A page may be of another release than its server. What it does not know in an entry is passed by,
+ * and one without an `answer` is dropped: the node is asked. So a field that comes to mean something
+ * else takes another name.
  */
 export interface Dehydrated {
   readonly [key: string]: {
