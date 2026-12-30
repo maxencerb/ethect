@@ -49,11 +49,12 @@ import {
 } from "effect";
 import { randomHexUnsafe } from "effect/crypto/SecureRandom";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
-import { WebSocketConstructor, type WebSocketLike } from "effect/socket/Socket";
+import * as Socket from "effect/socket/Socket";
 import * as Ids from "../protocol/ids.ts";
 import { lasting } from "../protocol/lasting.ts";
-import { seconds } from "../protocol/seconds.ts";
 import * as Read from "../protocol/read.ts";
+import { seconds } from "../protocol/seconds.ts";
+import { visible } from "../protocol/visible.ts";
 import { audienceOf, dialed, nameOf, type Url, withoutSecrets } from "./address.ts";
 import { BATCH, endOf, FRAME, LONGEST, UNWANTED } from "./bounds.ts";
 import { RelayError } from "./errors.ts";
@@ -61,7 +62,6 @@ import * as Failures from "./failures.ts";
 import * as Identity from "./identity.ts";
 import { pauses } from "./pauses.ts";
 import * as Inboxes from "./inbox.ts";
-import * as Platform from "./platform.ts";
 import type { Options } from "./Relay.ts";
 import type { Incoming, Relay } from "./service.ts";
 import * as States from "./states.ts";
@@ -164,9 +164,13 @@ export const make = (
     readonly url: Url;
     readonly keptAs: string;
   },
-): Effect.Effect<Relay["Service"], never, KeyValueStore | WebSocketConstructor | Scope.Scope> =>
+): Effect.Effect<
+  Relay["Service"],
+  never,
+  KeyValueStore | Socket.WebSocketConstructor | Scope.Scope
+> =>
   Effect.gen(function* () {
-    const makeSocket = yield* WebSocketConstructor;
+    const makeSocket = yield* Socket.WebSocketConstructor;
     const identity = yield* Identity.make(options.keptAs);
     const nextId = yield* Ids.make;
     const clock = yield* Clock.clockWith(Effect.succeed);
@@ -194,7 +198,7 @@ export const make = (
     let closed = false;
     let link: Link | undefined;
     /** The socket itself, the last one that was made. */
-    let platform: WebSocketLike | undefined;
+    let platform: Socket.WebSocketLike | undefined;
     /** The one that was opened last, once it is lost too. */
     let latest: Link | undefined;
     const hasServed = () => latest?.served === true;
@@ -481,10 +485,33 @@ export const make = (
       return dialed(options.url, { auth, projectId: options.projectId });
     });
 
-    const ending = ({ code, reason = "", why }: Platform.End): Ending =>
-      code === UNWANTED
-        ? { unwanted: true, error: failures.unwanted(reason) }
-        : { error: unreachable(why) };
+    const ending = ({ reason }: Socket.SocketError): Ending => {
+      switch (reason._tag) {
+        case "SocketCloseError":
+          return reason.code === UNWANTED
+            ? { unwanted: true, error: failures.unwanted(visible(reason.closeReason ?? "")) }
+            : { error: unreachable(`the socket closed with code ${reason.code}`) };
+        case "SocketOpenError":
+          return {
+            error: unreachable(
+              reason.kind === "Timeout" ? "the socket did not open in time" : "the socket failed",
+            ),
+          };
+        default:
+          return { error: unreachable("the socket failed") };
+      }
+    };
+
+    /** A socket at a URL, closed with the scope. */
+    const dialing = (url: string) =>
+      Effect.acquireRelease(
+        Effect.try({
+          try: () => (platform = makeSocket(url)),
+          // the constructor of a socket throws on a URL it cannot use
+          catch: (): Ending => ({ error: unreachable("no socket can be opened at this URL") }),
+        }),
+        (socket) => Effect.sync(() => socket.close(1000)),
+      );
 
     /**
      * Whether the clock was set back: how long ago something was is not known any more, and a socket
@@ -527,15 +554,20 @@ export const make = (
      */
     const connection = Effect.gen(function* () {
       const url = yield* Effect.mapError(dial, (error): Ending => ({ error }));
-      const socket = yield* Effect.mapError(
-        Platform.open(() => (platform = makeSocket(url))),
-        ending,
-      );
+      const made = yield* dialing(url);
+      const socket = yield* Socket.fromWebSocket(Effect.succeed(made));
+      const pull = yield* Effect.mapError(Socket.readerString(socket), ending);
+      const writer = yield* socket.writer;
+      const scope = yield* Effect.scope;
       let heard = yield* Clock.currentTimeMillis;
       const open: Link = {
-        scope: yield* Effect.scope,
-        // one that fails is of a socket that is closing: what was written goes on the next
-        write: socket.write,
+        scope,
+        // One that fails is of a socket that is closing: what was written goes on the next. Nor is it
+        // waited for: a network that takes nothing more would keep this from reading, or giving up.
+        write: (text) =>
+          writer
+            .write(text)
+            .pipe(Effect.ignore, Effect.forkIn(scope, { startImmediately: true }), Effect.asVoid),
         unanswered: new Set(),
         served: false,
       };
@@ -561,7 +593,7 @@ export const make = (
 
       const read = Effect.gen(function* () {
         while (true) {
-          const frames = yield* Effect.mapError(socket.pull, ending);
+          const frames = yield* Effect.mapError(pull, ending);
           heard = yield* Clock.currentTimeMillis;
           for (const frame of frames) {
             // No relay gives one so long. It is not answered, like any that is not read.
