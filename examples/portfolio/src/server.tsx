@@ -21,7 +21,10 @@ export const makeServer = (settings: Settings) => {
   /** Answers a path, its query with it: the page, or what it shows as JSON. */
   const answer = (path: string, template: string) =>
     Effect.gen(function* () {
-      const url = new URL(path, "http://localhost");
+      const url = URL.parse(path, "http://localhost");
+      if (url?.pathname !== "/" && url?.pathname !== "/api/portfolio") {
+        return new Response("There is nothing here.", { status: 404 });
+      }
       const page = yield* read(settings, typedOf(url));
       const json = yield* Schema.encodeEffect(PageJson)(page);
       if (url.pathname === "/api/portfolio") {
