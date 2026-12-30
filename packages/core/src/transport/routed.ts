@@ -1,4 +1,5 @@
 import type { Effect } from "effect";
+import { madeBy } from "./filters.ts";
 import { merged } from "./merged.ts";
 import type { Connector, Error, Member, Needs, ProvidesSome, Request } from "./Transport.ts";
 
@@ -19,7 +20,9 @@ import type { Connector, Error, Member, Needs, ProvidesSome, Request } from "./T
  *
  * Nothing is done for `route`: no member is asked a second time and none cools down. It is
  * what `Transport.fallback` and `Transport.weighted` are written with. The members' chain is
- * still checked: one on another chain fails its requests. Subscriptions are held by the
+ * still checked: one on another chain fails its requests. What is asked of a filter goes to the
+ * member that made it, and `route` is not asked: another node may have one of its own under the same
+ * id. Subscriptions are held by the
  * first member that can push, and by the next one when its connection is lost.
  */
 export const routed = <const Members extends ReadonlyArray<Connector<any, any>>>(
@@ -29,8 +32,9 @@ export const routed = <const Members extends ReadonlyArray<Connector<any, any>>>
     members: { readonly [K in keyof Members]: Member },
   ) => Effect.Effect<unknown, Error>,
 ): Connector<Needs<ReturnType<Members[number]>>, ProvidesSome<Members>> =>
-  merged(
-    "routed",
-    members,
-    (built) => (request) => route(request, built as { readonly [K in keyof Members]: Member }),
-  );
+  merged("routed", members, (built) => (request) => {
+    const filter = madeBy(built, request);
+    return filter === undefined
+      ? route(request, built as { readonly [K in keyof Members]: Member })
+      : filter.member.request(filter.request);
+  });

@@ -92,7 +92,8 @@ A second node is asked only for what may be done twice.
 
 | The request | When the first member fails |
 | --- | --- |
-| a read, a filter, a subscription | goes to the next member |
+| a read, a new filter, a subscription | goes to the next member |
+| what a [filter](#filters) collected, and its removal | is never asked of another member: the filter is gone |
 | `eth_sendRawTransaction`, `eth_sendRawTransactionSync`, `eth_sendUserOperation` | goes to the next member. What is sent is signed: every node gets the same transaction, with the same hash |
 | `eth_sendTransaction`, `eth_sign…`, `wallet_…`, and a method the library does not know | goes on only when the member certainly did not take it: it is over its rate, answered HTTP 401 or 403, has no such method, or is a socket with no connection |
 
@@ -178,7 +179,9 @@ is one transport of the list:
 | `request` | `(request: Transport.Request) => Effect<unknown, Transport.Error>` | sends a request to that member alone |
 
 Nothing is done for `route`: no member is asked a second time, and none cools down. It is
-what `fallback` and `weighted` are written with, so anything they do can be written here.
+what `fallback` and `weighted` are written with, so anything they do can be written here. One kind
+of request does not come to it: what is asked of a [filter](#filters) goes to the member that made
+it.
 
 ```ts
 import { Effect } from "effect";
@@ -225,6 +228,18 @@ const Base = Transport.layer(
 
 The inner one fails with its last failure once each of its members failed, and the outer one
 moves on from that.
+
+## Filters
+
+A filter is on the node that made it. Another node may have one under the same id, for another
+contract. So `eth_getFilterChanges`, `eth_getFilterLogs` and `eth_uninstallFilter` go to the member
+that made the filter, whatever the strategy and whoever is first by then. The id you get says which
+one it is, and is not the id of the node.
+
+When that member fails, `fallback` and `weighted` say that the filter is gone, with the code
+`-32000` and "filter not found", as a node does. Make another one: the next member has it.
+[`Ev.watch`](/reference/ev/watch/) does so by itself, and reads what was mined in between. With
+`routed`, the failure of the member is the result.
 
 ## Subscriptions
 
