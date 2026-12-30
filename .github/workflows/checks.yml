@@ -128,9 +128,30 @@ jobs:
       - name: Tests
         run: vp run test:examples${{ inputs.night && ':night' || '' }} --shard=${{ matrix.shard }}/2
 
-  # The wallet button and connect.ethect.dev, in a browser too: every state on a page (what is read, what is
-  # pressed, a code that a camera reads), whole visits with wallets that stand in for the real ones,
-  # and the live page.
+  # Every state of the wallet button on a page, in a browser: what is read, what is pressed, a code that a
+  # camera reads. The longest of the checks of a browser, so it has a job of its own.
+  gallery:
+    name: States of the wallet button
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          tasks: gallery
+          replay: ${{ inputs.replay }}
+      - name: Chromium
+        run: node_modules/.bin/playwright install --only-shell chromium
+        working-directory: examples/devnet
+      - name: Build the packages
+        run: vp run build:packages
+      - name: Each state
+        run: vp run @ethect/ui#check:gallery
+
+  # The wallet button and connect.ethect.dev, in a browser too: whole visits with wallets that stand in for
+  # the real ones, and the live page.
   button:
     name: Wallet button and live page
     runs-on: ubuntu-latest
@@ -148,4 +169,4 @@ jobs:
       - name: Build the packages
         run: vp run build:packages
       - name: Tests
-        run: vp run test:button
+        run: vp run @ethect/ui#test:browser && vp run @ethect/app#test
