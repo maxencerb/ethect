@@ -1,17 +1,14 @@
+import "@ethect/ui/react"; // the type of the tag
 import { Effect, Result } from "effect";
 import { useState } from "react";
-import { type Address, Amount, Connection } from "@ethect/core";
+import { type Address, Amount } from "@ethect/core";
 import { isBusy, start, useActivity } from "./activity.ts";
 import { type Token, TOKENS } from "./contracts.ts";
 import { chain } from "./ethect.ts";
-import { useStream } from "./hooks.ts";
 import { useBalance, usePrice } from "./market.ts";
 import { leastOf } from "./router.ts";
 import { Status } from "./Status.tsx";
 import { swap } from "./swap.ts";
-import { WalletPicker } from "./WalletPicker.tsx";
-
-const remembered = Connection.fromCookie(document.cookie);
 
 /** How far the price may move before the swap is mined, in hundredths of a percent. */
 const SLIPPAGES = [10, 50, 100];
@@ -24,13 +21,15 @@ const show = (units: bigint, { decimals }: Token) =>
   short.format(Amount.format(units, decimals, { digits: 6 }));
 
 export function App() {
-  const connection = useStream<Connection.State>(Connection.changes, remembered);
-  const account = connection._tag === "Connected" ? connection.accounts[0] : undefined;
+  const [account, setAccount] = useState<Address.Address>();
   return (
     <main>
       <header>
         <h1>Swap</h1>
-        <WalletPicker connection={connection} />
+        <ethect-wallet
+          onconnected={({ detail }) => setAccount(detail.accounts[0])}
+          ondisconnected={() => setAccount(undefined)}
+        />
       </header>
       <Form account={account} />
       <footer>On {chain.name}</footer>

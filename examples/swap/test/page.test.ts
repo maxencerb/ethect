@@ -14,11 +14,23 @@ const status = ({ page }: App) => page.locator("p[role=status]");
 const button = ({ page }: App, name: string | RegExp) =>
   page.getByRole("button", { name, exact: true });
 
+/** Presses the button of the page, then a wallet in its list. */
+const choose = async (app: App, wallet: string) => {
+  await button(app, "Connect wallet").click();
+  await app.page.getByRole("dialog").getByRole("button", { name: wallet }).click();
+  await app.approve();
+};
+
 const connect = async (app: App, wallet: string) => {
   await expect(button(app, "Connect a wallet")).toBeDisabled();
-  await button(app, wallet).click();
-  await app.approve();
-  await expect(button(app, "Disconnect")).toBeVisible();
+  await choose(app, wallet);
+  await expect(button(app, "Enter an amount")).toBeVisible();
+};
+
+/** The wallet button says the account once somebody is connected. */
+const disconnect = async (app: App) => {
+  await button(app, /^0x/).click();
+  await button(app, "Disconnect").click();
 };
 
 const fill = async ({ page }: App, amount: string, from: string, to: string) => {
@@ -42,7 +54,7 @@ describe.concurrent("swap", () => {
     }
     await expect(status(app)).toHaveText(/^Swapped 1000 USDC for 0\.\d+ ETH$/);
 
-    await button(app, "Disconnect").click();
+    await disconnect(app);
     await connect(app, "Batching Wallet");
     await swap(app, "1000", "USDC", "ETH");
     await app.approve();
@@ -129,8 +141,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("swap, at night", () => {
   test("keeps what was filled in when a wallet connects", async ({ app }) => {
     await fill(app, "123", "USDT", "ETH");
     await app.page.getByLabel("Slippage").selectOption("0.1%");
-    await button(app, "Plain Wallet").click();
-    await app.approve();
+    await choose(app, "Plain Wallet");
     await expect(button(app, "Swap")).toBeEnabled();
     await expect(app.page.getByLabel("You pay")).toHaveValue("123");
     await expect(app.page.getByLabel("Token to pay")).toHaveValue("USDT");

@@ -14,14 +14,26 @@ const STEAKHOUSE = "Steakhouse USDC";
 const STEAKHOUSE_USDT = "Steakhouse USDT";
 
 const card = ({ page }: App, vault: string) => page.getByRole("article", { name: vault });
-const status = ({ page }: App) => page.getByRole("status");
+const status = ({ page }: App) => page.locator("main > [role=status]");
 const deposited = (app: App, vault: string) =>
   card(app, vault).locator("dl div", { hasText: "Your deposit" }).locator("dd");
 
-const connect = async (app: App, wallet: string) => {
-  await app.page.getByRole("button", { name: wallet }).click();
+/** Presses the button of the page, then a wallet in its list. */
+const choose = async (app: App, wallet: string) => {
+  await app.page.getByRole("button", { name: "Connect wallet" }).click();
+  await app.page.getByRole("dialog").getByRole("button", { name: wallet }).click();
   await app.approve();
+};
+
+const connect = async (app: App, wallet: string) => {
+  await choose(app, wallet);
   await expect(deposited(app, STEAKHOUSE)).toHaveText("0 USDC");
+};
+
+/** The button says the account once somebody is connected. */
+const disconnect = async ({ page }: App) => {
+  await page.getByRole("button", { name: /^0x/ }).click();
+  await page.getByRole("button", { name: "Disconnect" }).click();
 };
 
 const submit = async (app: App, action: "Deposit" | "Withdraw", vault: string, amount: string) => {
@@ -320,9 +332,9 @@ describe.runIf(process.env["NIGHT"]).concurrent("morpho-deposit, at night", () =
     await app.run(Anvil.setAutomine(false));
     await submit(app, "Deposit", STEAKHOUSE, "100");
     await app.approve();
-    await expect(second.getByRole("status")).toHaveText(/^Depositing 100 USDC/);
+    await expect(second.locator("main > [role=status]")).toHaveText(/^Depositing 100 USDC/);
     await app.run(Anvil.mine());
-    await expect(second.getByRole("status")).toHaveText(/^Deposited 100 USDC/);
+    await expect(second.locator("main > [role=status]")).toHaveText(/^Deposited 100 USDC/);
     await expect(status(app)).toHaveText(/^Deposited 100 USDC/);
   });
 
@@ -401,9 +413,8 @@ describe.runIf(process.env["NIGHT"]).concurrent("morpho-deposit, at night", () =
     // The same account, in the wallet that did not take the batch.
     const [alice] = await app.run(Eth.accounts());
     await app.run(app.wallets.plain.setAccounts([alice!]));
-    await app.page.getByRole("button", { name: "Disconnect" }).click();
-    await app.page.getByRole("button", { name: "Plain Wallet" }).click();
-    await app.approve();
+    await disconnect(app);
+    await choose(app, "Plain Wallet");
     await app.faster(5);
     // A wallet that cannot say is asked for a few blocks.
     const forget = app.page.getByRole("button", { name: "It is not: start again" });
@@ -432,10 +443,10 @@ describe.runIf(process.env["NIGHT"]).concurrent("morpho-deposit, at night", () =
     await connect(app, "Plain Wallet");
     await app.page.reload();
     await expect(deposited(app, STEAKHOUSE)).toHaveText("0 USDC");
-    await app.page.getByRole("button", { name: "Disconnect" }).click();
-    await expect(app.page.getByRole("button", { name: "Plain Wallet" })).toBeVisible();
+    await disconnect(app);
+    await expect(app.page.getByRole("button", { name: "Connect wallet" })).toBeVisible();
     await app.page.reload();
-    await expect(app.page.getByRole("button", { name: "Plain Wallet" })).toBeVisible();
+    await expect(app.page.getByRole("button", { name: "Connect wallet" })).toBeVisible();
   });
 
   test("shows the position of another account when the wallet changes", async ({ app }) => {
