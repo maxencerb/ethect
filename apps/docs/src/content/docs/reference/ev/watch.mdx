@@ -205,7 +205,7 @@ whole number, from 1. Anything else is no limit. See
 ### options.interval (optional)
 
 - **Type:** `Duration.Input`
-- **Default:** the pace of the blocks
+- **Default:** half the block time, between 250 ms and 4 s
 
 How often a transport that cannot push is asked. It sets
 [`Block.Interval`](/reference/block/#interval) for this stream.
@@ -259,6 +259,10 @@ reads `Block.Retry` itself, or ends.
   `log.removed`, then the new ones come. It is so for a node of development that started again.
 - **A node that says nothing of it is found out by its next event.** After `anvil_reset` the socket
   stays open. An event at or below a block that holds another one has the blocks read again.
+
+- **A node that takes the subscription and pushes no event is found out**, within 10 minutes and 16
+  blocks. What it did not push is given then, and it is asked from there on: see
+  [`Ev.subscription`](/reference/ev/source/#a-node-that-pushes-no-event).
 
 ### Several nodes behind one URL
 

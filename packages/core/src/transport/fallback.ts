@@ -12,9 +12,12 @@ import type { Connector, Needs, ProvidesSome, Retrying } from "./Transport.ts";
  * ```
  *
  * A member that failed cools down: for `cooldown` (30 seconds by default) it is asked after
- * the others. When every member fails, the result is the last failure. A `Transport.wrap` around
- * each member can log which one answered. Subscriptions are
- * held by the first member that can push, and by the next one when its connection is lost.
+ * the others. When every member fails, the result is the last failure. Two come before it: the
+ * `Timeout` of a member that said nothing, and the lost answer of one that may have the
+ * transaction. That a member lacks the method comes after what the others say.
+ *
+ * A `Transport.wrap` around each member can log which one answered. Subscriptions are held by the
+ * first member that can push, and by the next one when its connection is lost.
  *
  * It is a connector like its members: a chain is piped into it, and it can be a member of
  * another one.

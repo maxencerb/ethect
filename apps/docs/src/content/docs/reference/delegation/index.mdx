@@ -35,8 +35,8 @@ With a browser wallet you need none of this: `Tx.send` batches through the walle
 | [`Delegation.Delegate`](/reference/delegation/batching/#delegate) | type | A contract, and how it is told to run several calls. |
 | [`Delegation.Known`](/reference/delegation/batching/#delegate) | type | A `Delegate` whose batch the library writes: `metaMask`, `calibur`, and what `erc7821` gives. |
 | [`Delegation.Erc7821`](/reference/delegation/batching/#opdata) | type | What `erc7821` gives: a `Known` that takes `opData`. |
-| [`Delegation.Execution`](/reference/delegation/batching/#delegate) | type | A call an account runs: `{ to, value, data }`, always with a `to`. |
-| [`Delegation.Simple7702`](/reference/testing/place-delegate/#delegate) | type | `Delegation.simple7702` and no other delegate: the one a test can place on a local chain. |
+| [`Delegation.Execution`](/reference/delegation/batching/#delegate) | type | A call an account runs, always with a `to`. |
+| [`Delegation.Simple7702`](/reference/testing/place-delegate/#delegate) | type | What `simple7702` is, and no other delegate: the one a test can place on a local chain. |
 | [`Delegation.set(delegate)`](/reference/delegation/set/#set) | function | The account delegates, and does nothing else. |
 | [`Delegation.revoke`](/reference/delegation/set/#revoke) | effect | The account delegates to nothing. |
 | [`Delegation.get(account)`](/reference/delegation/get/) | function | The contract an account delegates to, if it does. |

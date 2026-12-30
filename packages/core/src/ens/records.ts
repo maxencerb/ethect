@@ -108,8 +108,8 @@ export interface Records {
    * ```
    *
    * It is a list, for `Tx.send`: of one call, when the resolver takes several records in one
-   * (`Ens.Resolver` `multicall`). One from before 2020 does not, and the list has a call for each
-   * record. It is empty when nothing is to change.
+   * (`Ens.Resolver` `multicall`). One from before 2020 does not: the list has a call for each
+   * record, and the first can be written without the second. It is empty when nothing is to change.
    */
   readonly set: (changes: Changes) => ReadonlyArray<Write<unknown>>;
 }
