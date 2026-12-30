@@ -188,9 +188,9 @@ more now, by the rule of [`Tx.Fees`](/reference/tx/fees/), it is that. A node ta
   gave the `fees`, you get the refusal: `ReplacementUnderpriced`.
 - **`maxGasPrice` is the most you pay for a unit of gas**, tip included. A raise that is over it pays the
   maximum. When the maximum is less than a tenth more, nothing is sent.
-- **`maxFee` is the most for all that the pending takes**, with what is raised in it. One of its transactions is mined
-  at each nonce, so what is replaced is not counted twice. When a tenth more does not fit, nothing is signed:
-  `Signer.Error` `FeeTooHigh`.
+- **`maxFee` is the most for all that the pending takes**, with what is raised in it. Of a list, what is mined already
+  counts for what it paid. One transaction is mined at each nonce, so what is replaced is not counted twice. When a
+  tenth more does not fit, nothing is signed: `Signer.Error` `FeeTooHigh`.
 - **`fees` of your own are never lowered.** Above a maximum they fail with `Signer.Error` `GasPriceTooHigh` or
   `FeeTooHigh`, and nothing is signed.
 - **There is no maximum unless you give one**, or a [piped one](/reference/tx/options/#maxfee) is around it. Ten presses, one
@@ -327,6 +327,7 @@ A signer of your own says how, or that it cannot, with
     <Case when="several transactions">
       <Request to="signer" method="accounts">it has to hold the account, and the transport to be on its chain</Request>
       <Request to="node" method='eth_getTransactionCount(from, "latest")'>beside them: which ones are mined</Request>
+      <Request to="node" method="eth_getTransactionReceipt" repeat="once per hash of what is mined">with a `maxFee`: what it paid</Request>
     </Case>
     <Request to="signer" method="replace({ call, from, chainId, fields, replaces })" repeat="once per transaction that is not mined" />
     <Request to="program">a signature, and `onSigned`</Request>

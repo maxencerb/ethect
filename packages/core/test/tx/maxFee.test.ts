@@ -586,6 +586,37 @@ describe("Tx.speedUp and Tx.cancel, under a `maxFee`", { concurrent: true }, () 
     }).pipe(Effect.provide(Alice), node.provide);
   });
 
+  it.effect.each([
+    ["speedUp", "what it paid", 1n],
+    ["cancel", "what it paid", 1n],
+    ["speedUp", "the most it could, when no price is said", 12n * gwei],
+    ["cancel", "the most it could, when no price is said", 12n * gwei],
+  ] as const)("Tx.%s: what is mined of a list counts for %s", ([verb, , price]) => {
+    const node = market();
+    return Effect.gen(function* () {
+      const fields = { gas: GAS, maxFeePerGas: 12n * gwei };
+      const sent = yield* Tx.submit([payment, payment, payment], { fields });
+      // the first one is mined, and the node forgets the others
+      for (const nonce of [2, 1]) node.forget(nonce);
+      node.mine();
+      assert.lengthOf(node.chain(), 1);
+      // and a tenth more for the two that wait
+      const least = GAS * (price + 2n * 13_200_000_000n);
+      const error = yield* Effect.flip(Tx[verb](sent, { maxFee: least - 1n }));
+      tooHigh(error, least, least - 1n);
+      assert.include(error.message, "of it for what is mined already");
+      assert.lengthOf(node.taken, 3);
+      const raised = yield* Tx[verb](sent, { maxFee: least + 2n * GAS });
+      assert.deepStrictEqual(
+        node.taken.slice(3).map(({ cap }) => cap),
+        [13_200_000_001n, 13_200_000_001n],
+      );
+      // once all is mined there is nothing to sign, whatever was paid
+      node.mine();
+      assert.strictEqual(yield* Tx[verb](raised, { maxFee: 1n }), raised);
+    }).pipe(Effect.provide(Alice), price === 1n ? node.provide : priceless(node));
+  });
+
   it.effect("a maximum for a unit of gas still holds, once the sum is made", () => {
     const node = market();
     return Effect.gen(function* () {
@@ -827,31 +858,6 @@ describe("`limit`, the name of `maxGasPrice` before", { concurrent: true }, () =
   );
 });
 
-describe("what `FeeTooHigh` says", { concurrent: true }, () => {
-  it.effect.each([
-    [
-      GAS * 5n * gwei,
-      {},
-      "The fees take 0.00021 ether or more, and `maxFee` is 0.000105 ether: nothing was signed. Send it later, or raise it",
-    ],
-    [
-      GAS * 5n * gwei,
-      { maxFeePerGas: 6n * gwei },
-      "The fees take 0.000126 ether or more, and `maxFee` is 0.000105 ether: nothing was signed. Lower the fee or the gas, or raise it",
-    ],
-    [
-      7n,
-      {},
-      "The fees take 0.00021 ether or more, and `maxFee` is 7 wei: nothing was signed. Send it later, or raise it",
-    ],
-  ] as const)("%s", ([maxFee, fields, message]) => {
-    const node = market();
-    return Effect.gen(function* () {
-      const error = yield* Effect.flip(Tx.submit(payment, { maxFee, fields }));
-      assert.strictEqual(error.message, message);
-    }).pipe(Effect.provide(Alice), node.provide);
-  });
-});
 describe("a maximum that is no bigint", { concurrent: true }, () => {
   it.effect.each([
     ["maxFee", 400_000_000_000_000],
@@ -888,5 +894,31 @@ describe("a maximum that is no bigint", { concurrent: true }, () => {
       const late = yield* Effect.flip(Tx.prepare(payment, maxima));
       assert.strictEqual(late._tag, "TxUnsupported");
     }).pipe(Effect.provide([Alice, Table]), node.provide);
+  });
+});
+
+describe("what `FeeTooHigh` says", { concurrent: true }, () => {
+  it.effect.each([
+    [
+      GAS * 5n * gwei,
+      {},
+      "The fees take 0.00021 ether or more, and `maxFee` is 0.000105 ether: nothing was signed. Send it later, or raise it",
+    ],
+    [
+      GAS * 5n * gwei,
+      { maxFeePerGas: 6n * gwei },
+      "The fees take 0.000126 ether or more, and `maxFee` is 0.000105 ether: nothing was signed. Lower the fee or the gas, or raise it",
+    ],
+    [
+      7n,
+      {},
+      "The fees take 0.00021 ether or more, and `maxFee` is 7 wei: nothing was signed. Send it later, or raise it",
+    ],
+  ] as const)("%s", ([maxFee, fields, message]) => {
+    const node = market();
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(Tx.submit(payment, { maxFee, fields }));
+      assert.strictEqual(error.message, message);
+    }).pipe(Effect.provide(Alice), node.provide);
   });
 });
