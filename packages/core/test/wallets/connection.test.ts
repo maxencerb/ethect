@@ -2037,6 +2037,23 @@ describe("Connection: a chain changed for a signature", () => {
     }).pipe(signing),
   );
 
+  it.effect("nor by two of them, when three switches wait for their events", () =>
+    Effect.gen(function* () {
+      const { provider } = quiet();
+      yield* Connection.connect(listed("late.wallet", provider));
+      for (const chainId of [10, 8453, 1]) yield* Connection.switchChain(chainId);
+      const states = yield* watched;
+      const before = asked(provider).length;
+      for (const chainId of ["0xa", "0x2105", "0x1"]) {
+        provider.emit("chainChanged", chainId);
+        yield* turn;
+      }
+      assert.deepStrictEqual(chains(states), [1]);
+      // the first two were doubted, the last one was not
+      assert.deepStrictEqual(asked(provider).slice(before), ["eth_chainId", "eth_chainId"]);
+    }).pipe(signing),
+  );
+
   it.effect("follows the user again after a switch the wallet said nothing of", () =>
     Effect.gen(function* () {
       const { provider, state } = quiet();
