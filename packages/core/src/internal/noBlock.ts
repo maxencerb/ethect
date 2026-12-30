@@ -5,5 +5,5 @@ import type * as BlockId from "../rpc/shapes/BlockId.ts";
 export const noBlock = (block: BlockId.BlockId) =>
   new TransportError({
     reason: { _tag: "MalformedResponse", body: null },
-    message: `The node has no block ${typeof block === "object" ? Object.values(block).join(" ") : block}`,
+    message: `The node has no block ${typeof block !== "object" ? block : "blockHash" in block ? block.blockHash : block.blockNumber}`,
   });

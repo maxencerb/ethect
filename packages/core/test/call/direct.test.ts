@@ -246,6 +246,37 @@ describe("Call.direct: the state of the chain", () => {
     }),
   );
 
+  it.effect("checks a header against the block asked for", () =>
+    Effect.gen(function* () {
+      const { chain } = node();
+      const { call } = node({
+        eth_getBlockByHash: () => chain.wireAt(3),
+        eth_getBlockByNumber: () => chain.wireAt(3),
+      });
+      for (const request of [
+        state(Call.timestamp, { blockHash: chain.at(4).hash }),
+        state(Call.gasLimit, { blockNumber: 4n }),
+        state(Call.blockHash(4n)),
+      ]) {
+        const result = yield* Effect.result(call(request));
+        assert.strictEqual(result._tag, "Failure");
+        if (result._tag === "Failure") assert.strictEqual(result.failure._tag, "TransportError");
+      }
+    }),
+  );
+
+  it.effect("refuses a replaced header when the read asks for a canonical block", () =>
+    Effect.gen(function* () {
+      const { chain, call } = node();
+      const blockHash = chain.at().hash;
+      chain.reorg(1);
+      const read = state(Call.timestamp, { blockHash, requireCanonical: true });
+      const result = yield* Effect.result(call(read));
+      assert.strictEqual(result._tag, "Failure");
+      if (result._tag === "Failure") assert.include(result.failure.message, blockHash);
+    }),
+  );
+
   it.effect("reads the base fee from the header, and reverts where the chain has none", () =>
     Effect.gen(function* () {
       const chain = MockChain.make({ length: 3 });

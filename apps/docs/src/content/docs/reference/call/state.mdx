@@ -73,7 +73,8 @@ const finalizedAt = Call.timestamp.pipe(Call.block("finalized"));
 
 - **Beside others, a value comes from the execution that reads the rest.** It is of their
   block by construction: nothing is asked before the call, and no block is named to it.
-- **Alone, it is the plain method**: one lighter request, for the same value.
+- **Alone, it is the plain method**: one lighter request, for the same value. With
+  `requireCanonical: true`, a header read by hash is checked by number too.
 - **Two values can need the node**, each on few nodes, and each says so in its first lines
   below: [the base fee](#basefee) and [the hash of an old block](#blockhash).
 
@@ -261,8 +262,9 @@ As [any read](/reference/call/#what-a-read-fails-with). None declares an error o
 
 <Trace />
 
-Alone, each is one request to the `Transport`, made by
-[`Call.direct`](/reference/call/reader/#under-the-hood):
+Alone, each uses the plain method, as [`Call.direct`](/reference/call/reader/#under-the-hood)
+does. With `requireCanonical: true`, each `eth_getBlockByHash` is followed by
+`eth_getBlockByNumber` at that height. A different hash fails the read with a `TransportError`, reason `MalformedResponse`.
 
 <Requests apart>
   <Request to="node" label="Call.blockNumber" method="eth_blockNumber">nothing at a block named by its number</Request>
