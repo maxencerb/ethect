@@ -117,10 +117,14 @@ const onRequest = Effect.fnUntraced(function* (asked: Wallet.Request) {
     Effect.timeout("10 seconds"),
     Effect.orElseSucceed(() => ({ maxFee: undefined, request: asked })),
   );
+  const { ask } = request;
+  const held =
+    ask._tag === "Transaction" &&
+    (ask.fields.maxFeePerGas !== undefined || ask.fields.gasPrice !== undefined);
   const fee =
     maxFee === undefined
       ? "not known"
-      : `at most ${Amount.format(maxFee, 18)} ETH`;
+      : `${held ? "at most" : "about"} ${Amount.format(maxFee, 18)} ETH`;
   const yes = yield* confirm(request.ask, fee);
   yield* yes === true ? Wallet.answer(request) : request.reject;
 });
@@ -129,7 +133,7 @@ const onRequest = Effect.fnUntraced(function* (asked: Wallet.Request) {
 | `ask._tag` | `maxFee` | `request` |
 | --- | --- | --- |
 | `Transaction` | The most it can cost. | Has the gas and the highest fee in `ask.fields`: your signer goes no higher. |
-| `Transaction`, on a chain with no base fee | The most it would cost now. | Has the gas. Your signer asks the price again when it sends, and may pass `maxFee`. |
+| `Transaction`, when the wallet sends on a chain with no base fee | The most it would cost now. | Has the gas. Your signer asks the price again when it sends, and may pass `maxFee`. |
 | `Calls` | The most they would cost now. Your signer finds the fee of each when it sends it, and may pass it. | The one you gave. |
 | any other | `0n` | The one you gave. |
 

@@ -80,7 +80,7 @@ export const allowed = (approval: Tx.Approval.Described) => {
 </Files>
 
 [`Wallet.estimate`](/walletconnect/wallet/request/#estimate) finds the fee. It also gives the request to
-answer. For a payment of one call, what the user read is then the most they pay:
+answer. When it sets the price or its cap, the fee shown is the most the user pays for gas.
 
 ```ts title="payment.ts"
 import { Effect } from "effect";
@@ -95,8 +95,6 @@ export const payment = (asked: Wallet.Request, ask: Paid) => {
   const calls = ask._tag === "Calls" ? ask.calls : [ask.call];
   const wei = calls.reduce((sum, { value }) => sum + value, 0n);
   const ether = wei > 0n ? [`Give ${Amount.format(wei, 18)} ETH`] : [];
-  // the signer finds the fee of several calls later
-  const most = ask._tag === "Calls" ? "about" : "at most";
   const wrote = calls
     .map(
       ({ data, to }) =>
@@ -109,6 +107,11 @@ export const payment = (asked: Wallet.Request, ask: Paid) => {
     if (found.length === 0)
       found.push("Nothing we can see leaves your account");
     const { maxFee, request } = yield* Wallet.estimate(asked);
+    const held =
+      request.ask._tag === "Transaction" &&
+      (request.ask.fields.maxFeePerGas !== undefined ||
+        request.ask.fields.gasPrice !== undefined);
+    const most = held ? "at most" : "about";
     found.push(`Gas: ${most} ${Amount.format(maxFee, 18)} ETH`);
     return { found, request, wrote };
   }).pipe(
