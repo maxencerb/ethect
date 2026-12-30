@@ -145,7 +145,11 @@ const beside: Partial<
   Record<(typeof names)[number], { [Name in keyof Chain.Fields]?: Chain.Fields[Name] | undefined }>
 > = {
   // viem gives neither testnet a block time. Their slots are those of Ethereum.
-  sepolia: { blockTime: Duration.seconds(12) },
+  sepolia: {
+    blockTime: Duration.seconds(12),
+    // the other one answers 429 after some thirty requests. This one is of who runs that of Hoodi
+    rpc: { http: ["https://rpc.sepolia.ethpandaops.io"] },
+  },
   hoodi: { blockTime: Duration.seconds(12) },
   // viem names no parent chain. ethereum-lists does, as for the rollups below
   arbitrum: { sourceId: 1 },
