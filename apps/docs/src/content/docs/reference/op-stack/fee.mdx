@@ -97,6 +97,9 @@ export const most = (from: Address.Address, to: Address.Address) =>
   a block. `maxFee` counts it twice. The price of Ethereum rises by an eighth a block at most, so
   twice holds for five blocks, about 60 seconds. A transaction in a block after that can cost more.
 - **The operator** is counted for the whole limit.
+- **It is not the [`maxFee`](/reference/tx/options/#maxfee) of a send**, which is for the gas alone. Given to
+  `Tx.send`, it would let the gas take the part of Ethereum, which is paid on top. Give the send the `fields`, or the
+  `maxFee` that `Tx.estimate` says.
 
 ## paid
 

@@ -158,7 +158,7 @@ const confirmed = (
 | what `fields` set does not fit | the same: a fee of yours is never lowered |
 | several calls, in transactions that leave together | adds them up before the first signature |
 | several calls, one after the other | gives the next one what the receipts of the others leave. When that is too little, it stops, and the message says what was sent |
-| `Tx.speedUp` or `Tx.cancel` | counts all that the pending takes, with the new fees. When a tenth more does not fit, nothing is signed |
+| `Tx.speedUp` or `Tx.cancel` | counts all that the pending takes: what is mined already for what it paid, and the rest with the new fees. When a tenth more does not fit, nothing is signed |
 | a smart account | counts all the gas of the operation, that of a paymaster included, before anybody signs |
 | a wallet or a [Safe](/reference/safe/signer/) sends | fails with `Tx.Unsupported` `Signing`, and nobody is asked |
 
@@ -166,6 +166,9 @@ const confirmed = (
   [batch of a key](/reference/tx/estimate/#a-batch-from-a-key) and the operation of a
   [smart account](/reference/erc4337/user-operation/prepare/) cost something else: take the number from there.
 - **It counts the gas limit at the cap**, and blobs at theirs. What is paid in the end is less most of the time.
+- **The number of an estimate holds while the base fee doubles.** That is five full blocks after it, a minute on
+  Ethereum: the send lowers its cap to what is left. Blobs and a chain with no base fee leave no such room, for their
+  price is never lowered. Give the `fields` of the estimate with its `maxFee` there, and the send signs what was shown.
 - **It does not count what an L2 of the OP Stack charges for the data on Ethereum.**
   [`Fee.estimate`](/reference/op-stack/fee/#estimate) says how much that is.
 - **It does not count the `value` of the calls**, nor a token that a paymaster takes.

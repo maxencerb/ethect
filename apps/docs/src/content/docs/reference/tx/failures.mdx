@@ -606,7 +606,7 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `Creation`, "has no `to` and no code to deploy" | a call says no address, by a misspelt field or an address that is `undefined`. A chain would take it, and nobody could take the ether back. No call of the list was sent | give the address: `{ to, value }` |
 | `Replacement` | this cannot be [sped up or cancelled](/reference/tx/speed-up/#errors) here: a wallet sent it, a wallet is asked to, it carries blobs, it was stored without its `calls`, or its account delegates in it, which only `Tx.speedUp` can send again | read the `message`: it says which. `Tx.wait` still follows it |
 | `Read` | a call that only reads was given to be sent, through a type that does not say so. Nobody was asked | run it with `yield*`, or give it to [`Tx.simulate`](/reference/tx/simulate/). To send it all the same, send what [`Call.encode`](/reference/call/encode/) gives |
-| `InvalidOption` | a `timeout` is no duration, as `"120"` from a configuration, or `confirmations` is no whole number of at least 1. Nothing was asked | correct it: the `message` says which option, and what it was given |
+| `InvalidOption` | a `timeout` is no duration, as `"120"` from a configuration, `confirmations` is no whole number of at least 1, or a `maxFee` or a `maxGasPrice` is no `bigint`. Nothing was asked | correct it: the `message` says which option, and what it was given |
 | `OtherCalls` | other calls were sent under the key of a [`Tx.sendOnce`](/reference/tx/send-once/#other-calls-under-the-key). `sent` is what was sent | `Tx.wait(reason.sent)` follows that. Another payment takes another key |
 
 ## Tx.NoContract

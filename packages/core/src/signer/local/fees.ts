@@ -9,6 +9,7 @@ import { byNumber } from "../../internal/blockAt.ts";
 import type { Marks } from "../../internal/mark.ts";
 import { unserved } from "../../internal/unserved.ts";
 import { gasPrice, maxPriorityFeePerGas } from "../../rpc/namespaces/eth/fees.ts";
+import type { Receipt } from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { SignerError } from "../errors.ts";
@@ -249,6 +250,17 @@ const blobsOf = ({ maxFeePerBlobGas = 0n, blobVersionedHashes = [] }: Priced): b
 /** The most that a transaction takes in fees: all of its gas at its cap, and its blobs. */
 export const mostOf = (transaction: Priced): bigint =>
   transaction.gas * (transaction.gasPrice ?? transaction.maxFeePerGas ?? 0n) + blobsOf(transaction);
+
+/**
+ * What a transaction that is in a block paid. A node may say no price: it paid no more than what was
+ * signed.
+ */
+export const paidOf = (
+  { gasUsed, effectiveGasPrice, blobGasUsed, blobGasPrice }: Receipt,
+  { gasPrice, maxFeePerGas = 0n }: Fees = {},
+): bigint =>
+  gasUsed * (effectiveGasPrice ?? gasPrice ?? maxFeePerGas) +
+  (blobGasUsed ?? 0n) * (blobGasPrice ?? 0n);
 
 /** The sum of the most that each transaction takes. */
 export const mostOfAll = (all: ReadonlyArray<Priced>): bigint =>

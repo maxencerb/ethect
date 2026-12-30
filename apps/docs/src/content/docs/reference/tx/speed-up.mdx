@@ -189,9 +189,8 @@ more now, by the rule of [`Tx.Fees`](/reference/tx/fees/), it is that. A node ta
   gave the `fees`, you get the refusal: `ReplacementUnderpriced`.
 - **`maxGasPrice` is the most you pay for a unit of gas**, tip included. A raise that is over it pays the
   maximum. When the maximum is less than a tenth more, nothing is sent.
-- **`maxFee` caps the cost of the replacements together.** For a list, transactions already mined are left out. One of its transactions is mined
-  at each nonce, so what is replaced is not counted twice. When a tenth more does not fit, nothing is signed:
-  `Signer.Error` `FeeTooHigh`.
+- **`maxFee` covers the whole list.** It counts what mined transactions paid and what the remaining transactions
+  could cost at the new fees. If a tenth more does not fit, the signer fails with `FeeTooHigh` before signing.
 - **`fees` of your own are never lowered.** Above a maximum they fail with `Signer.Error` `GasPriceTooHigh` or
   `FeeTooHigh`, and nothing is signed.
 - **There is no maximum unless you give one**, or a [piped one](/reference/tx/options/#maxfee) is around it. Ten raises of an eighth multiply the fees by about 3.25.
@@ -284,7 +283,7 @@ waited for. `Tx.wait` follows what cannot be replaced, too.
 | `Tx.Unsupported` | `Replacement` | the transaction carries [blobs](#blobs): a node takes only blobs in its place, and a pending does not hold them. Send the call again with its `sidecar` |
 | `Tx.Unsupported` | `Replacement` | `Tx.cancel` alone, when [the account delegates](/reference/tx/submit/#authorizations) in the transaction: it takes two nonces, and an empty one takes one. `Tx.speedUp` can send it again |
 | `Tx.Unsupported` | `Replacement` | the signer in context cannot: a wallet, or [`TestSigner`](/reference/testing/test-signer/) |
-| `Tx.Unsupported` | `InvalidOption` | the `timeout` is no duration. Nothing was asked |
+| `Tx.Unsupported` | `InvalidOption` | the `timeout` is no duration, or a maximum is no `bigint`. Nothing was asked |
 | [`Signer.Error`](/reference/signer/#failures) | `GasPriceTooHigh` | the `fees` you gave are above the `maxGasPrice`. Nothing was signed |
 | `Signer.Error` | `FeeTooHigh` | the `fees` you gave, or a tenth more, take more than the `maxFee`. Nothing was signed |
 | `Signer.Error` | `ReplacementUnderpriced` | a tenth more is over the `maxGasPrice`, or the node asks for more |
@@ -329,6 +328,9 @@ A signer of your own says how, or that it cannot, with
     <Case when="no `fees` given">
       <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
       <Request to="node" method="eth_maxPriorityFeePerGas">beside it: the tip. `eth_gasPrice` alone for a transaction priced by `gasPrice`</Request>
+    </Case>
+    <Case when="part of a list is mined and you gave a `maxFee`">
+      <Request to="node" method="eth_getTransactionReceipt" repeat="once per known hash at a used nonce">what it paid. Without a receipt, count the full gas limit at the signed price cap</Request>
     </Case>
     <Request to="signer" method="replace({ call, from, chainId, fields, replaces })" repeat="once per transaction that is not mined" />
     <Request to="program">a signature, and `onSigned`</Request>
