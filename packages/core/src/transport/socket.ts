@@ -129,7 +129,7 @@ export const layer = (
       const state = yield* SubscriptionRef.make<State>({ _tag: "Connecting" });
       const pending = new Map<string, Deferred.Deferred<unknown, Error>>();
       const most = options.maxAnswerBytes ?? MOST;
-      const { push, listen } = SubscriptionsOver.listeners();
+      const { push, listen } = SubscriptionsOver.listeners(most);
       let nextId = 0;
       let connections = 0;
       /** Since when there is no connection that lasts, and whether the log says so. */
@@ -163,11 +163,11 @@ export const layer = (
           return Deferred.done(call, outcome());
         });
 
-      const dispatch = (raw: unknown) => {
+      const dispatch = (raw: unknown, size: number) => {
         const message = JsonRpc.read(raw);
         switch (message._tag) {
           case "Notification":
-            return Effect.sync(() => push(message));
+            return Effect.sync(() => push(message, size));
           case "Unreadable":
             return complete(message.id, () => Exit.fail(JsonRpc.malformed(raw)));
           case "Answer": {
@@ -247,7 +247,7 @@ export const layer = (
                 const parsed = yield* JsonRpc.parse(text);
                 const messages: ReadonlyArray<unknown> = Array.isArray(parsed) ? parsed : [parsed];
                 for (const message of messages) {
-                  yield* dispatch(message);
+                  yield* dispatch(message, text.length / messages.length);
                 }
               }
             }

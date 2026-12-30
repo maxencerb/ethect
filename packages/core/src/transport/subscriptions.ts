@@ -25,9 +25,16 @@ export interface Listened extends Omit<Connection, "items"> {
   readonly listen: Effect.Effect<Incoming, never, Scope.Scope>;
 }
 
+/** An item that waits, with the characters it was sent in. */
+interface Waiting extends PushedItem {
+  readonly size: number;
+}
+
 /** One who listens. */
 interface Listener {
-  readonly queue: Queue.Queue<PushedItem, Cause.Done>;
+  readonly queue: Queue.Queue<Waiting, Cause.Done>;
+  /** The characters that wait. */
+  size: number;
   /** The subscription they listen to, once the node gave its id. */
   id?: string;
 }
@@ -40,27 +47,31 @@ const itemsOf = (items: Stream.Stream<PushedItem>, id: string): Stream.Stream<un
 
 /**
  * The listeners of a connection, each with a queue of its own: a page that only sends would ship a
- * `PubSub` for this alone. A queue takes {@link MOST} items, or a node could fill the memory. The
- * next one ends it: its reader is given what waits, and is told that something is left out.
+ * `PubSub` for this alone. A queue takes {@link MOST} items, sent in `most` characters, or a node
+ * could fill the memory. The next one ends it: its reader is given what waits, and is told that
+ * something is left out.
  */
-export const listeners = (): {
-  /** Gives an item to who listens to its subscription. */
-  readonly push: (item: PushedItem) => void;
+export const listeners = (
+  most = Infinity,
+): {
+  /** Gives an item to who listens to its subscription, with the characters it was sent in. */
+  readonly push: (item: PushedItem, size?: number) => void;
   readonly listen: Listened["listen"];
 } => {
   const all = new Set<Listener>();
   return {
-    push: (item) => {
+    push: (item, size = 0) => {
       for (const listener of all) {
         if (listener.id !== undefined && listener.id !== item.subscription) continue;
-        if (Queue.offerUnsafe(listener.queue, item)) continue;
+        listener.size += size;
+        if (listener.size <= most && Queue.offerUnsafe(listener.queue, { ...item, size })) continue;
         all.delete(listener);
         Queue.endUnsafe(listener.queue);
       }
     },
     listen: Effect.acquireRelease(
-      Effect.map(Queue.dropping<PushedItem, Cause.Done>(MOST), (queue): Listener => {
-        const listener = { queue };
+      Effect.map(Queue.dropping<Waiting, Cause.Done>(MOST), (queue): Listener => {
+        const listener = { queue, size: 0 };
         all.add(listener);
         return listener;
       }),
@@ -77,10 +88,11 @@ export const listeners = (): {
           of: (id) => {
             listener.id = id;
             // A reader takes all that waits at once: the queue is empty before they are done with it.
-            return Stream.concat(
-              itemsOf(Stream.fromQueue(listener.queue), id),
-              Stream.fromEffectDrain(behind.open),
-            );
+            const taken = Stream.map(Stream.fromQueue(listener.queue), (item) => {
+              listener.size -= item.size;
+              return item;
+            });
+            return Stream.concat(itemsOf(taken, id), Stream.fromEffectDrain(behind.open));
           },
           behind: behind.await,
         };
@@ -151,7 +163,7 @@ export const over = (connection: Listened): Subscriptions["Service"] => {
     const behind = Effect.andThen(
       incoming.behind,
       Effect.logWarning(
-        `The reader of a subscription to ${String(params[0])} was more than ${MOST} items behind. What came after them is missed, and the subscription is taken again`,
+        `The reader of a subscription to ${String(params[0])} was too far behind: ${MOST} items wait for it at most, and no more characters than one message may have. What came after them is missed, and the subscription is taken again`,
       ),
     );
     return Stream.concat(
