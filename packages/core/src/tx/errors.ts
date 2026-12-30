@@ -235,7 +235,7 @@ const lostBecause = (lost: TxLost): string => {
   }
   const { replacedBy, sameCalls } = reason;
   if (sameCalls === false) {
-    return `The nonce of the transaction ${transaction} was taken by ${replacedBy}, which does something else. The wallet may have sent the calls in another transaction`;
+    return `The nonce of the transaction ${transaction} was taken by ${replacedBy}, which is not the same. The calls may be in it, or in another transaction`;
   }
   if (replacedBy !== undefined) {
     return `The nonce of the transaction ${transaction} was taken by ${replacedBy}, and nothing says whether that one does the same`;
@@ -292,7 +292,8 @@ const outOfTime = ({ pending, transaction, receipts }: TxLost): string => {
  * - `NonceTaken`: another transaction took its nonce. Which one is not known, or whether that one
  *   does the same.
  * - `UnknownBatch`: the signer does not know the batch, gave up on it, or cannot be asked for
- *   one. Or it says that the calls reverted, and the transactions it names are successes.
+ *   one. Or it says that the calls reverted, and the transactions it names are successes. Or the
+ *   transaction it named is of a bundler, and reverted before it ran any call.
  * - `TimedOut`: the `timeout` was over. Giving up took nothing back. With a `pending`, wait for it
  *   again, and what `receipts` holds is in a block already. Without one, the prompt of the wallet is
  *   still open, and may be approved later.
@@ -320,8 +321,8 @@ export class TxLost extends Data.TaggedError("TxLost")<{
         /** What took its nonce, when that was found. */
         readonly replacedBy?: Hash.Hash;
         /**
-         * `false` when what took the nonce of a transaction of a batch does something else: the
-         * wallet may have sent the calls in another one. Absent when nothing says whether it does
+         * `false` when what took the nonce of a transaction of a batch, or of a bundler, does something
+         * else: the calls may have been sent in another one. Absent when nothing says whether it does
          * the same.
          */
         readonly sameCalls?: false;

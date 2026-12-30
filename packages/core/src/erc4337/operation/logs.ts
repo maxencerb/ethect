@@ -45,6 +45,15 @@ const word = (data: Hex.Hex, index: number) =>
 /** The nonce an event {@link RAN} says is used. */
 export const nonceIn = (data: Hex.Hex): bigint | undefined => word(data, 0);
 
+/**
+ * Whether the calls succeeded, as an event {@link RAN} says it. `undefined` when its data is cut, which
+ * proves no failure: whoever is told of one may pay again.
+ */
+export const succeededIn = (data: Hex.Hex): boolean | undefined => {
+  const said = word(data, 1);
+  return said === 0n || said === 1n ? said === 1n : undefined;
+};
+
 const BEFORE = Hash.keccak256Utf8("BeforeExecution()");
 const REVERTED = Hash.keccak256Utf8("UserOperationRevertReason(bytes32,address,uint256,bytes)");
 /** From 0.7: a paymaster reverted after the calls, and the entry point undid them. */
@@ -89,7 +98,7 @@ export interface Outcome {
 }
 
 /** The last field of an event of the entry point that gives a reason: `nonce, bytes`. */
-const reasonIn = (log: Log.Log | undefined): Hex.Hex | undefined => {
+export const reasonIn = (log: Log.Log | undefined): Hex.Hex | undefined => {
   if (log === undefined) return undefined;
   const read = Result.flatMap(bytesOf(log.data), (data) =>
     decodeParameters([uint256, bytes], data),
@@ -98,7 +107,7 @@ const reasonIn = (log: Log.Log | undefined): Hex.Hex | undefined => {
 };
 
 /** What a paymaster reverted with, out of what the entry point wraps it in. */
-const unwrapped = (data: Hex.Hex): Hex.Hex => {
+export const unwrapped = (data: Hex.Hex): Hex.Hex => {
   if (!data.startsWith(POST_OP_REVERTED)) return data;
   const read = Result.flatMap(bytesOf(`0x${data.slice(10)}`), (data) =>
     decodeParameters([bytes], data),
@@ -119,9 +128,8 @@ export const outcomeOf = (
   if (range === undefined) return undefined;
   // UserOperationEvent(hash, sender, paymaster; nonce, success, cost, gas)
   const { topics, data } = logs[range.to - 1]!;
-  // cut data proves no failure: whoever is told of one may pay again
-  const success = word(data, 1);
-  if (success !== 0n && success !== 1n) return undefined;
+  const success = succeededIn(data);
+  if (success === undefined) return undefined;
   const own = logs.slice(range.from, range.to);
   const said = (event: Hash.Hash) =>
     reasonIn(
@@ -132,7 +140,7 @@ export const outcomeOf = (
     );
   const [payer, unpaid] = [topics[3], said(UNPAID)];
   return {
-    success: success === 1n,
+    success,
     data: said(REVERTED) ?? "0x",
     logs: range,
     ...(payer !== undefined &&
