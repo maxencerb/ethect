@@ -212,7 +212,8 @@ export const reading = (
       let stuck = true;
 
       // what is read here waits for nobody: the program may be saving a page meanwhile
-      const heads = yield* Stream.toQueue(Block.watch, { capacity: "unbounded" });
+      // no more of them wait than are remembered: before the first one left, the ends are asked for
+      const heads = yield* Stream.toQueue(Block.watch, { capacity: recent, strategy: "sliding" });
 
       const latest = () => chain.at(-1)!.number;
       /**

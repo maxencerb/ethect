@@ -566,6 +566,38 @@ describe("Ev.pages", () => {
       }),
   );
 
+  it.effect(
+    "goes on after a page that took more blocks to save than are remembered, and one was replaced",
+    () =>
+      Effect.gen(function* () {
+        const node = MockNode.make({ length: 3 });
+        node.emit();
+        yield* Effect.gen(function* () {
+          const seen: Array<string> = [];
+          yield* pages().pipe(
+            Stream.runForEach((page) => {
+              seen.push(shown(page));
+              return seen.length === 1 ? Effect.sleep("5 minutes") : Effect.void;
+            }),
+            Effect.forkChild,
+          );
+          yield* until(() => seen.length === 1);
+          // the last block of the page is replaced, and 280 follow
+          node.reorg(1, 0);
+          for (let block = 3; block < 283; block++) {
+            node.emit(block === 3 ? 1 : 0);
+            yield* poll;
+          }
+          const ends = () =>
+            node.called("eth_getBlockByNumber").filter(([number]) => number === "0x3").length;
+          const before = ends();
+          for (let second = 0; second < 25; second++) yield* poll;
+          assert.deepStrictEqual(seen, ["0..3 +1@3", "again 1..266 +2@3", "267..282"]);
+          assert.strictEqual(ends() - before, 1);
+        }).pipe(over(node));
+      }),
+  );
+
   it.effect("starts a page again at the block that changed while the program saved one", () =>
     Effect.gen(function* () {
       const node = MockNode.make({ length: 3 });
