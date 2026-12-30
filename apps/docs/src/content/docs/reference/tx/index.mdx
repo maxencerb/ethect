@@ -56,6 +56,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.estimate(calls, options?)`](/reference/tx/estimate/) | function | What the calls cost to send. It works even when the account cannot pay. Sends nothing. |
 | [`Tx.preview(calls, options?)`](/reference/tx/preview/) | function | What the calls give an account and take from it, and what others may take afterwards. Sends nothing. |
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | reference | How the bytes a local signer signed reach the network. |
+| [`Tx.Fees`](/reference/tx/fees/) | reference and type | The rule for the fees of every transaction of a program. Twice the base fee and the tip by default. |
 | [`Tx.GasMargin`](/reference/tx/gas-margin/) | reference | How much more gas a transaction asks for than was measured. A fifth by default. |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | error | A call reverted, on chain or before anything was sent. `reason` is typed by the errors given. [`Tx.Reverted.schema(errors)`](/reference/tx/failures/#txrevertedschema) is its Schema, with the errors it may be. |
 | [`Tx.Unexplained`](/reference/tx/failures/#txunexplained) | error | The `reason` of a revert that is not sure, with what is `likely`: run again before its block and after it, the transaction did not revert alike. |

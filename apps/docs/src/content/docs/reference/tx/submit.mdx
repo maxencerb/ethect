@@ -11,8 +11,8 @@ Signs one step and hands it to the network. It gives what to wait for, and does 
   [ask first](/reference/tx/send/#with-a-wallet-check-first).
 - **A key signs one transaction per call.** The first can be mined and the second fail. With
   [`Delegation.batching`](/reference/delegation/batching/) it signs one for all.
-- **A key pays up to twice the base fee, and the tip.** Its gas limit is the estimate and
-  [a fifth more](/reference/tx/gas-margin/). [`fields`](#txfields) sets both.
+- **A key pays up to [twice the base fee, and the tip](/reference/tx/fees/).** Its gas limit is the
+  estimate and [a fifth more](/reference/tx/gas-margin/). [`fields`](#txfields) sets both.
 - **The node is asked [whether there is a contract](#is-there-a-contract)** at the first call: once,
   or three times when there is none.
 

@@ -12,8 +12,8 @@ one receipt per transaction, in order.
   [`Tx.Partial`](/reference/tx/failures/#txpartial). `batch: "atomic"` is all or nothing.
 - **A batch the wallet refuses becomes one prompt per call.** `batch: "atomic"` fails instead.
 - **With a key, a call that reverts is not sent.** With a wallet, nothing checks: [ask first](#with-a-wallet-check-first).
-- **A key pays up to twice the base fee, and the tip.** Its gas limit is the estimate
-  and [a fifth more](/reference/tx/gas-margin/). [`fields`](#optionsfields-optional) sets both.
+- **A key pays up to [twice the base fee, and the tip](/reference/tx/fees/).** Its gas limit is the
+  estimate and [a fifth more](/reference/tx/gas-margin/). [`fields`](#optionsfields-optional) sets both.
 - **A key sends one transaction at a time**, also with `concurrency: 20`. See
   [`Signer.Nonces`](/reference/signer/nonces/).
 

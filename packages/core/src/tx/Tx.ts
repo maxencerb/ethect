@@ -31,6 +31,7 @@ import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilitie
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import type { Signed } from "../signer/Signer.ts";
 import { Broadcast as broadcast } from "../signer/local/broadcast.ts";
+import { Rule as rule } from "../signer/local/fees.ts";
 import { GasMargin as gasMargin } from "../signer/local/gasMargin.ts";
 import type * as Transport from "../transport/service.ts";
 import {
@@ -705,6 +706,39 @@ export const Broadcast: Context.Reference<Broadcast> = broadcast;
  * may have on Ethereum, unless what was measured is. A `gas` that is set is used as it is.
  */
 export const GasMargin: Context.Reference<number> = gasMargin;
+
+/**
+ * What a transaction pays for a unit of gas, from the `base` fee of the latest block and the `tip`
+ * that the node suggests, all in wei: the most, and the tip in it.
+ */
+export type Fees = (now: { readonly base: bigint; readonly tip: bigint }) => {
+  readonly maxFeePerGas: bigint;
+  readonly maxPriorityFeePerGas: bigint;
+};
+
+/**
+ * Reference: the rule for the fees of every transaction inside. Its default is twice the base fee
+ * and the tip, and the tip of the node.
+ *
+ * It is for the signers that sign here, for {@link estimate}, and for `Tx.speedUp` and `Tx.cancel`,
+ * which pay what it gives when that is more than an eighth above what was sent. A fee that is set
+ * wins: a tip that is set takes the place of the one of the node, and of the one of the rule. It is
+ * not asked for a `gasPrice`, on a chain with no base fee, nor for the operation of a smart account,
+ * which pays what its `Bundler` takes.
+ *
+ * A send fails with a `Signer.Error`, and nothing is signed, when it gives less than the base fee,
+ * `FeeTooLow`, or a tip that is not between 0 and what it gives.
+ *
+ * ```ts
+ * program.pipe(
+ *   Effect.provideService(Tx.Fees, ({ base, tip }) => ({
+ *     maxFeePerGas: (base * 12n) / 10n + tip,
+ *     maxPriorityFeePerGas: tip,
+ *   })),
+ * )
+ * ```
+ */
+export const Fees: Context.Reference<Fees> = rule;
 
 /**
  * `Options` as they were given, `O`: the parameter of a function whose result depends on what is in

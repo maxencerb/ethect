@@ -6,7 +6,7 @@
  * Nethermind. Besu asks for a tenth on what is paid, base fee included: `raiseMore`
  *
  * the fees given       as they are. One that is not is an eighth higher than it was
- * none given           each an eighth higher and 1 wei, or what the node suggests if that is more
+ * none given           each an eighth higher and 1 wei, or what `Tx.Fees` gives now if that is more
  * one given is over the limit     `FeeTooHigh`: what was given is never changed
  * one picked here is over it      the limit. When it is no tenth more, nothing is sent
  * ```
@@ -39,19 +39,17 @@ export const higher = (fee: bigint): bigint => fee + fee / 8n + 1n;
  */
 export const lowest = (fee: bigint): bigint => BigInts.max((fee * 11n + 9n) / 10n, fee + 1n);
 
-/** What the node suggests for a transaction of the same kind. */
+/** What a new transaction of the same kind would pay. */
 const suggested = Effect.fnUntraced(function* (
   isLegacy: boolean,
   market: Market.Market,
-): Effect.fn.Return<Fees, Error, Transport> {
+): Effect.fn.Return<Fees, Error | SignerError, Transport> {
   if (isLegacy) {
     const price = yield* market.price;
     return { cap: price, tip: price };
   }
-  const [base = 0n, tip] = yield* Effect.all([market.base, market.tip], {
-    concurrency: "unbounded",
-  });
-  return { cap: 2n * base + tip, tip };
+  const { maxFeePerGas: cap, maxPriorityFeePerGas: tip } = yield* Market.ruled(market);
+  return { cap, tip };
 });
 
 /** The fees given. A `gasPrice` is both the cap and the tip, as a node reads it. */

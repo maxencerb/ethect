@@ -289,6 +289,7 @@ export const parts = [
               { label: "Storing a pending", slug: "reference/tx/storing" },
               { label: "Failures", slug: "reference/tx/failures" },
               { label: "Broadcast", slug: "reference/tx/broadcast" },
+              { label: "Fees", slug: "reference/tx/fees" },
               { label: "GasMargin", slug: "reference/tx/gas-margin" },
               { label: "simulate", slug: "reference/tx/simulate" },
               { label: "estimate", slug: "reference/tx/estimate" },

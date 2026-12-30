@@ -8,7 +8,7 @@ import { TestSigner } from "../../src/testing.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
 import { isNight } from "../harness/night.ts";
 import * as Ledger from "../signer/local/ledger.ts";
-import type { Market } from "../../src/signer/local/fees.ts";
+import { type Market, twice } from "../../src/signer/local/fees.ts";
 import { higher, lowest, raise } from "../../src/tx/replace/raise.ts";
 import { Alice, alice, ANVIL, bob, keyOf, pay, sent } from "../signer/local/kit.ts";
 import { open, pool, send, set, valueOf } from "../signer/local/pool.ts";
@@ -1210,12 +1210,14 @@ describe("the fees of a replacement", { concurrent: true }, () => {
     tip: Effect.succeed(tip),
     price: Effect.succeed(price),
     blockGas: Effect.succeed(undefined),
+    rule: twice,
   });
   const silent: Market = {
     base: Effect.die("asked"),
     tip: Effect.die("asked"),
     price: Effect.die("asked"),
     blockGas: Effect.die("asked"),
+    rule: () => assert.fail("asked"),
   };
   const was = { maxFeePerGas: 80n, maxPriorityFeePerGas: 8n };
 
