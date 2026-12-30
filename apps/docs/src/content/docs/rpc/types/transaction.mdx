@@ -51,7 +51,9 @@ you read and write the name.
 A byte is matched by value, so `"0x02"` is `"eip1559"` too. A transaction a node sends without
 a `type` is read as `"legacy"`.
 
-A `switch` on `type` reaches every shape. What is left in `default` is `Transaction.Unknown`.
+A `switch` on `type` reaches every shape. What is left in `default` is `Transaction.Unknown`. Keep that last case: a
+fork can add a type, and a later version of ethect can give a name to a type that is a byte today. A program that compares
+with the byte, such as `type === "0x6"`, then has to compare with the name.
 
 ```ts
 import type { Transaction } from "@ethect/core/rpc";
