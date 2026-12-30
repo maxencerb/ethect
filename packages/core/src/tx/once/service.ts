@@ -64,17 +64,21 @@ const failed = (cause: unknown) =>
 const lockOfPage = (key: string): Effect.Effect<void, TxOnceError, Scope.Scope> =>
   Effect.acquireRelease(
     Effect.callback<() => void, TxOnceError>((resume, signal) => {
-      const { locks } = globalThis.navigator ?? {};
-      if (locks === undefined) {
-        const message =
-          "There is no navigator.locks here, so two tabs could pay twice. A browser gives it to a page served over HTTPS, or from localhost";
-        return resume(Effect.fail(new TxOnceError({ message, cause: undefined })));
+      try {
+        const { locks } = globalThis.navigator ?? {};
+        if (locks === undefined) {
+          const message =
+            "There is no navigator.locks here, so two tabs could pay twice. A browser gives it to a page served over HTTPS, or from localhost";
+          return resume(Effect.fail(new TxOnceError({ message, cause: undefined })));
+        }
+        // the browser holds the lock for as long as this promise is open
+        const holding = () => new Promise<void>((free) => resume(Effect.succeed(free)));
+        locks
+          .request(`@ethect/core/Tx/Once/${key}`, { signal }, holding)
+          .catch((cause) => resume(Effect.fail(failed(cause))));
+      } catch (cause) {
+        resume(Effect.fail(failed(cause)));
       }
-      // the browser holds the lock for as long as this promise is open
-      const holding = () => new Promise<void>((free) => resume(Effect.succeed(free)));
-      locks
-        .request(`@ethect/core/Tx/Once/${key}`, { signal }, holding)
-        .catch((cause) => resume(Effect.fail(failed(cause))));
     }),
     (free) => Effect.sync(free),
     { interruptible: true },
