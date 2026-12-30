@@ -43,7 +43,8 @@ import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
 import { SignerError, type SignerRejected } from "../signer/errors.ts";
 import { irreplaceable } from "../signer/irreplaceable.ts";
 import { sender as senderOf } from "../signer/local/sender.ts";
-import { type Both, both, Sender, Signer } from "../signer/service.ts";
+import { type Both, both, Sender, Signer, type TypedData as Typed } from "../signer/service.ts";
+import { signsOn } from "../signer/signsOn.ts";
 import { unanswered } from "../signer/unanswered.ts";
 import { never } from "../signer/undelegated.ts";
 import * as Transport from "../transport/service.ts";
@@ -380,10 +381,14 @@ const build = Effect.fnUntraced(function* (
 
   // --- what is signed ----------------------------------------------------------------
 
-  /** The signature of the Safe for a digest: that of its one owner who has to sign. */
+  /**
+   * The signature of the Safe for a digest: that of its one owner who has to sign. `data` is what
+   * the digest is of, when it can name a chain.
+   */
   const signed = (
     account: Address.Address,
     digest: Result.Result<Hash.Hash, { readonly message: string }>,
+    data?: Typed,
   ): Effect.Effect<Hex.Hex, SignerRejected | SignerError> =>
     Effect.gen(function* () {
       yield* isItself(account);
@@ -391,6 +396,8 @@ const build = Effect.fnUntraced(function* (
         Effect.fromResult(digest),
         ({ message }) => new SignerError({ reason: { _tag: "Unknown" }, message }),
       );
+      const of = { safe, chainId: yield* transportChainId };
+      if (data !== undefined) yield* signsOn(of.chainId, data);
       const now = yield* standing(safe);
       if (now.threshold > 1) {
         return yield* new SignerError({
@@ -398,7 +405,6 @@ const build = Effect.fnUntraced(function* (
           message: `The Safe ${safe} signs with ${now.threshold} owners, and this signer is one: have each of them sign Safe.messageTypedData, and make one signature of theirs with Safe.pack`,
         });
       }
-      const of = { safe, chainId: yield* transportChainId };
       const by = yield* ownerAmong(safe, now.owners, yield* signer.accounts, owner);
       const confirmation = yield* signedBy(signer, by, now.version, {
         data: messageTypedData({ ...of, digest: hash }),
@@ -415,7 +421,7 @@ const build = Effect.fnUntraced(function* (
     signer: {
       accounts: Effect.succeed([safe]),
       signMessage: (account, message) => signed(account, Message.digest({ raw: message })),
-      signTypedData: (account, data) => signed(account, TypedData.digest(data)),
+      signTypedData: (account, data) => signed(account, TypedData.digest(data), data),
     },
     sender: {
       accounts: Effect.succeed([safe]),

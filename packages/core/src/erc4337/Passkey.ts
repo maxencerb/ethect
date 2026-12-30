@@ -53,9 +53,10 @@ export interface CreateOptions {
   /**
    * The passkeys the person has for this account, or their ids. A device that has one of them makes
    * no other, and `create` fails with {@link Exists}. Give the owners of an account as they are: an
-   * address among them is the id of no passkey, and changes nothing.
+   * address among them is the id of no passkey, and changes nothing. A browser looks for those of
+   * one domain, so give the `rpId` they were made with.
    */
-  readonly exclude?: ReadonlyArray<string | Pick<Credential, "id">>;
+  readonly exclude?: ReadonlyArray<string | Pick<Credential, "id" | "rpId">>;
 }
 
 /** Among which passkeys a person picks. */

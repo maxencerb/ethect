@@ -18,8 +18,9 @@
  * Signer.sign…       the account's own signature, wrapped while it is not deployed (ERC-6492)
  * ```
  */
-import { BigInt as BigInts, Effect, type Layer, Predicate } from "effect";
+import { BigInt as BigInts, Effect, type Layer, Option, Predicate } from "effect";
 import { after } from "../../call/suffix.ts";
+import * as Delegation from "../../delegation/Delegation.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import * as Bounded from "../../internal/bounded.ts";
 import { required } from "../../internal/capability.ts";
@@ -37,6 +38,7 @@ import type { Reverted } from "../../signer/Estimate.ts";
 import { market, within } from "../../signer/local/fees.ts";
 import { failed, holds } from "../../signer/local/signs.ts";
 import { type Both, both, type Capabilities, Sender, type Signer } from "../../signer/service.ts";
+import { signsOn } from "../../signer/signsOn.ts";
 import { unanswered } from "../../signer/unanswered.ts";
 import { never } from "../../signer/undelegated.ts";
 import * as Transport from "../../transport/service.ts";
@@ -393,12 +395,34 @@ const make = Effect.fnUntraced(function* (
     return factory === undefined ? hex : yield* asSigner(wrapped(deployment, hex));
   });
 
+  /**
+   * Whether the account is the one of a key (EIP-7702): what it signs is good on any chain. One that
+   * is delegated already says so in its code alone.
+   */
+  const ofKey =
+    delegation !== undefined
+      ? Effect.succeed(true)
+      : deployment !== undefined
+        ? Effect.succeed(false)
+        : Delegation.get(address).pipe(
+            Effect.map(Option.isSome),
+            Effect.mapError(unanswered),
+            Effect.provideService(Transport.Transport, transport),
+          );
+
   const signer: Signer["Service"] = {
     accounts: Effect.succeed([address]),
     signMessage: (from, message) =>
       Effect.andThen(held(from), signature(account.signMessage(message, bundler.chainId))),
     signTypedData: (from, data) =>
-      Effect.andThen(held(from), signature(account.signTypedData(data, bundler.chainId))),
+      held(from).pipe(
+        Effect.andThen(
+          Effect.catch(signsOn(bundler.chainId, data), (mismatch) =>
+            Effect.flatMap(ofKey, (isKey) => (isKey ? Effect.void : Effect.fail(mismatch))),
+          ),
+        ),
+        Effect.andThen(signature(account.signTypedData(data, bundler.chainId))),
+      ),
   };
 
   const sender: Sender["Service"] = {

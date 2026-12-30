@@ -105,7 +105,7 @@ const signedBy = (transaction: Safe.Transaction, owner: Address.Address) =>
 | `SafeError` | `Refund` | the Safe would also pay whoever executes it. The message says how much |
 | `SafeError` | `NoMultiSend` | the contract that runs its calls is not on this chain: it would succeed and do nothing |
 | `SafeError` | `NotAnOwner` | no account of the signer owns the Safe. The message lists both |
-| `SafeError` | `Contract` | the owner is a contract, and the Safe is older than 1.5.0 |
+| `SafeError` | `Contract` | the owner is a contract, and the Safe is older than 1.5.0. Or the owner is a smart account that is not deployed yet: the message says what to do first |
 | `SafeError` | `Signature` | the signer answered with a signature that is not of the owner |
 | `SignerRejected` | | the user refused |
 | `TransportUnknownChain` | | the transaction is for another chain than the `Transport` |

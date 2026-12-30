@@ -240,7 +240,7 @@ function fails with it.
 | --- | --- |
 | `NotASafe` | no Safe at the address, or one older than 1.3.0 |
 | `NotAnOwner` | no account of the signer owns the Safe |
-| `Contract` | the owner is a contract, and this version of the Safe takes no signature of one. It [approves on chain](/reference/safe/info/#approve-on-chain) |
+| `Contract` | the owner is a contract, and this version of the Safe takes no signature of one. It [approves on chain](/reference/safe/info/#approve-on-chain). Or the owner is a smart account that is not deployed yet |
 | `Mismatch` | what is said of a transaction is not what its fields say: another hash, other calls. Nothing was signed |
 | `Signature` | a signature is not of the owner it names |
 | `NotEnough` | owners still have to sign |

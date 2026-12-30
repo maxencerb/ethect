@@ -16,6 +16,7 @@ import * as Bytes from "../../crypto/bytes.ts";
 import { typed } from "../../internal/quoted.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { SignerError, SignerRejected } from "../../signer/errors.ts";
+import { oneDomain } from "./excluded.ts";
 import { exists, type PasskeyExists } from "./exists.ts";
 import { Passkey } from "./service.ts";
 import { publicKeyIn, publicKeyOf, scalarsOf } from "./webauthn.ts";
@@ -92,6 +93,8 @@ export const browser: Layer.Layer<Passkey> = Layer.succeed(Passkey)({
     const excludeCredentials = yield* Effect.forEach(exclude, (one) =>
       known(Predicate.isString(one) ? one : one.id),
     );
+    // a server has no page: it is told so below
+    yield* oneDomain(globalThis.location?.hostname ?? "", rpId, exclude);
     const { id, response } = yield* asked<AuthenticatorAttestationResponse, PasskeyExists>(
       "made",
       (credentials, signal) =>
