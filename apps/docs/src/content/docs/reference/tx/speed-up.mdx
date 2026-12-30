@@ -303,7 +303,9 @@ const raise = (pending: Tx.Pending, maxGasPrice: bigint) =>
   Tx.speedUp(pending, { maxGasPrice }).pipe(
     Effect.catchReason("SignerError", "ReplacementUnderpriced", () =>
       Effect.as(
-        Effect.logWarning(`Still waiting. A cap of ${maxGasPrice} wei was too low`),
+        Effect.logWarning(
+          `Still waiting. A cap of ${maxGasPrice} wei was too low`,
+        ),
         pending,
       ),
     ),

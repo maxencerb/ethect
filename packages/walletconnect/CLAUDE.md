@@ -54,7 +54,9 @@ export const runtime = ManagedRuntime.make(
   ),
 );
 
-/** After a reload, sessions can wait up to five seconds for a pending approval. */
+/**
+ * After a reload, sessions can wait up to five seconds for a pending approval.
+ */
 export const connect = (showCode: (text: string | undefined) => void) =>
   Effect.gen(function* () {
     const [last] = yield* WalletConnect.sessions;

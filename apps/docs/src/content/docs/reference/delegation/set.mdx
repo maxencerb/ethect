@@ -101,10 +101,12 @@ sent. Two nodes give `Tx.Unsupported` `Gas`:
 <Trace />
 
 <Requests>
+  <Request to="node" method="eth_chainId">when the transport has no known chain</Request>
   <Request to="node" method='eth_getCode(delegate, "pending")'>is the contract there? Once per contract, and never for `revoke`</Request>
   <Request to="node" method='eth_getTransactionCount(account, "pending")'>the nonce `n`, for the first transaction</Request>
+  <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee, alongside the gas estimate</Request>
   <Request to="node" method="eth_estimateGas">twice: with an authorization nobody signed, and without it</Request>
-  <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas'>the fees</Request>
+  <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
   <Request to="program">the authorization is signed for the nonce `n + 1`. `revoke` signs for the zero address</Request>
   <Request to="node" method="eth_sendRawTransaction(raw)">the transaction, of type `eip7702`</Request>
   <Request to="node" method="eth_getTransactionReceipt(hash)">the receipt</Request>

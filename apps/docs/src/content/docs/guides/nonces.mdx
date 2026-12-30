@@ -149,7 +149,8 @@ export const oneCount: Signer.Nonces = {
         Effect.catchTag("CodecError", Effect.die), // no number: a broken node
       );
       const nonce = Math.max(nextNonces.get(key) ?? 0, onNode);
-      const sent = yield* send(nonce); // on failure, ask the node again on the next turn
+      // on failure, ask the node again on the next turn
+      const sent = yield* send(nonce);
       nextNonces.set(key, nonce + count);
       return sent;
     }).pipe(Semaphore.withPermit(lock)),

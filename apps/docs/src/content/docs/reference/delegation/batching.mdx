@@ -54,7 +54,7 @@ before, and so are calls sent with `batch: "never"`. Only
 Some calls cannot be one transaction: the [list](#behavior) is below. With `batch: "atomic"`,
 the send then fails with `Tx.Unsupported`, and nothing goes out.
 
-Without it, `Tx.send` sends the calls one by one. The first may be mined, and the second fail.
+With the default `"auto"`, `Tx.send` tries to batch and can fall back to separate transactions. The first may be mined, and the second fail.
 Leave it out only when that is fine. A log at the debug level says that they go one by one, and why.
 
 ### Several keys
@@ -341,8 +341,8 @@ nothing. So it delegates too:
 
 ### A batch
 
-- **A batch can hold no deployment**, no call to the zero address, and one set of `fields` for
-  all its calls. Any of these fails with `Atomic`.
+- **A batch takes one set of `fields` for all calls.** Separate sets, a deployment or a call to the
+  zero address fail with `Atomic`.
 - **One pending transaction at a time**, on most nodes, for as long as the account delegates. The
   signer waits for up to two minutes for the one before it. For many at once, use another key.
 - **Only accounts with a key batch this way.** In [`Signer.all`](/reference/signer/all/), a wallet
@@ -388,10 +388,15 @@ transaction per call. A call sent alone fails with it. It also fails as the sign
 
 <Requests>
   <Phase when="several calls, as one">
+    <Request to="node" method="eth_chainId">when the transport has no known chain</Request>
+    <Request to="node" method='eth_getCode(target, "pending")'>check the contracts as for any send</Request>
     <Request to="node" method='eth_getCode(account, "latest")'>what the account runs</Request>
     <Case when="the delegate">a transaction to itself, with every request a [local signer](/reference/signer/private-key/#under-the-hood) makes</Case>
     <Case when="nothing">
+      <Request to="node" method='eth_getTransactionCount(account, "pending")'>the nonce of the first batch</Request>
+      <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee, alongside the gas estimate</Request>
       <Request to="node" method="eth_estimateGas">twice: with an authorization nobody signed, and without it. The account is given the code it is about to have. Twice more, for a call that does nothing, when the price of the data hides that of the authorization</Request>
+      <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
       <Request to="program">the authorization is signed for the nonce after the transaction's</Request>
       <Request to="node" method="eth_sendRawTransaction(raw)">the batch, of type `eip7702`</Request>
     </Case>
@@ -403,7 +408,7 @@ transaction per call. A call sent alone fails with it. It also fails as the sign
     <Case when="nothing">the call as it is, in a transaction of type `eip7702`, with the requests of a first batch</Case>
     <Case when="anything else" fails='`Tx.Unsupported` `Atomic`' />
   </Phase>
-  <Phase when="the first batch on a chain, together with the code of the account">
+  <Phase when="the first batch on a chain with this signer, together with the code of the account">
     <Request to="node" method='eth_call(supportsExecutionMode, "latest")'>of a contract of ERC-7821: `metaMask`, `calibur` and `erc7821`</Request>
     <Request to="node" method='eth_getCode(delegate, "latest")'>of any other, such as `simple7702`: the contract is on this chain</Request>
     <Case when="nothing is there">asked twice more, half a second apart: a node may be behind the one that has it</Case>

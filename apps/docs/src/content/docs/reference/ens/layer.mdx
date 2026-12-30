@@ -8,8 +8,7 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 ENS through its Universal Resolver, on the chain of the transport it is given.
 
 **A lookup also asks the servers a name points to.** A name such as `jesse.base.eth` keeps its records
-on a server its owner chose, and an avatar can be on another. Each sees the name asked for and your IP
-address. [`hosts`](#only-the-servers-you-name) names the only ones to ask.
+on a server its owner chose, and an avatar can be on another. These servers can see your IP address and the data in the request. [`hosts`](#only-the-servers-you-name) names the only ones to ask.
 
 ## Usage
 
@@ -240,9 +239,8 @@ metadata is followed only without `hosts`: Arweave's gateway answers with one.
   [rule](/reference/call/caching/) or memory of your program keeps what ENS reads.
 - **The default resolver was created at block 23,085,558.** On most other chains there is no
   contract at its address: a lookup then fails with an `EnsError` that says so.
-- **Sepolia and Holesky have names of their own**, with the resolver at the same address. Anybody
-  registers `vitalik.eth` there for nothing. A transport given for one of them reads its names: never send
-  value on Ethereum to an address found there.
+- **A test network can have its own names.** A name on Sepolia may belong to a different person on Ethereum.
+  Resolve on mainnet before sending value there.
 - **Over a wallet given for no chain, the names are those of Ethereum.** Its user can move
   [`Eip1193.layer(provider)`](/reference/eip1193/#layer) to a test network. Without `resolver`, a lookup then
   fails with a `TransportError` `WrongChain`, until the wallet is back.

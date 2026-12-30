@@ -297,7 +297,7 @@ const messages = Eip1193.listen(provider, "message").pipe(Stream.take(1));
 - **Type:** `Context.Reference<number | undefined>`
 
 When the program that asks a wallet gives up, in milliseconds since 1970. The default is `undefined`:
-the program waits for as long as the wallet takes.
+this reference sets no time limit. Wallets and protocols may have their own.
 
 ```ts
 import { Clock, Effect } from "effect";
@@ -315,7 +315,7 @@ Which wallets hear of it:
 
 | The wallet | What it does with it |
 | --- | --- |
-| a phone, over [WalletConnect](/walletconnect/session/#give-the-phone-less-time) | The request carries it. The phone drops the request once the time is over. |
+| a phone, over [WalletConnect](/walletconnect/session/#give-the-phone-less-time) | Signing and send requests carry an expiry. A wallet can still act before it expires. |
 | one made with [`Eip1193.make`](/reference/eip1193/make/) | Its effects read it: `yield* Eip1193.Deadline`. |
 | a browser wallet | Nothing: EIP-1193 has no place for it. The prompt stays open. |
 
