@@ -1,56 +1,43 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { Component, Mount } from "effect/ui";
-import { Place } from "../following.ts";
-import { Head, Title } from "../look/head.ts";
+import { Html } from "effect/ui/html";
+import { WalletRequestEvents as Events } from "../../headless/request.def.ts";
+import { WalletCode } from "../../headless/WalletCode.ts";
+import type { WalletRequest as Headless } from "../../headless/WalletRequest.ts";
+import { Cross, Head } from "../look/head.ts";
 import { Icon } from "../look/icons.ts";
-import { Action, LinkAction } from "../look/panel.ts";
 import { part } from "../look/part.ts";
 import { Asked } from "../look/picture.ts";
-import { hasMenu, nameOf, walletOf } from "../look/wallets.ts";
-import { opensHere, type Request, requestOf } from "../reading.ts";
-import type { Told } from "../service.ts";
-import { type Key, say, textsOf } from "../text/say.ts";
-import {
-  WalletRequestDef,
-  WalletRequestMessage as Message,
-  type WalletRequestModel,
-} from "./def.ts";
+import { type Look, look } from "../props.ts";
+import { said, textsOf } from "../text/say.ts";
+import type { RequestScreen } from "./screen.ts";
 
-type Model = typeof WalletRequestModel.Type;
+/** What `WalletRequest` is given. All of it can be left out. */
+export interface WalletRequestProps extends Look {}
+export const WalletRequestProps: Schema.Codec<WalletRequestProps> = Schema.Struct(look);
 
-const sentences: Record<Request["for"], Key> = {
-  Sign: "request.sign",
-  Send: "request.send",
-  Switch: "request.switch",
-  Watch: "request.watch",
-};
+const Def = Html.component({
+  name: "WalletRequest",
+  props: WalletRequestProps,
+  model: Schema.Null,
+  message: Events,
+  events: Events,
+});
+type Parts = Component.Headless.Parts<typeof Headless>;
 
 /** A small reminder, in a corner of the page, which goes on: the wallet is asked, and is elsewhere. */
-const reminder = WalletRequestDef.fragment(
-  (h, { device, long, state }: Model, { for: what, id, shows, wallet: walletId }: Request) => {
-    const language = textsOf(h.props.language);
-    const wallet = walletOf(state.wallets, walletId);
-    const names = { wallet: nameOf(wallet) };
-    return h.div
-      .class("ethect-reminder")
-      .popover("manual", true)
-      .children(
-        Asked(h, wallet),
-        h.div(
-          h.p(say(h, language, sentences[what], names)),
-          shows?._tag === "App" &&
-            h.p.class("ethect-hint").children(say(h, language, "request.phone", names)),
-          long === id &&
-            hasMenu(wallet, device) &&
-            h.p.class("ethect-hint").children(language["screen.lookup"]),
-        ),
-        h.button
-          .class("ethect-round")
-          .attrs({ type: "button", "aria-label": language["nav.close"] })
-          .on("click", Message.ClickedClose())
-          .children(Icon(h, "close")),
-      );
-  },
+const reminder = Def.fragment((h, parts: Parts, { text, title, wallet }: RequestScreen) =>
+  h.div
+    .class("ethect-reminder")
+    .popover("manual", true)
+    .children(
+      Asked(h, wallet),
+      h.div(
+        h.p(said(h, title)),
+        text !== undefined && h.p.class("ethect-hint").children(said(h, text)),
+      ),
+      Cross(h, textsOf(h.props.language), parts.close),
+    ),
 );
 
 /**
@@ -67,60 +54,73 @@ const AfterPanel = Mount.make("AfterPanel", { beforeCommit: true }, (dialog: Ele
   }),
 );
 
+/** What opens the wallet: a button for its window, or the link to its app. It has the focus. */
+const opener = Def.fragment((h, parts: Parts, { action, link }: RequestScreen) => {
+  const words = h.span(said(h, action?.text ?? ""));
+  const button = parts
+    .action(h.button.class("ethect-action").attr("autofocus", ""))
+    ?.children(words);
+  if (link === undefined || button === undefined) return button;
+  return WalletCode(h, {
+    props: link,
+    view: ({ link }) =>
+      link(h.a.class("ethect-action").attr("autofocus", ""))?.children(
+        words,
+        Icon(h, "external"),
+      ) ?? button,
+  });
+});
+
 /** The wallet opens in a press here, and nowhere else: the page waits for it. It is there at once. */
-const prompt = WalletRequestDef.fragment(
-  (h, { device, state }: Model, { for: what, shows, wallet: walletId }: Request) => {
-    const language = textsOf(h.props.language);
-    const wallet = walletOf(state.wallets, walletId);
-    const names = { wallet: nameOf(wallet) };
-    const open = say(h, language, "screen.open", names);
-    return h.dialog
-      .class("ethect-popup ethect-prompt")
-      .attrs({
-        "aria-labelledby": h.id("title"),
-        "data-sheet": device.isNarrow ? "" : undefined,
-        // A panel that is open takes each press beside it, but for one on what is live.
-        "aria-live": "off",
-      })
-      .modal(true)
-      .onMount(AfterPanel())
-      .on("cancel", Message.ClickedClose())
-      .children(
-        Head(h, language, { back: false, close: Message.ClickedClose(), children: [] }),
-        h.div
-          .class("ethect-center")
-          .children(
-            Asked(h, wallet, false),
-            Title(h, {}, say(h, language, sentences[what], names)),
-            shows?._tag === "Window" &&
-              h.p.class("ethect-description").children(say(h, language, "error.blocked", names)),
-            (shows?._tag === "App"
-              ? LinkAction(h, { href: shows.link, message: Message.FollowedLink() }, open)
-              : Action(h, Message.ClickedOpenWindow(), open)
-            ).attr("autofocus", ""),
-          ),
-      );
-  },
-);
-
-const told = (told: Told) =>
-  told._tag === "Leads" ? Message.ChangedLead({ leads: told.leads }) : Component.noop;
-
-export const walletRequestView = WalletRequestDef.view((h, model) => {
-  const { device, late, leads, state } = model;
-  const request = leads ? requestOf(state) : undefined;
-  const isPressed = request !== undefined && opensHere(request, device.system);
-  return h.div
-    .class("ethect-part ethect-request")
-    .attrs(part(h.props))
-    .onMount(Place({ what: "Request", open: null }).pipe(Mount.map(told)))
+const prompt = Def.fragment((h, parts: Parts, request: RequestScreen) => {
+  const { text, title, wallet } = request;
+  return parts
+    .dialog(h.dialog.class("ethect-popup ethect-prompt"))
+    .attrs({
+      "aria-labelledby": h.id("title"),
+      "data-sheet": parts.isNarrow ? "" : undefined,
+      // A panel that is open takes each press beside it, but for one on what is live.
+      "aria-live": "off",
+    })
+    .onMount(AfterPanel())
     .children(
-      // It is in the page before there is something to say: a screen reader then says it.
-      h.div
-        .attr("role", "status")
-        .children(
-          request !== undefined && !isPressed && late === request.id && reminder(h, model, request),
-        ),
-      isPressed && prompt(h, model, request),
+      Head(h, textsOf(h.props.language), { back: false, close: parts.close, children: [] }),
+      h.div.class("ethect-center").children(
+        Asked(h, wallet, false),
+        h.h2
+          .class("ethect-title")
+          .attrs({ id: h.id("title"), tabindex: "-1" })
+          .children(said(h, title)),
+        text !== undefined && h.p.class("ethect-description").children(said(h, text)),
+        opener(h, parts, request),
+      ),
     );
 });
+
+/** The look of `WalletRequest`, over what it does. */
+export const walletRequestOver = (Does: typeof Headless) =>
+  Def.make({
+    init: () => null,
+    update: ($, event) => $.emit(event),
+    view: (h) =>
+      Does(h, {
+        props: { language: textsOf(h.props.language) },
+        onEmit: (event) => event,
+        view: (parts) => {
+          const { request } = parts;
+          return parts
+            .root(h.div.class("ethect-part ethect-request").attrs(part(h.props)))
+            .children(
+              // It is in the page before there is something to say: a screen reader then says it.
+              parts
+                .status(h.div)
+                .children(
+                  request !== undefined &&
+                    request.action === undefined &&
+                    reminder(h, parts, request),
+                ),
+              request?.action !== undefined && prompt(h, parts, request),
+            );
+        },
+      }),
+  });

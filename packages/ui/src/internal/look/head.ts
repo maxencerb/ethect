@@ -26,27 +26,37 @@ export const Title = <M, C extends View.Input<M, any>>(
     })
     .children(children);
 
+/** The part of a button. */
+type Press = View.Part<"button", []>;
+
+const round = <M>(h: Html.H<M>, press: Press | M, words: string, icon: "back" | "close") => {
+  const button = h.button.class("ethect-round").attrs({ type: "button", "aria-label": words });
+  return (
+    typeof press === "function" ? (press as Press)(button) : button.on("click", () => press as M)
+  ).children(Icon(h, icon));
+};
+
+/** View: the cross that closes. */
+export const Cross = <M>(h: Html.H<M>, texts: Texts, close: Press | M) =>
+  round(h, close, texts["nav.close"], "close");
+
 /**
  * View: the top of a panel. The arrow back comes first, then what the panel is called, then the
  * cross: it is the order of the keyboard too.
  */
 export const Head = <M, C extends View.Input<M, any>>(
   h: Html.H<M>,
-  language: Texts,
-  { back, children, close }: { readonly back: M | false; readonly close: M | false; children: C },
-) =>
-  h.div.class("ethect-head").children(
-    back !== false &&
-      h.button
-        .class("ethect-round")
-        .attrs({ type: "button", "aria-label": language["nav.back"] })
-        .on("click", () => back)
-        .children(Icon(h, "back")),
+  texts: Texts,
+  {
+    back,
     children,
-    close !== false &&
-      h.button
-        .class("ethect-round")
-        .attrs({ type: "button", "aria-label": language["nav.close"] })
-        .on("click", () => close)
-        .children(Icon(h, "close")),
-  );
+    close,
+  }: { readonly back: Press | M | false; readonly close: Press | M | false; children: C },
+) =>
+  h.div
+    .class("ethect-head")
+    .children(
+      back !== false && round(h, back, texts["nav.back"], "back"),
+      children,
+      close !== false && Cross(h, texts, close),
+    );

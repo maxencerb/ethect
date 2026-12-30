@@ -6,8 +6,8 @@ import { Story } from "effect/ui/testing";
 import { Tell } from "../src/internal/commands.ts";
 import type { State, Waiting } from "../src/internal/data.ts";
 import { opensHere } from "../src/internal/reading.ts";
-import { WalletRequestMessage as Message } from "../src/internal/request/def.ts";
-import { WalletRequest, WalletRequestEvents as Events } from "../src/WalletRequest.ts";
+import { WalletRequestMessage as Message } from "../src/headless/request.def.ts";
+import { WalletRequest, WalletRequestEvents as Events } from "../src/headless/WalletRequest.ts";
 import { aPhone, app, asked, connected, known, waits } from "./states.ts";
 
 const done = Component.noop;
@@ -109,7 +109,7 @@ describe("on a phone", () => {
 it.effect("a press opens the window that the browser refused", () =>
   Effect.gen(function* () {
     const s = yield* made;
-    s.send(Message.ClickedOpenWindow())
+    s.send(Message.ClickedOpenWallet())
       .expectExact(Tell.make({ what: "openWallet" }))
       .resolve(Tell, done);
   }),

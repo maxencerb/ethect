@@ -15,8 +15,9 @@ import { Step, WalletListDef, type WalletListModel } from "../src/internal/list/
 import { walletListView } from "../src/internal/list/view.ts";
 import { WalletNetworksDef, type WalletNetworksModel } from "../src/internal/networks/def.ts";
 import { walletNetworksView } from "../src/internal/networks/view.ts";
-import { WalletRequestDef, type WalletRequestModel } from "../src/internal/request/def.ts";
-import { walletRequestView } from "../src/internal/request/view.ts";
+import { WalletRequestDef, type WalletRequestModel } from "../src/headless/request.def.ts";
+import { walletRequestParts } from "../src/headless/request.parts.ts";
+import { walletRequestOver } from "../src/internal/request/view.ts";
 import { Unavailable } from "../src/internal/unavailable.ts";
 import type { WalletButtonProps } from "../src/WalletButton.ts";
 import type { Placed } from "../src/internal/props.ts";
@@ -508,8 +509,10 @@ export const network = ({ model }: Networks, device: Device = data.computer) =>
   });
 
 export const request = ({ model }: Request, device: Device = data.computer) =>
-  WalletRequestDef.make({
-    init: () => ({ state: data.here, device, leads: true, late: null, long: null, ...model }),
-    update: ($) => $.model,
-    view: walletRequestView,
-  });
+  walletRequestOver(
+    WalletRequestDef.make({
+      init: () => ({ state: data.here, device, leads: true, late: null, long: null, ...model }),
+      update: ($) => $.model,
+      parts: walletRequestParts,
+    }),
+  );
