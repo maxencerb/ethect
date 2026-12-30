@@ -15,6 +15,12 @@ import { residue } from "../harness/residue.ts";
 import { bytesOf, given } from "./kit.ts";
 
 const junk = "test test test test test test test test test test test junk";
+
+/**
+ * The phrase of the tests that look in memory. No other test has it: the files of a worker share
+ * their memory, and what one of them left there of anvil's phrase would look like a leak.
+ */
+const own = "pet nephew thrive banana range advance rally owner crack gold trick amateur";
 const RECEIVING = "m/44'/60'/0'/0";
 
 const Index = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2 ** 31 - 1 }));
@@ -27,12 +33,14 @@ const refused = <A, R>(effect: Effect.Effect<A, Mnemonic.Error, R>, reason: stri
     return error.message;
   });
 
-/** The extended keys of anvil's phrase at the path of its addresses. */
-const receiving = Effect.gen(function* () {
-  const seed = yield* Mnemonic.toSeed(yield* given(junk, english));
+/** The extended keys of a phrase at the path of the addresses. */
+const receivingOf = Effect.fnUntraced(function* (phrase: string) {
+  const seed = yield* Mnemonic.toSeed(yield* given(phrase, english));
   const xprv = yield* Mnemonic.xprv(seed, RECEIVING);
   return { seed, xprv, xpub: yield* Mnemonic.xpub(xprv) };
 });
+/** Those of anvil's phrase. */
+const receiving = receivingOf(junk);
 
 describe("extended keys", () => {
   it.effect.each(vectors)("the test vectors of BIP-32: the seed $seed", ({ seed, keys }) =>
@@ -238,7 +246,7 @@ describe("extended keys", () => {
 
   it.effect("nor is a private key left in memory", () =>
     Effect.gen(function* () {
-      const { seed, xprv } = yield* receiving;
+      const { seed, xprv } = yield* receivingOf(own);
       const root = HDKey.fromMasterSeed(Redacted.value(seed));
       const top = root.derive(RECEIVING);
       const secrets = [
