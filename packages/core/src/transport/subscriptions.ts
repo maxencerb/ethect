@@ -9,7 +9,7 @@ import type { PushConnection as Connection, PushedItem } from "./Transport.ts";
 export type { PushConnection as Connection, PushedItem as Item } from "./Transport.ts";
 
 /** How many items of a subscription wait for who reads them. */
-const MOST = 10_000;
+const MOST_WAITING = 10_000;
 
 /** What comes since somebody listens. */
 interface Incoming {
@@ -47,7 +47,7 @@ const itemsOf = (items: Stream.Stream<PushedItem>, id: string): Stream.Stream<un
 
 /**
  * The listeners of a connection, each with a queue of its own: a page that only sends would ship a
- * `PubSub` for this alone. A queue takes {@link MOST} items, sent in `most` characters, or a node
+ * `PubSub` for this alone. A queue takes {@link MOST_WAITING} items, sent in `most` characters, or a node
  * could fill the memory. The next one ends it: its reader is given what waits, and is told that
  * something is left out.
  */
@@ -70,7 +70,7 @@ export const listeners = (
       }
     },
     listen: Effect.acquireRelease(
-      Effect.map(Queue.dropping<Waiting, Cause.Done>(MOST), (queue): Listener => {
+      Effect.map(Queue.dropping<Waiting, Cause.Done>(MOST_WAITING), (queue): Listener => {
         const listener = { queue, size: 0 };
         all.add(listener);
         return listener;
@@ -163,7 +163,7 @@ export const over = (connection: Listened): Subscriptions["Service"] => {
     const behind = Effect.andThen(
       incoming.behind,
       Effect.logWarning(
-        `The reader of a subscription to ${String(params[0])} was too far behind: ${MOST} items wait for it at most, and no more characters than one message may have. What came after them is missed, and the subscription is taken again`,
+        `The reader of a subscription to ${String(params[0])} was too far behind: ${MOST_WAITING} items wait for it at most, and no more characters than one message may have. What came after them is missed, and the subscription is taken again`,
       ),
     );
     return Stream.concat(
