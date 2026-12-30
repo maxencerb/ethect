@@ -1,6 +1,6 @@
 /*
- * A browser of the summer of 2023: Safari 16.6, Chrome 113 or Firefox 117. The phone of somebody that gets
- * no new version stays there.
+ * A browser of 2023: Safari 16.6, Chrome 113 or Firefox 121. The phone of somebody that gets no new version
+ * stays there.
  */
 
 /** A file as such a browser reads it: it passes over the styles that it does not know. */

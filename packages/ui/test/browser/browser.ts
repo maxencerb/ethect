@@ -156,7 +156,7 @@ export type Open = (
     readonly headers?: Record<string, string>;
     /** Default: `"development"`. */
     readonly mode?: Mode;
-    /** Whether the browser is one of the summer of 2023. */
+    /** Whether the browser is one of 2023. */
     readonly isOld?: boolean;
   },
 ) => Promise<Visit>;

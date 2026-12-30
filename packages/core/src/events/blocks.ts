@@ -6,9 +6,9 @@
  * last one says nothing of the chain, and is waited for.
  */
 import { Duration, Effect, Schedule } from "effect";
-import { byNumber, type Head } from "../chain/heads.ts";
+import { byHash, byNumber, type Head } from "../chain/heads.ts";
 import { TransportError } from "../errors/TransportError.ts";
-import { numberOf } from "../internal/blockAt.ts";
+import { numberOf as height } from "../internal/blockAt.ts";
 import { growing } from "../internal/growing.ts";
 import { noBlock } from "../internal/noBlock.ts";
 import * as Now from "../internal/now.ts";
@@ -29,7 +29,13 @@ export type Blocks = ReadonlyArray<Block>;
 /** How many blocks are remembered: a reorg is followed that far back, and no further. */
 export const remembered = 64;
 
-export { numberOf };
+/** Read a hash as the watcher reads it: a header of another block is no answer. */
+export const numberOf = (block: BlockId.BlockId) =>
+  typeof block === "object" && "blockHash" in block
+    ? Effect.flatMap(byHash(block.blockHash.toLowerCase() as Hash.Hash), (head) =>
+        head === undefined ? Effect.fail(noBlock(block)) : Effect.succeed(head.number),
+      )
+    : height(block);
 
 /**
  * The number of the block a program starts or ends with. One named by its hash has to be on the

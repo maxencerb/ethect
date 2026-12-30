@@ -13,3 +13,6 @@ export type Reader = Call.Reader;
  * definition can name it and ship no reader.
  */
 export const Reader: Context.Service<Reader, Reader> = Context.Service<Reader, Reader>(READER);
+
+/** The readers that keep a group on one chain themselves when they split it. */
+export const batching = Symbol();

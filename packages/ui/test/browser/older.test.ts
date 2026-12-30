@@ -1,4 +1,4 @@
-/** Who comes with a browser of the summer of 2023, as on a phone that gets no new version. */
+/** Who comes with a browser of 2023, as on a phone that gets no new version. */
 import { describe } from "vite-plus/test";
 import { connect, ENGINE, expect, iPhone, isFree, test } from "./browser.ts";
 

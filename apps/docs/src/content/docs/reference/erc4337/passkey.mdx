@@ -81,7 +81,8 @@ export const addDevice = (
   with the device.
 - **A password manager is one device.** It says it has the passkey on each phone and laptop it
   follows the person to.
-- **Every string goes to the browser as a passkey id**, even an address among the owners.
+- **Give the owners as they are.** An address among them goes to the browser as the id of a passkey
+  that no device has, and changes nothing.
 - **Give the `rpId` of the first passkey.** A browser looks for the passkeys of one domain. When an
   owner is for `example.com` and the page at `app.example.com` gives no `rpId`, `create` is a
   `Signer.Error` that names the domain to give, before the dialog opens. An id alone says no domain.

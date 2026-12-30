@@ -1444,6 +1444,16 @@ describe("the base fee, in a group", () => {
       }),
   );
 
+  it.effect("keeps requireCanonical on the call that follows the header", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({ baseFee: 7n, overrides: "refused" });
+      const block = { blockHash: node.chain.at().hash, requireCanonical: true };
+      const read = Call.all([Call.baseFee, height, Call.timestamp], { block });
+      yield* read.pipe(node.provide);
+      assert.deepStrictEqual(callsOf(node).at(-1)?.block, block);
+    }),
+  );
+
   it.effect("reverts on a chain that has none, in a group as alone", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();

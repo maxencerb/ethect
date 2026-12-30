@@ -222,13 +222,16 @@ A node that reads fewer still says so, and is asked for fewer.
 - **A key it does not know does not compile**, in a filter kept in a variable too. `blockHash` is
   none: `fromBlock` and `toBlock` take `{ blockHash }`.
 - **The same hash at both ends** gives one `eth_getLogs({ blockHash })`, even after a reorg.
-  Set `requireCanonical: true` at either end to check that the block is still on the chain.
+  Set `requireCanonical: true` at either end to check once that the block is still on the chain.
+  If a reorg comes after the check, the node is still asked for the block you named.
 - **A node that is behind can give incomplete logs without an error.** Behind a URL with several nodes, a range
   read right after a transaction may lack its events. Name the block by its hash, at both ends:
   `{ blockHash: receipt.blockHash }`. A node that does not have it refuses. The events of the
   transaction alone are in its receipt: [`Ev.decode(event, receipt.logs)`](/reference/ev/decode/).
 - **The end of a longer range has to be on the chain** when it is named by its hash. The logs at the height
-  of a block that was replaced are those of another one: the read fails.
+  of a block that was replaced are those of another one: the read fails. If a reorg comes
+  after the check, the logs of the new block at that end fail the read too. When there
+  is no log there, the change can go unseen.
 - **Only logs that are in a block.** A log of a pending transaction is left out.
 
 ## Errors
@@ -241,7 +244,7 @@ A node that reads fewer still says so, and is asked for fewer.
 | `RpcError` | the node has no logs for these blocks, such as history it pruned |
 | [`TransportError`](/reference/errors/transport-error/) | the node could not be reached, or did not answer. The range is not halved for that. After a `Timeout`, HTTP 504 or 524, the message names `maxRange` |
 | `TransportError` | a block named by a tag or by its hash is one the node does not have |
-| `TransportError` | an end of the range is named by its hash, and a reorg replaced that block. The message names the one in its place |
+| `TransportError` | a check of an end named by hash finds a replacement block, or the logs at that end have another hash |
 
 ## Under the hood
 
@@ -252,7 +255,11 @@ One service is asked: the `Transport`.
 <Requests>
   <Phase when="`Ev.logs(events, { address, args, fromBlock, toBlock })`">
     <Request to="program" label="the filter">topics from the events and `args`. No request</Request>
-    <Case when="the same hash at both ends without `requireCanonical`" gives="the logs of that block">
+    <Case when="the same hash at both ends" gives="the logs of that block">
+      <Case when="`requireCanonical` at either end">
+        <Request to="node" method="eth_getBlockByHash(hash, false)">its number</Request>
+        <Request to="node" method="eth_getBlockByNumber(number, false)">whether it is still on the chain</Request>
+      </Case>
       <Request to="node" method="eth_getLogs({ address, topics, blockHash })" />
     </Case>
     <Case when="otherwise, if an end is `{ blockHash }`">

@@ -7,13 +7,15 @@ import { Effect, Exit } from "effect";
 import { unknown } from "../contract/internal/revert.ts";
 import type * as Revert from "../contract/Revert.ts";
 import { ask } from "../internal/ask.ts";
-import { blockAt, byNumber, numberOf } from "../internal/blockAt.ts";
+import { atNumber, blockAt, numberOf } from "../internal/blockAt.ts";
 import { chainId } from "../internal/chainId.ts";
 import { word } from "../internal/integer.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { getBalance } from "../rpc/namespaces/eth/state.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Transport from "../transport/service.ts";
+import { Staying } from "../transport/staying.ts";
+import { away } from "../transport/mismatch.ts";
 import type { aggregateOf, refusalAt } from "./batching/aggregate.ts";
 import { FEE, funding, readsFee } from "./batching/aggregate.ts";
 import { type Asked, askedOf, dependsOnArbos } from "./batching/inside.ts";
@@ -82,13 +84,23 @@ const baseFeeOf = ({
 const plain: StateReads["plain"] = (state, block) => {
   switch (state._tag) {
     case "BlockNumber":
-      return Effect.map(numberOf(block), returned);
+      return typeof block === "object" && "blockHash" in block
+        ? Effect.map(blockAt(block), (found) => returned(found.number!))
+        : Effect.map(numberOf(block), returned);
     case "ChainId":
-      return Effect.map(chainId, returned);
+      // The wallet sends eth_chainId even when it moved. Its answer has to
+      // agree with the chain the group started on.
+      return Effect.flatMap(chainId, (id) =>
+        Effect.flatMap(Staying, (chain) =>
+          chain !== undefined && chain.id !== id
+            ? Effect.fail(away(chain, "eip1193", id))
+            : Effect.succeed(returned(id)),
+        ),
+      );
     case "Balance":
       return Effect.map(ask(getBalance(state.account, block)), returned);
     case "BlockHash":
-      return Effect.map(ask(byNumber(state.block, false)), (found) => found?.hash ?? noHash);
+      return Effect.map(atNumber(state.block), (found) => found?.hash ?? noHash);
     case "Timestamp":
       return Effect.map(blockAt(block), (found) => returned(found.timestamp));
     case "GasLimit":
@@ -121,7 +133,12 @@ const inside = Effect.fnUntraced(function* (
     read === fee && header !== undefined ? fromHeader(header) : askedOf(read, arbos),
   );
   const { once, placeOf } = onceOf(asked.flatMap(({ entries }) => entries));
-  const said = yield* node.carried(once, hash === null ? block : { blockHash: hash });
+  // An explicit hash already pins the call, including any requirement that it be canonical.
+  const at =
+    hash === null || (typeof block === "object" && "blockHash" in block)
+      ? block
+      : { blockHash: hash };
+  const said = yield* node.carried(once, at);
   let next = 0;
   const answers = asked.map(({ entries, answer }) =>
     answer(entries.map(() => said[placeOf[next++]!])),
