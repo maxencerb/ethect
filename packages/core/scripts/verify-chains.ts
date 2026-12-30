@@ -123,15 +123,22 @@ const createdIn = async (url: string, { address, blockCreated }: Deployment): Pr
   return false;
 };
 
-/** Who sent the last transaction of the chain, or one before it: a testnet has empty blocks. */
+/**
+ * An account that sent one of the last transactions of the chain, and more than one in all. A testnet
+ * has empty blocks, and some chains put one of an address of their own in each, which counts none.
+ */
 const lastSender = async (url: string): Promise<string | undefined> => {
   const latest = await ask(url, "eth_blockNumber", []);
   if (!latest.ok) return undefined;
   const head = Number(latest.value);
+  const still = new Set<string>();
   for (let back = 0; back <= Math.min(head, 4096); back = back * 2 || 1) {
     const sent = await transactionsOf(url, hex(BigInt(head - back)));
-    const last = sent.ok ? sent.value.at(-1) : undefined;
-    if (last !== undefined) return last.from;
+    const from = sent.ok ? sent.value.at(-1)?.from : undefined;
+    if (from === undefined || still.has(from)) continue;
+    const count = await ask(url, "eth_getTransactionCount", [from, "latest"]);
+    if (count.ok && Number(count.value) > 1) return from;
+    still.add(from);
   }
   return undefined;
 };
@@ -144,10 +151,8 @@ const lastSender = async (url: string): Promise<string | undefined> => {
 const knowsGenesis = async (url: string): Promise<boolean> => {
   const from = await lastSender(url);
   if (from === undefined) return false;
-  const [now, then] = await Promise.all(
-    ["latest", "0x0"].map((block) => ask(url, "eth_getTransactionCount", [from, block])),
-  );
-  return now!.ok && then!.ok && Number(now!.value) > 1 && Number(then!.value) <= 1;
+  const then = await ask(url, "eth_getTransactionCount", [from, "0x0"]);
+  return then.ok && Number(then.value) <= 1;
 };
 
 /** How one node proves where a contract was deployed, `false` when it proves it was not there. */
