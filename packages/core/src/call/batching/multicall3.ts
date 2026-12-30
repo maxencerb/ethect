@@ -12,7 +12,7 @@ import { array } from "../../abi/types/array.ts";
 import { bool } from "../../abi/types/elementary.ts";
 import { address as target, bytes } from "../../abi/types/hex.ts";
 import { tuple } from "../../abi/types/tuple.ts";
-import { amongCalls } from "../../contract/internal/asked.ts";
+import { amongCalls } from "../../contract/internal/failedCall.ts";
 import { unknown } from "../../contract/internal/revert.ts";
 import { selectorOf, signatureOf } from "../../contract/internal/signature.ts";
 import type * as Revert from "../../contract/Revert.ts";

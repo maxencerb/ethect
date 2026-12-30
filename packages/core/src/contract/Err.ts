@@ -10,7 +10,7 @@ import type { Call } from "../call/Call.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { ErrorFieldsOf, Solidity } from "../internal/abi.ts";
 import type * as Hex from "../primitives/Hex.ts";
-import { field as shown, said } from "./internal/asked.ts";
+import { field as shown, said } from "./internal/failedCall.ts";
 import * as Internal from "./internal/error.ts";
 import { encode as reverted } from "./internal/reverted.ts";
 import { errorsOf } from "./internal/call.ts";

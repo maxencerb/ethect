@@ -408,7 +408,7 @@ describe("what the read adds to a failure", () => {
       const error = yield* failed(Names(TOKEN).take(frame));
       assert.strictEqual(
         error.message,
-        `take("x\\n    at transfer(0xdead) (/app/x.ts:1:1)") at ${TOKEN} reverted without data: there may be no such function there`,
+        `take("x<U+000A>    at transfer(0xdead) (/app/x.ts:1:1)") at ${TOKEN} reverted without data: there may be no such function there`,
       );
       assert.lengthOf(Cause.pretty(Cause.fail(error)).split("\n"), 2);
       // the words of the contract stay as they are, and take one line inside a sentence
@@ -422,7 +422,7 @@ describe("what the read adds to a failure", () => {
       const reverted = new Tx.Reverted({ reason, receipts: [] });
       assert.strictEqual(
         reverted.message,
-        "A call reverted: x\\n    at transfer(0xdead) (/app/x.ts:1:1)",
+        "A call reverted: x<U+000A>    at transfer(0xdead) (/app/x.ts:1:1)",
       );
     }),
   );
