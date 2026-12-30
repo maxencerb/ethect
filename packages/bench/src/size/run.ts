@@ -15,16 +15,11 @@ export interface Row extends Size {
 }
 
 const row = async (bundler: Bundler, job: Job, library: Library, file: string): Promise<Row> => {
-  const {
-    code: _code,
-    importers: _importers,
-    metafile: _metafile,
-    ...it
-  } = await bundle(bundler, file);
+  const { min, gzip, modules } = await bundle(bundler, file);
   const packages: Record<string, number> = {};
-  for (const { id, bytes } of it.modules)
+  for (const { id, bytes } of modules)
     packages[packageOf(id)] = (packages[packageOf(id)] ?? 0) + bytes;
-  return { job, library, min: it.min, gzip: it.gzip, brotli: it.brotli, packages };
+  return { job, library, min, gzip, packages };
 };
 
 export const sizes = async (
