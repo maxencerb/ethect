@@ -12,4 +12,4 @@ Paste this in the `AGENTS.md` of your project:
 Before you write or change code that uses `@ethect/core`, read `node_modules/@ethect/core/AGENTS.md`.
 ```
 
-[Work with an agent](https://ethect.dev/getting-started/work-with-an-agent/) has the rest. The download of `@ethect/core` goes from 1.1 MB to 1.3 MB, and nothing is added to what your app ships.
+[Work with an agent](https://ethect.dev/getting-started/work-with-an-agent/) has the rest. The download of `@ethect/core` goes from 1.1 MB to 1.4 MB, and nothing is added to what your app ships.

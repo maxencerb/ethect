@@ -12,10 +12,13 @@ const { tip } = await programs<{
   readonly tip: (
     to: Address.Address,
   ) => Effect.Effect<string, Tx.Failure<unknown>, Call.Reader | Signer.Sender | Signer.Signer>;
-}>("guides/testing", ["app.ts", "balance.test.ts", "tip.test.ts", "visit.test.ts"]).pipe(
-  Effect.scoped,
-  Effect.runPromise,
-);
+}>("guides/testing", [
+  "app.ts",
+  "balance.test.ts",
+  "tip.test.ts",
+  "visit.test.ts",
+  "away.test.ts",
+]).pipe(Effect.scoped, Effect.runPromise);
 
 it.effect("the table: a node with no contract where a send fails", () => {
   const node = MockProvider.node({ outcome: () => Effect.succeed({ status: "reverted" }) });

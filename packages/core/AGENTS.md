@@ -517,6 +517,7 @@ Every page is in [docs/README.md](docs/README.md). The usual ones:
 | keep what was read | [caching.md](docs/guides/caching.md) |
 | read what a person typed, show an amount | [amounts.md](docs/guides/amounts.md) |
 | send, in one call or several | [transactions.md](docs/guides/transactions.md) |
+| know what a wallet, a Safe or a smart account cannot do | the table in [transactions.md](docs/guides/transactions.md) |
 | show what a send would do | [simulation.md](docs/guides/simulation.md) |
 | say why a send failed | [send-errors.md](docs/guides/send-errors.md) |
 | pay a list from one key | [nonces.md](docs/guides/nonces.md), with [send-once.md](docs/guides/send-once.md) |

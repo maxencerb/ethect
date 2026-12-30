@@ -90,7 +90,8 @@ const proofOf = (address: Address.Address, slots: ReadonlyArray<Hex.Hex>) =>
 const askProof = Method.make<[address: _, slots: _, block?: _]>()(PROOF, ofProof, Proof.schema);
 
 /**
- * The Merkle proof of an account and of the given storage slots (EIP-1186).
+ * The Merkle proof of an account, its balance and its nonce, and of the given storage slots
+ * (EIP-1186).
  *
  * An answer about another account or about other slots is refused, as one of another shape is: a
  * proof holds for what it names, and `Proof.verify` cannot tell what was asked.

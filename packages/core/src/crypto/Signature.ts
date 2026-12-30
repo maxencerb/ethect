@@ -280,8 +280,8 @@ const signedBy = (
 };
 
 /**
- * Whether an account signed a digest. The account can be a key or a contract,
- * deployed or not yet.
+ * Whether an account signed a digest, be it a key or a smart contract wallet,
+ * deployed (ERC-1271) or not yet (ERC-6492). For a contract it asks the node.
  *
  * - The signature recovers to the address: `true`, and no request.
  * - Otherwise one `eth_call` with no `to`, which runs the validator of
@@ -322,7 +322,8 @@ export const verify = (claim: {
   signedBy(claim.address, Result.succeed(claim.digest), claim.signature);
 
 /**
- * Whether an account signed a message, as `Signer.signMessage` signs it. As
+ * Whether an account signed a message, as `Signer.signMessage` signs it: a key,
+ * or a smart contract wallet (ERC-1271, ERC-6492), for which it asks the node. As
  * {@link verify}, it needs the transport alone and asks the node itself, with
  * no reader, at the block piped with `Call.block`.
  */
@@ -334,7 +335,8 @@ export const verifyMessage = (claim: {
   signedBy(claim.address, Message.digest(claim.message), claim.signature);
 
 /**
- * Whether an account signed typed data, as `Signer.signTypedData` signs it. As
+ * Whether an account signed typed data, as `Signer.signTypedData` signs it: a
+ * key, or a smart contract wallet (ERC-1271, ERC-6492), for which it asks the node. As
  * {@link verify}, it needs the transport alone and asks the node itself, with
  * no reader, at the block piped with `Call.block`.
  */

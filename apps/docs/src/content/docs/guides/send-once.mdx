@@ -257,9 +257,12 @@ Stop it at any moment and run it again. It ends with the same two lines, and two
 **The hash, before it is in a block.** `Tx.sendOnce` takes [`onSent`](/reference/tx/send-once/#show-the-hash). It runs once
 the payment is under its key, and again after a reload.
 
-**Several servers.** They need a table they all reach. The [two steps for
-Postgres](/reference/tx/send-once/#txoncemake) are the same SQL. Give each server a key of its own:
-[One key, one sender](/guides/nonces/#one-key-one-sender).
+**Several servers.** They need a table they all reach: the [two steps for
+Postgres](/reference/tx/send-once/#txoncemake) are the same SQL. That keeps one payment from being made twice. It gives
+out no nonce, so two servers that sign with one private key still take the same one.
+
+Let one worker sign, and have the others hand it ids. Or give each server [a private key of its
+own](/guides/nonces/#one-key-one-sender).
 
 **Two devices.** A phone knows nothing of what a laptop keeps. Let your server say whether an order is paid before the
 page shows the button.

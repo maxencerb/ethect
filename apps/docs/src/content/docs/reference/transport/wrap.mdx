@@ -129,6 +129,38 @@ node has 8 permits of its own.
 | a member of a merged transport | once for that member, when the merged transport is built |
 | two transports, as the same constant | once for each: what one counts, the other does not see |
 
+### A number of requests a second
+
+Eight at once is no number a second: a fast node answers eight many times over. `RateLimiter` of
+`effect/persistence` spaces them. Here, for a plan of ten a second:
+
+```ts
+import { Effect } from "effect";
+import { RateLimiter } from "effect/persistence";
+import { Transport } from "@ethect/core";
+
+/** One request every 110 ms to each node: never more than ten in a second. */
+const paced = Transport.wrap({
+  init: () =>
+    RateLimiter.make.pipe(Effect.provide(RateLimiter.layerStoreMemory)),
+  request: (request, next, { model: limiter }) =>
+    RateLimiter.sleep(limiter, {
+      key: "requests",
+      limit: 1,
+      window: "110 millis",
+    }).pipe(
+      Effect.orDie, // counted in memory: it cannot fail
+      Effect.andThen(next(request)),
+    ),
+});
+```
+
+**`limit: 10, window: "1 second"` lets twenty go within one second**: ten at the end of a window, and
+ten at the start of the next. A node that counts differently refuses some of them.
+
+For several servers on one plan, `RateLimiter.layerStoreRedis` counts for all of them. Give each node
+a `key` of its own there.
+
 ### A model that runs
 
 `init` is told which transport it is for, as `{ chain, transport }`. It runs in the scope of
