@@ -147,7 +147,7 @@ anvil("Tx.wait: a handle", (it) => {
   it.effect("of a wallet, reverted: the reason is the error of the call that did", () =>
     Effect.gen(function* () {
       const { alice, token, vault } = yield* setup;
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const signed = Effect.provide(Signer.wallet(wallet.provider));
       const calls = [
         { to: token, data: Token.approve(vault, CAP + 1n) },
@@ -167,8 +167,8 @@ anvil("Tx.wait: a handle", (it) => {
   it.effect("asked of a wallet that did not take it: not dropped, and it is mined after", () =>
     Effect.gen(function* () {
       const { alice, token, vault } = yield* setup;
-      const taker = yield* TestWallet.make({ accounts: [alice] });
-      const other = yield* TestWallet.make({ accounts: [alice] });
+      const taker = yield* TestWallet.make({ accounts: [alice], permitted: true });
+      const other = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const through = (wallet: TestWallet.TestWallet) =>
         Effect.provide(Signer.wallet(wallet.provider));
       yield* Chain.automine(false);

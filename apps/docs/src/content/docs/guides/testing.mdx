@@ -142,9 +142,9 @@ programs are the same, and only the layer changes:
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { Amount, Call, Signer } from "@ethect/core";
+import { Amount, Call, Connection, Wallets } from "@ethect/core";
 import { AnvilNode, TestSigner, TestWallet } from "@ethect/core/testing";
-import { tip } from "./app";
+import { tip, visit } from "./app";
 
 const [alice, bob] = TestSigner.accounts;
 
@@ -167,8 +167,12 @@ layer(Node, {
 
   it.effect("a tip leaves from the wallet of the user", () =>
     Effect.gen(function* () {
-      const { provider } = yield* TestWallet.make({ accounts: [alice] });
-      yield* tip(bob).pipe(Effect.provide(Signer.wallet(provider)));
+      const { wallet } = yield* TestWallet.make({ accounts: [alice] });
+      const Page = Connection.page({
+        wallets: Wallets.of([wallet]),
+        remember: false,
+      });
+      yield* visit(wallet, bob).pipe(Effect.provide(Page));
       // one ether, and the gas
       assert.isBelow(Number(yield* Call.balance(alice)), 9_999e18);
     }),

@@ -25,7 +25,6 @@ describe("Wallets.revoking", () => {
         const asking = user();
         const made = yield* testWallet({
           approve: asking.approve,
-          permitted: false,
           ...(like && { like }),
         });
         yield* Effect.gen(function* () {

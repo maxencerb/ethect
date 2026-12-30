@@ -224,7 +224,6 @@ describe("reference: Wallets, Connection", () => {
       const wallet = yield* TestWallet.make({
         accounts: [alice],
         chains: [1],
-        permitted: false,
         approve: () => Effect.succeed(false),
       });
       yield* Effect.gen(function* () {

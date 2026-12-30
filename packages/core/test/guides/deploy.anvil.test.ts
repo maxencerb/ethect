@@ -99,7 +99,7 @@ anvil("guides/deploy", (it) => {
     Effect.gen(function* () {
       const { openAndRaise } = yield* guide;
       const [me] = yield* Eth.accounts();
-      const wallet = yield* TestWallet.make({ accounts: [me!] });
+      const wallet = yield* TestWallet.make({ accounts: [me!], permitted: true });
       const at = yield* openAndRaise(Hash.keccak256Utf8("savings v1")).pipe(
         Effect.provide(Signer.wallet(wallet.provider)),
       );

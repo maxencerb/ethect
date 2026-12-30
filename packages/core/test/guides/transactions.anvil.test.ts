@@ -70,6 +70,7 @@ anvil("guides/transactions", (it) => {
 
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         approve: () => Effect.succeed(false),
       });
       const refused = yield* pay(bob, "1").pipe(
