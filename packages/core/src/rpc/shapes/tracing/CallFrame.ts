@@ -63,6 +63,7 @@ const own = Schema.Struct({
   gasUsed: Quantity.schema,
   regularGasUsed: nullish(Quantity.schema),
   stateGasUsed: nullish(signed),
+  stateGasReservoir: nullish(Quantity.schema),
   gasRefund: nullish(Quantity.schema),
   input: Hex.schema,
   output: nullish(Hex.schema),
@@ -77,7 +78,8 @@ const own = Schema.Struct({
  * that failed has an `error`, and a `revertReason` when it reverted with a
  * message. Where the chain prices state apart, `regularGasUsed` and
  * `stateGasUsed` split the gas: a call that gives state back is below zero.
- * `gasRefund` is that of the transaction, on the first frame.
+ * `stateGasReservoir` is the gas kept for state when the call started, and
+ * `gasRefund` that of the transaction, on the first frame.
  */
 export interface CallFrame extends Schema.Schema.Type<typeof own> {
   readonly calls?: ReadonlyArray<CallFrame>;

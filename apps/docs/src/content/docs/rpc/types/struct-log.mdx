@@ -35,6 +35,9 @@ const writes = (request: TransactionRequest.TransactionRequest) =>
 | Field | Type | Notes |
 | --- | --- | --- |
 | `gas` | `number` | the gas the execution used |
+| `regularGasUsed` | `number` (optional) | the gas of execution, apart from that of state |
+| `stateGasUsed` | `number` (optional) | the gas of the state it wrote |
+| `gasRefund` | `number` (optional) | the gas refunded to the transaction |
 | `failed` | `boolean` | `true` when the execution reverted |
 | `returnValue` | `Hex` | what it returned, or the revert data |
 | `structLogs` | `ReadonlyArray<StructLog>` | one log per opcode, in the order of execution |
@@ -49,6 +52,8 @@ const writes = (request: TransactionRequest.TransactionRequest) =>
 | `op` | `string` | the name of the opcode, such as `"SSTORE"` |
 | `gas` | `number` | the gas left before the opcode |
 | `gasCost` | `number` | the gas the opcode costs |
+| `stateGasCost` | `number` (optional) | the gas the opcode takes for state, which `gasCost` leaves out. Below zero when it gives state back |
+| `stateGasReservoir` | `number` (optional) | the gas kept for state before the opcode, which `gas` leaves out |
 | `depth` | `number` | the depth of the call it runs in, `1` for the top call |
 | `error` | `string` (optional) | |
 | `refund` | `number` (optional) | |
@@ -111,12 +116,17 @@ const trace = (hash: Hash.Hash) => Debug.traceTransaction(hash, config);
   `returnData` appear only when enabled.
 - **Gas is a `number` here.** The node sends `gas` and `gasCost` as JSON numbers, not as hex
   quantities, so they are not `bigint`. The stack values are quantities and are `bigint`.
+- **Gas split in two.** Since the Glamsterdam fork a node counts the gas of state apart: `gas`
+  is `regularGasUsed + stateGasUsed - gasRefund`, except where the calldata sets the price. A
+  log has `stateGasCost` and `stateGasReservoir` only where they are not zero.
+- **No `regularGasUsed` from reth 2.12 and anvil 1.11.** They send it as `executionGasUsed`, a
+  name of their own, which is not read.
 - **Calls are flattened.** The logs of an inner call are in the same array, with a `depth` one
   higher. For the calls as a tree, use [`callTracer`](/rpc/debug/tracers/#calltracer).
 - **`limit` is a size.** geth and anvil 1.11 stop after the log that goes past that many bytes
   of answer, so a limit of `1` gives one log. reth, and anvil before 1.11, count logs.
 - **Empty for a mined transaction on an anvil before 1.11.** It records the struct logs of the
   transactions it mines only when started with `anvil --steps-tracing`. Without it,
-  `structLogs` is `[]` and the three other fields are still right. A traced call is not
+  `structLogs` is `[]` and the other fields are still right. A traced call is not
   affected.
 - **No opcode, no log.** A transfer to an account without code has an empty `structLogs`.

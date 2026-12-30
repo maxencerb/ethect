@@ -52,6 +52,7 @@ const called = (hash: Hash.Hash) =>
 | `gasUsed` | `bigint` | the gas it used |
 | `regularGasUsed` | `bigint` (optional) | the gas of execution, apart from that of state |
 | `stateGasUsed` | `bigint` (optional) | the gas of the state it wrote. Below zero for a call that gave back more than it wrote |
+| `stateGasReservoir` | `bigint` (optional) | the gas kept for state when the call started. The `gas` of an inner frame leaves it out |
 | `gasRefund` | `bigint` (optional) | the gas refunded to the transaction. On the first frame only |
 | `input` | `Hex` | the calldata, or the init code of a creation |
 | `output` | `Hex` (optional) | what the call returned: return data, revert data, or the code of a contract created |
@@ -104,8 +105,8 @@ const topWithLogs = (hash: Hash.Hash) =>
   with a message: a revert with other data leaves it out.
 - **A creation is a frame of type `"CREATE"`.** Its `to` is the new contract and its `output`
   is the code of that contract.
-- **Gas split in two.** `regularGasUsed`, `stateGasUsed` and `gasRefund` are there from the
-  Amsterdam fork on, where the node gives them. Sepolia's do, and a node may leave
-  `regularGasUsed` out of the inner frames.
+- **Gas split in two.** Since the Glamsterdam fork a node counts the gas of state apart. geth
+  gives `regularGasUsed`, `stateGasUsed` and `stateGasReservoir` on every frame, reth 2.12 only
+  `stateGasUsed` and `gasRefund` on the first one, and anvil 1.11 none of them.
 - **Quantities are `bigint`.** `gas`, `gasUsed` and `value` arrive as hex quantities, unlike
   the gas figures of a [`StructLog`](/rpc/types/struct-log/).
