@@ -15,7 +15,7 @@ import { verifyHash } from "viem/actions";
 import { foundry, mainnet } from "viem/chains";
 import * as Message from "../../src/crypto/Message.ts";
 import * as Account1271 from "../../src/crypto/signature/account.ts";
-import { Address, Call, type Hash, type Hex, Signature, Signer } from "../../src/index.ts";
+import { Address, Call, type Hash, type Hex, Signature, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { placeMulticall3 } from "../../src/testing/multicall3.ts";
@@ -24,6 +24,7 @@ import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import { alice, bob, carol, keyOf } from "../signer/local/kit.ts";
+import { quickly } from "../tx/kit.ts";
 import { ok } from "./keys.ts";
 
 const message = "Sign in to Example";
@@ -117,6 +118,29 @@ anvil("Signature.verify of a signature that carries a delegation", (it) => {
       const reverting = carrying(authorization, ofBob, "0xdeadbeef");
       assert.isFalse(yield* Signature.verifyMessage({ ...claim, signature: reverting }));
     }),
+  );
+
+  it.effect(
+    "is taken apart, sent by anybody, and its signature is then one that a contract takes",
+    () =>
+      Effect.gen(function* () {
+        const { authorization: delegation, delegate, ofBob } = yield* world;
+        const signed = carrying(delegation, ofBob, ready(bob.address), alice.address);
+        const { authorization, to, data, signature } = Signature.unwrap(signed);
+        if (authorization === undefined) return assert.fail("no delegation was read");
+        assert.isFalse(yield* Account1271.ask(alice.address, digest, signature));
+        yield* Tx.send({ to, data }, { fields: { authorizationList: [authorization] } }).pipe(
+          as(carol),
+          quickly,
+        );
+        assert.strictEqual(
+          yield* Eth.getCode(alice.address, "latest"),
+          `0xef0100${delegate.slice(2)}`,
+        );
+        assert.isTrue(yield* Account1271.ask(alice.address, digest, signature));
+        // the whole is refused by the account, as by any contract that asks it
+        assert.isFalse(yield* Account1271.ask(alice.address, digest, signed));
+      }),
   );
 
   it.effect("needs no call when the account is ready once it has the code", () =>

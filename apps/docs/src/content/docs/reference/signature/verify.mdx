@@ -91,6 +91,8 @@ const signed = (account: Address.Address, message: string, carrying: Hex.Hex) =>
   Signature.verifyMessage({ address: account, message, signature: carrying });
 ```
 
+[`Signature.unwrap`](/reference/signature/unwrap/#an-account-that-has-not-delegated-yet) takes that one apart too.
+
 ## Returns
 
 `Effect<boolean, Transport.Error, Transport.Transport>`

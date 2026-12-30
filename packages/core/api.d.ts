@@ -672,10 +672,23 @@ export declare const fromDer: (der: Hex | Uint8Array) => Effect.Effect<Hex, Sign
 export type Unwrapped = {
   readonly factory: Address;
   readonly factoryData: Hex;
+  readonly authorization?: undefined;
+  readonly to?: undefined;
+  readonly data?: undefined;
+  readonly signature: Hex;
+} | {
+  readonly authorization: Authorization;
+  readonly to: Address;
+  readonly data: Hex;
+  readonly factory?: undefined;
+  readonly factoryData?: undefined;
   readonly signature: Hex;
 } | {
   readonly factory?: undefined;
   readonly factoryData?: undefined;
+  readonly authorization?: undefined;
+  readonly to?: undefined;
+  readonly data?: undefined;
   readonly signature: Hex;
 };
 export declare const unwrap: (signature: Hex) => Unwrapped;

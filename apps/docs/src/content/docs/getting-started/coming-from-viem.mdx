@@ -160,7 +160,7 @@ A receipt here is always a success: a transaction that reverts is a failure.
 | `verifySiweMessage`, `validateSiweMessage` | [`Siwe.verify`](/reference/siwe/verify/)<br />The `domain` is required, the nonce works once, and a refusal says which rule failed. viem gives `false` |
 | `parseSignature`, `serializeSignature` | [`Signature.fromHex`](/reference/signature/from-hex/), [`Signature.toHex`](/reference/signature/from-hex/#tohex)<br />`r` and `s` are `bigint` |
 | `signatureToCompactSignature`, `serializeCompactSignature`, `parseCompactSignature` | [`Signature.toCompact`](/reference/signature/to-compact/), [`Signature.fromCompact`](/reference/signature/to-compact/#fromcompact)<br />One step: between the parts and the 64 bytes |
-| `isErc6492Signature`, `parseErc6492Signature` | [`Signature.unwrap`](/reference/signature/unwrap/)<br />One call: there is a `factory`, or there is none. Bytes that are cut do not throw |
+| `isErc6492Signature`, `parseErc6492Signature`, `isErc8010Signature`, `parseErc8010Signature` | [`Signature.unwrap`](/reference/signature/unwrap/)<br />One call for both: there is a `factory`, or an `authorization`, or neither. Bytes that are cut do not throw |
 | `parseTransaction`, `serializeTransaction` | [`Transaction.parse`](/reference/transaction/parse/), [`Transaction.serialize`](/reference/transaction/serialize/)<br />`parse` gives `{ transaction, signature }`. Fields that are zero are kept. Bytes with blobs beside them go through [`Blob.detach`](/reference/blob/attach/#detach) first |
 | `recoverTransactionAddress` | [`Transaction.sender(raw)`](/reference/transaction/sender/) |
 | `hashMessage`, `hashTypedData` | [`Signature.hashMessage`](/reference/signature/hash-message/), [`Signature.hashTypedData`](/reference/signature/hash-message/#hashtypeddata)<br />Only for a digest you pass on: `verify*` and `recover*` hash what they are given |
@@ -456,8 +456,7 @@ What to do in the meantime is beside each.
 | ZKsync extensions, and the interop actions of `viem/op-stack` | none |
 | `defineToken`, and the tokens viem ships | none: a token is [`Erc20(address)`](/reference/standards/erc20/#at-an-address) |
 | `ripemd160` | none |
-| `serializeErc6492Signature` | none. [`Signature.verify`](/reference/signature/verify/) reads an ERC-6492 signature, and [`Signature.unwrap`](/reference/signature/unwrap/) takes it apart |
-| `isErc8010Signature`, `parseErc8010Signature`, `serializeErc8010Signature` | none. [`Signature.verify`](/reference/signature/verify/) reads an ERC-8010 signature |
+| `serializeErc6492Signature`, `serializeErc8010Signature` | none. [`Signature.verify`](/reference/signature/verify/) reads both, and [`Signature.unwrap`](/reference/signature/unwrap/) takes them apart |
 | wagmi's hooks, and its connectors for the SDK of a wallet | none: [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 
 ## Next

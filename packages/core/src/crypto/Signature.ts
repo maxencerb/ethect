@@ -26,6 +26,7 @@ import * as Message from "./Message.ts";
 import * as Secp256k1 from "./Secp256k1.ts";
 import * as Der from "./signature/der.ts";
 import { saysHowToDeploy, takenApart } from "./signature/erc6492.ts";
+import { delegating } from "./signature/erc8010.ts";
 import * as Written from "./signature/hex.ts";
 import { recoverable } from "./signature/recoverable.ts";
 import * as Validator from "./signature/validator.ts";
@@ -86,31 +87,48 @@ export const fromDer = (der: Hex.Hex | Uint8Array): Effect.Effect<Hex.Hex, Signa
   Effect.suspend(() => Effect.fromResult(fromDerResult(der)));
 
 /**
- * What {@link unwrap} gives: the signature of the account, and what deploys the account when the
+ * What {@link unwrap} gives: the signature of the account, and what makes the account ready when the
  * bytes say it.
  */
 export type Unwrapped =
   | {
-      /** The contract to call, so that the account is there. */
+      /** The contract to call, so that the account is there (ERC-6492). */
       readonly factory: Address.Address;
       /** What to call it with. */
       readonly factoryData: Hex.Hex;
-      /** What the account takes once it is there: the signature to give to a contract. */
+      readonly authorization?: undefined;
+      readonly to?: undefined;
+      readonly data?: undefined;
+      /** What the account takes once it is ready: the signature to give to a contract. */
+      readonly signature: Hex.Hex;
+    }
+  | {
+      /** What gives the account its code (ERC-8010), for the `authorizationList` of a transaction. */
+      readonly authorization: Authorization.Authorization;
+      /** The call that makes the account ready once it has that code: with no `data`, it needs none. */
+      readonly to: Address.Address;
+      readonly data: Hex.Hex;
+      readonly factory?: undefined;
+      readonly factoryData?: undefined;
       readonly signature: Hex.Hex;
     }
   | {
       readonly factory?: undefined;
       readonly factoryData?: undefined;
+      readonly authorization?: undefined;
+      readonly to?: undefined;
+      readonly data?: undefined;
       readonly signature: Hex.Hex;
     };
 
 /**
- * Takes apart the signature of an account that is not deployed yet (ERC-6492). A contract asks the
- * account by ERC-1271, and refuses the whole: deploy the account, then give the contract the
- * `signature` inside.
+ * Takes apart the signature of an account that is not ready yet: one that is not deployed (ERC-6492),
+ * or that has not delegated yet (ERC-8010, a draft). A contract asks the account by ERC-1271, and
+ * refuses the whole: make the account ready, then give the contract the `signature` inside.
  *
  * ```ts
  * const { factory, factoryData, signature } = Signature.unwrap(signed);
+ * const { authorization, to, data } = Signature.unwrap(signed);
  * ```
  *
  * ```text
@@ -118,13 +136,14 @@ export type Unwrapped =
  * RPC       none
  * ```
  *
- * Any other signature is given back as it is, without a `factory`. So are bytes that end as such a
- * signature and hold none. {@link verify} refuses those.
+ * Any other signature is given back as it is, without a `factory` or an `authorization`. So are bytes
+ * that end as such a signature and hold none. {@link verify} refuses those.
  *
- * Whoever sent the signature chose `factory` and `factoryData`. Never send that call from an account
- * of yours before you compared `factory` with one you know. `verify` runs it in an `eth_call` alone.
+ * Whoever sent the signature chose these calls. Never send one from an account of yours before you
+ * compared `factory`, or `to`, with an address you know. `verify` runs it in an `eth_call` alone.
  */
 export const unwrap = (signature: Hex.Hex): Unwrapped =>
+  delegating(signature) ??
   (saysHowToDeploy(signature) ? takenApart(signature) : undefined) ?? { signature };
 
 const messageDigest = (message: string | { readonly raw: Hex.Hex }) =>

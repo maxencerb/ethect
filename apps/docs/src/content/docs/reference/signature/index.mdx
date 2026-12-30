@@ -77,7 +77,7 @@ that signature is its own.
 | [`Signature.toCompact(signature)`](/reference/signature/to-compact/) | function | Writes them as 64 bytes (EIP-2098). |
 | [`Signature.fromCompact(compact)`](/reference/signature/to-compact/#fromcompact), [`Signature.fromCompactResult`](/reference/signature/to-compact/#fromcompactresult) | function | Reads those 64 bytes, as an `Effect` or as a `Result`. |
 | [`Signature.fromDer(der)`](/reference/signature/from-der/), [`Signature.fromDerResult`](/reference/signature/from-der/#fromderresult) | function | Reads a signature in DER, as a KMS writes it, and gives its 64 bytes. |
-| [`Signature.unwrap(signature)`](/reference/signature/unwrap/) | function | Takes apart the signature of an account that is not deployed yet (ERC-6492). |
+| [`Signature.unwrap(signature)`](/reference/signature/unwrap/) | function | Takes apart the signature of an account that is not deployed yet (ERC-6492), or has not delegated yet (ERC-8010). |
 | [`Signature.hashMessage(message)`](/reference/signature/hash-message/) | function | The digest a signer signs for a message (EIP-191). |
 | [`Signature.hashTypedData(data)`](/reference/signature/hash-message/#hashtypeddata) | function | The digest a signer signs for typed data (EIP-712). |
 | [`Signature.Signature`](/reference/signature/from-hex/#signature) | type | `r`, `s` and `yParity`. |
