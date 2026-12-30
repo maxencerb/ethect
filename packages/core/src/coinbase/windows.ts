@@ -15,7 +15,7 @@
  *                                                            for 150 ms. Later, another one opens. The
  *                                                            browser refuses, with no click: it is used
  *                                                            again if it is still there after a second
- *   it closes itself before the request is ready             another one opens for it, in the same way
+ *   after an answer, it closes before the next request       another one opens for it, in the same way
  *   given up while it waits for the first one to go          fails, and none opens
  * PopupLoaded        the page says who it is, and the requests go out
  * PopupUnload, or the window is gone                         what waits is refused: 4001. A payment
@@ -73,8 +73,8 @@ export interface Conversation {
   /**
    * Posts a request, once the window is loaded, and waits for its answer. A window that is over
    * says no for the person, except to what `pays` and was posted: that one may be sent. One that
-   * `pays` and was not posted says that it was not sent. A window that closed itself before is a
-   * `Left`.
+   * `pays` and was not posted says that it was not sent. A window that had answered another request
+   * and closed before this one was posted is a `Left`.
    */
   readonly ask: (
     sender: string,

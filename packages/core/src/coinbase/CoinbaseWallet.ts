@@ -1,6 +1,6 @@
 /**
  * Coinbase Wallet with a passkey: the wallet at keys.coinbase.com, in a popup the page opens.
- * The person signs there with their passkey, and the app holds no key.
+ * The person signs there with their passkey. The app holds no signing key.
  *
  * It is an EIP-1193 provider like that of a browser wallet: `wallets` puts it in the list, and
  * `Connection`, `Signer` and `Tx` do not know which one it is.
@@ -128,8 +128,9 @@ const made = ({
  * `Transport.chains` when they are left out.
  *
  * The keys of the page, the account and its chain are kept in the store under
- * `coinbase/<host of the wallet>`, and read again for each request: another tab may have changed
- * them. Whoever reads the store can read what the page and the wallet say to each other. They
+ * `coinbase/<host of the wallet>`. The page reads them again before answering or asking the wallet
+ * since another tab may have changed them. If the store fails, the page goes on in memory.
+ * Whoever reads the store can read what the page and the wallet say to each other. They
  * cannot sign: that takes the person, their passkey, and the popup.
  */
 export const onPopup: {
@@ -151,9 +152,11 @@ export const onPopup: {
 } = made;
 
 /**
- * Over a popup of this browser. Nothing opens until a request needs the person: then
- * `window.open` comes first, so that a request made in a click is let through. The wallet is told
- * of `chains`, or of every chain of `Transport.chains` when they are left out.
+ * Over a popup of this browser. When the page knows it needs the person, it calls `window.open`
+ * before waiting for the store, while still in the click. A change in another tab may mean it
+ * only learns this from the store. A browser can refuse the popup even in a click.
+ *
+ * The wallet is told of `chains`, or of every chain of `Transport.chains` when they are left out.
  */
 export const layer: {
   /**
