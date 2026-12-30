@@ -38,7 +38,7 @@ export const viemWallet = () =>
   createWalletClient({
     account: privateKeyToAccount(KEY),
     chain: viemMainnet,
-    transport: custom(Node.provider),
+    transport: http(URL, { fetchFn: fetch }),
   });
 
 // ethers keeps an answer for 250 ms and gives it again: told not to, or it is timed on nothing.
@@ -53,9 +53,9 @@ request.getUrlFunc = async ({ url, body }) => {
     body: new Uint8Array(await response.arrayBuffer()),
   };
 };
-const provider = new Ethers.BrowserProvider(Node.provider, 1, options);
+const overHttp = new Ethers.JsonRpcProvider(request, 1, options);
 export const ethers = {
-  provider,
-  http: new Ethers.JsonRpcProvider(request, 1, options),
-  wallet: new Ethers.Wallet(KEY, provider),
+  provider: new Ethers.BrowserProvider(Node.provider, 1, options),
+  http: overHttp,
+  wallet: new Ethers.Wallet(KEY, overHttp),
 };

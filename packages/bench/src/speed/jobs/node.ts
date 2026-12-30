@@ -16,7 +16,7 @@ const owners = Array.from({ length: 100 }, (_, index) => Address.makeUnsafe(addr
 
 const ethect = await runtimeOf(layers.provider);
 const http = await runtimeOf(layers.http);
-const sending = await runtimeOf(Layer.merge(layers.provider, signer));
+const sending = await runtimeOf(Layer.merge(layers.http, signer));
 const wallet = viemWallet();
 
 const abi = ["function balanceOf(address owner) view returns (uint256)"];
@@ -71,7 +71,7 @@ export const node: Readonly<Record<string, Job>> = {
     same: String,
   },
   read: {
-    title: "read a contract",
+    title: "read a contract through a wallet",
     contenders: {
       ethect: () => ethect.runPromise(Erc20(USDC).balanceOf(OWNER)),
       viem: () =>
@@ -147,10 +147,9 @@ export const node: Readonly<Record<string, Job>> = {
   wait: {
     title: "wait for a transaction already mined",
     contenders: {
-      ethect: () => ethect.runPromise(Tx.wait(fixtures.receipt.transactionHash)),
-      viem: () =>
-        viem.provider.waitForTransactionReceipt({ hash: fixtures.receipt.transactionHash }),
-      ethers: () => ethers.provider.waitForTransaction(fixtures.receipt.transactionHash),
+      ethect: () => http.runPromise(Tx.wait(fixtures.receipt.transactionHash)),
+      viem: () => viem.http.waitForTransactionReceipt({ hash: fixtures.receipt.transactionHash }),
+      ethers: () => ethers.http.waitForTransaction(fixtures.receipt.transactionHash),
     },
     same: receiptOf,
   },
