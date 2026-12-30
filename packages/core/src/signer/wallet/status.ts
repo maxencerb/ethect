@@ -131,7 +131,7 @@ export const make =
             id && spelled(id) !== spelled(handle.id)
               ? Effect.fail(
                   unknown(
-                    `The wallet was asked about the batch ${handle.id}, and it answered about another one`,
+                    `The wallet was asked about the batch ${idIn(handle.id)}, and it answered about another one`,
                   ),
                 )
               : standing(handle.id, status, hashesOf(receipts)),

@@ -359,10 +359,10 @@ export interface SendOnceOptions<R = never> extends Omit<SendOptions, "sync"> {
  * or at another price. So each says where it goes.
  */
 export interface Misplaced {
-  /** Not on a call. It goes in the second argument: `Tx.send(call, { from })`. */
-  readonly from?: "Give it in the second argument: { from }" | undefined;
-  /** Not on a call. It is `from`, in the second argument: `Tx.send(call, { from })`. */
-  readonly account?: "Give `from` in the second argument: { from }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { from })`. */
+  readonly from?: "Give it in the options: { from }" | undefined;
+  /** Not on a call. It is `from`, in the options: `Tx.send(call, { from })`. */
+  readonly account?: "Give `from` in the options: { from }" | undefined;
   /** Not on a call. It is `to`: `{ to, value }`. */
   readonly address?: "The field is `to`" | undefined;
   /** Not on a call. It is `value`, in wei: `{ to, value }`. */
@@ -371,58 +371,56 @@ export interface Misplaced {
   readonly chain?: "The transport says the chain: Transport.on(chain)" | undefined;
   /** Not on a call. It is the transport's: a call goes to the chain it is given for. */
   readonly chainId?: "The transport says the chain: Transport.on(chain)" | undefined;
-  /** Not on a call. It goes in the `fields` of the second argument: `Tx.send(call, { fields: { nonce } })`. */
-  readonly nonce?: "Give it in the second argument: { fields: { nonce } }" | undefined;
-  /** Not on a call. It goes in the `fields` of the second argument: `Tx.send(call, { fields: { gas } })`. */
-  readonly gas?: "Give it in the second argument: { fields: { gas } }" | undefined;
-  /** Not on a call. It goes in the `fields` of the second argument: `Tx.send(call, { fields: { maxFeePerGas } })`. */
-  readonly maxFeePerGas?:
-    | "Give it in the second argument: { fields: { maxFeePerGas } }"
-    | undefined;
-  /** Not on a call. It goes in the `fields` of the second argument: `Tx.send(call, { fields: { maxPriorityFeePerGas } })`. */
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { nonce } })`. */
+  readonly nonce?: "Give it in the options: { fields: { nonce } }" | undefined;
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { gas } })`. */
+  readonly gas?: "Give it in the options: { fields: { gas } }" | undefined;
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { maxFeePerGas } })`. */
+  readonly maxFeePerGas?: "Give it in the options: { fields: { maxFeePerGas } }" | undefined;
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { maxPriorityFeePerGas } })`. */
   readonly maxPriorityFeePerGas?:
-    | "Give it in the second argument: { fields: { maxPriorityFeePerGas } }"
+    | "Give it in the options: { fields: { maxPriorityFeePerGas } }"
     | undefined;
-  /** Not on a call. It goes in the `fields` of the second argument: `Tx.send(call, { fields: { gasPrice } })`. */
-  readonly gasPrice?: "Give it in the second argument: { fields: { gasPrice } }" | undefined;
-  /** Not on a call. It goes in the `fields` of the second argument: `Tx.send(call, { fields: { maxFeePerBlobGas } })`. */
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { gasPrice } })`. */
+  readonly gasPrice?: "Give it in the options: { fields: { gasPrice } }" | undefined;
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { maxFeePerBlobGas } })`. */
   readonly maxFeePerBlobGas?:
-    | "Give it in the second argument: { fields: { maxFeePerBlobGas } }"
+    | "Give it in the options: { fields: { maxFeePerBlobGas } }"
     | undefined;
-  /** Not on a call. It goes in the `fields` of the second argument: `Tx.send(call, { fields: { accessList } })`. */
-  readonly accessList?: "Give it in the second argument: { fields: { accessList } }" | undefined;
-  /** Not on a call. It goes in the `fields` of the second argument: `Tx.send(call, { fields: { authorizationList } })`. */
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { accessList } })`. */
+  readonly accessList?: "Give it in the options: { fields: { accessList } }" | undefined;
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { authorizationList } })`. */
   readonly authorizationList?:
-    | "Give it in the second argument: { fields: { authorizationList } }"
+    | "Give it in the options: { fields: { authorizationList } }"
     | undefined;
-  /** Not on a call. It goes in the `fields` of the second argument: `Tx.send(call, { fields: { sidecar } })`. */
-  readonly sidecar?: "Give it in the second argument: { fields: { sidecar } }" | undefined;
-  /** Not on a call. It goes in the `fields` of the second argument: `Tx.send(call, { fields: { blobVersionedHashes } })`. */
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { sidecar } })`. */
+  readonly sidecar?: "Give it in the options: { fields: { sidecar } }" | undefined;
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { blobVersionedHashes } })`. */
   readonly blobVersionedHashes?:
-    | "Give it in the second argument: { fields: { blobVersionedHashes } }"
+    | "Give it in the options: { fields: { blobVersionedHashes } }"
     | undefined;
-  /** Not on a call. It goes in the `fields` of the second argument: `Tx.send(call, { fields: { type } })`. */
-  readonly type?: "Give it in the second argument: { fields: { type } }" | undefined;
-  /** Not on a call. It goes in the second argument: `Tx.send(call, { fields })`. */
-  readonly fields?: "Give it in the second argument: { fields }" | undefined;
-  /** Not on a call. It goes in the second argument: `Tx.send(call, { batch })`. */
-  readonly batch?: "Give it in the second argument: { batch }" | undefined;
-  /** Not on a call. It goes in the second argument: `Tx.send(call, { confirmations })`. */
-  readonly confirmations?: "Give it in the second argument: { confirmations }" | undefined;
-  /** Not on a call. It goes in the second argument: `Tx.send(call, { timeout })`. */
-  readonly timeout?: "Give it in the second argument: { timeout }" | undefined;
-  /** Not on a call. It goes in the second argument: `Tx.send(call, { limit })`. */
-  readonly limit?: "Give it in the second argument: { limit }" | undefined;
-  /** Not on a call. It goes in the second argument: `Tx.send(call, { sync })`. */
-  readonly sync?: "Give it in the second argument: { sync }" | undefined;
-  /** Not on a call. It goes in the second argument: `Tx.send(call, { capabilities })`. */
-  readonly capabilities?: "Give it in the second argument: { capabilities }" | undefined;
-  /** Not on a call. It goes in the second argument: `Tx.send(call, { onSigned })`. */
-  readonly onSigned?: "Give it in the second argument: { onSigned }" | undefined;
-  /** Not on a call. It goes in the second argument of `Tx.sendOnce`: `Tx.sendOnce(call, { key })`. */
-  readonly key?: "Give it in the second argument of Tx.sendOnce: { key }" | undefined;
-  /** Not on a call. It goes in the second argument of `Tx.sendOnce`: `Tx.sendOnce(call, { key, onSent })`. */
-  readonly onSent?: "Give it in the second argument of Tx.sendOnce: { key, onSent }" | undefined;
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { type } })`. */
+  readonly type?: "Give it in the options: { fields: { type } }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { fields })`. */
+  readonly fields?: "Give it in the options: { fields }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { batch })`. */
+  readonly batch?: "Give it in the options: { batch }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { confirmations })`. */
+  readonly confirmations?: "Give it in the options: { confirmations }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { timeout })`. */
+  readonly timeout?: "Give it in the options: { timeout }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { limit })`. */
+  readonly limit?: "Give it in the options: { limit }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { sync })`. */
+  readonly sync?: "Give it in the options: { sync }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { capabilities })`. */
+  readonly capabilities?: "Give it in the options: { capabilities }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { onSigned })`. */
+  readonly onSigned?: "Give it in the options: { onSigned }" | undefined;
+  /** Not on a call. It goes in the options of `Tx.sendOnce`: `Tx.sendOnce(call, { key })`. */
+  readonly key?: "Give it in the options of Tx.sendOnce: { key }" | undefined;
+  /** Not on a call. It goes in the options of `Tx.sendOnce`: `Tx.sendOnce(call, { key, onSent })`. */
+  readonly onSent?: "Give it in the options of Tx.sendOnce: { key, onSent }" | undefined;
 }
 
 /**

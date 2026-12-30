@@ -372,7 +372,7 @@ const pay = (from: Address.Address, to: Address.Address, value: bigint) =>
   Tx.send({ to, value }, { from });
 
 const wrong = (from: Address.Address, to: Address.Address, value: bigint) =>
-  // @ts-expect-error Give it in the second argument: { from }
+  // @ts-expect-error Give it in the options: { from }
   Tx.send({ from, to, value });
 ```
 

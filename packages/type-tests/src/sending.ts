@@ -414,9 +414,9 @@ export const asked = [
 
 /** How a call is sent goes beside it, never on it. */
 export const misplaced = [
-  // @ts-expect-error Give it in the second argument: { from }
+  // @ts-expect-error Give it in the options: { from }
   Tx.send({ from: me, to: me, value: 1n }),
-  // @ts-expect-error Give it in the second argument: { fields: { gas } }
+  // @ts-expect-error Give it in the options: { fields: { gas } }
   Tx.send({ to: me, value: 1n, gas: 21_000n }),
   // @ts-expect-error The transport says the chain: Transport.on(chain)
   Tx.send({ to: me, value: 1n, chainId: 1 }),
@@ -425,20 +425,28 @@ export const misplaced = [
 
 /** The same of a call that is prepared or signed elsewhere, in the same words. */
 export const elsewhere = [
-  // @ts-expect-error Give it in the second argument: { from }
+  // @ts-expect-error Give it in the options: { from }
   Safe.prepare(me, [{ from: me, to: me, value: 1n }]),
   // @ts-expect-error no `to`: the ether would be lost
   Safe.prepare(me, [{ value: 1n }]),
-  // @ts-expect-error Give it in the second argument: { from }
+  // @ts-expect-error Give it in the options: { from }
   UserOperation.prepare(account, [{ from: me, to: me, value: 1n }]),
   // @ts-expect-error no `to`: the ether would be lost
   UserOperation.prepare(account, [{ value: 1n }]),
-  // @ts-expect-error Give it in the second argument: { from }
+  // @ts-expect-error Give it in the options: { from }
   UserOperation.prepareSponsored(account, [{ from: me, to: me, value: 1n }]),
-  // @ts-expect-error Give it in the second argument: { from }
+  // @ts-expect-error Give it in the options: { from }
   Signer.signTransaction({ from: me, to: me, value: 1n }),
   // @ts-expect-error no `to`: the ether would be lost
   Signer.signTransaction({ value: 1n }),
+  // @ts-expect-error This call only reads: owners would sign what does nothing
+  Safe.prepare(me, [Erc20(me).balanceOf(me)]),
+  // @ts-expect-error This call only reads
+  UserOperation.prepare(account, [Erc20(me).balanceOf(me)]),
+  // @ts-expect-error This call only reads
+  UserOperation.prepareSponsored(account, [Erc20(me).balanceOf(me)]),
+  // @ts-expect-error This call only reads
+  Signer.signTransaction(Erc20(me).balanceOf(me)),
   Safe.prepare(me, [{ to: me, value: 1n }, deposit]),
   UserOperation.prepare(account, [{ to: me, value: 1n }, deposit]),
   Signer.signTransaction({ to: me, value: 1n }, { from: me }),

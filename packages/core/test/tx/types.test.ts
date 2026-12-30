@@ -211,7 +211,7 @@ describe("types of Tx.send", () => {
     // and none that a call has
     expectTypeOf<"to" | "data" | "value">().not.toExtend<keyof Tx.Misplaced>();
     const wrong = { from: me, to: me, value: 1n };
-    // @ts-expect-error Give it in the second argument: { from }
+    // @ts-expect-error Give it in the options: { from }
     void Tx.send({ from: me, to: me, value: 1n });
     // @ts-expect-error in a variable too
     void Tx.send(wrong);
@@ -219,7 +219,7 @@ describe("types of Tx.send", () => {
     void Tx.send([pay, { from: me, to: me, value: 1n }]);
     // @ts-expect-error a variable in a list. Beside a wider one, TypeScript forgets its other names
     void Tx.send([wrong]);
-    // @ts-expect-error Give it in the second argument: { fields: { gas } }
+    // @ts-expect-error Give it in the options: { fields: { gas } }
     void Tx.send({ to: me, value: 1n, gas: 21_000n });
     // @ts-expect-error The field is `value`, in wei
     void Tx.send({ to: me, data: "0x", amount: 1n });

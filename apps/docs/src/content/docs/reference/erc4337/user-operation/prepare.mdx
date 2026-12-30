@@ -165,13 +165,13 @@ const again = (lost: Tx.Lost) =>
 
 ### calls
 
-- **Type:** `ReadonlyArray<Call>`
+- **Type:** [`ReadonlyArray<Tx.Sendable>`](/reference/tx/send/#txsendable)
 
 What it runs, all or nothing.
 
-A call has `to`, `data` and `value`. One with a `from` or a `gas` [does not compile](/reference/tx/send/#txsendable): the
-account pays, and the gas is of the whole operation. Ether with no `to` does not compile either, and without
-types it is a `Tx.Unsupported`, reason `Creation`.
+A call has `to`, `data` and `value`. One with a `from` or a `gas` does not compile: the
+account pays, and the gas is of the whole operation. Nor does a call that only reads, or ether with no `to`. Without
+types these two are a `Tx.Unsupported`, with the reasons `Read` and `Creation`.
 
 ### options.nonceKey (optional)
 
