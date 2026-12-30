@@ -36,6 +36,7 @@ import type * as Fn from "../../contract/Fn.ts";
 import type * as Revert from "../../contract/Revert.ts";
 import { chainOf, moving } from "../../internal/chain.ts";
 import { nowIn } from "../../internal/now.ts";
+import { perTransport } from "../../internal/perTransport.ts";
 import { LATE } from "../../internal/shared.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
@@ -374,26 +375,26 @@ const make = (
             });
       });
     });
-  let asides = new WeakMap<Node["Service"], Reads>();
-  const aside = (transport: Node["Service"]): Reads => {
-    let reads = asides.get(transport);
-    if (reads === undefined) {
-      asides.set(
-        transport,
-        (reads = cacheWith(lookAside, { capacity: Infinity, timeToLive: () => zero })),
-      );
-    }
-    return reads;
-  };
+  const asides = () =>
+    perTransport(() => cacheWith(lookAside, { capacity: Infinity, timeToLive: () => zero }));
+  let aside = asides();
   const forget = (key: string): Effect.Effect<void> =>
     Effect.suspend(() => {
       // one asked aside is joined by nobody from now on
-      asides = new WeakMap();
+      aside = asides();
       return Cache.invalidate(cache, key);
     });
 
   const sent = store === false ? undefined : chainId;
-  const memory: Memory = { cache, aside, forget, fn, blockless, chainId: sent, unasked: undefined };
+  const memory: Memory = {
+    cache,
+    aside: (transport) => aside(transport),
+    forget,
+    fn,
+    blockless,
+    chainId: sent,
+    unasked: undefined,
+  };
   // what `Call.dehydrate` walks and `Call.hydrate` looks in: a memory that is sent, where
   // there is a `WeakRef`. At each power of two, the refs whose memory is gone leave
   if (sent !== undefined && typeof WeakRef === "function") {
