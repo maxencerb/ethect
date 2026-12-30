@@ -286,6 +286,7 @@ export const parts = [
               { label: "wait", slug: "reference/tx/wait" },
               { label: "Speed up or cancel", slug: "reference/tx/speed-up" },
               { label: "receipt", slug: "reference/tx/receipt" },
+              { label: "preconfirmed", slug: "reference/tx/preconfirmed" },
               { label: "Storing a pending", slug: "reference/tx/storing" },
               { label: "Failures", slug: "reference/tx/failures" },
               { label: "Broadcast", slug: "reference/tx/broadcast" },

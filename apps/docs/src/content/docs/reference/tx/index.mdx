@@ -42,6 +42,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.speedUp(pending, options?)`](/reference/tx/speed-up/#txspeedup) | function | Sends what is not mined yet again, with more fees, at the same nonce. |
 | [`Tx.cancel(pending, options?)`](/reference/tx/speed-up/#txcancel) | function | Sends an empty transaction in the place of what is not mined yet. `Tx.wait` says which one was mined. |
 | [`Tx.receipt(hash, options?)`](/reference/tx/receipt/) | function | Where one transaction stands now: its receipt, or none when it is in no block of the chain. Waits for nothing. |
+| [`Tx.preconfirmed(pending, options?)`](/reference/tx/preconfirmed/) | function | What a transaction did in a block that is still being built, on the chains that show it. For a screen. |
 | [`Tx.toJson(pending)`](/reference/tx/storing/#txtojson) | function | What a signer answered, as text: for local storage, a database, a [small cookie](/reference/tx/storing/#in-a-cookie). |
 | [`Tx.fromJson(text)`](/reference/tx/storing/#txfromjson) | function | The pending a text holds, or none. It never throws. |
 | [`Tx.id(pending)`](/reference/tx/storing/#txid) | function | What to show of a pending, and to look it up by: a transaction hash, or the id the signer gave. |
@@ -83,6 +84,8 @@ const atOnce = Tx.send(calls);
 | [`Tx.SubmitCallsOptions`](/reference/tx/submit/#parameters) | type | The same with `batch`: the options for calls. |
 | [`Tx.WaitOptions`](/reference/tx/wait/#parameters) | type | `confirmations`, `timeout`, and what a revert is read with: the `calls`, or their `errors`. |
 | [`Tx.ReceiptOptions`](/reference/tx/receipt/#parameters) | type | The `errors` a revert may be. |
+| [`Tx.Preconfirmed`](/reference/tx/preconfirmed/#txpreconfirmed) | type | What it gives: a status, the gas and the logs, with no block hash. It is no receipt. |
+| [`Tx.PreconfirmedOptions`](/reference/tx/preconfirmed/#parameters) | type | `every`: how often it asks. |
 | [`Tx.ReplaceOptions`](/reference/tx/speed-up/#txreplaceoptions) | type | The `limit` and the `fees` of `speedUp` and `cancel`. |
 | [`Tx.SendOptions`](/reference/tx/send/#parameters) | type | The options of the three, for `send`. |
 | [`Tx.SendOnceOptions`](/reference/tx/send-once/#parameters) | type | The same without `sync`, and with a `key` and `onSent`, for `sendOnce`. |

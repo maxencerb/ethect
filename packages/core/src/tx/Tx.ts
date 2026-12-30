@@ -6,6 +6,7 @@
  * {@link speedUp} and {@link cancel} send something in the place of what is not mined yet.
  * {@link sendOnce} sends once under a key, whatever happens to the program.
  * {@link receipt} says where one transaction stands now, without waiting,
+ * {@link preconfirmed} what one did in a block that is still being built,
  * {@link isOutcome} whether a failed wait said how it ended, and {@link isUnsent} whether a failed
  * send sent nothing.
  */
@@ -24,6 +25,7 @@ import type * as Hex from "../primitives/Hex.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as AccessList from "../rpc/shapes/chain/AccessList.ts";
 import type * as Authorizations from "../rpc/shapes/chain/Authorization.ts";
+import type * as Log from "../rpc/shapes/chain/Log.ts";
 import type * as Shape from "../rpc/shapes/chain/Receipt.ts";
 import type * as BlockOverride from "../rpc/shapes/execution/BlockOverride.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
@@ -73,6 +75,7 @@ export {
 } from "./options.ts";
 export { plan } from "./plan.ts";
 export { preview } from "./simulate/preview.ts";
+export { preconfirmed } from "./preconfirmed.ts";
 export { receipt } from "./receipt.ts";
 export { cancel, speedUp } from "./replace.ts";
 export { forget, sendOnce } from "./once.ts";
@@ -285,6 +288,26 @@ export interface ReplaceOptions {
 export interface ReceiptOptions<Errors extends Constructors = readonly []> {
   /** The custom errors a revert may be. `Err.of(calls)` gives those of the calls. */
   readonly errors?: Errors;
+}
+
+/** How often {@link preconfirmed} asks. */
+export interface PreconfirmedOptions {
+  /** The pause between two requests. Default 200 milliseconds. */
+  readonly every?: Duration.Input;
+}
+
+/**
+ * What a transaction did in a block that may still be built, as {@link preconfirmed} gives it. It has
+ * no block hash, nor do its logs: there may be no such block. So it is no {@link Receipt}, and nothing
+ * that asks for one takes it.
+ */
+export interface Preconfirmed {
+  readonly transactionHash: Hash.Hash;
+  /** The number of the block that is being built, or of the one it is in. */
+  readonly blockNumber: bigint;
+  readonly status: Shape.Status;
+  readonly gasUsed: bigint;
+  readonly logs: ReadonlyArray<Log.Log>;
 }
 
 /** The options of {@link plan}, {@link submit} and {@link wait}, for all three at once. */

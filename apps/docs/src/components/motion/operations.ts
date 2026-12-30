@@ -1315,6 +1315,47 @@ export const operations = {
       },
     ],
   },
+  "reference/tx/preconfirmed": {
+    question: "What is known before the block?",
+    paths: [
+      {
+        label: "Shown early",
+        summary: "The node shows the block while it is being built.",
+        demo: {
+          api: "Tx.preconfirmed(hash)",
+          moves: [
+            ["Node", "0xa1…7e", "Receipt", "null"],
+            ["Node", "0xa1…7e", "Early", "success"],
+            ["store", "success", "Screen", "Almost there"],
+          ],
+        },
+        names: ["Ask", "Early", "Show"],
+        steps: [
+          ["Node", "Say that there is no receipt yet.", "null"],
+          ["Node", "Asked again 200 ms later: a receipt of the block being built.", "Receipt"],
+          ["Program", "Give its status and its logs, with no block hash.", "Tx.Preconfirmed"],
+        ],
+      },
+      {
+        label: "With the block",
+        summary: "The node shows nothing early: it comes with the block.",
+        demo: {
+          api: "Tx.preconfirmed(hash)",
+          moves: [
+            ["Node", "0xa1…7e", "Receipt", "null"],
+            ["Node", "0xa1…7e", "Mined", "#105 ✓"],
+            ["store", "#105 ✓", "Status", "success"],
+          ],
+        },
+        names: ["Ask", "Mined", "Status"],
+        steps: [
+          ["Node", "Say that there is no receipt, every 200 ms.", "null"],
+          ["Node", "Give the receipt once the block is there.", "Mined receipt"],
+          ["Program", "Give the same value as on a chain that shows it early.", "Tx.Preconfirmed"],
+        ],
+      },
+    ],
+  },
   "reference/tx/receipt": {
     question: "What does one receipt check tell you?",
     paths: [

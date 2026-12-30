@@ -93,7 +93,8 @@ A loop of waits shorter than two minutes never says `TxLost`. Give each one more
 | [`Tx.Transactions`](#txtransactions) | the node | `Transport` | one receipt per hash, in order |
 | [`Tx.Handle`](#txhandle) | the signer, then the node. With `hashes`, both at once | `Signer` and `Transport` | the receipts of the transactions the signer names |
 
-To ask once and not wait at all, use [`Tx.receipt`](/reference/tx/receipt/).
+To ask once and not wait at all, use [`Tx.receipt`](/reference/tx/receipt/). To show a transaction before
+its block is there, use [`Tx.preconfirmed`](/reference/tx/preconfirmed/).
 
 ### On the chain it was submitted on
 

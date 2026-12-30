@@ -105,6 +105,8 @@ Most often the transaction is in the block that follows. When the sequencer that
 another one starts again, and the transaction may not be there. So `Tx.receipt` asks for the block at
 that number, and gives the receipt when the hash is the same.
 
+To show what the block has so far, use [`Tx.preconfirmed`](/reference/tx/preconfirmed/).
+
 ### What was submitted
 
 `Tx.receipt` takes one hash. For what [`Tx.submit`](/reference/tx/submit/) gave, ask for each
