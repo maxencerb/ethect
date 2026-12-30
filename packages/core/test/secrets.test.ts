@@ -29,12 +29,15 @@ import { alone } from "./harness/transports.ts";
 const MARK = "m4rk";
 const user = "m4rk-us3r";
 const password = "m4rk p4ss/w0rd";
+const inHex = "0xfeedc0de5ec2e7";
 const basic = Buffer.from(`${user}:${password}`).toString("base64");
 
 /** What came out with a secret in it: where, and the start of what follows. */
 const leaks = (seen: Seen) =>
   seen.flatMap(([where, text]) => {
-    const at = [MARK, basic].map((secret) => text.indexOf(secret)).filter((index) => index >= 0);
+    const at = [MARK, basic, inHex]
+      .map((secret) => text.indexOf(secret))
+      .filter((index) => index >= 0);
     return at.length === 0
       ? []
       : [`${where}: ${text.slice(Math.max(0, Math.min(...at) - 20), Math.min(...at) + 40)}`];
@@ -54,6 +57,7 @@ const plainUrl = (scheme: string) => `${scheme}://${credentials}@node.example.co
 const headers = {
   "X-Api-Key": Redacted.make("m4rk-h34d3r-k3y"),
   Authorization: Redacted.make("Bearer m4rk/b34r3r+k3y=="),
+  "X-Token": Redacted.make(inHex),
 };
 
 /** Runs an effect that may wait, and lets go what it waits for. */

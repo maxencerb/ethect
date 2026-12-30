@@ -394,12 +394,23 @@ const kept =
 /** Bytes in hex, as a node sends them, and as some send a revert: `Reverted 0x…`. */
 const bytes = /^(?:Reverted )?0x[\da-f]*$/i;
 
+/** What is written for a text that was a secret, and nothing else. */
+const hidden = /^(?:Reverted )?<redacted[^>]*>$/;
+
+/**
+ * Writes a text of an answer. Bytes in hex are those of a revert, which nothing may be taken out of,
+ * whatever they have in common with a secret. Those that are the secret itself, `0x` and all, are none.
+ */
+const inAnswer = (write: (text: string) => string) => (text: string) => {
+  const written = write(text);
+  return bytes.test(text) && !hidden.test(written) ? text : written;
+};
+
 /**
  * Makes the failures of a transport safe to write. A URL holds a key more often than not, so
  * its message is written with the name of the URL, and so is a body the server answered with.
  * Its `cause` is a plain error with the tag, the code and the message of the one that was met.
- * So is every text in the `data` of a node's error, but for bytes in hex: they are those of a
- * revert, which nothing may be taken out of.
+ * So is every text in the `data` of a node's error: see `inAnswer` for the bytes of a revert.
  *
  * Of a secret URL nothing is left, down to a long piece of its path said alone. A plain one is
  * its host where it is repeated, whole or by its path. A key of it said alone is left. Nothing is
@@ -412,14 +423,18 @@ export const sealing =
     const keep = kept(write);
     const message = write(error.message);
     if (error._tag === "RpcError") {
-      const sealed = throughout((text) => (bytes.test(text) ? text : write(text)));
+      const answered = inAnswer(write);
       // what the node sent, as it classified: only its words are read again
       const { code, data, reason, http } = error;
+      const isSecret =
+        reason._tag === "ExecutionReverted" &&
+        reason.data !== undefined &&
+        answered(reason.data) !== reason.data;
       return new RpcError({
         code,
         message,
-        ...(data === undefined ? {} : { data: sealed(data) }),
-        reason,
+        ...(data === undefined ? {} : { data: throughout(answered)(data) }),
+        reason: isSecret ? { ...reason, data: undefined } : reason,
         ...(http === undefined ? {} : { http }),
       });
     }

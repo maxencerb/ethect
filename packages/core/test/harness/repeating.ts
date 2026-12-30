@@ -160,6 +160,8 @@ const statuses = [400, 401, 404, 429, 500].flatMap((status): Array<[string, Answ
   [`JSON with status ${status}`, (_, said) => MockHttp.json(inJson(said), status)],
 ]);
 
+const isHex = (text: string) => /^0x[\da-f]+$/.test(text);
+
 /** A JSON-RPC answer to a request, or to each of a batch. */
 const rpc =
   (answer: (request: any, said: ReadonlyArray<string>) => unknown): Answer =>
@@ -181,6 +183,10 @@ const answers: ReadonlyArray<readonly [string, Answer]> = [
   [
     "a revert",
     rpc((one, said) => MockHttp.error(one, 3, `reverted: ${said.join(" | ")}`, inJson(said))),
+  ],
+  [
+    "a revert whose bytes are what was sent",
+    rpc((one, said) => MockHttp.error(one, 3, "reverted", said.find(isHex) ?? said[0])),
   ],
 ];
 
