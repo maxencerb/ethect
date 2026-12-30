@@ -290,7 +290,7 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
       Effect.gen(function* () {
         if (id === (yield* chain)) return;
         yield* agreed;
-        const refuses = Quirks.whenMoved(options.like) === "refused";
+        const refuses = Quirks.waysOf(options.like).whenMoved === "refused";
         if (refuses && id !== (yield* chain)) withdraw(rejected);
         switchTo(id);
       });
@@ -337,7 +337,7 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
             Effect.exit(first),
             Effect.suspend(() => connects(asked)),
           );
-          return Quirks.connectingTwice(options.like, first, next);
+          return Quirks.waysOf(options.like).connectingTwice(first, next);
         }
         const mine = Deferred.makeUnsafe<void, Failure>();
         connection = mine;
@@ -413,7 +413,7 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
       serve(Wallet.sendCalls, (asked, { calls, capabilities, chainId, from, id }) =>
         Effect.gen(function* () {
           const account = yield* holding(from);
-          if (chainId !== (yield* chain) && !Quirks.batchesElsewhere(options.like)) {
+          if (chainId !== (yield* chain) && !Quirks.waysOf(options.like).batchesElsewhere) {
             return yield* refusal(5710, `The wallet is not on the chain ${chainId}`);
           }
           const node = yield* nodes.of(chainId);
@@ -539,7 +539,7 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
           }
           const on = yield* here;
           yield* asked(from);
-          const follows = Quirks.whenMoved(options.like) === "follows";
+          const follows = Quirks.waysOf(options.like).whenMoved === "follows";
           const node = follows ? yield* here : on;
           const gas = request.gas === undefined ? yield* gasOf(node, { ...request, from }) : {};
           return yield* ask(node)(Wallet.sendTransaction({ ...request, from, ...gas }));
@@ -588,7 +588,7 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
     const respond = (among: ReadonlyArray<MockProvider.Handler>, method: string, params: unknown) =>
       among.find((handler) => handler.method === method)?.respond(params) ??
       (method.startsWith("wallet_")
-        ? absent(Quirks.missing(options.like))(method).respond(params)
+        ? absent(Quirks.waysOf(options.like).missing)(method).respond(params)
         : Effect.flatMap(here, (node) => ask(node)(node.request(method, params as Params))));
 
     /** The accounts of a Safe are contracts, from the start and for as long as the wallet is. */

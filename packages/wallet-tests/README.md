@@ -98,4 +98,4 @@ For Rabby, in `packages/wallet-tests`:
    fails, `-u` writes nothing.
 4. Run `vp test run test/node/page.test.ts -u`: it writes the documentation page. Then
    `vp run test:node` says where the profile of `TestWallet` is no longer what the wallet does. That one is in
-   `packages/core/src/testing/profiles.ts` and `quirks.ts`.
+   `packages/core/src/testing/profiles.ts`, and the file of the wallet in `quirks/`.
