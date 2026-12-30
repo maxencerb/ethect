@@ -31,7 +31,7 @@
 .panel,
 .waiting:not(:empty) {
   background: #fffdf6;
-  color: #1c1917; /* on a dark page too */
+  color: #1c1917;
 }
 .panel > button {
   position: sticky;
@@ -62,7 +62,7 @@
   text-align: start;
 }
 .row[aria-pressed="true"] {
-  background: #1d5c4018; /* the network that the wallet is on */
+  background: #1d5c4018; /* where the wallet is */
 }
 .code {
   display: grid;

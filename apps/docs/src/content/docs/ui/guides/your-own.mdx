@@ -66,15 +66,14 @@ It takes the place of `Page` in [the `main.ts` of the components](/ui/guides/com
 
 ## 3. Your own
 
-A component of `Headless` draws nothing. It gives your view its parts, and you put each one on an element of yours. This
-is what the files below make:
+A component of `Headless` draws nothing. It gives your view its parts. The files below make this:
 
 <OwnWallet />
 
 ### The button
 
-`parts.button(h.button)` is your `<button>`, with its words and what a press does. `parts.panels` draws the one of your
-three panels that is open. A phone has no Escape, and a long list fills it: `parts.close` is the way out.
+`parts.button(h.button)` is your `<button>`, with its words and its press. `parts.panels` draws the panel
+that is open. A long list fills a phone, which has no Escape: `parts.close` is the way out.
 
 ```ts title="MyWallet.ts"
 import type { Html } from "effect/ui/html";
@@ -262,16 +261,12 @@ The parts have no class and no rule. This is all that you saw above:
   position: fixed; inset: 0; margin: auto; overflow: auto;
   width: min(400px, 100%); height: fit-content; max-height: 100dvh;
 }
-.panel, .waiting:not(:empty) {
-  background: #fffdf6; color: #1c1917; /* on a dark page too */
-}
+.panel, .waiting:not(:empty) { background: #fffdf6; color: #1c1917; }
 .panel > button {
   position: sticky; bottom: 0; width: 100%;
   background: inherit; /* a list that is longer goes under it */
 }
-.panel section {
-  display: grid; gap: 12px; padding: 24px; text-align: center;
-}
+.panel section { display: grid; gap: 12px; padding: 24px; text-align: center; }
 .panel :is(h2, p) {
   margin: 0; outline: none; /* the focus is for a screen reader */
 }
@@ -280,9 +275,7 @@ The parts have no class and no rule. This is all that you saw above:
   display: grid; grid-template-columns: 32px 1fr auto; gap: 12px;
   align-items: center; text-align: start;
 }
-.row[aria-pressed="true"] {
-  background: #1d5c4018; /* the network that the wallet is on */
-}
+.row[aria-pressed="true"] { background: #1d5c4018; /* where the wallet is */ }
 .code { display: grid; place-items: center; }
 .code img { grid-area: 1 / 1; /* the logo is in the middle */ }
 .code img:first-child { width: 100%; height: auto; }
