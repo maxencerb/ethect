@@ -158,13 +158,13 @@ export const sharing = (
       // --- the connected wallet -------------------------------------------------
 
       /**
-       * The wallet of a session says something of itself. It is heard while it is the connected
-       * one.
+       * The wallet of a session says something of itself: `to` gives what changes. It is heard while
+       * it is the connected one.
        */
-      const says = (session: Open, to: (connected: Connected) => Connected) =>
+      const says = (session: Open, to: (connected: Connected, unsaid: number) => Partial<Kept>) =>
         change((now) =>
           now.session === session && now.settled._tag === "Connected"
-            ? { ...now, settled: to(now.settled) }
+            ? { ...now, ...to(now.settled, now.unsaid ?? 0) }
             : now,
         );
 
@@ -173,12 +173,10 @@ export const sharing = (
        * two switches at once the last answer is where it is.
        */
       const answered = (session: Open, chainId: number) =>
-        change((now) =>
-          now.session === session &&
-          now.settled._tag === "Connected" &&
-          now.settled.chainId !== chainId
-            ? { ...now, settled: { ...now.settled, chainId }, unsaid: (now.unsaid ?? 0) + 1 }
-            : now,
+        says(session, (connected, unsaid) =>
+          connected.chainId === chainId
+            ? {}
+            : { settled: { ...connected, chainId }, unsaid: unsaid + 1 },
         );
 
       /**
@@ -199,25 +197,20 @@ export const sharing = (
             : [undefined, { ...now, settled: { ...settled, chainId }, unsaid: left }];
         });
         if (before === undefined) return;
-        const asked = Effect.orElseSucceed(
-          over(session.provider)(soonChainId("3 seconds")),
-          () => chainId,
-        );
-        const settle = (is: number) =>
-          change((now) =>
-            // Unless the wallet said something else meanwhile.
-            now.session === session &&
-            now.settled._tag === "Connected" &&
-            now.settled.chainId === before
-              ? {
-                  ...now,
-                  settled: { ...now.settled, chainId: is },
-                  // The event was the last one: those that did not come never will.
-                  unsaid: is === chainId ? 0 : (now.unsaid ?? 0),
-                }
-              : now,
-          );
-        yield* Effect.flatMap(asked, settle).pipe(
+        yield* over(session.provider)(soonChainId("3 seconds")).pipe(
+          Effect.orElseSucceed(() => chainId),
+          Effect.flatMap((is) =>
+            says(session, (connected, unsaid) =>
+              // Unless the wallet said something else meanwhile.
+              connected.chainId === before
+                ? {
+                    settled: { ...connected, chainId: is },
+                    // The event was the last one: those that did not come never will.
+                    unsaid: is === chainId ? 0 : unsaid,
+                  }
+                : {},
+            ),
+          ),
           Effect.forkIn(session.scope, { startImmediately: true }),
         );
       });
@@ -240,7 +233,7 @@ export const sharing = (
       /** The accounts of a session's wallet, or that it has none left. */
       const holds = (session: Open) => (accounts: ReadonlyArray<Address.Address>) =>
         Arr.isReadonlyArrayNonEmpty(accounts)
-          ? says(session, (connected) => ({ ...connected, accounts }))
+          ? says(session, (connected) => ({ settled: { ...connected, accounts } }))
           : leave(session);
 
       /**
