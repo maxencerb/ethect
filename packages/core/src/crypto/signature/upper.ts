@@ -11,6 +11,7 @@ export const isUpper = (s: bigint): boolean => s > Secp256k1.order / 2n;
 /** What a signature with such an `s` is refused with. */
 export const refusedUpper = () =>
   new SignatureError({
+    reason: { _tag: "InvalidSignature" },
     message:
       "The s of the signature is in the upper half of the order of the curve: a chain takes the lower one",
   });

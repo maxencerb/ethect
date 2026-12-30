@@ -16,7 +16,8 @@ import { amongCalls } from "../../contract/internal/failedCall.ts";
 import { unknown } from "../../contract/internal/revert.ts";
 import { selectorOf, signatureOf } from "../../contract/internal/signature.ts";
 import type * as Revert from "../../contract/Revert.ts";
-import { AbiError } from "../../errors/AbiError.ts";
+import type { AbiError } from "../../errors/AbiError.ts";
+import { failed } from "../../internal/abiError.ts";
 import { runtime } from "../../internal/bytecode/Multicall3.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
@@ -70,9 +71,7 @@ export const outcomesOf = (
               success ? Exit.succeed(bytes) : Exit.fail(amongCalls(unknown(bytes), count)),
             ),
           )
-        : Result.fail(
-            new AbiError({ message: `aggregate3: ${outcomes.length} answers to ${count} calls` }),
-          );
+        : failed("InvalidData", `aggregate3: ${outcomes.length} answers to ${count} calls`);
     }),
   );
 

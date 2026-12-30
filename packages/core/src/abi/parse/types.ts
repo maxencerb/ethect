@@ -243,7 +243,14 @@ type FieldsItem<
     : Listed<Inputs, Structs, never> extends [infer In, infer After]
       ? Trim<After> extends ""
         ? { readonly type: Kind; readonly name: Trim<Name>; readonly inputs: In }
-        : `${Trim<After> & string} is not expected after the parameters of an ${Kind}`
+        : [Kind, Trim<After>] extends ["event", "anonymous"]
+          ? {
+              readonly type: Kind;
+              readonly name: Trim<Name>;
+              readonly inputs: In;
+              readonly anonymous: true;
+            }
+          : `${Trim<After> & string} is not expected after the parameters of an ${Kind}`
       : Listed<Inputs, Structs, never>
   : `An ${Kind} has a name, then its parameters in parentheses`;
 
@@ -274,12 +281,12 @@ type Read<Signature, Structs> = Signature extends `function${Space}${infer Rest}
  * or an error, `undefined` for what declares none of them, and a message for
  * a signature that does not parse.
  */
-export type ItemOf<Signature, Structs> = Read<Trim<Signature>, Structs>;
+type ItemOf<Signature, Structs> = Read<Trim<Signature>, Structs>;
 
 /**
  * The structs signatures declare: the members of each as they are written, read when one is used.
  */
-export type StructsOf<Signatures> = {
+type StructsOf<Signatures> = {
   readonly [
     Signature in Signatures as Trim<Signature> extends `struct${Space}${infer Name}{${string}`
       ? Trim<Name>
