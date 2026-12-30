@@ -36,14 +36,23 @@ import { between } from "../events/range.ts";
 import { receiptOf } from "../internal/inChain.ts";
 import type { SafeError } from "../internal/safeError.ts";
 import type * as Hash from "../primitives/Hash.ts";
+import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as Transport from "../transport/service.ts";
 import { SETTLED } from "../tx/wait/signs.ts";
 import { nonceAt, type Reads } from "./account.ts";
 import { executions, RAN } from "./executions.ts";
 import { read, type Sent } from "./handle.ts";
 
+/** Where it ended: the transaction, and its receipt when that is what said so. */
+interface Ending {
+  readonly hash: Hash.Hash;
+  readonly receipt?: Receipt.Receipt;
+}
+
 /** How the calls came to nothing: in a transaction that succeeded, or in one that reverted. */
-type Undone = { readonly _tag: "Failed" | "Reverted"; readonly hash: Hash.Hash };
+interface Undone extends Ending {
+  readonly _tag: "Failed" | "Reverted";
+}
 
 /** What became of it. */
 export type Outcome =
@@ -60,7 +69,7 @@ export type Outcome =
        */
       readonly sent?: Undone;
     }
-  | { readonly _tag: "Executed"; readonly hash: Hash.Hash }
+  | (Ending & { readonly _tag: "Executed" })
   | Undone
   /** `by`: the transaction that executed another one at its nonce. */
   | { readonly _tag: "Replaced"; readonly by: Hash.Hash };
@@ -138,10 +147,11 @@ const undone = (of: Sent, sent: Outcome): Asked =>
 const inReceipt: (of: Sent, hash: Hash.Hash) => Asked = Effect.fnUntraced(function* (of, hash) {
   const receipt = yield* receiptOf(hash);
   if (receipt === undefined) return yield* unseen(of);
-  if (receipt.status === "reverted") return yield* undone(of, { _tag: "Reverted", hash });
+  if (receipt.status === "reverted") return yield* undone(of, { _tag: "Reverted", hash, receipt });
   const own = executions(of.safe, receipt.logs);
   const found = own.find((execution) => execution.of === of.safeTxHash);
-  return (found ?? (of.signedBy === undefined ? own.at(-1) : undefined))?.outcome ?? open;
+  const ran = found ?? (of.signedBy === undefined ? own.at(-1) : undefined);
+  return ran === undefined ? open : { ...ran.outcome, receipt };
 });
 
 /** What became of a transaction of a Safe. */
