@@ -63,10 +63,6 @@ export const absent = <S extends Schema.Top>(schema: S) =>
     ),
   );
 
-/** A field nothing depends on: an absent key when it is in another shape, and no failure. */
-export const unread = <S extends Schema.Top>(schema: S) =>
-  Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)));
-
 /**
  * A list some nodes leave out, or send as `null`, when it has nothing in it:
  * both decode to an empty one.
