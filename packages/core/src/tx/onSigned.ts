@@ -20,7 +20,7 @@ import type * as Address from "../primitives/Address.ts";
 import { SignerError } from "../signer/errors.ts";
 import type { Sender } from "../signer/service.ts";
 import { delegable } from "../signer/undelegated.ts";
-import { renamed, TxUnsupported } from "./errors.ts";
+import { TxUnsupported, wrongMaxima } from "./errors.ts";
 import { Delegating } from "./options.ts";
 import type { Maxima, OnSigned } from "./Tx.ts";
 
@@ -67,7 +67,7 @@ export const raised = <A, E, R>(sending: Effect.Effect<A, E, R>): Effect.Effect<
  * Fails when the signer cannot do what is asked of it: one that sends what it signs by itself never
  * runs `onSigned`, one that does not pick its fees holds no `maxGasPrice` and no `maxFee`, and one that
  * does not delegate passes over `Tx.delegate`. That is asked with a `verb`: what is done with what is
- * signed. An option by a name it had before is refused first.
+ * signed. A maximum that is no bigint, or by the name it had before, is refused first.
  */
 export const checked = Effect.fnUntraced(function* (
   signer: Sender["Service"],
@@ -75,8 +75,8 @@ export const checked = Effect.fnUntraced(function* (
   account: Effect.Effect<Address.Address, SignerError>,
   verb?: "sent" | "signed",
 ) {
-  const old = renamed(options);
-  if (old !== undefined) return yield* old;
+  const wrong = wrongMaxima(options);
+  if (wrong !== undefined) return yield* wrong;
   const { onSigned, maxGasPrice, maxFee } = options;
   const most = maxFee === undefined ? maxGasPrice !== undefined && "`maxGasPrice`" : "`maxFee`";
   let lacks: string | undefined;
