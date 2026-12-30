@@ -118,6 +118,29 @@ const header = <M>(h: Html.H<M>) =>
 The balance is a query, `WalletUi.GetBalance`. Your own components can show it too, and a Command that
 pays has it read again with `invalidates: () => [WalletUi.GetBalance]`.
 
+## With your own markup
+
+`Headless` has the same components with no look: what they know and do, and parts for your own elements.
+
+```ts
+import { Headless } from "@ethect/ui";
+
+const Networks = <M>(h: Html.H<M>) =>
+  Headless.WalletNetworks(h, {
+    onEmit: () => undefined,
+    view: ({ screen, ...parts }) =>
+      h.section(
+        parts.title(h.h2),
+        ...screen.networks.map((network) =>
+          parts.network(h.button.key(`${network.id}`), network).children(network.name),
+        ),
+      ),
+  });
+```
+
+[Draw your own](https://ethect.dev/ui/guides/your-own/) goes from the tag to a button that is all yours, and
+has the same in React.
+
 ## Read more
 
 - [Add the button](https://ethect.dev/ui/guides/button/), step by step

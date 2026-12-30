@@ -76,6 +76,30 @@ describe("openApp", () => {
     }),
   );
 
+  it.effect("is one more way, beside a press on the wallet, which follows the link each time", () =>
+    Effect.gen(function* () {
+      const phone = yield* showing("phone");
+      const openWallet = Effect.andThen(
+        WalletUi.WalletUi.use((ui) => ui.openWallet),
+        turn,
+      );
+      yield* Effect.gen(function* () {
+        yield* openWallet;
+        yield* pick;
+        yield* phone.code();
+        yield* openWallet;
+        assert.deepStrictEqual(followed, [], "a code with no link opens nothing");
+        yield* phone.code(link);
+        yield* openWallet;
+        yield* openWallet;
+        yield* openApp;
+        assert.lengthOf(followed, 2);
+        yield* WalletUi.WalletUi.use((ui) => ui.leave);
+        assert.strictEqual((yield* state).picked?.wallet, "phone", "the app may have the code");
+      }).pipe(page({ wallets: [phone.wallet] }));
+    }),
+  );
+
   it.effect("does nothing once the press is too old, and leaves the code to be given up", () =>
     Effect.gen(function* () {
       const phone = yield* showing("phone");

@@ -41,7 +41,7 @@ const brief = ({ connection, moving, picked }: State) =>
   [
     connection._tag,
     picked && `${picked.wallet}: ${picked.failure?.reason ?? "asked"}`,
-    moving && `${moving.chainId}: ${moving.failure ?? "asked"}`,
+    moving && `${moving.chainId}: ${moving.failure?.reason ?? "asked"}`,
   ].filter((part) => part !== null);
 
 describe("a press on a wallet", () => {
@@ -247,7 +247,7 @@ describe("a list that is closed", () => {
       yield* Effect.gen(function* () {
         const seen = yield* watched;
         yield* pick("phone");
-        yield* phone.code("https://phone.app/wc?uri=1");
+        yield* phone.code("https://phone.example/wc?uri=1");
         assert.deepStrictEqual(seen.at(-1)!.waiting?.shows, { _tag: "Code", hasLink: true });
         yield* leave;
         assert.deepStrictEqual(phone.did, ["cancel"]);
@@ -276,7 +276,7 @@ describe("a list that is closed", () => {
       yield* Effect.gen(function* () {
         yield* watched;
         yield* pick("phone");
-        yield* phone.code("https://phone.app/wc?uri=1");
+        yield* phone.code("https://phone.example/wc?uri=1");
         yield* WalletUi.WalletUi.use((ui) => ui.handOver);
         yield* pick("any");
         yield* leave;
@@ -292,7 +292,7 @@ describe("a list that is closed", () => {
       yield* Effect.gen(function* () {
         const seen = yield* watched;
         yield* pick("phone");
-        yield* phone.code("https://phone.app/wc?uri=1");
+        yield* phone.code("https://phone.example/wc?uri=1");
         yield* WalletUi.WalletUi.use((ui) => ui.handOver);
         yield* leave;
         assert.deepStrictEqual(phone.did, []);
@@ -349,10 +349,10 @@ describe("a list that is closed", () => {
         assert.deepStrictEqual(seen.at(-1)!.waiting?.shows, { _tag: "Window" });
         yield* leave;
         assert.deepStrictEqual(brief(seen.at(-1)!), ["Connecting", "popup: asked"]);
-        yield* ui.openWindow;
+        yield* ui.openWallet;
         assert.deepStrictEqual(popup.did, ["open"]);
         yield* popup.hides;
-        yield* ui.openWindow;
+        yield* ui.openWallet;
         assert.deepStrictEqual(popup.did, ["open"]);
         yield* popup.yes;
         assert.deepStrictEqual(brief(seen.at(-1)!), ["Connected"]);
@@ -588,11 +588,11 @@ describe("what waits in the wallet", () => {
 
 describe("the list of wallets", () => {
   it.effect("is told as data, which a component can keep in its Model", () => {
-    const one = wallet("one", { get: { site: "https://one.app" } });
+    const one = wallet("one", { get: { site: "https://one.example" } });
     return Effect.gen(function* () {
       const now = yield* state;
       assert.deepStrictEqual(now.wallets, [
-        { id: "one", name: "one", kind: "extension", get: { site: "https://one.app" } },
+        { id: "one", name: "one", kind: "extension", get: { site: "https://one.example" } },
       ]);
       assert.deepStrictEqual(
         now.networks.map(({ id, isTest, symbol }) => [id, symbol, isTest]),

@@ -1,0 +1,287 @@
+---
+title: The wallet components with no look (Headless)
+description: What the button, the list, the account and the networks know and do, for markup of your own. As components of effect/ui, and as functions for any other page.
+---
+
+What the [wallet button](/ui/wallet-button/) and its panels know and do, for markup of your own. The drawn components
+are made over the same parts. The guide is [Draw your own](/ui/guides/your-own/).
+
+## Usage
+
+A component gives its `view` a set of parts. Each part goes on an element of yours, and brings its words, its state and
+what a press does:
+
+```ts
+import type { Html } from "effect/ui/html";
+import { Headless } from "@ethect/ui";
+
+const Networks = <M>(h: Html.H<M>) =>
+  Headless.WalletNetworks(h, {
+    onEmit: () => undefined,
+    view: ({ screen, ...parts }) =>
+      h.section(
+        parts.title(h.h2),
+        ...screen.networks.map((network) =>
+          parts
+            .network(h.button.key(`${network.id}`), network)
+            .children(network.name),
+        ),
+        parts.back(h.button),
+      ),
+  });
+```
+
+- A part has words already, in the language of `props.language`. Children of yours take their place.
+- A part that there is no use for is left out: it gives `undefined`, which a view draws as nothing.
+- An attribute that the part needs wins over the same one of yours. Your classes stay.
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Headless.layer(options?)`](#layer) | layer | What the components need. It draws nothing. |
+| [`Headless.WalletButton`](#walletbutton) | component | Connects, or opens the account: a dialog, and the panel that is open in it. |
+| [`Headless.WalletList`](#walletlist) | component | The wallets, and what the one that is asked needs. |
+| [`Headless.WalletAccount`](#walletaccount) | component | The account, its balance, the way out. |
+| [`Headless.WalletNetworks`](#walletnetworks) | component | The networks, and a change of them. |
+| [`Headless.WalletRequest`](#walletrequest) | component | What waits in the wallet. |
+| [`Headless.WalletCode`](#walletcode) | component | A code to scan, and the link that opens an app with it. |
+| [`Headless.Screen`](#screens) | type | What a component has to show at one moment. |
+| [`Headless.screenOf(state, wallet?)`](#in-any-other-page) | function | The same with no effect/ui, and six more. |
+
+## layer
+
+- **Type:** `(options?: { profile?: WalletUi.Options<R>["profile"] }) => Layer<WalletUi.Services, never, WalletUi.Needs | R>`
+
+What the components need, as [`WalletUi.layer`](/ui/#layer) gives it to the drawn ones. `profile` looks for
+[the name and the picture](/ui/#a-name-and-a-picture) of an account.
+
+It has nothing to draw. [`WalletUi.connect`](/ui/#connect) and [`WalletUi.open`](/ui/#open) use the list or the button
+that is on the page. With none there, `connect` waits for one, and the log says so after a second.
+
+## WalletButton
+
+| Part | On | Is |
+| --- | --- | --- |
+| `root` | `div`, `span`, `section`, … | the button is on the page: a program may open it |
+| `button` | `button` | connects, or opens the account whose name it says. The focus comes back to it |
+| `avatar` | `img` | the picture of the account, or a landscape drawn from its address |
+| `network` | `button` | opens the networks |
+| `status` | `span`, `div`, `p` | what a screen reader is told once it happened: "Connected with MetaMask" |
+| `portal` | `div` | what is over the page. Left out while nothing is open |
+| `backdrop` | `div` | the shade behind. A press on it closes |
+| `viewport` | `div` | around the panel, for a sheet that scrolls |
+| `popup` | `div` | the dialog, called as its panel is |
+| `panels(h, views)` | | draws the panel that is open: `wallets`, `account` or `networks` of `views` |
+| `close` | `button` | closes it |
+
+| It shows | Is |
+| --- | --- |
+| `account` | [`Headless.Account`](#what-is-shown), or `undefined` |
+| `balance` | [`Headless.Balance`](#what-is-shown), with the prop `balance: true` |
+| `waitsFor` | the name of the wallet that has not answered yet |
+| `panel`, `comes` | the panel to draw, and which way it came: `"on"` or `"back"`, for a transition |
+| `hasNetworks`, `isKnown`, `isNarrow` | whether there are several networks, whether the browser has looked, a narrow page |
+
+| Type | Holds |
+| --- | --- |
+| `Headless.WalletButtonProps` | `language`, `balance`, and `initial`, [the account on a server](/ui/wallet-button/#on-a-server) |
+| `Headless.WalletButtonEvents` | `Connected`, `Disconnected` and `SwitchedNetwork`, as [the drawn one](/ui/wallet-button/#walletbuttonevents) has them |
+| `Headless.PanelViews` | what `panels` takes: a view for each panel |
+
+A press opens a wallet that waits: the window that the browser refused, or the app of a phone.
+
+A drawn panel goes in `views` too, with the styles of [the components](/ui/guides/components/):
+`account: (h) => WalletAccount(h, { props: { canClose: true } })`.
+
+## WalletList
+
+| Part | On | Is |
+| --- | --- | --- |
+| `root` | `div`, `section`, … | the list is on the page: `WalletUi.connect` uses it |
+| `title` | `h1`, `h2`, `h3` | the title of the screen. It takes the focus as the screen changes |
+| `text` | `p`, `div`, `span` | the sentence under it. A screen reader says it as it changes |
+| `wallet(element, wallet)` | `button` | one of `screen.wallets`: a press asks it |
+| `icon(element, wallet)` | `img` | its picture, or one that takes its place |
+| `action` | `button` | the one thing that the screen asks for: try again, open the app |
+| `copy` | `button` | copies what the code says |
+| `store(element, wallet)` | `a` | one of `screen.offers`: where to get it |
+| `all`, `search` | `button`, `input` | to all the wallets, and a field that finds one by its name |
+| `none` | `button` | for somebody who has no wallet |
+| `back`, `close` | `button` | to what was there before, and out. Both emit when the list is not in a button |
+
+| It shows | Is |
+| --- | --- |
+| `screen` | [`Headless.Screen`](#screens): draw its `wallets`, its `code` and its `offers` |
+| `wallets` | every wallet, for a list with no screens |
+| `isKnown`, `isPhone`, `isCopied`, `comes` | whether the browser has looked, a phone, a link that was just copied, the way the screen came |
+
+| Type | Holds |
+| --- | --- |
+| `Headless.WalletListProps` | the three fields below |
+| `Headless.WalletListEvents` | the events of [the drawn list](/ui/wallet-list/#walletlistevents). In a `Headless.WalletButton`, the button hears them by itself |
+
+The props of the list, of the account and of the networks are the same:
+
+| Field | Type | Is |
+| --- | --- | --- |
+| `language` | [`Language`](/ui/languages/), optional | the words. Default: English |
+| `inDialog` | `boolean`, optional | it is in a dialog: the title takes the focus as that opens. Default: whether it is in a `Headless.WalletButton` |
+| `canGoBack` | `boolean`, optional | there is something before its first screen. Default: what the button around it says |
+
+## WalletAccount
+
+| Part | On | Is |
+| --- | --- | --- |
+| `title`, `root` | as in the list | |
+| `name` | `p`, `strong`, `span`, … | the name of the account, or its short address |
+| `avatar` | `img` | its picture, or the landscape |
+| `copy` | `button` | copies the address, once the wallet has said that it is still this one |
+| `networks` | `button` | to the networks, where there is another one |
+| `explorer` | `a` | its page on the explorer |
+| `wallets` | `button` | to the wallets |
+| `disconnect` | `button` | leaves |
+| `back`, `close` | `button` | as in the list |
+
+It shows `account`, `balance`, `isCopied`, and `can`: what [the wallet can do](/ui/wallet-account/#what-the-wallet-can-do),
+each with a `name` and a `text`.
+
+| Type | Holds |
+| --- | --- |
+| `Headless.WalletAccountProps` | the three fields of the list |
+| `Headless.WalletAccountEvents` | the events of [the drawn panel](/ui/wallet-account/#walletaccountevents) |
+
+## WalletNetworks
+
+| Part | On | Is |
+| --- | --- | --- |
+| `title`, `text`, `root`, `action` | as in the list | |
+| `network(element, network)` | `button` | one of `screen.networks`: a press asks the wallet to go there. `aria-pressed` says where it is |
+| `icon(element, network)` | `img` | its icon, or the first letter of its name |
+| `back`, `close` | `button` | as in the list |
+
+It shows `screen`, a [`Headless.NetworkScreen`](#screens), and `comes`.
+
+| Type | Holds |
+| --- | --- |
+| `Headless.WalletNetworksProps` | the three fields of the list |
+| `Headless.WalletNetworksEvents` | the events of [the drawn panel](/ui/wallet-networks/#walletnetworksevents) |
+
+## WalletRequest
+
+| Part | On | Is |
+| --- | --- | --- |
+| `root` | `div`, `section`, … | what waits is said here. Keep it on the page, empty or not |
+| `status` | `div`, `span`, … | a screen reader says what comes in it. It can be the same element as `root` |
+| `title`, `text` | `p`, `h2`, … | what waits, and where |
+| `action` | `button` | opens the wallet, where a press on the page has to |
+| `close` | `button` | hides it. The request still waits |
+| `dialog` | `dialog` | holds the page, for what has to be pressed |
+
+It shows `request`, a [`Headless.RequestScreen`](#screens), or `undefined` when nothing waits.
+
+| Type | Holds |
+| --- | --- |
+| `Headless.WalletRequestProps` | `language` |
+| `Headless.WalletRequestEvents` | `Closed`: they closed it |
+
+## WalletCode
+
+Give it the `code` or the `link` of a screen, as it is. It is the one component that holds the code itself: there is a
+key in it, which effect/ui then keeps out of its log and of the HTML of a server.
+
+| Part | On | Is |
+| --- | --- | --- |
+| `picture` | `img` | the code, dark on white, with an empty place in the middle for a logo |
+| `link` | `a` | opens the app of the wallet, on a phone |
+
+It shows `uri`, what the code says, for a drawing of your own.
+
+### Headless.WalletCodeProps
+
+What a screen gives it:
+
+| Field | Type | Is |
+| --- | --- | --- |
+| `request` | `number \| null` | which request the code is of |
+| `opens` | `"link"`, `"code"`, `"nothing"` or `{ link }` | what a press on the link follows |
+
+## Screens
+
+A screen is what there is to say and to do at one moment. All of them have these fields, those of a later version too, so
+one view draws them all:
+
+| Field | Type | Is |
+| --- | --- | --- |
+| `_tag` | `string` | which one |
+| `title` | `string` | |
+| `text`, `hint` | `string`, optional | what it says, and more once it takes time |
+| `action` | `Headless.Action`, optional | the one thing it asks for |
+| `link` | `Headless.WalletCodeProps`, optional | where the action leads, for an `<a>` in place of a button |
+
+Each kind has more:
+
+| Type | `_tag` | And |
+| --- | --- | --- |
+| `Headless.Screen` | `Wallets`, `AllWallets`, `NoWallet`, `Confirm`, `Blocked`, `Scan`, `App`, `Failed` | `wallets`, `offers`, `wallet`, `code`, `failure` |
+| `Headless.NetworkScreen` | `Networks`, `Confirm`, `Blocked`, `App`, `Failed` | `networks`, `network`, `failure` |
+| `Headless.RequestScreen` | `Wait`, `Blocked`, `App` | `for`, `wallet` |
+
+End a `switch` over `_tag` with a `default`: a later version may have another one.
+
+### Headless.Action
+
+| Field | Type | Is |
+| --- | --- | --- |
+| `text` | `string` | the words of its button |
+| `isReady` | `boolean` | `false` while a press would do nothing: the link to an app is on its way |
+| `run` | `Effect<void, never, WalletUi>` | what a press does. The part `action` does it by itself |
+
+## What is shown
+
+| Type | Has |
+| --- | --- |
+| `Headless.Account` | `address`, `short`, `name`, `picture`, `landscape`, `wallet`, `network`, `explorer`, `isUnsure` until the wallet of the last visit has answered, `hasOthers`, `isHost` |
+| `Headless.Balance` | `text`, and `wei` once it is known. `_tag` is `"Known"`, `"Reading"` or `"Unread"` |
+| `Headless.Network` | `id`, `name`, `icon`, `instead`, `isTest`, `isCurrent`, `isUnsupported` |
+| `Headless.Wallet` | `id`, `name`, `icon`, `kind`, `store`, `isPressed`, `hasTwin`, and `tag`, the one thing to say beside its name: its `text` is "Installed" |
+
+A name, a picture and a link of these come from wallets and from the owners of names. Draw a picture in an `<img>`. The
+parts do more: they ask for it with no referrer, and follow a link only when it opens an app or a site.
+
+## In any other page
+
+The same, as functions of [`WalletUi.State`](/ui/#state), for React, Vue or no framework:
+
+```ts
+import { Effect, Stream } from "effect";
+import { Headless, WalletUi } from "@ethect/ui";
+
+const follow = (render: (screen: Headless.Screen) => void, picked?: string) =>
+  WalletUi.changes.pipe(
+    Stream.map((state) => Headless.screenOf(state, picked)),
+    Stream.runForEach((screen) => Effect.sync(() => render(screen))),
+  );
+```
+
+| Function | Gives |
+| --- | --- |
+| `Headless.accountOf(state, options?)` | the account that is connected, or `undefined` |
+| `Headless.walletsOf(state, options?)` | every wallet, the one that was used last first |
+| `Headless.networksOf(state, options?)` | the networks of your app |
+| `Headless.screenOf(state, wallet?, options?)` | what a list shows: the wallets, or how it goes with the one that was picked |
+| `Headless.networkScreenOf(state, chainId?, options?)` | the same for the networks |
+| `Headless.requestOf(state, options?)` | what waits in the wallet, or `undefined` |
+| `Headless.qr(uri)` | the picture of a code, for the `src` of an `<img>` |
+| `Headless.start(connection?)` | the state before anything is known: the first one to draw, on a server too |
+| `Headless.systemOf(navigator)` | `"ios"`, `"android"` or `"other"` |
+
+### Headless.For
+
+The `options` of these functions:
+
+| Field | Is |
+| --- | --- |
+| `language` | the words. Default: English |
+| `system` | what the page is on. A phone opens an app where a computer has a code. Default: `"other"` |
+
+What a press does is in [the service](/ui/#the-service): `pick`, `leave`, `move`, `disconnect`. The code comes from its
+`code`. What a component does with the page is then yours: the dialog, the focus, what a screen reader hears.

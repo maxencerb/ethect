@@ -265,7 +265,7 @@ describe("why a wallet did not go to a network", () => {
     [{ code: -32603, message: "Broken" }, "unknown"],
   ] as const)("%o", ([error, reason]) =>
     Effect.gen(function* () {
-      assert.strictEqual(yield* moving(error), reason);
+      assert.deepStrictEqual(yield* moving(error), { reason });
     }),
   );
 });

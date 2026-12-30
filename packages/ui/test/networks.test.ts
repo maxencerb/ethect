@@ -5,9 +5,9 @@ import { Component } from "effect/ui";
 import { HtmlCommand } from "effect/ui/html";
 import { Story } from "effect/ui/testing";
 import { Move, Tell } from "../src/internal/commands.ts";
-import type { State } from "../src/internal/data.ts";
-import { WalletNetworksMessage as Message } from "../src/internal/networks/def.ts";
-import { WalletNetworks, WalletNetworksEvents as Events } from "../src/WalletNetworks.ts";
+import type { MovingFailure, State } from "../src/internal/data.ts";
+import { WalletNetworksMessage as Message } from "../src/headless/networks.def.ts";
+import { WalletNetworks, WalletNetworksEvents as Events } from "../src/headless/WalletNetworks.ts";
 import { aPhone, app, connected, disconnected, known, reconnecting, waits } from "./states.ts";
 
 const { Focus } = HtmlCommand;
@@ -16,8 +16,8 @@ const done = Component.noop;
 const base = 8453;
 const says = (state: Partial<State> = {}) =>
   Message.ChangedState({ state: known({ connection: connected(), ...state }) });
-const moving = (failure: NonNullable<State["moving"]>["failure"] = null) => ({
-  moving: { chainId: base, failure },
+const moving = (reason?: MovingFailure["reason"]) => ({
+  moving: { chainId: base, failure: reason === undefined ? null : { reason } },
 });
 const onBase = { connection: connected("one", { chainId: base }) };
 const settle = Tell.make({ what: "settle" });
@@ -25,8 +25,8 @@ const settle = Tell.make({ what: "settle" });
 const inPage = (state: Partial<State> = {}) =>
   Effect.map(Story.make(WalletNetworks, {}), (s) => s.send(says(state)));
 const inDialog = (state: Partial<State> = {}) =>
-  Effect.map(Story.make(WalletNetworks, { titleId: "title" }), (s) =>
-    s.resolve(Focus, focused).send(says(state)),
+  Effect.map(Story.make(WalletNetworks, { inDialog: true }), (s) =>
+    s.send(says(state)).resolve(Focus, focused),
   );
 /** The person picked a network, and the wallet asks them. */
 const picked = (start = inPage) =>
@@ -199,8 +199,8 @@ describe("on a phone", () => {
 it.effect("a press opens the window that the browser refused", () =>
   Effect.gen(function* () {
     const s = yield* picked();
-    s.send(Message.ClickedOpenWindow())
-      .expectExact(Tell.make({ what: "openWindow" }), Focus)
+    s.send(Message.ClickedOpenWallet())
+      .expectExact(Tell.make({ what: "openWallet" }), Focus)
       .resolve(Tell, done)
       .resolve(Focus, focused);
   }),
