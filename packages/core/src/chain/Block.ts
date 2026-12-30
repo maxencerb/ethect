@@ -46,13 +46,25 @@ export interface Head {
   readonly baseFeePerGas?: bigint;
 }
 
-/** How often to ask a transport that cannot push. `"auto"`, the default, follows the block time. */
+/**
+ * How often to ask a transport that cannot push. `"auto"`, the default, follows the block time. One that
+ * pushes is asked too, once it pushed nothing for four times as long.
+ */
 export const Interval: Context.Reference<Duration.Input | "auto"> = Context.Reference<
   Duration.Input | "auto"
 >("@ethect/core/Block/Interval", { defaultValue: () => "auto" });
 
 /** The fastest and the slowest a transport that cannot push is asked. */
 const pace = { minimum: Duration.millis(250), maximum: Duration.seconds(4) };
+
+/**
+ * How many pauses of a transport that cannot push go by before one that pushed nothing is asked: two
+ * blocks, 16 s at the most.
+ */
+const SILENT = 4;
+
+/** The most that a node which pushes nothing, and has nothing new, is left alone, in milliseconds. */
+const QUIETEST = 120_000;
 
 /**
  * Half the time between the last two blocks known, kept between 250 ms and 4 s. One block
@@ -156,10 +168,11 @@ const heads = (run: Run) =>
       /** How often a block comes, where the transport was given for a chain that says it. */
       const blockTime = chainOf(yield* Transport)?.blockTime;
       const { known, startsAfter, upTo } = walking(run);
-      const pause = Effect.suspend(() => {
-        const wait = every === "auto" ? halfBlockTime(known(), blockTime) : every;
-        return Effect.andThen(expected(run, wait), Effect.sleep(wait));
-      });
+      /** Half the time of a block, or what the program says, in milliseconds. */
+      const pauseNow = () =>
+        Duration.toMillis(every === "auto" ? halfBlockTime(known(), blockTime) : every);
+      const resting = (wait: number) => Effect.andThen(expected(run, wait), Effect.sleep(wait));
+      const pause = Effect.suspend(() => resting(pauseNow()));
       /**
        * Before the first pause, when it follows the block time, the parent of the first block is
        * read once: two blocks say the pace from the first pause on, where one says nothing. A
@@ -178,18 +191,46 @@ const heads = (run: Run) =>
       const asked = upTo(polled(pause, first));
 
       /**
+       * The latest block of a node that pushes, asked for when it pushed none for a while: some take the
+       * subscription and push nothing. A node that pushes on time is not asked.
+       *
+       * ```text
+       * nothing pushed for four pauses    it is asked. While it has nothing new, it is asked again after
+       *                                   twice as long each time, up to 2 minutes: the chain is quiet
+       * it has a block it did not push    it is asked after each pause, as one that cannot push, until
+       *                                   four of them find nothing
+       * it does not answer                the same as nothing new: a look fails nobody
+       * ```
+       */
+      const looks = () => {
+        let pauses = SILENT;
+        let silent = 0;
+        return Effect.gen(function* () {
+          const one = pauseNow();
+          const wait = Math.min(pauses * one, Math.max(SILENT * one, QUIETEST));
+          yield* resting(wait);
+          const tip = yield* Effect.orElseSucceed(latest, () => undefined);
+          const { number = 0n, hash } = run.latest ?? {};
+          // one behind another shows an older block
+          if (tip !== undefined && tip.number >= number && tip.hash !== hash) {
+            pauses = 1;
+            silent = 0;
+          } else if ((silent += wait) >= SILENT * one) pauses *= 2;
+          return tip;
+        });
+      };
+
+      /**
        * What a node that pushes gives, connection after connection. On each one, the first one
        * too, the latest block is read once the node has the subscription: no block is mined
        * between the two without being read or pushed, and what was mined while there was no
        * connection is walked up to. Then come the heads the node pushes.
        */
-      const pushed = (subscriptions: Subscriptions["Service"]) => {
-        // nobody knows when a node has a block to push
-        run.due = Infinity;
-        return Pushed.opened(subscriptions, newHeads).pipe(
+      const pushed = (subscriptions: Subscriptions["Service"]) =>
+        Pushed.opened(subscriptions, newHeads).pipe(
           Stream.switchMap((headers) =>
             Stream.fromEffect(latest).pipe(
-              Stream.concat(Stream.map(headers, fromBlock)),
+              Stream.concat(Pushed.orFound(Stream.map(headers, fromBlock), looks)),
               upTo,
               Pushed.untilItGoes,
             ),
@@ -197,7 +238,6 @@ const heads = (run: Run) =>
           // a node that does not push is asked instead
           Stream.catchTag("Refused", () => asked),
         );
-      };
 
       return Option.match(pushes, { onNone: () => asked, onSome: pushed });
     }),
@@ -336,12 +376,17 @@ const watching = (every: boolean) =>
  * The latest block at once, then every new one: pushed when the transport can, polled
  * otherwise. Shared by all who watch.
  *
+ * A node may take the subscription and push nothing. So one that pushed no block for two block times, 16 s
+ * at the most, is asked for its latest one. One that pushes on time is not asked.
+ *
  * - One subscription or one poller per transport, however many watch. It starts with the
  *   first watcher and stops with the last.
  * - A poller asks every half block time, between 250 ms and 4 s, unless `Interval` says
  *   otherwise. It starts at half the `blockTime` of the chain the transport was given for.
  *   Where no block time is known it reads the parent of the first block once, after giving
  *   that block: the pace is known from the first pause, 1 s on a chain of 2 s blocks.
+ * - A node that pushes nothing is asked as often, once it has a block that it did not push. While it has
+ *   none, the chain is quiet: it is asked after twice as long each time, up to 2 minutes.
  * - No block is skipped: when the head moved by more than one block, the ones in between are
  *   read and emitted in order, up to 256 of them.
  * - A reorg is not hidden: the new blocks are emitted from the common ancestor, so a number

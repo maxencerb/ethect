@@ -189,6 +189,10 @@ export interface Source {
  * The source `Ev.watch` reads. Its default is `Ev.subscription`, which is
  * `Ev.filter` on a transport that cannot push, which is `Ev.polling` on a node
  * that has no filters.
+ *
+ * A node may take the subscription and push nothing. So one that pushed no log for a minute is asked
+ * for those of the last blocks: again after twice as long each time, up to ten minutes. When it has one
+ * that it did not push, `Ev.filter` takes over.
  */
 export const Source: Context.Reference<Source> = source;
 

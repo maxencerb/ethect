@@ -260,6 +260,10 @@ reads `Block.Retry` itself, or ends.
 - **A node that says nothing of it is found out by its next event.** After `anvil_reset` the socket
   stays open. An event at or below a block that holds another one has the blocks read again.
 
+- **A node that takes the subscription and pushes no event is found out**, within 10 minutes and 16
+  blocks. What it did not push is given then, and it is asked from there on: see
+  [`Ev.subscription`](/reference/ev/source/#a-node-that-pushes-no-event).
+
 ### Several nodes behind one URL
 
 - **A node that is behind is waited for.** A block that it does not have yet is asked for again, for

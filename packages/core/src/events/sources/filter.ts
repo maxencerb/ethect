@@ -84,7 +84,7 @@ export const installed = (
         ),
         Stream.flattenIterable,
       );
-      return Given.readThen(asked, given, changes);
+      return Given.readThen(asked, given, () => changes);
     }),
   );
 
