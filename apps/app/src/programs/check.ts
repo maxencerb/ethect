@@ -1,17 +1,19 @@
-import { Effect, Schema } from "effect";
-import { HttpBody, HttpClient, HttpClientResponse } from "effect/http";
-import type { sign } from "./sign.ts";
+import { Effect, Option } from "effect";
+import { Signature, Transport } from "@ethect/core";
+import { type sign, TEXT } from "./sign.ts";
 
-const Answer = Schema.Struct({ isGood: Schema.Boolean });
-
-/** Asks the server whether this account signed the text. */
+/**
+ * Whether the account signed the text. The signature of a key says so by
+ * itself, on any network. A smart account is asked, on the network that its
+ * wallet is on.
+ */
 export const check = Effect.fnUntraced(function* (
   signed: Effect.Success<typeof sign>,
 ) {
-  const response = yield* HttpClient.post("/verify", {
-    body: HttpBody.jsonUnsafe(signed),
-  });
-  const ok = yield* HttpClientResponse.filterStatusOk(response);
-  const { isGood } = yield* HttpClientResponse.schemaBodyJson(Answer)(ok);
-  return isGood;
+  const { address, chainId, signature } = signed;
+  const key = yield* Effect.option(Signature.recoverMessage(TEXT, signature));
+  if (Option.contains(key, address)) return true;
+  return yield* Signature.verifyMessage({ ...signed, message: TEXT }).pipe(
+    Transport.on(chainId),
+  );
 });

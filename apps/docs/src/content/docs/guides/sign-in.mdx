@@ -196,6 +196,10 @@ export const open = (request: Request, address: Address.Address) => {
 ```
 </Files>
 
+`Transport.http()` asks a public node, which is enough to try. Online,
+[give your server a node of its own](/reference/chains/#what-is-public): it is asked about each smart account that
+signs in.
+
 In the page, `app.ts` takes the place of the one of Connect a wallet. It only signs, so it needs no node and is
 smaller:
 

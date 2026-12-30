@@ -62,11 +62,11 @@ const parse = (record: string): Option.Option<Nft> => {
 };
 
 /**
- * The URI of the metadata, with the token in place of `{id}`. ERC-1155 writes
- * it as 64 hex digits, ERC-721 as the number.
+ * The URI of the metadata, or of the image it names, with the token in place
+ * of every `{id}`. ERC-1155 writes it as 64 hex digits, ERC-721 as the number.
  */
 const withId = (template: string, { standard, tokenId }: Nft): string =>
-  template.replace(/(?:0x)?{id}/, standard === "erc1155" ? word(tokenId) : tokenId.toString());
+  template.replaceAll(/(?:0x)?{id}/g, standard === "erc1155" ? word(tokenId) : `${tokenId}`);
 
 /** The image a token's metadata names: `image`, `image_url` or `image_data`. */
 const imageOf = (metadata: unknown): Option.Option<string> =>
@@ -115,5 +115,7 @@ export const image: (ens: Resolving, http: Http, record: string) => Effect.Effec
     });
     const metadataAt = yield* Effect.fromOption(locate(tokenUri, ens.gateways));
     const named = imageOf(yield* metadataOf(http, metadataAt, nft));
-    return yield* Effect.fromOption(Option.flatMap(named, (uri) => imageAt(uri, ens.gateways)));
+    return yield* Effect.fromOption(
+      Option.flatMap(named, (uri) => imageAt(withId(uri, nft), ens.gateways)),
+    );
   });

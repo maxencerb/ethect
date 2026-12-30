@@ -1,12 +1,6 @@
 import { fileURLToPath } from "node:url";
-import { Effect } from "effect";
-import { FetchHttpClient, HttpRouter } from "effect/http";
-import { Transport } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
-import { AnvilNode } from "@ethect/core/testing";
 import { type App, expect } from "@ethect/examples-devnet/browser";
 import { standInsTest } from "@ethect/examples-devnet/stand-ins";
-import { verify } from "../src/programs/verify.ts";
 
 /** The top of the page stands still: a slow machine would draw it in place of the tests. */
 export const still = { reducedMotion: "reduce" } as const;
@@ -26,7 +20,7 @@ export const SIGN = "Sign a message";
 export const MOVE = "Switch network";
 export const SEND = "Send a transaction";
 export const ASK = "Ask what the wallet can do";
-export const SIGNED = "The server checked it: this account signed the text.";
+export const SIGNED = "The signature is good: this account signed the text.";
 
 /** One of them, by its title. */
 export const action = (page: Shown, title: string) =>
@@ -66,32 +60,4 @@ export const reloadWithoutScript = async (page: Page) => {
     release();
     return page.waitForLoadState(); // by then the browser has taken the page over
   };
-};
-
-/**
- * The server of the tests is one for all of them, and each test has its own chain. A smart account is
- * asked on its chain, so here the same program answers from the chain of this test.
- */
-export const verifyHere = async ({ page, run }: App) => {
-  const { httpUrl } = await run(AnvilNode.AnvilNode);
-  const Nodes = Transport.chains([anvil.pipe(Transport.http(httpUrl))]);
-  const { handler } = HttpRouter.toWebHandler(
-    HttpRouter.add(
-      "POST",
-      "/verify",
-      verify.pipe(Effect.provide(Nodes), Effect.provide(FetchHttpClient.layer)),
-    ),
-    { disableLogger: true },
-  );
-  await page.route("**/verify", async (route) => {
-    const request = route.request();
-    const body = request.postData();
-    const headers = await request.allHeaders();
-    const answer = await handler(new Request(request.url(), { method: "POST", headers, body }));
-    await route.fulfill({
-      status: answer.status,
-      contentType: "application/json",
-      body: await answer.text(),
-    });
-  });
 };

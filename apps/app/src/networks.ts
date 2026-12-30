@@ -13,7 +13,7 @@ const local = (
     explorers: [{ name: "No explorer", url: "https://example.com" }], // for its links to be seen
   });
 
-/** The networks of the page. The button, the actions, the server and its policy take them from here. */
+/** The networks of the page. The button, the actions and the policy of the page take them from here. */
 export const networks: ReadonlyArray<Chain.Chain> = import.meta.env.DEV
   ? [
       local({ id: 31_337, name: "First chain" }, import.meta.env["VITE_RPC_URL"]),
