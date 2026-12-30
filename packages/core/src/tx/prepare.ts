@@ -60,9 +60,20 @@ const isAsked = ([first]: ReadonlyArray<Fields>) =>
  * authorization: give one that is signed, in `fields.authorizationList`.
  *
  * ```ts
+ * // online: the transaction as text, for a file or a QR code
  * const unsigned = yield* Tx.prepare(Erc20(USDC).transfer(to, amount), { from: treasury });
- * const digest = yield* Transaction.digest(unsigned);
- * const raw = yield* Transaction.serialize(unsigned, yield* vaultSigns(digest));
+ * const text = yield* Transaction.serialize(unsigned);
+ *
+ * // where the key is, with no network: look at it, then sign it. `coldSigns` signs 32 bytes
+ * const { transaction } = yield* Transaction.parse(text);
+ * const digest = yield* Transaction.digest(transaction);
+ * const raw = yield* Transaction.serialize(transaction, yield* coldSigns(digest));
+ *
+ * // online again: is it the one that was asked for, from the right account? Then send it
+ * const back = yield* Transaction.parse(raw);
+ * const isSame = (yield* Transaction.serialize(back.transaction)) === text;
+ * const isOurs = (yield* Transaction.sender(raw)) === treasury;
+ * if (isSame && isOurs) yield* Tx.wait(yield* Eth.sendRawTransaction(raw));
  * ```
  *
  * ```text

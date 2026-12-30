@@ -1,14 +1,25 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { parseTransaction } from "viem";
-import { type Address, Signature, Signer, Transaction, Tx } from "../../src/index.ts";
-import { Anvil, Eth } from "../../src/rpc.ts";
+import {
+  type Address,
+  type Call,
+  type Hex,
+  Signature,
+  Signer,
+  SignOnly,
+  Transaction,
+  type Transport,
+  Tx,
+} from "../../src/index.ts";
+import { Anvil, Eth, type Receipt } from "../../src/rpc.ts";
 import { InsufficientBalance, Token, Vault } from "../contract/definitions.ts";
 import { first as blob, sidecarOf } from "../fixtures/blobs.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
-import { Alice, alice, bob } from "../signer/local/kit.ts";
+import { programs } from "../harness/page.ts";
+import { Alice, alice, bob, keyOf } from "../signer/local/kit.ts";
 import { ANVIL, quickly, sendNow, setup } from "./kit.ts";
 
 const from = alice.address;
@@ -30,6 +41,54 @@ const sent = Effect.fnUntraced(function* (unsigned: Tx.Prepared) {
   const [receipt] = yield* Tx.wait(Tx.fromSigned({ raw, hash, nonce, chainId, from }));
   return receipt!;
 }, quickly);
+
+interface Cold {
+  readonly toText: (
+    call: Call.Encoded,
+    from: Address.Address,
+  ) => Effect.Effect<Hex.Hex, unknown, Transport.Transport>;
+  readonly sign: (
+    text: Hex.Hex,
+    confirm: (transaction: Transaction.Unsigned) => Effect.Effect<boolean>,
+  ) => Effect.Effect<Hex.Hex, { readonly message: string }, Signer.Digests>;
+  readonly send: (
+    raw: Hex.Hex,
+    text: Hex.Hex,
+    from: Address.Address,
+  ) => Effect.Effect<Receipt.Receipt, { readonly message: string }, Transport.Transport>;
+}
+
+anvil("Tx.prepare, with a key that has no network, as its page has it", (it) => {
+  it.effect("it is looked at, signed, checked and sent", () =>
+    Effect.gen(function* () {
+      const { send, sign, toText } = yield* programs<Cold>("reference/tx/prepare", ["cold.ts"]);
+      const Key = SignOnly.privateKey(keyOf(alice));
+      const signed = (text: Hex.Hex, says = true) =>
+        sign(text, ({ to, value }) => {
+          assert.deepStrictEqual({ to, value }, pay);
+          return Effect.succeed(says);
+        }).pipe(Effect.provide(Key));
+      const text = yield* toText({ ...pay, data: "0x" }, from);
+      const refused = yield* Effect.flip(signed(text, false));
+      assert.strictEqual(refused.message, "The person said no");
+
+      const raw = yield* signed(text);
+      // the bytes of another payment, and those of another account
+      const other = yield* toText({ ...pay, data: "0x01" }, from);
+      for (const [asked, by] of [
+        [other, from],
+        [text, bob.address],
+      ] as const) {
+        const { message } = yield* Effect.flip(send(raw, asked, by));
+        assert.strictEqual(message, "Another one was signed");
+      }
+      const before = yield* Eth.getBalance(bob.address);
+      const receipt = yield* send(raw, text, from);
+      assert.strictEqual(receipt.status, "success");
+      assert.strictEqual((yield* Eth.getBalance(bob.address)) - before, pay.value);
+    }).pipe(Effect.scoped, quickly),
+  );
+});
 
 anvil("Tx.prepare: a transaction that another process signs", (it) => {
   it.effect("is the one that a key would sign, and it is mined", () =>

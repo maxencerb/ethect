@@ -63,23 +63,70 @@ With `from`, no [signer](/reference/signer/) is needed. When your program can ca
 
 ### On another machine
 
-[`Transaction.serialize`](/reference/transaction/serialize/) without a signature gives text that holds
-all of it. [`Transaction.parse`](/reference/transaction/parse/) reads it there, to show a person what they sign.
+A cold wallet has the key and no network. The transaction goes there as text and comes back signed:
+[`Transaction.serialize`](/reference/transaction/serialize/) writes it, and
+[`Transaction.parse`](/reference/transaction/parse/) reads it.
 
-```ts
-import { Effect } from "effect";
-import { type Call, type Address, Transaction, Tx } from "@ethect/core";
+```ts title="cold.ts"
+import { Data, Effect } from "effect";
+import {
+  type Address,
+  type Call,
+  type Hex,
+  Signature,
+  Signer,
+  Transaction,
+  Tx,
+} from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
 
-// "0x02f8…": to a file, a queue, or a QR code
-const asText = (call: Call.Call<unknown, unknown>, from: Address.Address) =>
-  Effect.flatMap(Tx.prepare(call, { from }), (unsigned) =>
-    Transaction.serialize(unsigned),
-  );
+export class NotSigned extends Data.TaggedError("NotSigned")<{
+  readonly message: string;
+}> {}
 
-// on the other machine
-const read = (text: `0x${string}`) =>
-  Effect.map(Transaction.parse(text), ({ transaction }) => transaction);
+/** 1. Online: the whole transaction, "0x02f8…", for a file or a QR code. */
+export const toText = (
+  call: Call.Call<unknown, unknown>,
+  from: Address.Address,
+) =>
+  Effect.gen(function* () {
+    return yield* Transaction.serialize(yield* Tx.prepare(call, { from }));
+  });
+
+/** 2. Where the key is: a person looks at it, and says yes. */
+export const sign = (
+  text: Hex.Hex,
+  confirm: (transaction: Transaction.Unsigned) => Effect.Effect<boolean>,
+) =>
+  Effect.gen(function* () {
+    const { transaction } = yield* Transaction.parse(text);
+    if (!(yield* confirm(transaction))) {
+      return yield* new NotSigned({ message: "The person said no" });
+    }
+    const { accounts, signDigest } = yield* Signer.Digests;
+    const [account] = yield* accounts;
+    const digest = yield* Transaction.digest(transaction);
+    const signature = yield* signDigest(account!, digest);
+    return yield* Transaction.serialize(
+      transaction,
+      yield* Signature.fromHex(signature),
+    );
+  });
+
+/** 3. Online again: sends what was asked for, and nothing else. */
+export const send = (raw: Hex.Hex, text: Hex.Hex, from: Address.Address) =>
+  Effect.gen(function* () {
+    const { transaction } = yield* Transaction.parse(raw);
+    const isSame = (yield* Transaction.serialize(transaction)) === text;
+    if (!isSame || (yield* Transaction.sender(raw)) !== from) {
+      return yield* new NotSigned({ message: "Another one was signed" });
+    }
+    return yield* Tx.wait(yield* Eth.sendRawTransaction(raw));
+  });
 ```
+
+`sign` needs no node. Give it [`SignOnly.privateKey`](/reference/sign-only/private-key/). `confirm` shows the person
+`to`, `value`, `data` and `chainId`, and the most the gas costs: `gas` times `maxFeePerGas`.
 
 ### Several calls
 
