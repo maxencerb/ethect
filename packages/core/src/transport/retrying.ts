@@ -11,7 +11,8 @@
  *                          other answers
  * a member answers         it cools down no more
  * every member failed      the last failure, or the `Timeout` of one that said nothing: what is
- *                          asked again after a pause is not a member that takes its whole time
+ *                          asked again after a pause is not a member that takes its whole time.
+ *                          Never that one lacks the method, when another one has it
  * a node on another        its failure is the result: no other member is asked
  * chain
  * a wallet on another      the next one is asked: its user moved it, and may move it back
@@ -73,12 +74,16 @@ export const retrying = (
     /** Until when each member that failed cools down, on a clock that nobody sets. */
     const until = new Map<number, number>();
 
-    /** `kept` is what a member before failed with, when it says more than what comes after it. */
+    /**
+     * `kept` is what a member before failed with, when it says more than what comes after it, and
+     * `before` the last failure of one that may have the method.
+     */
     const asked = (
       order: ReadonlyArray<Member>,
       at: number,
       request: Request,
       kept?: Error,
+      before?: Error,
     ): Effect.Effect<unknown, Error> => {
       const member = order[at]!;
       const failed = (
@@ -91,6 +96,9 @@ export const retrying = (
         const isLost = given && isSend && !isMismatch(error) && !isRefusal(error, request.method);
         const silent = isLost || (!isSend && error.reason._tag === "Timeout") ? error : undefined;
         const last = isLost && !isUnknown(error) ? error : (kept ?? silent);
+        // It has no such method, now or later: why the others did not answer says more.
+        const lacks = unserved(error);
+        const heard = lacks ? before : error;
         // A node on another chain is a mistake in the list, and no failure of a node. A wallet
         // there was moved by its user: the next member is asked.
         const isNext = isMismatch(error)
@@ -101,13 +109,13 @@ export const retrying = (
         }
         return Effect.flatMap(Now.now, (now) => {
           // a node that refuses in its own words, or lacks the method, answers all the same
-          if (cooldown > 0 && !(isLost && isUnknown(error)) && !unserved(error)) {
+          if (cooldown > 0 && !(isLost && isUnknown(error)) && !lacks) {
             until.set(member.index, now + cooldown);
           }
           if (taken) return Effect.fail(error);
           return at + 1 < order.length
-            ? asked(order, at + 1, request, last)
-            : Effect.fail(last ?? error);
+            ? asked(order, at + 1, request, last, heard)
+            : Effect.fail(last ?? heard ?? error);
         });
       };
       const forAny = isForAny(request.method);

@@ -352,6 +352,8 @@ default. [Widen `while`](#choose-what-moves-on) for the first.
   member, after a pause.
 - **When one of them said nothing, `Timeout` counts**, whatever the others said. It is not asked
   again: each round would wait for that member as long.
+- **A member that does not have the method hides no other failure.** With your node down and a second
+  one without `eth_getProof`, the failure is that of your node, and the read is asked again.
 - **A silent member is left after its own [`timeout`](/reference/transport/http/#less-time-or-more).**
   `Transport.http(url, { timeout: "5 seconds" })` reaches the next node sooner than the default
   of 30 seconds.
@@ -376,7 +378,7 @@ default. [Widen `while`](#choose-what-moves-on) for the first.
 
 | Error | When |
 | --- | --- |
-| the last failure, a `Transport.Error` | every member failed, or `while` said that the failure is the answer |
+| the last failure, a `Transport.Error` | every member failed: the last one that has the method. Or `while` said that the failure is the answer |
 | `TransportError`, reason `Timeout` | every member failed, and one of them said nothing |
 | `TransportError`, reason `WrongChain` | the member a request or a subscription went to is on another chain. The message names the member: `The transport backup.example given for Base (chain 8453) is on chain 1` |
 
