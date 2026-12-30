@@ -34,7 +34,7 @@ const atOnce = Tx.send(calls);
 | --- | --- | --- |
 | [`Tx.send(calls, options?)`](/reference/tx/send/) | function | All of it: `plan`, then `submit` and `wait` for each signature. One call gives a receipt, several give one receipt per transaction, in order. |
 | [`Tx.sendOnce(calls, { key })`](/reference/tx/send-once/) | function | `Tx.send`, once under a key: after a double click, reload or crash, look up what was sent before signing again. |
-| [`Tx.Once`](/reference/tx/send-once/#txonce) | service | What `Tx.sendOnce` keeps under each key: `Tx.Once.page` for a page, `Tx.Once.stored` for one process, `Tx.Once.make` for several servers. |
+| [`Tx.Once`](/reference/tx/send-once/#txonce) | service | What `Tx.sendOnce` keeps under each key: `Tx.Once.page` for a page, `Tx.Once.stored` for one shared service, `Tx.Once.make` for several servers. |
 | [`Tx.forget(key)`](/reference/tx/send-once/#txforget) | function | Frees a key of `Tx.sendOnce` when a person looked in their wallet, and the payment is not there. |
 | [`Tx.plan(calls, options?)`](/reference/tx/plan/) | function | How many signatures the calls take, and what is in each. Asks nothing of the user. |
 | [`Tx.submit(step, options?)`](/reference/tx/submit/) | function | One step, or calls that make one: what the signer is asked at once. Hands it to the network and does not wait. |

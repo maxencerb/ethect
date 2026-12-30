@@ -164,7 +164,7 @@ The service that keeps what was sent, and says who may write it. Give one of its
 | Layer | Use | A second one that comes at the same time |
 | --- | --- | --- |
 | [`Tx.Once.page`](#txoncepage) | a page | waits, in every tab of the site |
-| [`Tx.Once.stored`](#txoncestored) | one runtime, over a `KeyValueStore` | waits in that runtime |
+| [`Tx.Once.stored`](#txoncestored) | one shared service over a `KeyValueStore` | waits in that service |
 | [`Tx.Once.make(steps)`](#txoncemake) | several servers, over a table | takes what the other one sent |
 
 What is under a key is only written over, or removed, by whoever wrote or read it. A wait that ends
@@ -195,8 +195,8 @@ const Payments = Tx.Once.stored.pipe(
 );
 ```
 
-Share one runtime. A `KeyValueStore` reads and writes in two steps, so two runtimes over one store
-could both pay.
+Build the layer once and share the service. A `KeyValueStore` reads and writes in two steps.
+Two builds of the layer over one store could both pay, even in one process.
 
 ### Tx.Once.make
 
