@@ -15,16 +15,12 @@ main {
   display: grid;
   gap: 1.25rem;
 }
-header,
-.account,
-.wallets {
+header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem;
-}
-header {
   justify-content: space-between;
+  gap: 0.75rem;
 }
 h1,
 h2,
@@ -95,12 +91,6 @@ button:disabled {
 button[aria-pressed="true"] {
   border-color: currentColor;
   font-weight: 600;
-}
-button img {
-  width: 1.1rem;
-  height: 1.1rem;
-  margin-right: 0.4rem;
-  vertical-align: text-bottom;
 }
 [role="alert"],
 .failed {

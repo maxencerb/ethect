@@ -63,6 +63,9 @@ This builds the wallet alone. It is then on the relay of Reown, where the apps p
 project id from their dashboard. What is given to the build is in the page: anyone can read it. Restrict
 the id and the keys of your nodes to your site.
 
+[`public/_headers`](public/_headers) keeps other sites from showing the wallet inside their page, where
+a click could be one on "Send". Cloudflare and Netlify read it: elsewhere, send that header yourself.
+
 ## Tests
 
 ```sh

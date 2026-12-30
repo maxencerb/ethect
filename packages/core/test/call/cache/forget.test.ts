@@ -105,12 +105,9 @@ describe("Call.forget", () => {
     }),
   );
 
-  it.effect("in the store too, when it can delete", () =>
+  it.effect("in the store too, and what a store cannot delete is passed by", () =>
     Effect.gen(function* () {
-      for (const [canRemove, then] of [
-        [true, 2n],
-        [false, 1n],
-      ] as const) {
+      for (const canRemove of [true, false]) {
         const kept = storeOf(canRemove);
         const { state, run } = program({ store: Effect.succeed(kept.store) });
         const mine = balanceOf()(1n).at(TOKEN);
@@ -118,8 +115,80 @@ describe("Call.forget", () => {
         state.value = 2n;
         yield* run(Call.forget(mine));
         assert.strictEqual(kept.entries.size, canRemove ? 0 : 1);
-        assert.strictEqual(yield* run(mine), then);
+        assert.strictEqual(yield* run(mine), 2n);
+        // the new answer took its place
+        assert.deepStrictEqual(
+          [...kept.entries.values()].map((value) => value.split(":")[1]),
+          [FakeNode.word(2n)],
+        );
       }
+    }),
+  );
+
+  it.effect("what another program over the store asked before, and writes after", () =>
+    Effect.gen(function* () {
+      const kept = storeOf();
+      const [here, there] = [
+        program({ store: Effect.succeed(kept.store) }),
+        program({ store: Effect.succeed(kept.store) }),
+      ];
+      const mine = balanceOf()(1n).at(TOKEN);
+      // another tab, whose node takes a second
+      const asked = yield* Effect.forkChild(
+        there.over(nodeOf(there.state, Effect.sleep("1 second")))(mine),
+      );
+      yield* TestClock.adjust("500 millis");
+      here.state.value = 2n;
+      yield* here.run(Call.forget(mine));
+      yield* TestClock.adjust("500 millis");
+      assert.strictEqual(yield* Fiber.join(asked), 1n);
+      assert.strictEqual(kept.entries.size, 1);
+      assert.strictEqual(yield* here.run(mine), 2n);
+    }),
+  );
+
+  it.effect("what a server read before, and sends after: at the next page", () =>
+    Effect.gen(function* () {
+      const [page, server] = [program(), program()];
+      const mine = balanceOf()(1n).at(TOKEN);
+      yield* server.run(mine);
+      yield* TestClock.adjust("5 seconds");
+      page.state.value = 2n;
+      yield* page.run(Call.forget(mine));
+      yield* TestClock.adjust("5 seconds");
+      // the server answers from its memory
+      const [older] = yield* server.run(Call.recorded(mine));
+      yield* page.run(Call.hydrate(older));
+      assert.strictEqual(yield* page.run(mine), 2n);
+    }),
+  );
+
+  it.effect("what a server sent without a time, or from a clock ahead: nobody knows its age", () =>
+    Effect.gen(function* () {
+      for (const at of [undefined, 60_000]) {
+        const { state, run } = program();
+        const mine = balanceOf()(1n).at(TOKEN);
+        const key = `10:${yield* Call.cacheKey(mine)}`;
+        state.value = 2n;
+        yield* run(Call.forget(mine));
+        const answer = FakeNode.word(1n);
+        yield* run(Call.hydrate({ [key]: at === undefined ? { answer } : { answer, at } }));
+        assert.strictEqual(yield* run(mine), 2n);
+      }
+    }),
+  );
+
+  it.effect("and nothing that was read since: the server's new answer is taken", () =>
+    Effect.gen(function* () {
+      const [page, server] = [program(), program()];
+      const mine = balanceOf()(1n).at(TOKEN);
+      yield* page.run(Call.forget(mine));
+      yield* TestClock.adjust("5 seconds");
+      server.state.value = 2n;
+      const [newer] = yield* server.run(Call.recorded(mine));
+      yield* page.run(Call.hydrate(newer));
+      assert.strictEqual(yield* page.run(mine), 2n);
+      assert.lengthOf(callsOf(page.node), 0);
     }),
   );
 
@@ -194,7 +263,7 @@ describe("Call.forget", () => {
   );
 
   it.effect(
-    "a read made while the store deletes, and finds the old answer there, is not kept",
+    "a read made while the store deletes, and finds the old answer there, asks the node",
     () =>
       Effect.gen(function* () {
         const kept = storeOf();
@@ -214,7 +283,7 @@ describe("Call.forget", () => {
         state.value = 2n;
         const forgetting = yield* Effect.forkChild(run(Call.forget(mine)));
         yield* TestClock.adjust("100 millis");
-        assert.strictEqual(yield* run(mine), 1n);
+        assert.strictEqual(yield* run(mine), 2n);
         yield* TestClock.adjust("400 millis");
         yield* Fiber.join(forgetting);
         assert.strictEqual(yield* run(mine), 2n);

@@ -15,6 +15,7 @@ export function Status({ activity }: { readonly activity: Activity }) {
       return (
         <p role="status" className="failed">
           {activity.text}
+          <br />
           <button onClick={() => close(activity.attempt, true)}>It is there</button>
           <button onClick={() => close(activity.attempt, false)}>It is not: start again</button>
         </p>

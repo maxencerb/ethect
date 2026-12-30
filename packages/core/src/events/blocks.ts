@@ -9,6 +9,7 @@ import { Duration, Effect, Schedule } from "effect";
 import { byNumber, type Head } from "../chain/heads.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { numberOf } from "../internal/blockAt.ts";
+import { noBlock } from "../internal/noBlock.ts";
 import * as Now from "../internal/now.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
@@ -30,13 +31,35 @@ export const remembered = 64;
 export { numberOf };
 
 /**
+ * The number of the block a program starts or ends with. One named by its hash has to be on the
+ * chain: a node still answers for a block that a reorg replaced, and what is at its height now is
+ * another block, with other logs.
+ */
+export const heightOf = (block: BlockId.BlockId): Effect.Effect<bigint, Error, Transport> =>
+  typeof block === "object" && "blockHash" in block
+    ? Effect.tap(numberOf(block), (number) =>
+        Effect.flatMap(byNumber(number), (now) => {
+          if (now?.hash === block.blockHash.toLowerCase()) return Effect.void;
+          return Effect.fail(
+            now === undefined
+              ? noBlock(number)
+              : new TransportError({
+                  reason: { _tag: "MalformedResponse", body: null },
+                  message: `Block ${block.blockHash} is not on the chain any more: block ${number} is ${now.hash} now`,
+                }),
+          );
+        }),
+      )
+    : numberOf(block);
+
+/**
  * A block as a request for logs names an end of its range: one named by an object is read for its
  * number.
  */
 export const bound = (
   block: BlockId.BlockId | undefined,
 ): Effect.Effect<bigint | BlockId.Tag | undefined, Error, Transport> =>
-  typeof block === "object" ? numberOf(block) : Effect.succeed(block);
+  typeof block === "object" ? heightOf(block) : Effect.succeed(block);
 
 /**
  * How long a node is given to get what another one behind the same URL has: a block, or its logs.

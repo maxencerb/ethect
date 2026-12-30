@@ -10,6 +10,7 @@ export const deposit = (vault: VaultInfo, amount: bigint, from: Address.Address,
     const token = Erc20(vault.asset);
     const amountText = `${Amount.format(amount, vault.decimals)} ${vault.symbol}`;
     const depositing = {
+      // For a small or a new vault, go through a router that checks what the deposit gives at least.
       call: Vault(vault.address).deposit(amount, from),
       doing: `Depositing ${amountText} in ${vault.name}`,
       done: `Deposited ${amountText} in ${vault.name}`,

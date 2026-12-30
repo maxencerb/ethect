@@ -20,8 +20,8 @@ import {
   arrived,
   type Block as Known,
   type Blocks,
+  heightOf,
   isBehind,
-  numberOf,
   onChain,
   remembered,
   standing,
@@ -311,7 +311,7 @@ export const reading = (
        */
       const begin = Effect.fnUntraced(function* (head: Block.Head) {
         if (hasBegun) return;
-        const from = fromBlock === undefined ? undefined : yield* numberOf(fromBlock);
+        const from = fromBlock === undefined ? undefined : yield* heightOf(fromBlock);
         hasBegun = true;
         const last = ends.at(-1);
         if (last === undefined) first = start = from ?? head.number + 1n;

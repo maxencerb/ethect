@@ -1009,7 +1009,7 @@ export interface CreateOptions {
   readonly name: string;
   readonly app?: string;
   readonly rpId?: string;
-  readonly exclude?: ReadonlyArray<string | Pick<Credential, "id">>;
+  readonly exclude?: ReadonlyArray<string | Pick<Credential, "id" | "rpId">>;
 }
 export interface PickOptions {
   readonly rpId?: string;
@@ -10913,6 +10913,7 @@ declare const Sender_base: Context.ServiceClass<Sender, "@ethect/core/Signer/Sen
   readonly capabilities: (account: Address, chainId: number) => Effect.Effect<Capabilities, SignerError>;
   readonly signsHere?: (account: Address) => Effect.Effect<boolean, SignerError>;
   readonly picksFees?: (account: Address) => Effect.Effect<boolean, SignerError>;
+  readonly delegates?: (account: Address) => Effect.Effect<boolean, SignerError>;
   readonly submit: (request: {
     readonly calls: ReadonlyArray<Encoded>;
     readonly atomic: boolean;

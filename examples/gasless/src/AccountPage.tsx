@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Address } from "@ethect/core";
-import { close, confirm, isBusy, review, useActivity } from "./activity.ts";
+import { close, confirm, isBusy, letGo, review, useActivity } from "./activity.ts";
 import { leave, type Opened } from "./device.ts";
 import { Devices } from "./Devices.tsx";
 import { run } from "./ethect.ts";
@@ -42,6 +42,15 @@ export function AccountPage({ device }: { readonly device: Opened }) {
           signing={activity.status === "signing"}
           problem={activity.status === "review" ? activity.problem : undefined}
         />
+      )}
+      {activity.status === "unreadable" && (
+        <div role="alert" className="notice">
+          <p>
+            You signed something here that this page cannot read. It may have run. Load the page
+            again, or look at your balance before you do it a second time.
+          </p>
+          <button onClick={() => letGo(device)}>I looked. Go on</button>
+        </div>
       )}
       {activity.status === "pending" && <Pending doing={activity.doing} />}
       {activity.status === "done" && (

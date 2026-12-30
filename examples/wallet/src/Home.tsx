@@ -4,7 +4,7 @@ import { Address, Amount, Block, Call, type Chain, Signer, Transport } from "@et
 import { Anvil } from "@ethect/core/rpc";
 import { Relay } from "@ethect/walletconnect/relay";
 import { Wallet } from "@ethect/walletconnect/wallet";
-import { useActivity } from "./activity.ts";
+import { forgetUnread, useActivity } from "./activity.ts";
 import { chains, type Run, useStream } from "./ethect.ts";
 import { QuestionView } from "./QuestionView.tsx";
 import { notices, question, say } from "./questions.ts";
@@ -178,11 +178,20 @@ const states = {
 };
 
 function Activity() {
-  const deeds = useActivity();
-  if (deeds.length === 0) return null;
+  const { deeds, hasUnread } = useActivity();
+  if (deeds.length === 0 && !hasUnread) return null;
   return (
     <section aria-labelledby="activity">
       <h2 id="activity">What you agreed to</h2>
+      {hasUnread && (
+        <div role="alert" className="notice">
+          <p>
+            This browser keeps more that this wallet cannot read. Look at your account before you
+            say yes to something a second time.
+          </p>
+          <button onClick={forgetUnread}>I looked. Forget it</button>
+        </div>
+      )}
       <ul>
         {deeds.map(({ app, at, hashes, id, state, title, why }) => (
           <li key={id}>

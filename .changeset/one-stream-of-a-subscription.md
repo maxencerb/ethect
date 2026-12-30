@@ -2,7 +2,7 @@
 "@ethect/core": minor
 ---
 
-**Breaking: the service `Transport.Subscriptions` has one member, `opened`.** A transport that you write by hand gave its items twice, in `subscribe` and in `opened`. When the two did not agree, `Eth.subscribe` was silent and `Block.watch` was not, or the other way round.
+**Breaking:** the service `Transport.Subscriptions` has one member, `opened`. A transport that you write by hand gave its items twice, in `subscribe` and in `opened`. When the two did not agree, `Eth.subscribe` was silent and `Block.watch` was not, or the other way round.
 
 ```ts
 // before

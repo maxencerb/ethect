@@ -58,6 +58,8 @@ type Asked = SubmitCallsOptions &
   OnSigned<unknown, any> & {
     /** How `Tx.sendOnce` listens to the signer. */
     readonly once?: Pick<Listener, "keeps" | "hears">;
+    /** `Tx.sendOnce` asked the signer already what it can do. */
+    readonly isChecked?: boolean;
   };
 
 const isStep = (input: Input | Step<unknown, unknown>): input is Step<unknown, unknown> =>
@@ -199,7 +201,7 @@ export const submit: <
     Effect.gen(function* () {
       const signer = yield* Sender;
       const account = step ? Effect.succeed(step.from) : sender(signer, options.from);
-      yield* checked(signer, options, account);
+      if (!options.isChecked) yield* checked(signer, options, account, "sent");
       step ??= yield* together(input as Input, options);
       return yield* submitting(step, options);
     }),

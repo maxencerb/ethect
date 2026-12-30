@@ -88,8 +88,8 @@ const supply = Erc20(USDC).totalSupply().pipe(Effect.provide(Injected));
 
 It is given for no chain: the wallet is on the chain its user chose, and may change. Nothing
 is asked when the layer is built. [`Transport.chainId`](/reference/transport/chains/#chainid)
-asks the wallet each time, since not every wallet says it moved: a plan, a send and ENS are for
-the chain the wallet is on now. Those who ask at once share one `eth_chainId`. So a plan made
+asks the wallet each time, since not every wallet says it moved: a plan and a send are for the chain
+the wallet is on now. Those who ask at once share one `eth_chainId`. So a plan made
 while its user moves the wallet can be for the chain it left: `Signer.wallet` then asks to
 switch back, and the plan and the send stay on one chain.
 
@@ -97,6 +97,14 @@ switch back, and the plan and the send stay on one chain.
 about, and so does [the status of a Safe's transaction](/reference/safe/status/). Once the user has
 moved the wallet, both fail with a `TransportError`, reason `WrongChain`. That says nothing of the
 payment, which can still be mined: ask again once the wallet is back.
+
+What takes several requests stays on the chain it started on, and fails in the same way once the wallet
+is elsewhere: [`Ev.watch`](/reference/ev/watch/), [`Ev.pages`](/reference/ev/pages/),
+[`Ev.logs`](/reference/ev/logs/), [`Block.at`](/reference/block/#at), and a
+[`Call.all`](/reference/call/all/) of more calls than one request takes. A contract at the same address on
+another chain is another one. [`Block.watch`](/reference/block/#watch) follows the wallet, and gives the
+blocks of the next chain. [The names of `Ens.layer()`](/reference/ens/layer/#behavior) are those of
+Ethereum, wherever the wallet is.
 
 To read one chain through the wallet's node, and have the wallet checked against it, pipe
 the chain into [`Transport.eip1193(provider)`](/reference/transport/eip1193/#as-the-transport-of-a-chain).

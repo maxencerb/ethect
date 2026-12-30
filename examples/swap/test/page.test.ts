@@ -14,11 +14,24 @@ const status = ({ page }: App) => page.locator("p[role=status]");
 const button = ({ page }: App, name: string | RegExp) =>
   page.getByRole("button", { name, exact: true });
 
+/** Presses the button of the page, then a wallet in its list. */
+const choose = async (app: App, wallet: string) => {
+  await button(app, "Connect wallet").click();
+  await app.page.getByRole("dialog").getByRole("button", { name: wallet }).click();
+  await app.approve();
+  await expect(app.page.getByRole("dialog")).toBeHidden(); // nothing behind it can be typed in
+};
+
 const connect = async (app: App, wallet: string) => {
   await expect(button(app, "Connect a wallet")).toBeDisabled();
-  await button(app, wallet).click();
-  await app.approve();
-  await expect(button(app, "Disconnect")).toBeVisible();
+  await choose(app, wallet);
+  await expect(button(app, "Enter an amount")).toBeVisible();
+};
+
+/** The wallet button says the account once somebody is connected. */
+const disconnect = async (app: App) => {
+  await button(app, /^0x/).click();
+  await button(app, "Disconnect").click();
 };
 
 const fill = async ({ page }: App, amount: string, from: string, to: string) => {
@@ -42,7 +55,7 @@ describe.concurrent("swap", () => {
     }
     await expect(status(app)).toHaveText(/^Swapped 1000 USDC for 0\.\d+ ETH$/);
 
-    await button(app, "Disconnect").click();
+    await disconnect(app);
     await connect(app, "Batching Wallet");
     await swap(app, "1000", "USDC", "ETH");
     await app.approve();
@@ -57,6 +70,8 @@ describe.concurrent("swap", () => {
     await button(app, "Swap").click();
     await app.approve();
     await expect(status(app)).toHaveText(/^Swapped 1 ETH for/);
+    // The same swap is not one click away.
+    await expect(button(app, "Enter an amount")).toBeDisabled();
   });
 });
 
@@ -127,8 +142,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("swap, at night", () => {
   test("keeps what was filled in when a wallet connects", async ({ app }) => {
     await fill(app, "123", "USDT", "ETH");
     await app.page.getByLabel("Slippage").selectOption("0.1%");
-    await button(app, "Plain Wallet").click();
-    await app.approve();
+    await choose(app, "Plain Wallet");
     await expect(button(app, "Swap")).toBeEnabled();
     await expect(app.page.getByLabel("You pay")).toHaveValue("123");
     await expect(app.page.getByLabel("Token to pay")).toHaveValue("USDT");
@@ -155,6 +169,10 @@ describe.runIf(process.env["NIGHT"]).concurrent("swap, at night", () => {
     app.node("down");
     await expect(app.page.getByText("The network does not answer")).toBeVisible();
     await expect(button(app, "Looking for a price…")).toBeDisabled();
+    await app.page.getByLabel("You pay").fill(""); // the balance is not read either
+    await expect(button(app, "Enter an amount")).toBeDisabled();
+    await expect(app.page.getByText("The network does not answer")).toBeVisible();
+    await app.page.getByLabel("You pay").fill("1");
     app.node("up");
     await expect(button(app, "Swap")).toBeEnabled();
   });

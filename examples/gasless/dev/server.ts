@@ -14,10 +14,13 @@ type Limits = Pick<Gas["Service"], "perDay" | "most" | "inAll">;
 const usual = { most: Amount.ether / 50n, inAll: Amount.ether / 2n };
 
 /** The server of the app and its gas service, over the local chain. It keeps nothing. Gives its URL. */
-export const server = (limits: Pick<Limits, "perDay"> & Partial<Limits>) =>
+export const server = ({
+  isFinal = false,
+  ...limits
+}: Pick<Limits, "perDay"> & Partial<Limits> & { readonly isFinal?: boolean }) =>
   Effect.gen(function* () {
     const http = createServer();
-    const url = yield* service;
+    const url = yield* service({ isFinal });
     yield* Layer.build(
       HttpRouter.serve(Api, { disableLogger: true, disableListenLog: true }).pipe(
         Layer.provide(

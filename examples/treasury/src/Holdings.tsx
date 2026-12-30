@@ -18,7 +18,7 @@ export function Holdings(props: { readonly account: Address.Address; readonly li
         {tokens.map((token) => (
           <div key={token.symbol}>
             <dt>{token.symbol}</dt>
-            <dd>{live.value ? amountText(live.value[token.symbol]!, token) : "…"}</dd>
+            <dd>{live.value ? amountText(live.value[token.symbol]!, token, 6) : "…"}</dd>
           </div>
         ))}
       </dl>
