@@ -110,6 +110,18 @@ describe("Blob.beacon", () => {
     }),
   );
 
+  it.effect("a slot that lasts no time is no answer", () =>
+    Effect.gen(function* () {
+      const { one, blobs } = yield* named;
+      const beacon = node(blobs, {
+        "/config/spec": () => json({ data: { SECONDS_PER_SLOT: "0" } }),
+      });
+      const error = yield* Effect.flip(read([one])).pipe(over(beacon));
+      assert.strictEqual(error.reason._tag, "Unreachable");
+      assert.include(error.message, "does not say how long a slot lasts");
+    }),
+  );
+
   it.effect("takes one blob for a name: the same one twice, and never two that differ", () =>
     Effect.gen(function* () {
       const { one } = yield* named;
