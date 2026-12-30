@@ -167,6 +167,28 @@ describe("the hosts Call.ccipRead asks", () => {
     }),
   );
 
+  it.effect("with none named, a name that only a private network has is not asked", () =>
+    Effect.gen(function* () {
+      for (const host of [
+        "metadata.google.internal",
+        "app.localhost:8443",
+        "printer.local.",
+        "api.default.svc.cluster.local",
+        "Router.Home.Arpa",
+        "nas.lan",
+      ]) {
+        const url = `https://${host}/{data}`;
+        assert.strictEqual(
+          (yield* failing([url], FakeHttp.none)).message,
+          `The gateway ${url} gave no answer: ${new URL(url).host} is a name of a private network, and is asked only when the program names it in its hosts`,
+        );
+        assert.isTrue(yield* isAsked(url, { hosts: [new URL(url).host] }), host);
+      }
+      // the end of a name alone says so
+      assert.isTrue(yield* isAsked("https://internal.local.example.com/{data}"));
+    }),
+  );
+
   it.effect("this machine is asked only once the program names it", () =>
     Effect.gen(function* () {
       const url = "http://127.0.0.1:8787/{data}";

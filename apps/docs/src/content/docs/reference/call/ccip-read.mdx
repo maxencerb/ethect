@@ -88,8 +88,8 @@ export const Offchain = Call.ccipRead().pipe(
 );
 ```
 
-- **Without `hosts`, a contract picks any `https` server that has a domain name.** No redirect is
-  followed and no cookie is sent.
+- **Without `hosts`, a contract picks any `https` server that has a public domain name.** No redirect
+  is followed and no cookie is sent.
 - **What the name resolves to is not checked.** On a server of yours, a name can still point
   inside your network: name the `hosts`, or run the program where it cannot reach what is private.
 - **A contract can hold a [`Call.all`](/reference/call/all/) for thirty seconds**, with a server
@@ -123,12 +123,14 @@ The options are a `Call.CcipRead`.
 ### options.hosts (optional)
 
 - **Type:** `ReadonlyArray<string>`
-- **Default:** any host with a domain name
+- **Default:** any host with a public domain name
 
 The only hosts that are asked, as a URL writes them: `"prices.example.com"`, or with a port that is
 not the usual one, `"prices.example.com:8443"`. A host stands for itself, not for the names under
 it. A URL on another host is passed over, and the next one the contract names is tried. An IP
-address, or a name with no dot, is asked only when it is here.
+address, a name with no dot, or one of a private network, is asked only when it is here. A name is of
+a private network by its end: `.internal`, `.local`, `.localhost`, `.lan`, `.home`, `.corp`,
+`.intranet`, `.private`, `.localdomain` and `.arpa`.
 
 ## Behavior
 

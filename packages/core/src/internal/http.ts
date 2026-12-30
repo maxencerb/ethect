@@ -195,10 +195,18 @@ const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
 const DOMAIN = /[^.]\.[^.]*[^.\d][^.]*\.?$/;
 
 /**
+ * The end of a name that no public DNS has: reserved for the machine or for its network
+ * (RFC 6761, 6762 and 8375, and `internal` by ICANN), or taken by private networks for so long that
+ * ICANN gives it to nobody. `localhost` alone has no dot, and is no {@link DOMAIN}.
+ */
+const PRIVATE =
+  /\.(?:localhost|localdomain|local|internal|intranet|private|corp|home|lan|arpa)\.?$/;
+
+/**
  * Why a URL is not asked, if it is not. Only `https` is, on a host of `hosts` when the program
- * names some, else on one with a domain name: a contract alone sends no request to an address,
- * nor to a name of the network the program is in. What the name resolves to is not checked.
- * A gateway on the program's own machine is asked over `http` too, once it is named.
+ * names some, else on one with a public domain name: a contract alone sends no request to an
+ * address, nor to a name that is one of a private network. What the name resolves to is not
+ * checked. A gateway on the program's own machine is asked over `http` too, once it is named.
  */
 const refused = (url: string, hosts: Servers["hosts"]): string | undefined => {
   const parsed = Result.getOrUndefined(Result.try(() => new URL(url)));
@@ -208,9 +216,13 @@ const refused = (url: string, hosts: Servers["hosts"]): string | undefined => {
   if (protocol !== "https:" && !(protocol === "http:" && named && LOOPBACK.test(hostname)))
     return "it is not an https URL";
   if (named === false) return `${host} is not one of the hosts the program allows`;
-  return named || DOMAIN.test(hostname)
-    ? undefined
-    : `${host} is not a domain name, and is asked only when the program names it in its hosts`;
+  if (named) return undefined;
+  const what = !DOMAIN.test(hostname)
+    ? "not a domain name"
+    : PRIVATE.test(hostname)
+      ? "a name of a private network"
+      : undefined;
+  return what && `${host} is ${what}, and is asked only when the program names it in its hosts`;
 };
 
 /** Takes a request for a URL, or fails with why it is not asked. */

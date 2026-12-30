@@ -269,7 +269,7 @@ export const layer = (
     /**
      * The only hosts asked, as `Call.ccipRead` takes them: for the names kept outside the chain,
      * and for the metadata of an NFT avatar, where a redirect is then not followed. Default: any
-     * host with a domain name.
+     * host with a public domain name.
      */
     readonly hosts?: ReadonlyArray<string>;
   } = {},
