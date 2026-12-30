@@ -88,10 +88,11 @@ export const allowed = (approval: Tx.Approval.Described) => {
 ```
 </Files>
 
-[`Wallet.estimate`](/walletconnect/wallet/request/#estimate) finds the fee. It also gives the request to
-answer. When it sets the price or its cap, the key of this guide pays at most what is shown for gas.
-A smart account also pays for verification and may pay for deployment. Before using one, see
-[how to hold it to a limit](/walletconnect/wallet/request/#estimate).
+[`Wallet.estimate`](/walletconnect/wallet/request/#estimate) gives the fee and the request to answer.
+When it sets the price or its cap, the key of this guide pays at most what is shown for gas.
+
+A smart account also pays for verification and may pay for deployment.
+See [how to hold it to a limit](/walletconnect/wallet/request/#estimate).
 
 ```ts title="payment.ts"
 import { Effect } from "effect";
