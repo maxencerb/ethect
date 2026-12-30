@@ -275,6 +275,7 @@ describe("an avatar record that names a token", () => {
         data: `0xc87b56dd${(42).toString(16).padStart(64, "0")}`,
         block: "latest",
         batch: true,
+        follow: false,
       });
       assert.deepStrictEqual(requests, [
         { method: "GET", url: "https://api.test/42", body: undefined, headers: {} },

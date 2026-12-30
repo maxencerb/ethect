@@ -173,6 +173,30 @@ describe("the hosts Call.ccipRead asks", () => {
     }),
   );
 
+  // the one the program reads with follows the lookup, and the one below leaves it alone
+  it.effect.each([
+    { at: "neither", asked: "any.test" },
+    { at: "the one above", above: ["above.test"], asked: "above.test" },
+    { at: "the one below", below: ["below.test"], asked: "any.test" },
+    { at: "both", above: ["above.test"], below: ["below.test"], asked: "above.test" },
+  ])("of two layers, with hosts at $at: $asked is asked", (pair) =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => FakeHttp.json({ data: "0x12" }));
+      const answer = asking("https://any.test/", "https://below.test/", "https://above.test/");
+      const below = Call.ccipRead({ hosts: pair.below }).pipe(
+        Layer.provide(http.layer),
+        Layer.provide(Call.reader({ call: answer })),
+      );
+      const read = reads(answer, http, { hosts: pair.above }, below);
+      yield* raw(at(1)).pipe(read);
+      yield* Call.all([raw(at(1))]).pipe(read);
+      assert.deepStrictEqual(
+        http.requests.map(({ url }) => new URL(url).host),
+        [pair.asked, pair.asked],
+      );
+    }),
+  );
+
   it.effect("with none named, a name that only a private network has is not asked", () =>
     Effect.gen(function* () {
       for (const host of [
