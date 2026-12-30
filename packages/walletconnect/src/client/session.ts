@@ -70,6 +70,7 @@ export interface Asked {
   /** The ids of the requests that wait for the person in their wallet, the latest last. */
   readonly prompts: SubscriptionRef.SubscriptionRef<ReadonlyArray<number>>;
 }
+
 /**
  * For the wallet of a list: it reads the store before it knows which session to ask, and shows the
  * link to what waits on the phone.
