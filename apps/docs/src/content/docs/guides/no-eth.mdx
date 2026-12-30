@@ -39,6 +39,8 @@ const tickets = new Map<string, { account: Address.Address; until: number }>();
 export const GET = async (request: Request) => {
   const account = await accountOfSession(request);
   if (!account) return new Response(null, { status: 401 });
+  for (const [old, { until }] of tickets)
+    if (until < Date.now()) tickets.delete(old);
   const ticket = crypto.randomUUID();
   tickets.set(ticket, { account, until: Date.now() + HOUR });
   return new Response(ticket);

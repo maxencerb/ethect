@@ -525,6 +525,12 @@ describe("WalletConnect.directory", () => {
       "Unexpected",
       "something else than a list",
     ],
+    [
+      "answers with a list that is longer than 8 MiB",
+      () => Effect.succeed(Response.json({ ...pageOf(many(1), 1), more: "a".repeat(2 ** 23) })),
+      "Unexpected",
+      "something else than a list",
+    ],
     ["says nothing for 10 seconds", () => Effect.never, "Unreachable", "in 10 seconds"],
   ] as const;
   it.effect.each(failures)(

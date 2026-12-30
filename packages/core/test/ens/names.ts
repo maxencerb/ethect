@@ -61,6 +61,8 @@ export const make = (options: {
   readonly chainId?: number;
   readonly gateways?: { readonly ipfs?: string; readonly arweave?: string };
   readonly hosts?: ReadonlyArray<string>;
+  /** What the reader of the names is made of, when it is not `answer` alone. */
+  readonly over?: (reader: Layer.Layer<Call.Reader>) => Layer.Layer<Call.Reader>;
 }) => {
   const requests: Array<Call.Request> = [];
   const reader: Call.How = {
@@ -82,7 +84,7 @@ export const make = (options: {
       },
     }),
   );
-  const { gateways, hosts } = options;
+  const { gateways, hosts, over = (below) => below } = options;
   return {
     /** Every read the reader was given, in order. */
     requests: requests as ReadonlyArray<Call.Request>,
@@ -95,7 +97,7 @@ export const make = (options: {
     }).pipe(
       Layer.provide(node),
       Layer.provide((options.http ?? FakeHttp.none).layer),
-      Layer.provide(Call.reader(reader)),
+      Layer.provide(over(Call.reader(reader))),
     ),
   };
 };

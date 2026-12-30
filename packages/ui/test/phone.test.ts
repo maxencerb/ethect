@@ -94,6 +94,57 @@ describe("openApp", () => {
     }),
   );
 
+  /** The links that the page itself was sent to. */
+  const sent = () => {
+    const went: Array<string> = [];
+    vi.spyOn(window, "location", "get").mockReturnValue(
+      Object.defineProperty({} as Location, "href", {
+        set: (href: string) => {
+          went.push(href);
+        },
+      }),
+    );
+    return went;
+  };
+  const opens = (link: string) =>
+    Effect.gen(function* () {
+      const phone = yield* showing("phone");
+      yield* Effect.gen(function* () {
+        yield* watched;
+        yield* pick;
+        yield* phone.code(link);
+        yield* openApp;
+      }).pipe(page({ wallets: [phone.wallet] }));
+    });
+
+  it.effect("opens an app by a scheme of its own in the page, and a site in a tab", () =>
+    Effect.gen(function* () {
+      const went = sent();
+      yield* opens("phone://main/wc?uri=1");
+      assert.deepStrictEqual([went, followed], [["phone://main/wc?uri=1"], []]);
+      yield* opens("HTTPS://phone.example/wc?uri=1");
+      assert.lengthOf(went, 1);
+      assert.deepStrictEqual(followed, [`${link} _blank noopener noreferrer`]);
+    }),
+  );
+
+  it.effect("follows no link that a browser would run in the page", () =>
+    Effect.gen(function* () {
+      const went = sent();
+      for (const script of [
+        "javascript:void 0",
+        " JavaScript:void 0",
+        "java\nscript:void 0",
+        "vbscript:void 0",
+        "data:text/html,a",
+        "blob:https://example.com/1",
+      ]) {
+        yield* opens(script);
+        assert.deepStrictEqual([went, followed], [[], []], script);
+      }
+    }),
+  );
+
   it.effect("gives a code up that no app was opened with", () =>
     Effect.gen(function* () {
       const phone = yield* showing("phone");

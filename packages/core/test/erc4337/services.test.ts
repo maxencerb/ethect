@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Predicate, Redacted, Result } from "effect";
 import { anvil } from "../../src/chains.ts";
-import { Bundler, Paymaster, SmartAccount, UserOperation } from "../../src/erc4337.ts";
+import { Bundler, EntryPoint, Paymaster, SmartAccount, UserOperation } from "../../src/erc4337.ts";
 import { type Eip1193, Signer, Transport } from "../../src/index.ts";
 import { BundlerRpc } from "../../src/rpc.ts";
 import { accounts } from "../crypto/keys.ts";
@@ -166,6 +166,29 @@ describe("A service on another chain", () => {
           "The node is on chain 1, and the bundler is on chain 31337",
         ]);
       }
+    }),
+  );
+});
+
+describe("Paymaster: what a service answers", () => {
+  it.effect("is read for the fields of the paymaster, and for nothing else of the operation", () =>
+    Effect.gen(function* () {
+      const { signature: _, ...unsigned } = operation;
+      const paymaster = operation.paymaster!;
+      const paymasterData = operation.paymasterData!;
+      const others = { sender: paymaster, callData: "0x", nonce: "0x0", maxFeePerGas: "0xffff" };
+      const answer = { paymaster, paymasterData, ...others };
+      const { chain } = server({
+        ...on,
+        pm_getPaymasterStubData: { ...answer, isFinal: false },
+        pm_getPaymasterData: answer,
+      });
+      const request = { operation: unsigned, entryPoint: EntryPoint.v08, chainId: 31337 };
+      yield* Effect.gen(function* () {
+        const { data, stub } = yield* Paymaster.Paymaster;
+        assert.deepStrictEqual(yield* stub(request), { paymaster, paymasterData, isFinal: false });
+        assert.deepStrictEqual(yield* data(request), { paymaster, paymasterData });
+      }).pipe(Effect.provide(Paymaster.layer(chain)));
     }),
   );
 });

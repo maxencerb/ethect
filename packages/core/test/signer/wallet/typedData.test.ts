@@ -80,6 +80,14 @@ describe("typed data as a wallet takes it", () => {
       refused({ ...fixtures.mail, domain: { name: "Ether Mail", owner: "me" } }),
       "owner",
     );
+    // nor is one that the declared domain leaves out: the wallet would show it, and not sign it
+    assert.include(
+      refused({
+        ...fixtures.mail,
+        types: { ...fixtures.mail.types, EIP712Domain: [{ name: "name", type: "string" }] },
+      }),
+      "which EIP712Domain does not declare",
+    );
     assert.include(
       refused({ ...fixtures.permit, message: { ...fixtures.permit.message, value: -1n } }),
       "Permit.value",

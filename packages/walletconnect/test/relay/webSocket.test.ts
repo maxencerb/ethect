@@ -997,6 +997,21 @@ describe("a relay that refuses", () => {
     }),
   );
 
+  it.effect("is repeated with no character that a terminal obeys", () =>
+    Effect.gen(function* () {
+      const [said, shown] = [`${String.fromCharCode(27)}[2Jgone`, "⟨U+001B⟩[2Jgone"];
+      const live = yield* LiveRelay.make;
+      live.saying.set("irn_publish", { error: { code: -32000, message: said } });
+      const relay = yield* client(live);
+      const refused = yield* Effect.flip(relay.publish(message("one")));
+      assert.include(refused.message, `refused irn_publish: ${shown}`);
+      const other = yield* LiveRelay.make;
+      other.refusal = said;
+      const closed = yield* Effect.flip((yield* client(other)).publish(message("one")));
+      assert.include(closed.message, `refused the project id: ${shown}`);
+    }),
+  );
+
   for (const [said, reason, advice] of [
     ["Project not found", "ProjectId", "Check the id"],
     ["Project ID is missing", "ProjectId", "Check the id"],

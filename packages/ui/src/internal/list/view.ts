@@ -17,7 +17,16 @@ import {
   Step,
 } from "../look/panel.ts";
 import { Asked, Logo } from "../look/picture.ts";
-import { hasMenu, nameOf, storeOf, type Tag, tagOf, textOf, walletOf } from "../look/wallets.ts";
+import {
+  hasMenu,
+  nameOf,
+  plain,
+  storeOf,
+  type Tag,
+  tagOf,
+  textOf,
+  walletOf,
+} from "../look/wallets.ts";
 import { isKnown } from "../reading.ts";
 import type { Told } from "../service.ts";
 import { en } from "../text/en.ts";
@@ -72,14 +81,17 @@ const walletRow = WalletListDef.fragment(
       ),
 );
 
-/** A row for each wallet. Two of them with one name and one tag have their `id` under the name. */
+/**
+ * A row for each wallet. Two of them that are reached in one way, and whose names look the same, have
+ * their `id` under the name: that one of them was used last does not say which is which.
+ */
 const walletRows = WalletListDef.fragment(
   (h, model: Model, wallets: ReadonlyArray<Wallets.Info>) => {
     const { device, pressed, state, step } = model;
     const count = new Map<string, number>();
     const rows = wallets.map((wallet) => {
       const tag = pressed === wallet.id ? undefined : tagOf(state, device, wallet);
-      const looks = `${nameOf(wallet)} ${tag}`;
+      const looks = `${plain(nameOf(wallet))} ${wallet.kind}`;
       count.set(looks, (count.get(looks) ?? 0) + 1);
       return { wallet, tag, looks };
     });
@@ -150,8 +162,6 @@ const firstWallets = WalletListDef.fragment((h, model: Model) => {
           .children(Quiet(h, Message.ClickedNoWallet(), language["selector.new"], "forward")),
     );
 });
-
-const plain = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 
 const allWallets = WalletListDef.fragment((h, model: Model) => {
   const { language = en } = h.props;

@@ -1,8 +1,8 @@
 import { Context, Data, Effect, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { Address, Erc20, Fn, type Hex } from "@ethect/core";
+import { Address, Erc20, Fn, type Hex, Quantity } from "@ethect/core";
 import { EntryPoint } from "@ethect/core/erc4337";
-import { Account, USDC, Vault, VAULT } from "../contracts.ts";
+import { Account, FACTORY, USDC, Vault, VAULT } from "../contracts.ts";
 import { Store } from "./Store.ts";
 
 /** The service that sends operations and pays for them, and what the app gives. */
@@ -16,6 +16,10 @@ export class Gas extends Context.Service<
     readonly chainId: number;
     /** How many operations the app pays a day, for each account. */
     readonly perDay: number;
+    /** The most that one of them may cost, in wei. */
+    readonly most: bigint;
+    /** The most that all of them may cost a day, for everybody together. */
+    readonly inAll: bigint;
   }
 >()("gasless/Gas") {}
 
@@ -33,7 +37,16 @@ const Asked = Schema.Struct({
 const Operation = Schema.Struct({
   sender: Address.wireSchema,
   nonce: Schema.String,
+  /** What makes the account, in its first operation: a contract, and what it is told. */
+  initCode: Schema.String,
   callData: Schema.String,
+});
+/** The gas of an operation, and its price: the page chooses them. */
+const Priced = Schema.Struct({
+  callGasLimit: Quantity.schema,
+  verificationGasLimit: Quantity.schema,
+  preVerificationGas: Quantity.schema,
+  maxFeePerGas: Quantity.schema,
 });
 const PaidInToken = Schema.Struct({ token: Address.wireSchema });
 
@@ -71,6 +84,7 @@ const isOurs =
       if (call.value !== 0n) return false;
       if (isSame(call.target, USDC)) {
         const { name, args } = yield* Fn.decodeCall([Erc20.approve, Erc20.transfer], call.data);
+        // A transfer goes to whom the person says: "Send" is a button of the page.
         return name === "transfer" || isSame(args[0], VAULT);
       }
       if (isSame(call.target, VAULT)) {
@@ -81,12 +95,20 @@ const isOurs =
       return isSame(call.target, account);
     }).pipe(Effect.catchTag("AbiError", () => Effect.succeed(false)));
 
+/** The most an operation can cost: what the entry point holds of who pays, before it runs. */
+const costOf = (operation: unknown) =>
+  Effect.map(
+    Schema.decodeUnknownEffect(Priced)(operation),
+    ({ callGasLimit, verificationGasLimit, preVerificationGas, maxFeePerGas }) =>
+      (callGasLimit + 3n * verificationGasLimit + preVerificationGas) * maxFeePerGas,
+  );
+
 /**
  * The gas service, as the page is given it: the key is added here, and what the app pays for is
  * decided here. A page can say anything.
  */
 export const gas = Effect.gen(function* () {
-  const { url, policy, chainId, perDay } = yield* Gas;
+  const { url, policy, chainId, perDay, most, inAll } = yield* Gas;
   const store = yield* Store;
   const { id, method, params: asked } = yield* HttpServerRequest.schemaBodyJson(Asked);
 
@@ -96,11 +118,12 @@ export const gas = Effect.gen(function* () {
       return yield* new Refused({ code: -32601, message: `Not served: ${method}` });
     }
     const operation = yield* Schema.decodeUnknownEffect(Operation)(asked[0]);
-    const { sender, nonce, callData } = operation;
+    const { sender, nonce, initCode, callData } = operation;
     if (!(yield* store.isAccount(sender))) {
       return yield* new Refused({ message: "This account was not made here" });
     }
     const entryPoint = EntryPoint.v06.address;
+    // Sent as it is: who pays was settled before, by a signature over these very calls.
     if (!method.startsWith("pm_")) return [asked[0], entryPoint];
 
     const terms = (context: object) => [asked[0], entryPoint, `0x${chainId.toString(16)}`, context];
@@ -110,12 +133,20 @@ export const gas = Effect.gen(function* () {
 
     const calls = yield* callsOf(callData as Hex.Hex);
     const ours = yield* Effect.forEach(calls, isOurs(sender));
-    if (ours.includes(false)) {
+    const isOurFactory = initCode === "0x" || isSame(initCode.slice(0, 42), FACTORY);
+    if (!isOurFactory || ours.includes(false)) {
       return yield* new Refused({ message: "The app does not pay for this" });
     }
     // The estimate is free. The signature that follows it is what costs.
-    if (method === "pm_getPaymasterData" && !(yield* store.pay(sender, nonce, perDay))) {
-      return yield* new Refused({ message: `The app pays for ${perDay} operations a day` });
+    if (method === "pm_getPaymasterData") {
+      const cost = yield* costOf(asked[0]);
+      if (cost > most) {
+        return yield* new Refused({ message: "The gas costs more than the app pays for" });
+      }
+      if (!(yield* store.pay({ account: sender, nonce, cost }, { perDay, inAll }))) {
+        const message = `The app pays for ${perDay} operations a day, while its budget lasts`;
+        return yield* new Refused({ message });
+      }
     }
     return terms(policy);
   }).pipe(
@@ -138,7 +169,9 @@ export const gas = Effect.gen(function* () {
             }),
           ),
         ),
-        // The URL holds the key: what failed is not said to the page.
+        Effect.timeout("30 seconds"),
+        // The URL holds the key: what failed is not said to the page, and no trace has it.
+        Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
         Effect.catch(() => HttpServerResponse.json({}, { status: 502 })),
       ),
     ),

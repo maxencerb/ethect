@@ -104,8 +104,12 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
 - **The typed data is hashed as the signer hashed it**: `EIP712Domain` is built from the
   fields the domain has, and an integer is a `bigint`, a safe `number` or digits in a string.
 - **Typed data that cannot be hashed is `false`.** A type that is not declared, a field that is
-  missing, a value that does not fit its type: nobody signed it.
+  missing, a value that does not fit its type, a field of the domain that `EIP712Domain` leaves out:
+  nobody signed it.
   [`recoverTypedData`](/reference/signature/recover-typed-data/) says which, in its failure.
+- **A field of the message that `types` does not declare is not signed**, and changes nothing here.
+  Read only the declared ones. When the data comes with the signature, compare its `types` with your
+  own.
 - **A key's signature costs no request.** The node is asked only for what a key did not sign.
 - **`false` is an answer, a failure is not.** A node that does not answer fails with a
   `Transport.Error`.

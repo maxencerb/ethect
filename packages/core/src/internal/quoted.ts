@@ -1,6 +1,12 @@
 /** What does not show in a text: a control, a space of no width, half a character. */
 const HIDDEN = /\p{C}/gu;
 
+/** What a terminal obeys, or turns a text around: not what ends a line, and not a tab. */
+const OBEYED = /[^\P{Cc}\n\t]|[\p{Zl}\p{Zp}\p{Bidi_Control}]/gu;
+
+const codeOf = (hidden: string): string =>
+  `<U+${hidden.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`;
+
 /** A value as text: one that cannot be, such as an object with no prototype, by its type. */
 export const textOf = (given: unknown): string => {
   try {
@@ -18,11 +24,15 @@ export const textOf = (given: unknown): string => {
  */
 export const quoted = (given: unknown, most = 100): string => {
   const text = textOf(given);
-  return (text.length > most ? `${text.slice(0, most)}…` : text).replace(
-    HIDDEN,
-    (hidden) => `<U+${hidden.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`,
-  );
+  return (text.length > most ? `${text.slice(0, most)}…` : text).replace(HIDDEN, codeOf);
 };
+
+/**
+ * The words of a node or of a wallet, whole and on their lines, as a message repeats them. A
+ * contract writes some of them: what a terminal would obey, or what turns a text around, is
+ * written as its code.
+ */
+export const plainly = (said: string): string => said.replace(OBEYED, codeOf);
 
 /**
  * The characters of an address. A private key has 64 digits, and the shortest seed phrase 47

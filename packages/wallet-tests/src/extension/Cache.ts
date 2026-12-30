@@ -85,9 +85,22 @@ const download = (url: string, init?: RequestInit) =>
 /** The archive a wallet is released as. */
 export interface Release {
   readonly version: string;
+  /** A `.zip`, or the `.crx` of the Chrome Web Store. */
   readonly url: string;
   readonly sha256: string;
 }
+
+/**
+ * The zip in an archive. A `.crx` is one behind the signatures of the store: "Cr24", a version, and
+ * the length of the signatures. `unzip` takes it too, and then ends with a warning as if it failed.
+ */
+const zip = (archive: Uint8Array) => {
+  const { buffer, byteOffset } = archive;
+  const signed = new TextDecoder().decode(archive.subarray(0, 4)) === "Cr24";
+  return signed
+    ? archive.subarray(12 + new DataView(buffer, byteOffset).getUint32(8, true))
+    : archive;
+};
 
 /** Downloads a release and unpacks it, once. Gives the folder of the extension. */
 export const release = (
@@ -104,7 +117,7 @@ export const release = (
       const archive = `${directory}.zip`;
       yield* fs.writeFile(
         archive,
-        yield* Effect.flatMap(download(url), (content) => checked(url, expected, content)),
+        zip(yield* Effect.flatMap(download(url), (content) => checked(url, expected, content))),
       );
       const code = yield* Effect.flatMap(
         ChildProcess.make("unzip", ["-q", archive, "-d", directory]),

@@ -19,6 +19,13 @@ class Prepared extends Context.Service<
 
 const names = Object.keys(scenarios) as ReadonlyArray<Name>;
 
+/**
+ * How long a scenario may take, in milliseconds. It is longer on a runner of GitHub, which has a few
+ * slow cores: in five nights of December 2026 the slowest one, on MetaMask, took 39 to 69 seconds.
+ * With all of them at the limit, the job still ends within its half hour.
+ */
+const LIMIT = process.env["GITHUB_ACTIONS"] === undefined ? 90_000 : 150_000;
+
 /** Runs every scenario on a wallet, each in a browser and on chains of its own. */
 export const extension = (file: string, wallet: Extension) => {
   const prepared = Layer.effect(Prepared)(
@@ -41,7 +48,7 @@ export const extension = (file: string, wallet: Extension) => {
             expect(facts).toEqual(Expected.of(wallet.differs, name));
             found.set(name, facts);
           }),
-        90_000,
+        LIMIT,
       );
     }
     it.effect(

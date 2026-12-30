@@ -141,7 +141,7 @@ const hasher = (types: Types) => {
  * declared, and the message has every field.
  *
  * `EIP712Domain` is built from the fields the domain has, unless the types
- * declare it.
+ * declare it. A field of the domain that it leaves out is refused.
  */
 export const digest = (data: TypedData): Result.Result<Hash.Hash, TypedDataError> => {
   if (!Predicate.isReadonlyObject(data)) return fail("Typed data is not an object");
@@ -150,14 +150,18 @@ export const digest = (data: TypedData): Result.Result<Hash.Hash, TypedDataError
   if (!Predicate.isReadonlyObject(data.types)) return fail("The types are not an object");
   if (!Predicate.isString(primaryType)) return fail("The primary type is not a name");
 
-  const built = domainType(domain);
   const declared = Object.hasOwn(data.types, "EIP712Domain");
-  if (!declared && built.stray !== undefined) {
-    return fail(`The domain has the field ${built.stray}, which EIP-712 does not define`);
-  }
-  const types: Types = declared ? data.types : { ...data.types, EIP712Domain: built.fields };
+  const types: Types = declared ? data.types : { ...data.types, EIP712Domain: domainType(domain) };
   const unhashable = problem(types);
   if (unhashable !== undefined) return fail(unhashable);
+  // whoever reads the domain takes all of it for signed, the chain and the contract first
+  const signed = new Set(types["EIP712Domain"]!.map(({ name }) => name));
+  const unsigned = Object.keys(domain).find((key) => domain[key] != null && !signed.has(key));
+  if (unsigned !== undefined) {
+    return fail(
+      `The domain has the field ${unsigned}, which ${declared ? "EIP712Domain does not declare" : "EIP-712 does not define"}: it would not be signed`,
+    );
+  }
   if (!Object.hasOwn(types, primaryType)) {
     return fail(`The primary type ${primaryType} is not declared`);
   }
