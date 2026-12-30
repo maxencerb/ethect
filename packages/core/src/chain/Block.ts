@@ -178,6 +178,12 @@ const heads = (run: Run) =>
     }),
   );
 
+/**
+ * How many blocks wait for a watcher that is slow: 17 minutes of a chain of four blocks a second. The
+ * oldest go first, and the stream starts over from the next.
+ */
+const WAITING = 4096;
+
 /** Where a watcher is given the blocks: its own queue, as long as it wants them. */
 type Watcher = Queue.Queue<Head, Error | Cause.Done>;
 
@@ -280,7 +286,7 @@ const leave = (hub: { current: Run | undefined }, run: Run, watcher: Watcher) =>
  * - A reorg is not hidden: the new blocks are emitted from the common ancestor, so a number
  *   can come twice. A block whose `parentHash` is not the hash of the one before it says so.
  * - A block whose parent was never emitted means the stream started over: the reorg was deeper
- *   than 256 blocks, or the head more than 256 blocks ahead.
+ *   than 256 blocks, the head more than 256 blocks ahead, or you more than 4,096 blocks behind.
  * - A node that fails ends the stream, for all who watch. With {@link Retry} it asks again, and
  *   goes on after the last block it gave: none is skipped, up to 256 of them.
  */
@@ -295,8 +301,10 @@ export const watch: Stream.Stream<Head, Error, Transport> = Stream.unwrap(
         // requests are spans with no parent, and not the children of a watcher that left.
         inContext<never, never>(Context.omit(Tracer.ParentSpan)),
       );
-    const shared = Stream.callback<Head, Error>((watcher) =>
-      Effect.acquireRelease(join(hub, watcher, given), (run) => leave(hub, run, watcher)),
+    const shared = Stream.callback<Head, Error>(
+      (watcher) =>
+        Effect.acquireRelease(join(hub, watcher, given), (run) => leave(hub, run, watcher)),
+      { bufferSize: WAITING, strategy: "sliding" },
     );
     // One that goes on after a failure joins the next run, which starts at the latest block: it
     // walks there from the last block it gave.

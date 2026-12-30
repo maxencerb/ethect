@@ -18,6 +18,7 @@ import {
 } from "../../src/index.ts";
 import { asUnknown } from "../../src/contract/internal/error.ts";
 import { register } from "../../src/internal/chain.ts";
+import * as MockChain from "../harness/mockChain.ts";
 import { Closed, Taken } from "../contract/definitions.ts";
 import { marker } from "../harness/leaks.ts";
 
@@ -135,6 +136,8 @@ const node = ({ runs, transaction, receipt: over, block: answer, chain, silent }
       case "eth_getTransactionByHash":
         if (silent !== undefined) return silent;
         return Effect.succeed(transaction === null ? null : { ...sent, ...transaction });
+      case "eth_getBlockByNumber":
+        return Effect.succeed(MockChain.blockOf(receipt));
       case "eth_getBlockByHash":
         return answer ?? Effect.succeed(header);
       case "eth_call":

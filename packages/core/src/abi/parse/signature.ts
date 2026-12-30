@@ -3,7 +3,7 @@
  *
  * ```text
  * function name(type [location] [name], …) [visibility] [view|pure|payable|nonpayable] [returns (type [name], …)]
- * event Name(type [indexed] [name], …)
+ * event Name(type [indexed] [name], …) [anonymous]
  * error Name(type [name], …)
  * struct Name { type name; … }
  * ```
@@ -51,6 +51,7 @@ export type Item =
       readonly type: "event" | "error";
       readonly name: string;
       readonly inputs: ReadonlyArray<Parameter>;
+      readonly anonymous?: true;
     };
 
 /** Why a signature does not parse, with what could be read of it. */
@@ -61,14 +62,34 @@ export interface Failure {
   readonly message: string;
 }
 
-/**
- * The structs signatures use by name: the signature that declares each, and the members of those
- * read so far.
- */
+/** A struct that was read. */
+interface Struct {
+  readonly members: ReadonlyArray<Parameter>;
+  /** How many members it has, with those of the structs in it. */
+  readonly size: number;
+}
+
+/** The structs signatures use by name: the signature that declares each, and what was read. */
 export interface Structs {
   readonly declared: ReadonlyMap<string, string>;
-  readonly members: Map<string, ReadonlyArray<Parameter>>;
+  readonly read: Map<string, Struct>;
+  /**
+   * Why a struct does not parse, and how many others it was read inside of. It does not either
+   * inside of more.
+   */
+  readonly failed: Map<string, readonly [inside: number, reason: string]>;
+  /** The members of the structs used so far: those of a struct count each time it is used. */
+  used: number;
 }
+
+/**
+ * How many members the structs of one list have together, each counted where it is used. A
+ * contract has hundreds. Structs that each hold the one before twice have billions, in a page of
+ * text.
+ */
+const MOST_MEMBERS = 100_000;
+
+const tooMany = `The structs of an ABI have ${MOST_MEMBERS} members at most, each counted where it is used`;
 
 /**
  * What the type being read is inside of: the structs, by name, and `(` for
@@ -100,8 +121,13 @@ const membersOf = (
   within: Within,
   name: string,
 ): Result.Result<ReadonlyArray<Parameter>, string> => {
-  const known = structs.members.get(name);
-  if (known !== undefined) return Result.succeed(known);
+  const known = structs.read.get(name);
+  if (known !== undefined) {
+    structs.used += known.size;
+    return structs.used > MOST_MEMBERS ? Result.fail(tooMany) : Result.succeed(known.members);
+  }
+  const failed = structs.failed.get(name);
+  if (failed !== undefined && within.length >= failed[0]) return Result.fail(failed[1]);
   const signature = structs.declared.get(name);
   if (signature === undefined) {
     const reason = `${name} is not a type: it is no Solidity type, and no struct of that name is declared`;
@@ -115,7 +141,9 @@ const membersOf = (
   word(reader);
   expect(reader, "{", "An opening brace");
   const members: Array<Parameter> = [];
+  const before = structs.used;
   while (reader.failure === undefined && !symbol(reader, "}")) {
+    structs.used++;
     members.push(parameter(reader, structs, [...within, name], NONE));
     // the last member may end without one
     if (!symbol(reader, ";") && !reader.text.startsWith("}", skip(reader))) {
@@ -125,9 +153,11 @@ const membersOf = (
   if (members.length === 0) refuse(reader, "A struct has one member or more");
   end(reader, "Nothing follows the members of a struct");
   const failure = failureOf(reader);
-  if (failure !== undefined) return Result.fail(failure);
-  // kept when they parse: why they do not can depend on what they are read inside of
-  structs.members.set(name, members);
+  if (failure !== undefined) {
+    structs.failed.set(name, [within.length, failure]);
+    return Result.fail(failure);
+  }
+  structs.read.set(name, { members, size: structs.used - before });
   return Result.succeed(members);
 };
 
@@ -267,8 +297,15 @@ export const constructorOf = (
 /** An event or an error, from after the word that says which. */
 const fieldsOf = (reader: Reader, structs: Structs, kind: "event" | "error") => {
   const { name, inputs } = named(reader, structs, kind, kind === "event" ? ["indexed"] : NONE);
-  end(reader, `Nothing follows the parameters of an ${kind}`);
-  return { name, item: { type: kind, name: name ?? "", inputs } as const };
+  const anonymous = kind === "event" && keyword(reader, ["anonymous"]) !== undefined;
+  end(
+    reader,
+    kind === "event"
+      ? "Only anonymous follows the parameters of an event"
+      : "Nothing follows the parameters of an error",
+  );
+  const item = { type: kind, name: name ?? "", inputs } as const;
+  return { name, item: anonymous ? ({ ...item, anonymous } as const) : item };
 };
 
 /**
@@ -319,5 +356,5 @@ export const structsOf = (signatures: ReadonlyArray<string>): Structs => {
     const name = word(reader) === "struct" ? word(reader) : undefined;
     if (name !== undefined && !declared.has(name)) declared.set(name, signature);
   }
-  return { declared, members: new Map() };
+  return { declared, read: new Map(), failed: new Map(), used: 0 };
 };

@@ -47,6 +47,12 @@ export const make = (value: string): Effect.Effect<Hash, Hex.Error> =>
 export const makeUnsafe = (value: string): Hash => Result.getOrThrow(makeResult(value));
 
 /**
+ * 32 bytes of zero: what a mapping gives for a key it does not have, and the parent of the first
+ * block of a chain.
+ */
+export const zero: Hash = "0x0000000000000000000000000000000000000000000000000000000000000000";
+
+/**
  * Keccak-256 (the pre-standard SHA-3 variant used by Ethereum) of raw bytes. Those of a hex
  * string are hashed by {@link keccak256Hex}.
  */

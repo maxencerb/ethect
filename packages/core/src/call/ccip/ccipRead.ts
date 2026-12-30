@@ -1,7 +1,7 @@
 import { Effect, Layer, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Revert from "../../contract/Revert.ts";
-import { only, servers } from "../../internal/http.ts";
+import { servers } from "../../internal/http.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import type * as Call from "../Call.ts";
 import { complete } from "../complete.ts";
@@ -58,10 +58,9 @@ export const ccipRead = (
     Effect.gen(function* () {
       const inner = yield* Reader;
       const { follow } = following(inner, yield* servers(options.hosts));
-      const onlyHosts = only(options.hosts);
 
       const call: Call.Reader["call"] = (request) =>
-        Effect.catchTag(inner.call(request), "RevertUnknown", (revert) =>
+        Effect.catchTag(inner.call({ ...request, follow: false }), "RevertUnknown", (revert) =>
           Effect.catchTag(follow(request, revert), "Unanswered", (none) =>
             Effect.fail(none.by === "contract" ? because(revert, failed(none)) : failed(none)),
           ),
@@ -94,20 +93,20 @@ export const ccipRead = (
       const many = inner.callMany ?? each;
 
       return complete({
-        call: (request) => onlyHosts(call(request)),
+        call: (request) => (request.follow === false ? inner.call(request) : call(request)),
         callMany: (requests) =>
-          Effect.flatMap(many(requests), (answers) =>
+          Effect.flatMap(many(requests.map((each) => ({ ...each, follow: false }))), (answers) =>
             Effect.forEach(
               answers,
               (answer, index) => {
                 const request = requests[index];
-                return Result.isSuccess(answer) || request === undefined
+                return Result.isSuccess(answer) || request === undefined || request.follow === false
                   ? Effect.succeed(answer)
                   : settled(request, answer.failure);
               },
               { concurrency: "unbounded" },
             ),
-          ).pipe(onlyHosts),
+          ),
       });
     }),
   );

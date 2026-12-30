@@ -6,7 +6,7 @@
  * It is not a public chain: it has no contract, ten accounts it signs for without a key, nobody else
  * who sends, and it mines a transaction as it comes.
  */
-import { Context, Deferred, Effect, FileSystem, Layer, Stream } from "effect";
+import { Context, Deferred, Effect, FileSystem, Layer, Redacted, Stream } from "effect";
 import type { Duration, Scope } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as ChildProcess from "effect/process/ChildProcess";
@@ -16,6 +16,7 @@ import type { Reader } from "../call/Reader.ts";
 import * as Chain from "../chain/Chain.ts";
 import { anvil } from "../chains/anvil.ts";
 import * as Transport from "../transport/Transport.ts";
+import { whyOf, without } from "../transport/url.ts";
 import { AnvilError } from "./anvilError.ts";
 import { noting, reused } from "./reuse.ts";
 
@@ -100,6 +101,21 @@ const LISTENING = /^Listening on (.+):(\d+)$/;
 const dialable = (host: string) =>
   host === "0.0.0.0" ? "127.0.0.1" : host === "[::]" ? "[::1]" : host;
 
+/** The arguments that hold a key: what comes after the flag, or after its `=`. */
+const SECRET = /^(-f|--fork-url|--rpc-url|--fork-header|-m|--mnemonic)(?:=(.*))?$/s;
+
+/** Writes a text without the secrets of a command line: anvil repeats them, and so does a node. */
+const withoutSecrets = (args: ReadonlyArray<string>) => {
+  const writes = args.flatMap((arg, at) => {
+    const [, flag, said = args[at + 1]] = SECRET.exec(arg) ?? [];
+    if (flag === undefined || said === undefined) return [];
+    // `https://rpc.example.com/my-key@19000000` starts from that block
+    const secret = Redacted.make(said.replace(/@\d+$/, ""), { label: flag });
+    return [without(secret, { [flag]: secret })];
+  });
+  return (text: string) => writes.reduce((written, write) => write(written), text);
+};
+
 /** Starts a node, which stops when the scope closes. `heard` gets each line it prints from then on. */
 const start = (
   options: Options,
@@ -115,7 +131,10 @@ const start = (
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const lines: Array<string> = [];
     const fail = (message: string, cause?: unknown) =>
-      new AnvilError({ message, output: lines.join("\n"), cause });
+      new AnvilError({ message, output: withoutSecrets(args)(lines.join("\n")), cause });
+    // the error of a process holds its command line
+    const unspawned = (message: string) => (cause: unknown) =>
+      fail(`${message}: ${withoutSecrets(args)(whyOf(cause))}`);
 
     // Under /tmp, not the platform's temporary directory: the path of a Unix
     // socket is limited to about 100 bytes.
@@ -132,7 +151,7 @@ const start = (
           { forceKillAfter: "2 seconds" },
         ),
       )
-      .pipe(Effect.mapError((cause) => fail("Could not start a shell to run anvil", cause)));
+      .pipe(Effect.mapError(unspawned("Could not start a shell to run anvil")));
 
     // anvil logs every request: its output is read for as long as it runs, and
     // kept only until it says where it listens.
@@ -156,7 +175,7 @@ const start = (
 
     const exited = handle.exitCode.pipe(
       Effect.matchEffect({
-        onFailure: (cause) => Effect.fail(fail("anvil could not be watched", cause)),
+        onFailure: (cause) => Effect.fail(unspawned("anvil could not be watched")(cause)),
         onSuccess: (code) =>
           Effect.fail(
             fail(

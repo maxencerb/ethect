@@ -12,11 +12,12 @@ import { array } from "../../abi/types/array.ts";
 import { bool } from "../../abi/types/elementary.ts";
 import { address as target, bytes } from "../../abi/types/hex.ts";
 import { tuple } from "../../abi/types/tuple.ts";
-import { amongCalls } from "../../contract/internal/asked.ts";
+import { amongCalls } from "../../contract/internal/failedCall.ts";
 import { unknown } from "../../contract/internal/revert.ts";
 import { selectorOf, signatureOf } from "../../contract/internal/signature.ts";
 import type * as Revert from "../../contract/Revert.ts";
-import { AbiError } from "../../errors/AbiError.ts";
+import type { AbiError } from "../../errors/AbiError.ts";
+import { failed } from "../../internal/abiError.ts";
 import { runtime } from "../../internal/bytecode/Multicall3.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
@@ -50,7 +51,8 @@ export const aggregate = (
 
 /**
  * What `aggregate3` returned for `count` calls, in order: the bytes each call
- * returned, or the data it reverted with.
+ * returned, or the data it reverted with. The aggregator writes the bytes of each call apart, so
+ * the answer is read twice over at most: entries that share their bytes would each be a copy of them.
  */
 export const outcomesOf = (
   data: Hex.Hex,
@@ -59,7 +61,7 @@ export const outcomesOf = (
   bytesOf(data).pipe(
     Result.flatMap(
       (returned) =>
-        decodeParameters([results], returned) as Result.Result<ReadonlyArray<unknown>, AbiError>,
+        decodeParameters([results], returned, 2) as Result.Result<ReadonlyArray<unknown>, AbiError>,
     ),
     Result.flatMap(([decoded]) => {
       const outcomes = decoded as ReadonlyArray<readonly [boolean, Hex.Hex]>;
@@ -69,9 +71,7 @@ export const outcomesOf = (
               success ? Exit.succeed(bytes) : Exit.fail(amongCalls(unknown(bytes), count)),
             ),
           )
-        : Result.fail(
-            new AbiError({ message: `aggregate3: ${outcomes.length} answers to ${count} calls` }),
-          );
+        : failed("InvalidData", `aggregate3: ${outcomes.length} answers to ${count} calls`);
     }),
   );
 

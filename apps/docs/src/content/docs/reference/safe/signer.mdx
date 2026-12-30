@@ -101,8 +101,8 @@ const nested = (
 When `child` needs one signature, `parent` sends the transaction, and its own owners sign that one.
 
 When `child` needs more, `parent` has to sign without a transaction. That takes a `child` of version
-1.5.0, and a `parent` with a threshold of one. In any other case, `parent`
-[approves the hash on chain](/reference/safe/info/#approve-on-chain).
+1.5.0, and a `parent` with a threshold of one. In any other case the submit fails, and proposes nothing:
+have `parent` [approve the hash on chain](/reference/safe/info/#approve-on-chain).
 
 ## Returns
 
@@ -215,7 +215,7 @@ const hashOf = (pending: Tx.Pending) =>
 | Error | Reason | When |
 | --- | --- | --- |
 | `SignerError` | `Unauthorized` | the signer holds no owner of the Safe. For a message: the threshold is more than one |
-| `SignerError` | `ChainMismatch` | the `Transport` is on another chain |
+| `SignerError` | `ChainMismatch` | the `Transport` is on another chain. From `Tx.wait`: the user of a wallet moved it to another one, and left it there |
 | `SignerError` | `Unknown` | the address is no Safe, or the queue failed. The message says it. When the queue cannot tell the next nonce, give one. The `cause` is the [`SafeQueueError`](/reference/safe/queue/#failures). Its reason `RateLimited` has a `retryAt` |
 | `TxUnsupported` | `Atomic` | several calls that cannot be one transaction: they have different nonces, or the chain has no contract of Safe that runs several. [`Tx.send`](/reference/tx/send/) sends them one by one |
 | `TxUnsupported` | `Creation` | a call that deploys a contract |
@@ -246,13 +246,13 @@ const hashOf = (pending: Tx.Pending) =>
   </Phase>
   <Phase when="`Tx.wait(pending)`">
     <Case when="the owner sent it">
-      <Request to="node" method="eth_getTransactionReceipt" repeat="at each new block" gives="the receipt" />
+      <Request to="node" method="eth_getTransactionReceipt" repeat="at each new block" gives="the receipt">of a block that the chain has</Request>
     </Case>
     <Case when="it was left in the queue">
       <Request to="node" method="eth_call" repeat="at each new block">the nonce of the Safe</Request>
       <Request to="other" label="the queue" method="SafeQueue.get" repeat="once a minute at most">does it have the transaction still?</Request>
       <Request to="node" method="eth_getLogs">once it is past that of the transaction: `ExecutionSuccess` or `ExecutionFailure`</Request>
-      <Request to="node" method="eth_getTransactionReceipt" gives="the receipt" />
+      <Request to="node" method="eth_getTransactionReceipt" gives="the receipt">then `eth_getBlockByNumber`: does the chain have its block?</Request>
     </Case>
   </Phase>
 </Requests>

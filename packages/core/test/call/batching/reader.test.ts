@@ -45,6 +45,9 @@ const numberless = (error: Transport.Error) =>
 /** An address as a request has it: in EIP-55. */
 const wire = Address.checksum;
 
+/** As long as a word, and no hex: what a broken node may answer. */
+const noHex: Hex.Hex = `0x${"zz".repeat(32)}`;
+
 /** Lets the fibers that can run do so, without moving the clock. */
 const settle = Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, { discard: true });
 
@@ -562,6 +565,31 @@ describe("a group too large, or that fails", () => {
     }),
   );
 
+  it.effect.each(["safe", "finalized"] as const)(
+    "reads every piece at one block, when it is the %s one",
+    (block) =>
+      Effect.gen(function* () {
+        const node = FakeNode.make();
+        // the block of the tag is the seventh, and the next one a moment later
+        let last = 7;
+        const transport = Transport.Transport.of({
+          request: (method, params: any) =>
+            node.transport.request(
+              method,
+              params[0] === block ? [`0x${(last++).toString(16)}`, ...params.slice(1)] : params,
+            ),
+        });
+        yield* Call.all([height, ...reads(4)], { block }).pipe(
+          Effect.provide(Call.batching({ maxCalls: 2 })),
+          Effect.provideService(Transport.Transport, transport),
+        );
+        assert.deepStrictEqual(
+          callsOf(node).map(({ block }) => block),
+          ["0x7", "0x7", "0x7"],
+        );
+      }),
+  );
+
   it.effect.each([
     ["was not reached", { _tag: "Unreachable" }],
     ["did not answer in time", { _tag: "Timeout" }],
@@ -786,6 +814,25 @@ describe("a group too large, or that fails", () => {
   /** A request to the aggregator, whatever it asks. */
   const toMulticall3 = (method: string, params: ReadonlyArray<unknown>) =>
     method === "eth_call" && (params[0] as { to: string }).to.toLowerCase() === MULTICALL3;
+
+  it.effect(
+    "two refusals are compared in the time it takes to read them, however long they are",
+    () =>
+      Effect.gen(function* () {
+        // not a digit in them, and not a space
+        const refusal = RpcError.fromWire({ code: -32000, message: "x".repeat(60_000) });
+        const node = FakeNode.make({
+          before: (method) => (method === "eth_call" ? Effect.fail(refusal) : Effect.void),
+        });
+        const started = performance.now();
+        const outcomes = yield* Effect.forEach(reads(4), (read) => Effect.exit(read), {
+          concurrency: "unbounded",
+        }).pipe(node.provide);
+        assert.isTrue(outcomes.every(Exit.isFailure));
+        // a few milliseconds, where trying each character anew takes many seconds
+        assert.isBelow(performance.now() - started, 2000);
+      }),
+  );
 
   it.effect("is halved for a key that may read the contracts and not Multicall3", () =>
     Effect.gen(function* () {
@@ -1173,6 +1220,30 @@ describe("the state of the chain, in a group", () => {
     }),
   );
 
+  it.effect("a chain whose code there answers with what is no number is not ArbOS", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({ arbos: "other" });
+      const { request } = node.transport;
+      const transport = Transport.Transport.of({
+        request: (method, params) =>
+          method === "eth_call" && (params as readonly [{ readonly to?: string }])[0].to === ARBSYS
+            ? Effect.succeed(`0x${"ff".repeat(33)}`)
+            : request(method, params),
+      });
+      const both = Call.all([Call.blockNumber, height]);
+      const read = yield* both.pipe(
+        Effect.zip(both),
+        Effect.provide(
+          Call.batching().pipe(Layer.provideMerge(Layer.succeed(Transport.Transport)(transport))),
+        ),
+      );
+      assert.deepStrictEqual(read, [
+        [9n, 9n],
+        [9n, 9n],
+      ]);
+    }),
+  );
+
   it.effect("asks the code at that address who it is, with a call that has a gas limit", () =>
     Effect.gen(function* () {
       // a chain that is not ArbOS, and has a contract of its own where ArbSys would be
@@ -1198,6 +1269,23 @@ describe("the state of the chain, in a group", () => {
         )?.params,
         [{ to: ARBSYS, data: "0xd127f54a", gas: "0x186a0" }, "latest"],
       );
+    }),
+  );
+
+  it.effect("gives no number while the node answers that call with no hex, and does not die", () =>
+    Effect.gen(function* () {
+      let garbled = true;
+      const node = FakeNode.make({
+        arbos: "other",
+        contract: ({ to, block }) => (to === ARBSYS && garbled ? noHex : FakeNode.word(block)),
+      });
+      const read = Call.all([Call.blockNumber, height]);
+      // no contract answers so: the node did not say which chain it is
+      const error = yield* Effect.flip(read.pipe(node.provide));
+      assert(error._tag === "TransportError");
+      assert.strictEqual(error.reason._tag, "MalformedResponse");
+      garbled = false;
+      assert.deepStrictEqual(yield* read.pipe(node.provide), [9n, 9n]);
     }),
   );
 
@@ -1800,6 +1888,23 @@ describe("a caller that gives up", () => {
         const read = yield* Effect.forkChild(echo(2n).at(TOKEN));
         yield* TestClock.adjust("6 millis");
         assert.lengthOf(node.requests, 0);
+        yield* TestClock.adjust("4 millis");
+        assert.strictEqual(yield* Fiber.join(read), 2n);
+      }).pipe(Effect.provide(Call.batching({ window: "10 millis" })), node.provide);
+    }),
+  );
+
+  it.effect("leaves the windows of other reads as they are", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      yield* Effect.gen(function* () {
+        const given = yield* Effect.forkChild(echo(1n).at(TOKEN));
+        // it does not wait as long for the node: it has a window of its own
+        const read = yield* Effect.forkChild(
+          echo(2n).at(TOKEN).pipe(Effect.provideService(Transport.Timeout, "3 seconds")),
+        );
+        yield* TestClock.adjust("6 millis");
+        yield* Fiber.interrupt(given);
         yield* TestClock.adjust("4 millis");
         assert.strictEqual(yield* Fiber.join(read), 2n);
       }).pipe(Effect.provide(Call.batching({ window: "10 millis" })), node.provide);

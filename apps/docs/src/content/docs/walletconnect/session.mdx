@@ -135,11 +135,13 @@ phone. The button ends the sessions, then shows a new code:
 import { Effect } from "effect";
 import { WalletConnect } from "@ethect/walletconnect";
 
+declare const showQrCode: (text: string) => void; // your page
+
 const useAnotherPhone = Effect.gen(function* () {
   const sessions = yield* WalletConnect.sessions;
   yield* Effect.forEach(sessions, ({ disconnect }) => disconnect);
   const { uri, approval } = yield* WalletConnect.connect();
-  yield* Effect.log("draw this as a QR code", uri);
+  showQrCode(uri);
   return yield* approval;
 });
 ```

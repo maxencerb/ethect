@@ -155,6 +155,11 @@ describe("the hosts Call.ccipRead asks", () => {
         "[::1]:2376",
         "[::ffff:127.0.0.1]",
         "[2606:4700::1111]",
+        // a URL takes them, and DNS has none of them
+        "-a.example.com",
+        "a-.example.com",
+        ".example.com",
+        `${"a".repeat(64)}.example.com`,
       ]) {
         const url = `https://${host}/{data}`;
         assert.strictEqual(
@@ -165,6 +170,30 @@ describe("the hosts Call.ccipRead asks", () => {
       // named, it is asked
       const url = "https://10.0.0.1:8443/{data}";
       assert.isTrue(yield* isAsked(url, { hosts: ["10.0.0.1:8443"] }));
+    }),
+  );
+
+  // the one the program reads with follows the lookup, and the one below leaves it alone
+  it.effect.each([
+    { at: "neither", asked: "any.test" },
+    { at: "the one above", above: ["above.test"], asked: "above.test" },
+    { at: "the one below", below: ["below.test"], asked: "any.test" },
+    { at: "both", above: ["above.test"], below: ["below.test"], asked: "above.test" },
+  ])("of two layers, with hosts at $at: $asked is asked", (pair) =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => FakeHttp.json({ data: "0x12" }));
+      const answer = asking("https://any.test/", "https://below.test/", "https://above.test/");
+      const below = Call.ccipRead({ hosts: pair.below }).pipe(
+        Layer.provide(http.layer),
+        Layer.provide(Call.reader({ call: answer })),
+      );
+      const read = reads(answer, http, { hosts: pair.above }, below);
+      yield* raw(at(1)).pipe(read);
+      yield* Call.all([raw(at(1))]).pipe(read);
+      assert.deepStrictEqual(
+        http.requests.map(({ url }) => new URL(url).host),
+        [pair.asked, pair.asked],
+      );
     }),
   );
 
@@ -219,6 +248,20 @@ describe("a server with no answer, in a read by Call.ccipRead", () => {
       const why = `The gateway ${url} gave no answer: it did not answer within 10 seconds`;
       assert.strictEqual(error.message, why);
       assert.deepStrictEqual(error.reason, { _tag: "Unreachable" });
+    }),
+  );
+
+  it.effect.each([
+    [400, 1],
+    [500, 2],
+  ] as const)("a status of %i, with the hex of an answer, is none: %i asked", ([status, asked]) =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(({ url }) =>
+        FakeHttp.json({ data: "0x12" }, url.includes("first.test") ? status : 200),
+      );
+      const urls = ["https://first.test/{data}", "https://second.test/{data}"];
+      yield* Effect.exit(raw(at(1)).pipe(reads(asking(...urls), http)));
+      assert.lengthOf(http.requests, asked);
     }),
   );
 
@@ -462,6 +505,26 @@ describe("the servers of a Call.ccipRead", () => {
 });
 
 describe("a lookup whose servers never answer", () => {
+  it.effect("is given up by the timeout of the program, also while it waits for a place", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => Effect.never);
+      const answer = ({ to }: Call.Request): Answer => asks("https://silent.test/{data}", to!);
+      yield* Effect.gen(function* () {
+        for (let index = 1; index <= 16; index++) {
+          yield* Effect.forkChild(Effect.exit(raw(at(index))), { startImmediately: true });
+        }
+        yield* TestClock.adjust("1 second");
+        const waiting = yield* raw(at(17)).pipe(
+          Effect.timeoutOption("5 seconds"),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* TestClock.adjust("5 seconds");
+        assert.isTrue((yield* Fiber.join(waiting))._tag === "None");
+        assert.lengthOf(http.requests, 16);
+      }).pipe(reads(answer, http));
+    }),
+  );
+
   it.effect("has four of the sixteen places, however many it asks: another one is answered", () =>
     Effect.gen(function* () {
       const http = FakeHttp.make(({ url }) =>

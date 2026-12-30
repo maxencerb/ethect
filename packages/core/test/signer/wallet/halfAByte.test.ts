@@ -56,7 +56,7 @@ describe("half a byte", () => {
           node(1, gives("0x60")),
           Effect.flip,
         );
-        assert.strictEqual(tagged(error), "AbiError");
+        assert.strictEqual(tagged(error), "AbiError InvalidData");
         assert.include(error.message, "two hex digits for each byte, got 0x123");
         assert.deepStrictEqual(asked(provider), before);
       }),

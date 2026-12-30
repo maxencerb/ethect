@@ -3,6 +3,7 @@ import {
   AnvilNode,
   MockProvider,
   TestBundler,
+  TestEns,
   TestPasskey,
   TestPaymaster,
   TestSafe,
@@ -50,3 +51,6 @@ export const placed = (code: Parameters<typeof TestBundler.deployEntryPoint>[1])
   TestBundler.deployEntryPoint("0.8", code);
 export const passkeys = TestPasskey.layer({ approve: ({ kind }) => kind === "create" });
 export const paymaster = TestPaymaster.layer({ approve: ({ operation }) => operation.nonce < 3n });
+// the names of a test, around a table it is given
+export const names = TestEns.layer({ "alice.eth": { address: alice } });
+export const namesOf = (entry: TestEns.Entry) => TestEns.layer({ "alice.eth": entry });

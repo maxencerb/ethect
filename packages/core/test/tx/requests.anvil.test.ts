@@ -65,13 +65,18 @@ const wallet = (answer: (asked: number) => Tx.Handle.Status) => {
 };
 
 anvil("Tx.wait: what it asks, where blocks are polled", (it) => {
-  it.effect("a hash, in a block: its receipt, and that is all", () =>
+  // A receipt may come while its block is being built, on some chains: the block at its number says
+  // that it is there. One request, whatever the number of receipts in it.
+  it.effect("a hash, in a block: its receipt and that block, and that is all", () =>
     Effect.gen(function* () {
       const requests = Counting.make();
       const mined = yield* Chain.transfer;
       const receipt = yield* Tx.wait(mined.transactionHash).pipe(requests.provide);
       assert.deepStrictEqual(receipt, mined);
-      assert.deepStrictEqual(methods(requests), ["eth_getTransactionReceipt"]);
+      assert.deepStrictEqual(methods(requests), [
+        "eth_getTransactionReceipt",
+        "eth_getBlockByNumber",
+      ]);
     }).pipe(once),
   );
 
@@ -84,7 +89,11 @@ anvil("Tx.wait: what it asks, where blocks are polled", (it) => {
         requests.provide,
       );
       assert.deepStrictEqual(receipt, mined);
-      assert.deepStrictEqual(methods(requests), ["eth_getTransactionReceipt", "eth_blockNumber"]);
+      assert.deepStrictEqual(methods(requests), [
+        "eth_getTransactionReceipt",
+        "eth_getBlockByNumber",
+        "eth_blockNumber",
+      ]);
     }).pipe(once),
   );
 
@@ -100,6 +109,7 @@ anvil("Tx.wait: what it asks, where blocks are polled", (it) => {
       assert.deepStrictEqual(receipt, mined);
       assert.deepStrictEqual(asked(requests.requests), [
         ["eth_getTransactionReceipt", mined.transactionHash],
+        ["eth_getBlockByNumber", `0x${mined.blockNumber.toString(16)}`],
         ["eth_getBlockByNumber", "finalized"],
       ]);
     }).pipe(once),
@@ -157,11 +167,14 @@ anvil("Tx.wait: what it asks, where blocks are polled", (it) => {
         chainId: ANVIL,
       };
       assert.deepStrictEqual(yield* Tx.wait(pending).pipe(requests.provide), [first, second]);
-      // what was submitted is on a chain: the transport says its own, then the receipts
+      // what was submitted is on a chain: the transport says its own, then the receipts, and the block
+      // of each
       assert.deepStrictEqual(methods(requests), [
         "eth_chainId",
         "eth_getTransactionReceipt",
         "eth_getTransactionReceipt",
+        "eth_getBlockByNumber",
+        "eth_getBlockByNumber",
       ]);
     }).pipe(once),
   );
@@ -177,7 +190,11 @@ anvil("Tx.wait: what it asks, where blocks are polled", (it) => {
       const receipts = yield* Tx.wait(handle(from)).pipe(provide, requests.provide);
       assert.deepStrictEqual(receipts, [mined]);
       assert.strictEqual(state.asked, 1);
-      assert.deepStrictEqual(methods(requests), ["eth_chainId", "eth_getTransactionReceipt"]);
+      assert.deepStrictEqual(methods(requests), [
+        "eth_chainId",
+        "eth_getTransactionReceipt",
+        "eth_getBlockByNumber",
+      ]);
     }).pipe(once),
   );
 
@@ -215,7 +232,10 @@ everyPushTransport("Tx.wait: what it asks, where blocks are pushed", (it) => {
       const mined = yield* Chain.transfer;
       const receipt = yield* Tx.wait(mined.transactionHash).pipe(provide);
       assert.deepStrictEqual(receipt, mined);
-      assert.deepStrictEqual(methods(requests), ["eth_getTransactionReceipt"]);
+      assert.deepStrictEqual(methods(requests), [
+        "eth_getTransactionReceipt",
+        "eth_getBlockByNumber",
+      ]);
       assert.deepStrictEqual(subscriptions.opened, []);
     }),
   );
@@ -230,6 +250,7 @@ everyPushTransport("Tx.wait: what it asks, where blocks are pushed", (it) => {
       assert.instanceOf(yield* Tx.wait(hash).pipe(Effect.flip, provide), Tx.Reverted);
       assert.deepStrictEqual(methods(requests), [
         "eth_getTransactionReceipt",
+        "eth_getBlockByNumber",
         "eth_blockNumber",
         "eth_getTransactionReceipt",
         // the block that holds it is one of the chain: what is over is signed again
@@ -285,6 +306,8 @@ everyPushTransport("Tx.wait: what it asks, where blocks are pushed", (it) => {
         "eth_chainId",
         "eth_getTransactionReceipt",
         "eth_getTransactionReceipt",
+        // the block of the one that is in it, then the head, which is asked for the other one
+        "eth_getBlockByNumber",
         "eth_getBlockByNumber",
         "eth_getTransactionCount",
       ]);
@@ -295,7 +318,7 @@ everyPushTransport("Tx.wait: what it asks, where blocks are pushed", (it) => {
         [mined.transactionHash, hash],
       );
       // one receipt: of the one that was in no block
-      assert.deepStrictEqual(asked(requests.requests.slice(5)), [
+      assert.deepStrictEqual(asked(requests.requests.slice(6)), [
         ["eth_getTransactionReceipt", hash],
       ]);
       assert.deepStrictEqual(subscriptions.opened, [["newHeads"]]);
@@ -328,7 +351,11 @@ everyPushTransport("Tx.wait: what it asks, where blocks are pushed", (it) => {
         [hash],
       );
       assert.strictEqual(state.asked, 3);
-      assert.deepStrictEqual(methods(requests).slice(2), ["eth_getTransactionReceipt"]);
+      // the signer named it at a head, and the wait for its receipt begins there
+      assert.deepStrictEqual(methods(requests).slice(2), [
+        "eth_getTransactionReceipt",
+        "eth_getBlockByNumber",
+      ]);
       assert.deepStrictEqual(subscriptions.opened, [["newHeads"]]);
     }),
   );
@@ -347,7 +374,11 @@ everyPushTransport("Tx.wait: what it asks, where blocks are pushed", (it) => {
       }));
       assert.deepStrictEqual(yield* Tx.wait(handle(from)).pipe(signed, provide), [mined]);
       assert.strictEqual(state.asked, 1);
-      assert.deepStrictEqual(methods(requests), ["eth_chainId", "eth_getTransactionReceipt"]);
+      assert.deepStrictEqual(methods(requests), [
+        "eth_chainId",
+        "eth_getTransactionReceipt",
+        "eth_getBlockByNumber",
+      ]);
       assert.deepStrictEqual(subscriptions.opened, []);
     }),
   );

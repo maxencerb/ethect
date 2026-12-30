@@ -167,7 +167,8 @@ The events to watch, each a class of [`Ev.make`](/reference/ev/make/).
 - **Type:** [`Address.Address`](/reference/primitives/address/) or `ReadonlyArray<Address.Address>`
 
 The contract the logs come from, or several. With none, a `Transfer` may be
-one of ether: see [`Ev.ether`](/reference/ev/ether/).
+one of ether: see [`Ev.ether`](/reference/ev/ether/). An
+[anonymous event](/reference/ev/make/#an-anonymous-event) needs it.
 
 ### options.args (optional)
 
@@ -229,8 +230,20 @@ reads `Block.Retry` itself, or ends.
 - **With `confirmations`, it is [`Ev.pages`](/reference/ev/pages/), one event after the other.** A
   reorg deeper than them gives the events of the new blocks, and takes none back: use the pages when
   that can happen, or `"finalized"`. With `Infinity`, no event ever comes.
+- **A key it does not know does not compile**, in options kept in a variable too. `toBlock` is one:
+  the stream does not end. [`Ev.pages`](/reference/ev/pages/#up-to-a-block) stops at a block.
 - **A list of no value matches nothing.** `args: { to: [] }` gives a stream that never gives an
   event, and the node is not asked.
+
+### What was not asked for
+
+- **An event of another contract, or with other `args`, is never given**, whatever the node sends. The
+  stream does not fail on it: it leaves the log out, and goes on.
+- **A filter that gives such a log is given up.** Behind [`Transport.fallback`](/reference/transport/fallback/),
+  another node may answer for a filter of its own that has the same id. What the first filter collected
+  is not in that answer, so a new one is installed and the blocks since are read: none is missed.
+- **A [source of your own](/reference/ev/source/#a-source-of-your-own) is not checked.** It gives the
+  logs that it was asked for.
 
 ### After a gap
 

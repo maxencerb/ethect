@@ -3,7 +3,7 @@
  */
 import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
-import type { Following } from "../call/ccip/following.ts";
+import { type Following, unfollowed } from "../call/ccip/following.ts";
 import { readBy, unpiped } from "../call/read.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Transport from "../transport/service.ts";
@@ -36,12 +36,14 @@ export const read = ({ call }: Following) => {
 /**
  * Runs a call that writes as an account would send it, with `eth_call`: what it returns, or the
  * error it reverts with. Alone, at the latest block, and told nothing by the options piped around.
+ * An offchain lookup it reverts with is the revert it would be for the transaction: none is followed.
  */
-export const attempt =
-  (reader: Pick<Call.Reader, "read">) =>
-  <A, E>(
+export const attempt = (reader: Pick<Call.Reader, "call">) => {
+  const reading = readBy(unfollowed(reader));
+  return <A, E>(
     call: Call.Write<A, E>,
     account: Address.Address,
   ): Effect.Effect<A, E | Call.Error, Transport.Transport> =>
     // the node runs a function the same way, whether it only reads or not
-    unpiped(reader.read(call as unknown as Call.View<A, E>, { from: account }));
+    unpiped(reading(call as unknown as Call.View<A, E>, { from: account }));
+};

@@ -1,16 +1,4 @@
-import {
-  type Cause,
-  Context,
-  Deferred,
-  Effect,
-  Layer,
-  Queue,
-  Result,
-  Schedule,
-  Schema,
-  Scope,
-  Stream,
-} from "effect";
+import { Context, Deferred, Effect, Layer, Result, Schedule, Schema, Scope, Stream } from "effect";
 import type * as Eip1193 from "./Eip1193.ts";
 import { mark } from "../internal/chain.ts";
 import { addListener } from "../internal/provider.ts";
@@ -62,11 +50,11 @@ const inTime: Through = (request) => {
  * the reason `Timeout`. What may ask a person has no limit: `Effect.timeout` around it gives one.
  *
  * Each request is logged at the Debug level once it is answered, with its
- * method, how long it took, its params, and the answer or the error as the
- * provider gave them. A wallet's requests never show in the Network tab of a
- * browser: this is where they show, with `References.MinimumLogLevel` set to
- * `"Debug"`. At the default level, nothing is logged. A provider has no URL,
- * and its requests carry no key: nothing secret is written.
+ * method, how long it took and how it ended. A wallet's requests never show in
+ * the Network tab of a browser: this is where they show, with
+ * `References.MinimumLogLevel` set to `"Debug"`. At the default level, nothing
+ * is logged. The params and the answer are not in the log: they may hold the
+ * URL of a node, a message or a signature.
  */
 export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subscriptions> =>
   Layer.effectContext(
@@ -76,26 +64,15 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
       // on whichever chain the wallet is, as what it is made of
       mark(transport);
 
-      // One queue for each subscription. A page that only sends would ship a PubSub for this alone.
-      const queues = new Set<Queue.Queue<SubscriptionsOver.Item, Cause.Done>>();
-      const listen = Effect.acquireRelease(
-        Effect.tap(Queue.unbounded<SubscriptionsOver.Item, Cause.Done>(), (queue) =>
-          Effect.sync(() => queues.add(queue)),
-        ),
-        (queue) =>
-          Effect.suspend(() => {
-            queues.delete(queue);
-            // what nobody read goes with the subscription
-            return Effect.andThen(Queue.clear(queue), Queue.end(queue));
-          }),
-      ).pipe(Effect.map(Stream.fromQueue));
+      // a wallet writes no text whose size is known, and the page is in its hands
+      const { push, listen } = SubscriptionsOver.listeners();
       // From the first subscription on, and not before: the provider Rainbow announces hears
       // nothing more once it has lost its last listener, which a request would add and remove.
       const listening = yield* Effect.cached(
         Scope.provide(
           addListener(provider, "message", (message) => {
             if (!isSubscriptionMessage(message)) return;
-            for (const queue of queues) Queue.offerUnsafe(queue, message.data);
+            push(message.data);
           }),
           scope,
         ),

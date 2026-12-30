@@ -565,6 +565,7 @@ export const fromJson: (text: string) => Effect.Effect<Transaction, SafeError> =
 
 /**
  * What a new Safe is made of. Its address is made of all of it: change anything, and it is another.
+ * So the defaults never change.
  */
 export interface Setup {
   readonly owners: ReadonlyArray<Address.Address>;

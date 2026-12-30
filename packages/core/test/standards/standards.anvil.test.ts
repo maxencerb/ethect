@@ -6,7 +6,9 @@ import {
   Call,
   Contract,
   Erc20,
+  Erc165,
   Erc4626,
+  Erc6909,
   Erc721,
   Ev,
   Signer,
@@ -14,6 +16,7 @@ import {
 } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { Token } from "../contract/definitions.ts";
+import * as ClaimsCode from "../fixtures/contracts/Claims.ts";
 import * as NftCode from "../fixtures/contracts/Nft.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
@@ -270,6 +273,74 @@ anvil("the standards, on a node", (it) => {
       );
       assert.strictEqual(paid._tag, "TxReverted");
       assert.strictEqual(yield* Nft(at).ownerOf(3n), alice);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("Erc6909 moves tokens by id, with an allowance for one id and as an operator", () =>
+    Effect.gen(function* () {
+      const [alice, bob] = (yield* Eth.accounts()) as [Address.Address, Address.Address];
+      const at = yield* deploy(ClaimsCode);
+      // the standard, what this contract adds, and the errors it reverts with
+      const Claims = Contract.extend(
+        Erc6909,
+        Abi.parse([
+          "function mint(address receiver, uint256 id, uint256 amount, uint8 places)",
+          "error InsufficientBalance(address owner, uint256 id)",
+          "error InsufficientPermission(address spender, uint256 id)",
+        ]),
+      );
+      const claims = Claims(at);
+      yield* sendNow(bob, claims.mint(bob, 1n, 100n, 6));
+      yield* sendNow(bob, claims.mint(bob, 2n, 100n, 18));
+      assert.isTrue(yield* Erc165.supports(at, "0x0f632fb3"));
+      assert.isFalse(yield* Erc165.supports(at, "0xd9b67a26"));
+      // each id has its decimals
+      assert.deepStrictEqual(yield* Call.all([claims.decimals(1n), claims.decimals(2n)]), [6, 18]);
+
+      // Alice may move 30 of the id 1, and nothing of the id 2
+      const approved = yield* sendNow(bob, claims.approve(alice, 1n, 30n));
+      const [approval] = Ev.decode(Erc6909.Approval, approved.logs);
+      assert.deepStrictEqual(
+        [approval?.owner, approval?.spender, approval?.id, approval?.amount],
+        [bob, alice, 1n, 30n],
+      );
+      const other = yield* Effect.flip(Tx.send(claims.transferFrom(bob, alice, 2n, 1n)));
+      assert.strictEqual(
+        other._tag === "TxReverted" && other.reason._tag,
+        "InsufficientPermission",
+      );
+      const moved = yield* Tx.send(claims.transferFrom(bob, alice, 1n, 10n));
+      const [transfer] = Ev.decode(Erc6909.Transfer, moved.logs);
+      assert.deepStrictEqual(
+        [transfer?.caller, transfer?.sender, transfer?.receiver, transfer?.id, transfer?.amount],
+        [alice, bob, alice, 1n, 10n],
+      );
+      // the id is in a topic and the caller in the data: it is no transfer of an ERC-20
+      assert.lengthOf(Ev.decode(Erc20.Transfer, moved.logs), 0);
+      assert.strictEqual(yield* claims.allowance(bob, alice, 1n), 20n);
+
+      // as an operator, any id, and the allowance stays
+      const set = yield* sendNow(bob, claims.setOperator(alice, true));
+      const [operator] = Ev.decode(Erc6909.OperatorSet, set.logs);
+      assert.deepStrictEqual(
+        [operator?.owner, operator?.spender, operator?.approved],
+        [bob, alice, true],
+      );
+      assert.isTrue(yield* claims.isOperator(bob, alice));
+      yield* Tx.send([
+        claims.transferFrom(bob, alice, 1n, 5n),
+        claims.transferFrom(bob, alice, 2n, 7n),
+      ]);
+      yield* Tx.send(claims.transfer(bob, 2n, 3n));
+      const read = yield* Call.all({
+        one: claims.balanceOf(alice, 1n),
+        two: claims.balanceOf(alice, 2n),
+        left: claims.allowance(bob, alice, 1n),
+        supply: claims.totalSupply(2n),
+      });
+      assert.deepStrictEqual(read, { one: 15n, two: 4n, left: 20n, supply: 100n });
+      const over = yield* Effect.flip(Tx.simulate([claims.transfer(bob, 1n, 16n)]));
+      assert.strictEqual(over._tag === "TxReverted" && over.reason._tag, "InsufficientBalance");
     }).pipe(Effect.provide(Alice), quickly),
   );
 });

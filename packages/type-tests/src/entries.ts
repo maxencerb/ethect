@@ -19,7 +19,7 @@ export type { Deep };
 
 type Values = "Amount" | "Address" | "Hash" | "Hex" | "Quantity" | "Rlp";
 type Contracts = "Abi" | "Fn" | "Err" | "Ev" | "Revert" | "Contract" | "Call" | "Deploy";
-type Standards = "Erc20" | "Erc721" | "Erc1155" | "Erc4626";
+type Standards = "Erc20" | "Erc721" | "Erc1155" | "Erc6909" | "Erc4626" | "Erc165";
 type Sending = "Tx" | "Signer" | "SignOnly" | "Keystore" | "Wallets" | "Connection";
 type Signed = "Signature" | "Transaction" | "TypedData" | "Delegation" | "Blob";
 type Nodes = "Block" | "Chain" | "Eip1193" | "Transport";
@@ -63,7 +63,32 @@ type Mainnets =
   | "plasma"
   | "robinhood"
   | "arc"
-  | "stable";
+  | "stable"
+  | "xLayer"
+  | "flare"
+  | "cronos"
+  | "rootstock"
+  | "rise"
+  | "morph"
+  | "sei"
+  | "fraxtal"
+  | "megaeth"
+  | "ronin"
+  | "pulsechain"
+  | "injective"
+  | "etherlink"
+  | "immutableZkEvm"
+  | "manta"
+  | "taiko"
+  | "opBNB"
+  | "kaia"
+  | "apeChain"
+  | "coreDao"
+  | "kava"
+  | "flowMainnet"
+  | "citrea"
+  | "fluent"
+  | "aurora";
 type Testnets =
   | "sepolia"
   | "hoodi"
@@ -75,7 +100,20 @@ type Testnets =
   | "bscTestnet"
   | "avalancheFuji"
   | "lineaSepolia"
-  | "celoSepolia";
+  | "celoSepolia"
+  | "gnosisChiado"
+  | "mantleSepoliaTestnet"
+  | "worldchainSepolia"
+  | "inkSepolia"
+  | "soneiumMinato"
+  | "zoraSepolia"
+  | "berachainBepolia"
+  | "sonicTestnet"
+  | "monadTestnet"
+  | "plasmaTestnet"
+  | "robinhoodTestnet"
+  | "arcTestnet"
+  | "stableTestnet";
 expectType<Same<keyof typeof Chains, Mainnets | Testnets | "anvil">>();
 expectType<Same<(typeof Chains)[keyof typeof Chains], Core.Chain.Chain>>();
 // the chains are an entry of their own: the main one has the module that makes one
@@ -115,6 +153,7 @@ type Doubles =
   | "MockProvider"
   | "TestBundler"
   | "TestCoinbase"
+  | "TestEns"
   | "TestPasskey"
   | "TestPaymaster"
   | "TestSafe"

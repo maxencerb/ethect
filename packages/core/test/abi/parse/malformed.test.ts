@@ -122,7 +122,7 @@ describe("a signature that does not parse", () => {
   it("an event or an error that does not parse is there under its name, and decodes nothing", () => {
     const contract = Abi.parse([
       "event Transfer(address calldata from)",
-      "event Approval(address owner) anonymous",
+      "event Approval(address owner) anonymous view",
       "error Failed(uint256 indexed code)",
       "error Paused(",
     ] as Array<string>);
@@ -147,12 +147,24 @@ describe("a signature that does not parse", () => {
     );
     assert.strictEqual(
       reasonOf("Approval"),
-      'Cannot parse "event Approval(address owner) anonymous": Nothing follows the parameters of an event, at character 30: "anonymous"',
+      'Cannot parse "event Approval(address owner) anonymous view": Only anonymous follows the parameters of an event, at character 40: "view"',
     );
     const log = logOf(TOKEN, [toEventSelector("Transfer(address)")], `0x${"00".repeat(32)}`);
     assert.deepStrictEqual(Ev.decode(events, [log]), []);
     assert.strictEqual(Err.decode(errors, "0x12345678")._tag, "RevertUnknown");
   });
+
+  it.effect("an error is not anonymous", () =>
+    Effect.gen(function* () {
+      const { Late } = Abi.parse(["error Late(uint256 by) anonymous"] as Array<string>);
+      assert(Err.isErr(Late));
+      const failure = yield* Effect.flip(Err.encode(new Late({ by: 1n }) as never));
+      assert.include(
+        (failure as Abi.Error).message,
+        'Nothing follows the parameters of an error, at character 23: "anonymous"',
+      );
+    }),
+  );
 
   // What is wrong with a struct is told where the struct is used.
   const structs = [
@@ -209,7 +221,9 @@ describe("a signature that does not parse", () => {
       const first = yield* Effect.flip(Fn.encodeCall(functionAt(contract, "first")()));
       assert.include(first.message, "The struct A holds itself");
       const last = yield* Effect.flip(Fn.encodeCall(functionAt(contract, "last")()));
-      assert.include(last.message, "The struct C holds itself");
+      // A was read for the first function, and its reason is kept
+      assert.include(last.message, 'Cannot parse "struct C { A a; }"');
+      assert.include(last.message, "The struct A holds itself");
     }),
   );
 

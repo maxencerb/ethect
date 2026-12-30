@@ -1,24 +1,10 @@
 import { assert, describe } from "@effect/vitest";
 import { Effect, Stream } from "effect";
-import { Ev, Transport } from "../../src/index.ts";
+import { Ev } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
 import { told } from "./kit.ts";
 import * as MockNode from "./mockNode.ts";
-import { it, over } from "./unit.ts";
-
-/** A node whose answers for logs a test rewrites. */
-const answering = (
-  node: MockNode.MockNode,
-  rewrite: (logs: ReadonlyArray<object>) => ReadonlyArray<object>,
-) =>
-  over({
-    transport: Transport.Transport.of({
-      request: (method, params) =>
-        Effect.map(node.transport.request(method, params), (answer) =>
-          method === "eth_getLogs" ? rewrite(answer as ReadonlyArray<object>) : answer,
-        ),
-    }),
-  } as never);
+import { answering, it } from "./unit.ts";
 
 /** Twenty blocks before the head that hold two transfers each: some are read by number, some by hash. */
 const filled = () => {
@@ -49,10 +35,10 @@ describe("logs a node gives twice", () => {
     it.effect(`${name} gives each once`, () =>
       Effect.gen(function* () {
         const doubled = events.pipe(
-          answering(filled(), (logs) => logs.flatMap((log) => [log, log])),
+          answering(filled(), "eth_getLogs", (logs) => logs.flatMap((log) => [log, log])),
         );
         assert.deepStrictEqual(yield* doubled, each);
-        const again = events.pipe(answering(filled(), (logs) => [...logs, ...logs]));
+        const again = events.pipe(answering(filled(), "eth_getLogs", (logs) => [...logs, ...logs]));
         assert.deepStrictEqual(yield* again, each);
       }),
     );
@@ -61,7 +47,9 @@ describe("logs a node gives twice", () => {
     it.effect(`${name} keeps two logs with one index, of two transactions of a block`, () =>
       Effect.gen(function* () {
         const counted = events.pipe(
-          answering(filled(), (logs) => logs.map((log) => ({ ...log, logIndex: "0x0" }))),
+          answering(filled(), "eth_getLogs", (logs) =>
+            logs.map((log) => ({ ...log, logIndex: "0x0" })),
+          ),
         );
         assert.deepStrictEqual(yield* counted, each);
       }),
@@ -73,7 +61,7 @@ describe("logs a node gives twice", () => {
         Effect.gen(function* () {
           const same = { logIndex: "0x0", transactionHash: `0x${"11".repeat(32)}` };
           const counted = events.pipe(
-            answering(filled(), (logs) => logs.map((log) => ({ ...log, ...same }))),
+            answering(filled(), "eth_getLogs", (logs) => logs.map((log) => ({ ...log, ...same }))),
           );
           assert.deepStrictEqual(yield* counted, each);
         }),

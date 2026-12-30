@@ -26,7 +26,7 @@ export const wide = (signed: boolean, bits: number): Type<bigint> => {
       ? new Refusal("Expected bigint")
       : value >= minimum && value <= maximum
         ? value
-        : new Refusal(`${value} does not fit in ${name}`),
+        : new Refusal(`${value} does not fit in ${name}`, "OutOfRange"),
   );
 };
 
@@ -45,7 +45,7 @@ export const narrow = (signed: boolean, bits: Narrow): Type<number> => {
           ? new Refusal("Expected an integer")
           : value >= low && value <= high
             ? BigInt(value)
-            : new Refusal(`${value} does not fit in ${name}`),
+            : new Refusal(`${value} does not fit in ${name}`, "OutOfRange"),
     (plain) => Number(plain as bigint),
   );
 };
