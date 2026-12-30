@@ -77,6 +77,8 @@ const viemAnswer = async (
       return client
         .getEnsAddress({ name: normalize(args[0]), ...coinType(args[1]) })
         .then((address) => address?.toLowerCase() ?? null);
+    case "coin":
+      return client.getEnsAddress({ name: normalize(args[0]), coinType: BigInt(args[1]) });
     case "name":
       return client.getEnsName({ address: args[0] as `0x${string}`, ...coinType(args[1]) });
     case "text":

@@ -27,7 +27,7 @@ To see a second device on one machine, open the page in another browser.
 | [`src/Devices.tsx`](src/Devices.tsx)     | the first device, that lets another one in                                                     |
 | [`src/Joining.tsx`](src/Joining.tsx)     | the second device, that waits with a code                                                      |
 | [`src/errors.ts`](src/errors.ts)         | each failure, in words                                                                         |
-| [`src/server/gas.ts`](src/server/gas.ts) | what the app pays for: the calls of its own page, for its own accounts, so many a day          |
+| [`src/server/gas.ts`](src/server/gas.ts) | what the app pays for: the calls of its own page, for its own accounts, up to three limits     |
 | [`src/server/api.ts`](src/server/api.ts) | the passkeys, which the browser says once, and who joined, which the server reads on the chain |
 
 `dev/` and `contracts/` are the local chain and its gas service. You can skip them.
@@ -47,8 +47,9 @@ Each device can then spend everything on its own.
   first user, and give `rpId` to `Passkey.create` if the app is to move between subdomains.
 - **A gas service** that sends and pays on your chain, for entry point 0.6, and that takes USDC as
   Pimlico does (`pimlico_getTokenQuotes`). Its URL holds your key: it stays on the server.
-- **Limits, in the policy of that service.** `src/server/gas.ts` says what the app pays for and how
-  often. It does not say how much one operation may cost: set that in the policy.
+- **Limits.** `src/server/main.ts` has three: 10 operations a day for each account, 0.02 ether for one,
+  and 0.5 ether a day for everybody. Above them, a person pays in USDC. Set the same in the policy of
+  the service: it holds when your server is wrong.
 - **A backup of the database.** The browser says a public key once. Without it, an account cannot be
   found again.
 - **A chain with cheap gas.** The page is for Ethereum, whose addresses the local chain has. On Base
@@ -69,7 +70,8 @@ RPC_URL=https://… GAS_SERVICE_URL=https://… GAS_POLICY=sp_… node src/serve
 - **A sign-in.** The server knows an account by its passkey, and keeps nothing else about anybody.
   A page that shows private data needs a session: see [`sign-in`](../sign-in).
 - **A limit on how many accounts one visitor makes.** Each has its operations a day, so somebody can
-  make many. A session, or a limit by address of the visitor, ends that.
+  make many, and spend the budget of the day alone. A session, or a limit by address of the visitor
+  (`HttpMiddleware.rateLimit`), ends that.
 - **A fork of mainnet** in the tests, which the other pages have.
 
 ## Tests

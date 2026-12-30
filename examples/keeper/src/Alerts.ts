@@ -24,6 +24,7 @@ export class Alerts extends Context.Service<
             HttpClientRequest.bodyJsonUnsafe({ text }),
             HttpClient.filterStatusOk(client).execute,
             Effect.timeout("10 seconds"),
+            Effect.provideService(HttpClient.TracerDisabledWhen, () => true), // a span has the URL
             // The error holds the URL, which is a secret: only its kind is logged.
             Effect.catch((error) => Effect.logError(`The alert was not posted: ${error._tag}`)),
           );

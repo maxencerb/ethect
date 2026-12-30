@@ -248,7 +248,7 @@ export const wait = <const Errors extends ReadonlyArray<new (value: any) => unkn
     // one limit for all of them: each starts again when nobody knows of the deposit
     const waiting: Effect.Effect<any, any, any> = waitedFor(deposits, asked).pipe(
       Effect.tap(delivered),
-      Effect.catchTag(["TxDropped", "TxLost"], () => Effect.suspend(() => waiting)),
+      Effect.retry({ while: ({ _tag }) => _tag === "TxDropped" || _tag === "TxLost" }),
     );
     return limited(waiting, asked.timeout, ({ receipts }) =>
       Effect.fail(timedOut({ left: deposits, receipts })),

@@ -30,7 +30,8 @@ const make = Effect.gen(function* () {
     name TEXT NOT NULL, joins INTEGER NOT NULL, account TEXT, owner_index INTEGER
   )`;
   yield* sql`CREATE TABLE IF NOT EXISTS paid (
-    account TEXT NOT NULL, nonce TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (account, nonce)
+    account TEXT NOT NULL, nonce TEXT NOT NULL, at INTEGER NOT NULL, cost INTEGER NOT NULL,
+    PRIMARY KEY (account, nonce)
   )`;
 
   return {
@@ -70,19 +71,27 @@ const make = Effect.gen(function* () {
       ),
 
     /**
-     * Takes one of the operations an account is given a day. The same nonce counts once: of all the
-     * operations signed with it, one can run.
+     * Takes one of the operations an account is given a day, and its cost from what is spent a day for
+     * everybody. The same nonce counts once, for the dearest: of all the operations signed with it, one
+     * can run.
      */
-    pay: (account: Address.Address, nonce: string, perDay: number) =>
+    pay: (
+      { account, nonce, cost }: { account: Address.Address; nonce: string; cost: bigint },
+      { perDay, inAll }: { perDay: number; inAll: bigint },
+    ) =>
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
         const since = now - Duration.toMillis("1 day");
         const [taken] = yield* sql`
-          INSERT INTO paid (account, nonce, at)
-          SELECT ${account}, ${nonce}, ${now} WHERE (
+          INSERT INTO paid (account, nonce, at, cost)
+          SELECT ${account}, ${nonce}, ${now}, ${cost} WHERE (
             SELECT count(*) FROM paid WHERE account = ${account} AND at > ${since} AND nonce <> ${nonce}
-          ) < ${perDay}
-          ON CONFLICT DO UPDATE SET at = excluded.at RETURNING account`;
+          ) < ${perDay} AND (
+            SELECT coalesce(sum(cost), 0) FROM paid
+            WHERE at > ${since} AND (account <> ${account} OR nonce <> ${nonce})
+          ) + ${cost} <= ${inAll}
+          ON CONFLICT DO UPDATE SET at = excluded.at, cost = max(cost, excluded.cost)
+          RETURNING account`;
         return taken !== undefined;
       }),
   };

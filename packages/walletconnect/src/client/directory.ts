@@ -12,7 +12,7 @@
  *                log and no span
  * ```
  */
-import { Effect, Layer, Option, Redacted, Schema, Semaphore, Stream } from "effect";
+import { ByteSize, Effect, Layer, Option, Redacted, Schema, Semaphore, Stream } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import type { HttpClientError } from "effect/http/HttpClientError";
 import * as Wallets from "@ethect/core/Wallets";
@@ -28,6 +28,9 @@ const ENTRIES = 100;
 const PAGES = 50;
 /** The most wallets that are read: a server may put more on a page than it was asked for. */
 const MOST = PAGES * ENTRIES;
+
+/** The most that is read of a page: one has 300 kB. A server may never end its answer. */
+const SIZE = ByteSize.mebibytes(8);
 
 /** A page of the directory. What is `Unknown` may be anything, and is read as such. */
 const Page = Schema.Struct({
@@ -50,7 +53,7 @@ const Listing = Schema.Struct({
   sdks: Schema.optionalKey(Schema.Unknown),
 });
 
-const pageOf = Schema.decodeUnknownOption(Page);
+const pageOf = Schema.decodeUnknownOption(Schema.fromJsonString(Page));
 const listingOf = Schema.decodeUnknownOption(Listing);
 const isId = Schema.is(Id);
 
@@ -149,8 +152,15 @@ export const directory = (): Layer.Layer<
           const response = yield* client.get(`${DIRECTORY}/wallets`, {
             urlParams: { projectId: project, entries: ENTRIES, page, chains: "eip155:1" },
           });
-          const read = pageOf(yield* response.json);
-          return Option.isSome(read) ? read.value : yield* unexpected(response.status);
+          const wrong = unexpected(response.status);
+          const text = yield* response.stream.pipe(
+            Stream.mapError(failed),
+            Stream.limitBytes(SIZE, () => Stream.fail(wrong)),
+            Stream.decodeText,
+            Stream.mkString,
+          );
+          const read = pageOf(text);
+          return Option.isSome(read) ? read.value : yield* wrong;
         }).pipe(
           Effect.catchTag("HttpClientError", (error) => Effect.fail(failed(error))),
           Effect.timeoutOrElse({

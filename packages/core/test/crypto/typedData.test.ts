@@ -5,7 +5,7 @@ import * as Secp256k1 from "../../src/crypto/Secp256k1.ts";
 import * as Signature from "../../src/crypto/Signature.ts";
 import * as TypedData from "../../src/crypto/TypedData.ts";
 import { encodeType } from "../../src/crypto/typedData/types.ts";
-import { Hex, type Signer } from "../../src/index.ts";
+import { Hash, Hex, type Signer } from "../../src/index.ts";
 import { Account, accounts, ok, Whole } from "./keys.ts";
 import * as Fixtures from "./typedData.fixtures.ts";
 
@@ -79,6 +79,56 @@ const orderTypes = {
   ],
 };
 
+/** Structs made up at random: each has fields of Solidity's types, of the next struct, or lists. */
+const Shapes = Schema.NonEmptyArray(
+  Schema.NonEmptyArray(
+    Schema.Struct({
+      name: Schema.Literals(["a", "Z", "_", "$", "from", "constructor"]),
+      type: Schema.Literals([
+        ...([
+          "struct",
+          "struct",
+          "address",
+          "bool",
+          "string",
+          "bytes",
+          "bytes1",
+          "bytes31",
+        ] as const),
+        ...(["bytes32", "uint8", "uint128", "uint256", "int8", "int136", "int256"] as const),
+      ]),
+      lists: Schema.Literals(["", "", "[]", "[2]", "[0]", "[][2]", "[2][]"]),
+    }),
+  ).check(Schema.isMaxLength(5)),
+).check(Schema.isMaxLength(3));
+
+/** A value of a type, made of the hash of its path. */
+const valueOf = (types: Signer.TypedData["types"], type: string, path: string): unknown => {
+  const [, item, length] = /^(.+)\[(\d*)\]$/.exec(type) ?? [];
+  const word = Hash.keccak256Utf8(path);
+  if (item !== undefined) {
+    const items = length === "" ? Number(BigInt(word) % 3n) : Number(length);
+    return Array.from({ length: items }, (_, at) => valueOf(types, item, `${path}[${at}]`));
+  }
+  if (Object.hasOwn(types, type)) {
+    const fields = types[type]!.map(({ name, type }) => [
+      name,
+      valueOf(types, type, `${path}.${name}`),
+    ]);
+    return Object.fromEntries(fields);
+  }
+  const [, kind, size] = /^([a-z]+)(\d*)$/.exec(type)!;
+  const values: Record<string, unknown> = {
+    address: Hex.slice(word, 0, 20),
+    bool: BigInt(word) % 2n === 0n,
+    string: path,
+    bytes: Hex.slice(word, 0, size === "" ? Number(BigInt(word) % 33n) : Number(size)),
+    uint: BigInt.asUintN(Number(size), BigInt(word)),
+    int: BigInt.asIntN(Number(size), BigInt(word)),
+  };
+  return values[kind!];
+};
+
 describe("TypedData", () => {
   it("hashes the example of EIP-712", () => {
     assert.strictEqual(
@@ -107,6 +157,23 @@ describe("TypedData", () => {
       }
     }),
   );
+
+  it.prop("hashes generated types as viem does", [Shapes, Uint(64)], ([shapes, salt]) => {
+    const names = shapes.map((_, index) => `T${Hash.keccak256Utf8(`${salt}${index}`).slice(-6)}`);
+    const types = Object.fromEntries(
+      shapes.map((fields, index) => [
+        names[index]!,
+        fields.map(({ lists, name, type }, at) => ({
+          name: `${name}${at}`,
+          type: `${type === "struct" ? (names[index + 1] ?? "bool") : type}${lists}`,
+        })),
+      ]),
+    );
+    const primaryType = names[0]!;
+    const message = valueOf(types, primaryType, `${salt}`) as Record<string, unknown>;
+    const data = { domain: { name: "Types" }, types, primaryType, message };
+    assert.strictEqual(ok(TypedData.digest(data)), hashTypedData(data as never));
+  });
 
   it("hashes an object that is in many places once for each type it has there", () => {
     let reads = 0;
@@ -472,6 +539,17 @@ describe("TypedData", () => {
         "a domain that lacks a field its declared type has",
         { ...Fixtures.declaredDomain, domain: { name: "Ether Mail" } },
         "EIP712Domain.version is missing",
+      ],
+      [
+        "a domain with a field that its declared type leaves out",
+        {
+          ...Fixtures.declaredDomain,
+          types: {
+            ...Fixtures.declaredDomain.types,
+            EIP712Domain: [{ name: "name", type: "string" }],
+          },
+        },
+        "The domain has the field version, which EIP712Domain does not declare",
       ],
       ["a domain that is no object", { ...mail, domain: "Ether Mail" as never }, "The domain"],
       ["types that are no object", { ...mail, types: [] as never }, "The types"],

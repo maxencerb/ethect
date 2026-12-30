@@ -67,7 +67,8 @@ export const locate = (uri: string, gateways: Gateways): Option.Option<Located> 
   const ipns = protocol === "ipns:/" || subpath === "ipns/";
   const ipfs = protocol === "ipfs:/" || subpath === "ipfs/" || IPFS_HASH.test(uri);
   if (HTTP.test(uri) && !(gateways.ipfs && (ipns || ipfs))) {
-    return remote(gateways.arweave ? uri.replaceAll(ARWEAVE, arweave) : uri);
+    // at the start alone: elsewhere in a URL, it would tell another host what the gateway is
+    return remote(uri.startsWith(`${ARWEAVE}/`) ? arweave + uri.slice(ARWEAVE.length) : uri);
   }
   if ((ipns || ipfs) && target) {
     return remote(

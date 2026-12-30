@@ -39,7 +39,8 @@ export const WalletAccount = WalletAccountDef.make({
     },
     ClickedCopyAddress: ($) => {
       const account = accountOf($.model.state);
-      return account === undefined
+      // people pay to what they copy: the page alone says that an address of the last visit is theirs
+      return account === undefined || account.isUnsure
         ? $.model
         : $.evolve({ isCopied: false }).run(
             Command.map(Copy.make({ text: account.address }), (isCopied) =>

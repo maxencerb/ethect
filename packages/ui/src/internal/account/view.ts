@@ -18,10 +18,10 @@ import {
 
 type Model = typeof WalletAccountModel.Type;
 
-/** The picture, the name and the address, which is copied by a press on it. */
+/** The picture, the name and the address, which is copied by a press on it, once the wallet gave it. */
 const user = WalletAccountDef.fragment((h, account: Account, isCopied: boolean) => {
   const { language = en } = h.props;
-  const { address, profile } = account;
+  const { address, isUnsure, profile } = account;
   return h.div.class("ethect-user").children(
     Avatar(h, account),
     h.div(
@@ -29,10 +29,13 @@ const user = WalletAccountDef.fragment((h, account: Account, isCopied: boolean) 
       h.button
         .class("ethect-link")
         .attrs({ type: "button", "data-copied": isCopied ? "" : undefined })
+        .disabled(isUnsure)
         .on("click", Message.ClickedCopyAddress())
         .children(
           h.bdi.attr("dir", "ltr").children(inShort(address)),
-          CopyText(h, language, "account", isCopied),
+          isUnsure
+            ? h.span(language["button.checking"])
+            : CopyText(h, language, "account", isCopied),
         ),
       Copied(h, language, "account", isCopied),
     ),
