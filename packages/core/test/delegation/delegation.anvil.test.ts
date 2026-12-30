@@ -72,6 +72,18 @@ anvil("an account that delegates", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
+  it.effect("Delegation.check, at a block: an authorization that was good then", () =>
+    Effect.gen(function* () {
+      yield* deployed;
+      const good = yield* signedByBob(simple7702.address);
+      const before = yield* Eth.blockNumber();
+      yield* Tx.send({ to: carol.address }, { fields: { authorizationList: [good] } });
+      const now = yield* Effect.flip(Delegation.check(good));
+      assert.strictEqual(now._tag === "DelegationSkipped" && now.reason._tag, "Nonce");
+      assert.strictEqual(yield* Delegation.check(good).pipe(Call.block(before)), bob.address);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
   it.effect("Tx.delegate: with the calls, in the first transaction only", () =>
     Effect.gen(function* () {
       yield* deployed;
