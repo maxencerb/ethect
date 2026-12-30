@@ -28,13 +28,17 @@ const overTheCap = Effect.gen(function* () {
 }).pipe(Effect.provide(TestSigner.layer()));
 
 anvil("Tx.receipt", (it) => {
-  it.effect("in a block: its receipt, in one request", () =>
+  // a receipt may come while its block is being built, on some chains: the block says that it is there
+  it.effect("in a block: its receipt, once the chain has that block", () =>
     Effect.gen(function* () {
       const requests = Counting.make();
       const mined = yield* Chain.transfer;
       const found = yield* Tx.receipt(mined.transactionHash).pipe(requests.provide);
       assert.deepStrictEqual(found, Option.some(mined));
-      assert.deepStrictEqual(methods(requests), ["eth_getTransactionReceipt"]);
+      assert.deepStrictEqual(methods(requests), [
+        "eth_getTransactionReceipt",
+        "eth_getBlockByNumber",
+      ]);
     }),
   );
 
@@ -79,9 +83,10 @@ anvil("Tx.receipt", (it) => {
         error.receipts.map((receipt) => [receipt.transactionHash, receipt.status]),
         [[hash, "reverted"]],
       );
-      // the receipt, then what finds the reason: what was sent, run again
+      // the receipt and its block, then what finds the reason: what was sent, run again
       assert.deepStrictEqual(methods(requests), [
         "eth_getTransactionReceipt",
+        "eth_getBlockByNumber",
         "eth_getTransactionByHash",
         "eth_getBlockByHash",
         "eth_call",

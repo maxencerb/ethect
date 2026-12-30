@@ -47,8 +47,8 @@ import { Deferred, Effect, Option, Result, Schedule, Schema, type Scope } from "
 import { ask as isSigned } from "../../crypto/signature/account.ts";
 import * as Message from "../../crypto/Message.ts";
 import * as TypedData from "../../crypto/TypedData.ts";
+import { receiptOf } from "../../internal/inChain.ts";
 import * as Capability from "../../internal/capability.ts";
-import { isOf } from "../../internal/isOf.ts";
 import { now } from "../../internal/now.ts";
 import { codes } from "../../internal/rpcCodes.ts";
 import type { SafeAppError } from "../../internal/safeAppError.ts";
@@ -58,7 +58,6 @@ import * as Hex from "../../primitives/Hex.ts";
 import type * as Method from "../../rpc/Method.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { getCode } from "../../rpc/namespaces/eth/state.ts";
-import { getTransactionReceipt } from "../../rpc/namespaces/eth/transactions.ts";
 import { notSent } from "../../signer/refusals.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import * as Made from "../../transport/made.ts";
@@ -314,14 +313,12 @@ export const make: (
       const status = yield* paced(hash);
       const code = statusCodes[status._tag];
       if (!("hash" in status)) return { ...known, status: code, receipts: [] };
-      const receipt = yield* getTransactionReceipt(status.hash).pipe(
+      const receipt = yield* receiptOf(status.hash).pipe(
         Effect.provideService(Transport, page),
         Effect.mapError(({ message }): Refusal => ({ code: codes.InternalError, message })),
       );
       // The node may be behind the service: it is in a block when the node has its receipt.
-      if (receipt === null || !isOf(status.hash, receipt.transactionHash)) {
-        return { ...known, status: 100, receipts: [] };
-      }
+      if (receipt === undefined) return { ...known, status: 100, receipts: [] };
       // The calls may fail in a transaction that did not. One that reverted after all, in another
       // block than the service saw it in, is what the node says it is.
       const failed = status._tag === "Failed" || receipt.status === "reverted";

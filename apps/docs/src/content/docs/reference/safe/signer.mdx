@@ -246,13 +246,13 @@ const hashOf = (pending: Tx.Pending) =>
   </Phase>
   <Phase when="`Tx.wait(pending)`">
     <Case when="the owner sent it">
-      <Request to="node" method="eth_getTransactionReceipt" repeat="at each new block" gives="the receipt" />
+      <Request to="node" method="eth_getTransactionReceipt" repeat="at each new block" gives="the receipt">of a block that the chain has</Request>
     </Case>
     <Case when="it was left in the queue">
       <Request to="node" method="eth_call" repeat="at each new block">the nonce of the Safe</Request>
       <Request to="other" label="the queue" method="SafeQueue.get" repeat="once a minute at most">does it have the transaction still?</Request>
       <Request to="node" method="eth_getLogs">once it is past that of the transaction: `ExecutionSuccess` or `ExecutionFailure`</Request>
-      <Request to="node" method="eth_getTransactionReceipt" gives="the receipt" />
+      <Request to="node" method="eth_getTransactionReceipt" gives="the receipt">then `eth_getBlockByNumber`: does the chain have its block?</Request>
     </Case>
   </Phase>
 </Requests>

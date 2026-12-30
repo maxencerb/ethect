@@ -379,6 +379,7 @@ that much.
   </Phase>
   <Phase when="`Deposit.wait(deposits)`">
     <Request to="node" label="node of the L2" method="eth_getTransactionReceipt" repeat="then at each new block of the L2, until it is in one">asked first</Request>
+    <Request to="node" label="node of the L2" method="eth_getBlockByNumber">does the chain have its block?</Request>
     <Request to="node" label="node of the L2" method="eth_call">only when a message failed there: `successfulMessages(hash)` of the messenger, whether it went through since</Request>
   </Phase>
   <Phase when="`Deposit.retry(undelivered)`">

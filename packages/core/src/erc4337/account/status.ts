@@ -45,6 +45,7 @@
 import { Effect, Option, Predicate, Result } from "effect";
 import { AbiError } from "../../errors/AbiError.ts";
 import type { CodecError } from "../../errors/CodecError.ts";
+import { receiptOf } from "../../internal/inChain.ts";
 import { ask as answered } from "../../internal/ask.ts";
 import * as Bounded from "../../internal/bounded.ts";
 import { now } from "../../internal/now.ts";
@@ -56,7 +57,6 @@ import {
   getUserOperationReceipt,
   pimlicoStatus,
 } from "../../rpc/namespaces/BundlerRpc.ts";
-import { getTransactionReceipt } from "../../rpc/namespaces/eth/transactions.ts";
 import { SignerError } from "../../signer/errors.ts";
 import { isUnknownMethod } from "../../signer/refusals.ts";
 import { OfOne } from "../../transport/ofOne.ts";
@@ -123,7 +123,8 @@ interface Found {
 }
 
 /**
- * What the operation did in a transaction. `undefined` when it is not in it, or it is in no block.
+ * What the operation did in a transaction. `undefined` when it is not in it, or it is in no block of
+ * the chain: a block that is still being built may be made again, with another outcome.
  */
 const inside = Effect.fnUntraced(function* (
   account: SmartAccount,
@@ -131,7 +132,7 @@ const inside = Effect.fnUntraced(function* (
   transaction: Hash.Hash,
   hash: Hash.Hash,
 ) {
-  const receipt = yield* answered(getTransactionReceipt(transaction));
+  const receipt = yield* receiptOf(transaction);
   const outcome = receipt && outcomeOf(receipt.logs, entryPoint.address, hash);
   if (!outcome) return undefined;
   const found: Found = {

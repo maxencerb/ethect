@@ -2,7 +2,12 @@
  * Where one transaction stands at a head, and what is kept of it for the next one.
  *
  * ```text
- * a receipt                              deep enough?                                     depth.ts
+ * a receipt                              is it of a block of the chain?
+ *   of a higher block than the head      eth_getBlockByNumber(its number). None: some nodes give a
+ *                                        receipt while its block is being built. No receipt yet
+ *   of the head's number, another hash   none yet. 3 heads in a row, and for a minute → a
+ *                                        TransportError                                  proof.ts
+ *                                        deep enough?                                     depth.ts
  *   when it is                           asked for once more. Gone, or in another block: a reorg.
  *                                        The wait goes on
  *   a head that does not follow the one  every receipt is asked for again, and what was concluded
@@ -34,6 +39,7 @@ import type * as Block from "../../chain/Block.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
 import { contentOf, empty } from "../../internal/content.ts";
+import { hashAt, saidOf } from "../../internal/inChain.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -43,6 +49,7 @@ import type { Error, Transport } from "../../transport/service.ts";
 import type { TxDropped, TxLost } from "../errors.ts";
 import type { Depth } from "./depth.ts";
 import { type Content, type Known, knownOf, type Sent, sentBy } from "./known.ts";
+import { misplaced } from "./proof.ts";
 import * as Receipts from "./receipts.ts";
 import { isTakenForGood, takerOf } from "./replaced.ts";
 import { once } from "./shared.ts";
@@ -136,13 +143,35 @@ export const advance = Effect.fnUntraced(function* (
     const concluded = look.moved ? { lost: undefined, unread: undefined } : {};
     return yield* missing({ ...tx, ...concluded, fresh }, look, deep);
   }
-  const { misplaced } = tx;
-  const mined: Followed = { hash, sent, receipt, instead, heard: look.waited, misplaced };
+  const { misplaced: sign } = tx;
+  const mined: Followed = {
+    hash,
+    sent,
+    receipt,
+    instead,
+    heard: look.waited,
+    misplaced: sign,
+  };
+  if (held === undefined) {
+    const { head } = look;
+    const { blockHash, blockNumber } = receipt;
+    // Of a block above the head: that block came since, or it is still being built.
+    const there = blockNumber > head.number ? yield* hashAt(blockNumber) : head.hash;
+    // It is no receipt yet, and that block may never be. The next head says.
+    if (there === undefined) {
+      return { ...mined, receipt: undefined, since: tx.since, absentAt: head.hash };
+    }
+    if (blockNumber >= head.number && blockHash !== there) {
+      return yield* misplaced(mined, receipt, look.waited);
+    }
+  }
   if (!(yield* deep(receipt, look.head))) return mined;
   // Deep enough. A receipt read at an earlier head is asked for once more: a reorg may have taken
   // it.
-  const still = held === undefined || fresh ? receipt : yield* Receipts.of(hash);
-  return { ...mined, receipt: still, settled: still?.blockHash === receipt.blockHash };
+  const still = held === undefined || fresh ? receipt : yield* saidOf(hash);
+  return still?.blockHash === receipt.blockHash
+    ? { ...mined, settled: true }
+    : { ...mined, receipt: undefined, settled: false };
 });
 
 /**

@@ -20,7 +20,7 @@ export interface Shared {
   followed: number;
   /** What was asked at each of the latest heads. */
   readonly asked: Map<Hash.Hash, Answers>;
-  /** Whether the node gives the receipts of a block: `false` once it refused to. */
+  /** Whether the node gives the receipts of a block: `false` once it said that it has no such method. */
   blockReceipts: boolean;
 }
 

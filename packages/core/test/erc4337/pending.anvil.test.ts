@@ -11,6 +11,7 @@ import { Evm } from "../../src/rpc.ts";
 import { TestBundler } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
+import { building } from "../harness/building.ts";
 import { onceReplaced } from "../tx/kit.ts";
 import { arrived, bob, bundled, funded, giving, key, Mine, Owned, recorded, setup } from "./kit.ts";
 
@@ -145,6 +146,22 @@ anvil("An operation that was stored", (it) => {
         yield* Effect.provide(Tx.wait(reloaded(pending)), Mine());
         assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
       }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("is in no block while the node builds the one of its receipt", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const node = building();
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(giving(token, yield* funded));
+        yield* arrived(token);
+        const look = node.provide(lookAt(reloaded(pending)));
+        // the bundler names its transaction, and that block may be made again without it
+        assert.strictEqual((yield* look)._tag, "Pending");
+        node.sealed = true;
+        assert.strictEqual((yield* look)._tag, "Included");
+      }).pipe(Effect.provide(Mine()));
+    }).pipe(Effect.provide(TestBundler.layer())),
   );
 
   it.effect("is not sent when the text is not that of its hash, or of its chain", () =>
