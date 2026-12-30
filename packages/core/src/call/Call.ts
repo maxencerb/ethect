@@ -365,7 +365,8 @@ export const Reader: Context.Service<Reader, Reader> = reader;
 /**
  * Gives a stable name for a call: a cache key. The address, the signature of the function, the
  * arguments and the value, as text. A constructor is named by its bytecode: every contract has one
- * of the same name. Nothing is encoded, so it cannot fail.
+ * of the same name. Nothing is encoded, so it cannot fail. An argument of a type of your own is
+ * written as JSON has it: two that JSON writes alike, as any two `Map`s, have one key.
  */
 export const key = (call: Call<any, any, any>): string => {
   if (typeof call.data !== "object")
