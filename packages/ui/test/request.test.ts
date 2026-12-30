@@ -6,8 +6,8 @@ import { Story } from "effect/ui/testing";
 import { Tell } from "../src/internal/commands.ts";
 import type { State, Waiting } from "../src/internal/data.ts";
 import { opensHere } from "../src/internal/reading.ts";
-import { WalletRequestMessage as Message } from "../src/internal/request/def.ts";
-import { WalletRequest, WalletRequestEvents as Events } from "../src/WalletRequest.ts";
+import { WalletRequestMessage as Message } from "../src/headless/request.def.ts";
+import { WalletRequest, WalletRequestEvents as Events } from "../src/headless/WalletRequest.ts";
 import { aPhone, app, asked, connected, known, waits } from "./states.ts";
 
 const done = Component.noop;
@@ -54,7 +54,7 @@ describe("a request", () => {
   it("that a press opens is a window here, or an app of this phone", () => {
     const [window, link] = [{ shows: { _tag: "Window" as const } }, { shows: app() }];
     const opens = (one: Pick<Waiting, "shows">, system: "ios" | "android" | "other") =>
-      opensHere({ id: 1, wallet: "one", for: "Sign", ...one }, system);
+      opensHere(one, system);
     assert.deepStrictEqual([opens(window, "other"), opens(window, "ios")], [true, true]);
     assert.deepStrictEqual([opens(link, "ios"), opens(link, "android")], [true, true]);
     assert.isFalse(opens(link, "other"), "the app is on another device");
@@ -109,8 +109,8 @@ describe("on a phone", () => {
 it.effect("a press opens the window that the browser refused", () =>
   Effect.gen(function* () {
     const s = yield* made;
-    s.send(Message.ClickedOpenWindow())
-      .expectExact(Tell.make({ what: "openWindow" }))
+    s.send(Message.ClickedOpenWallet())
+      .expectExact(Tell.make({ what: "openWallet" }))
       .resolve(Tell, done);
   }),
 );

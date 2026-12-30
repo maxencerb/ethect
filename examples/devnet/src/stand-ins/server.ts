@@ -95,7 +95,11 @@ const people = (chain: Chain.Chain, relay: string) =>
     Effect.gen(function* () {
       const [, , , , erin, frank, grace] = TestSigner.accounts;
       let refuses = false;
-      const phone = yield* TestWallet.make({ accounts: [erin], approve: () => !refuses });
+      const phone = yield* TestWallet.make({
+        accounts: [erin],
+        permitted: true, // the app of the phone holds the account itself
+        approve: () => !refuses,
+      });
       // The app of the phone. It approves each page that shows it a code.
       yield* Wallet.unattended({ chains: [chain] }).pipe(
         Effect.provide(Signer.wallet(phone.provider)),

@@ -1,6 +1,6 @@
 import type { Html } from "effect/ui/html";
 import type { Network } from "../data.ts";
-import type { Language } from "../text/language.ts";
+import type { Texts } from "../text/language.ts";
 import { tell } from "../text/say.ts";
 import { addressOf, Icon, pictureOf } from "./icons.ts";
 import { known } from "./marks.ts";
@@ -31,7 +31,7 @@ export interface Labelled {
 
 /** The network of a chain, as the app calls it. The wallet may be on one that the app does not have. */
 export const labelled = (
-  language: Language,
+  language: Texts,
   networks: ReadonlyArray<Network>,
   id: number,
 ): Labelled => {

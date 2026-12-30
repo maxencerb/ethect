@@ -1,6 +1,13 @@
 /** The wallet interface in the exports of a library: its layers, what it says, and a component around it. */
 import { Address } from "@ethect/core";
-import { WalletAccount, WalletButton, WalletList, WalletUi } from "@ethect/ui";
+import {
+  Headless,
+  WalletAccount,
+  WalletButton,
+  WalletList,
+  WalletNetworks,
+  WalletUi,
+} from "@ethect/ui";
 import { en } from "@ethect/ui/locales";
 import { Effect, Schema, Stream } from "effect";
 import { Command, UiSchema } from "effect/ui";
@@ -65,3 +72,42 @@ export const Header = HeaderDef.make({
         }),
     ),
 });
+
+// what a kit of parts would publish: the components with a markup of its own, and the functions
+export const MyWallets = <M>(h: Html.H<M>) =>
+  Headless.WalletList(h, {
+    onEmit: () => undefined,
+    view: ({ screen, ...parts }) =>
+      parts
+        .root(h.section)
+        .children(
+          parts.title(h.h2),
+          ...screen.wallets.map((wallet) => parts.wallet(h.button.key(wallet.id), wallet)),
+          parts.action(h.button),
+        ),
+  });
+export const MyWallet = <M>(h: Html.H<M>) =>
+  Headless.WalletButton(h, {
+    onEmit: () => undefined,
+    view: (parts) =>
+      parts.root(h.div).children(
+        parts.button(h.button),
+        parts.portal(h.div)?.children(
+          parts.popup(h.div).children(
+            parts.panels(h, {
+              wallets: MyWallets,
+              account: (h) => WalletAccount(h, {}),
+              networks: (h) => WalletNetworks(h, {}),
+            }),
+          ),
+        ),
+      ),
+  });
+export const Code = Headless.WalletCode;
+export const bare = Headless.layer({ profile: WalletUi.ens });
+export const screenOf = (state: WalletUi.State) => Headless.screenOf(state, "injected");
+export const actionOf = (state: WalletUi.State) => Headless.networkScreenOf(state, 1).action;
+export const requestOf = (state: WalletUi.State) => Headless.requestOf(state);
+export const accountOf = (state: WalletUi.State) => Headless.accountOf(state);
+export const walletsOf = (state: WalletUi.State) => Headless.walletsOf(state);
+export const networksOf = (state: WalletUi.State) => Headless.networksOf(state);

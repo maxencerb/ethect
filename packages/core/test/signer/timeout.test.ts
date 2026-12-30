@@ -19,7 +19,7 @@ const node = Eip1193.layer(MockProvider.make(MockProvider.node()));
 /** Its user answers a prompt with `approve`. `asked` holds the methods the page sent it. */
 const wallet = (approve: () => Effect.Effect<boolean>) =>
   Effect.gen(function* () {
-    const { provider } = yield* TestWallet.make({ accounts: [alice], approve });
+    const { provider } = yield* TestWallet.make({ accounts: [alice], permitted: true, approve });
     const asked: Array<string> = [];
     const request: typeof provider.request = (given) => {
       asked.push(given.method);

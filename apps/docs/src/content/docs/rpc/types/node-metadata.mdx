@@ -70,14 +70,9 @@ What anvil 1.11 answers when started without options:
 
 ## Behavior
 
-- **Block numbers are `bigint`s.** anvil sends the block numbers of this object as JSON
-  numbers. They decode to `bigint`, like the one
-  [`Eth.blockNumber`](/rpc/eth/block-number/) returns. Chain ids stay `number`.
 - **`snapshots` lists what can be reverted to.** An entry is added by
   [`Anvil.snapshot`](/rpc/anvil/history/#snapshot) and removed when
   [`Anvil.revert`](/rpc/anvil/history/#revert) spends it. A node without snapshots has an
   empty object.
-- **Optional means absent.** `clientSemver` and `clientCommitSha` are left out of the object
-  when the node does not send them.
 - **The setup is elsewhere.** The hard fork, the fees and the fork endpoint are in
   [`NodeInfo`](/rpc/types/node-info/).

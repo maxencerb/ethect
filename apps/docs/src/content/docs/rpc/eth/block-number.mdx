@@ -22,8 +22,7 @@ const blockNumber = await Eth.blockNumber().pipe(
 // 0n on a fresh anvil
 ```
 
-The call works over every [transport](/guides/transports/). The examples below leave the
-transport out.
+The examples below leave the transport out.
 
 ### Count confirmations
 
@@ -72,8 +71,6 @@ None.
 
 ## Behavior
 
-- **A `bigint`.** The node answers `"0x6"` and you get `6n`. Every block number in ethect is a
-  `bigint`. See [values on the wire](/rpc/guides/values/).
 - **One request per call.** To be told about each new block instead of asking, use
   [`Eth.subscribe.newHeads`](/rpc/eth/subscribe/new-heads/).
 

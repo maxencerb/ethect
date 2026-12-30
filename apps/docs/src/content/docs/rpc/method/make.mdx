@@ -187,34 +187,13 @@ const setCode = Method.make<[address: unknown]>()(
 
 The name on the wire. It is kept as a literal type.
 
-```ts
-import { Schema } from "effect";
-import { Method } from "@ethect/core/rpc";
-
-const getAutomine = Method.make()("anvil_getAutomine", [], Schema.Boolean);
-
-getAutomine.method; // "anvil_getAutomine"
-```
-
 ### params
 
 - **Type:** `ReadonlyArray<Schema>`
 
 One schema per positional param, in order. An empty array defines a method without params.
 
-```ts
-import { Schema } from "effect";
-import { Address, Hex } from "@ethect/core";
-import { Method } from "@ethect/core/rpc";
-
-const setCode = Method.make<[address: unknown, code: unknown]>()(
-  "anvil_setCode",
-  [Address.wireSchema, Hex.schema],
-  Schema.Null,
-);
-```
-
-The schemas decide the argument types of the function: here `(address: Address, code: Hex)`.
+The schemas decide the argument types of the function.
 
 ### result
 
@@ -222,20 +201,8 @@ The schemas decide the argument types of the function: here `(address: Address, 
 
 The schema of the response's `result`. Its decoded type is the success type of the call.
 
-```ts
-import { Schema } from "effect";
-import { Quantity } from "@ethect/core";
-import { Method } from "@ethect/core/rpc";
-
-const blockNumber = Method.make()("eth_blockNumber", [], Quantity.schema);
-
-blockNumber(); // Effect<bigint, Method.Error, Transport>
-```
-
 ## Behavior
 
-- **Pure.** Defining a method sends nothing and has no side effect. A module of definitions can
-  be imported anywhere.
 - **Names are types.** They are gone once compiled: a named definition and an unnamed one run
   the same code.
 - **Both directions are checked.** Arguments that do not fit the `params` schemas fail with a
@@ -243,8 +210,6 @@ blockNumber(); // Effect<bigint, Method.Error, Transport>
   does not fit `result` fails with one after.
 - **Trailing `undefined` is dropped.** An optional param left out is absent from the request,
   not sent as `null`.
-- **Optional params come last.** The order is checked by the types. A definition that gets
-  past them, through a cast, fails every call with a `CodecError` on the params.
 - **`Schema.Null` is strict.** A method defined with it fails with a `CodecError` when the node
   answers anything but `null`. Use `Schema.Void` to ignore the answer.
 - **Schemas need no services.** A param or result schema whose decoding requires a service

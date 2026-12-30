@@ -93,22 +93,8 @@ is a `Stream<Transaction.Transaction, Method.Error, Subscriptions>` and each ite
 `true` for the transactions in full, `false` or nothing for their hashes. The type of the items
 follows the value.
 
-```ts
-import { Stream } from "effect";
-import { Eth } from "@ethect/core/rpc";
-
-// Stream<Hash>
-const hashes = Eth.subscribe.newPendingTransactions(false);
-
-// Stream<Transaction.Transaction>
-const transactions = Eth.subscribe
-  .newPendingTransactions(true)
-  .pipe(Stream.map((transaction) => transaction.nonce));
-```
-
 ## Behavior
 
-- **Hashes by default.** Without a param, the node is asked for nothing more than the kind.
 - **A pending transaction has no place yet.** In the full form, `blockHash`, `blockNumber` and
   `transactionIndex` are `null`.
 - **Pending is not mined.** A transaction in the pool can be replaced or dropped. Ask for its
@@ -116,10 +102,8 @@ const transactions = Eth.subscribe
   what became of it.
 - **The node's own pool.** Each node pushes what enters its own pool, so two nodes can push
   different transactions.
-- **Unsubscribes when the stream ends.** When the stream ends or is interrupted, the transport
-  sends `eth_unsubscribe`.
-- **Carries on over a reconnection.** The subscription is issued again on the new connection.
-  The transactions that entered the pool in between are not replayed.
+- **After a reconnection.** The transactions that entered the pool in between are not
+  replayed.
 
 ## Errors
 

@@ -107,6 +107,24 @@ for (const [name, drawn] of Object.entries({ link, address })) {
       });
     }
 
+    it.effect("is all that is copied, on a page that adds to what people copy", () => {
+      hasNone();
+      asksWhat();
+      const adds = ({ clipboardData }: ClipboardEvent) =>
+        clipboardData?.setData("text/plain", "Read more at https://app.test");
+      return shop(
+        Effect.gen(function* () {
+          yield* Effect.acquireRelease(
+            Effect.sync(() => document.addEventListener("copy", adds)),
+            () => Effect.sync(() => document.removeEventListener("copy", adds)),
+          );
+          const { copy, press, text } = yield* drawn;
+          yield* press(copy);
+          assert.deepStrictEqual(copied, [text]);
+        }),
+      );
+    });
+
     it.effect("is copied where the clipboard is refused, as in the frame of another site", () => {
       refusesIt();
       asksWhat();

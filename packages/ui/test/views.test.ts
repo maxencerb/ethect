@@ -2,13 +2,13 @@
 /** What is read, and what is pressed, in every state of the gallery. */
 import { afterEach, assert, describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import type { Component, View } from "effect/ui";
+import type { View } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import * as data from "../gallery/data.ts";
 import * as frames from "../gallery/frames.ts";
-import { Step } from "../src/internal/list/def.ts";
-import { WalletCode } from "../src/internal/list/code.ts";
+import { Step } from "../src/headless/list.def.ts";
+import { WalletCode } from "../src/headless/WalletCode.ts";
 import type { Look } from "../src/internal/props.ts";
 import * as locales from "../src/locales.ts";
 import { WalletButton } from "../src/WalletButton.ts";
@@ -22,15 +22,6 @@ afterEach(() => {
 });
 
 type Drawn = Readonly<Record<string, Locator.Node>>;
-
-/** A scene has what a view draws itself. This puts the code of the wallet where the view wants it. */
-const withCode = (node: View.Node<unknown, unknown>): Locator.Node => {
-  if (node._tag === "Element") return { ...node, children: node.children.map(withCode) };
-  if (node._tag === "Text") return node;
-  if (node._tag !== "Child" || node.component !== WalletCode) return {};
-  const props = node.props as Component.Props<typeof WalletCode>;
-  return HtmlScene.start(WalletCode, props).given({ code: data.secret }).root;
-};
 
 type Frames<Name extends keyof typeof frames> = (typeof frames)[Name] extends (
   frame: infer F,
@@ -55,32 +46,25 @@ const states = (
   const panel = { ...look, canClose: true };
   const all = <F extends { readonly on?: string }>(
     record: Readonly<Record<string, F>>,
-    scene: (
-      frame: F,
-      device: typeof data.computer,
-    ) => { readonly view: View.Node<unknown, unknown> },
+    scene: (frame: F, device: typeof data.computer) => { readonly root: Locator.Node },
   ) =>
     Object.entries(record).map(([id, frame]) => [
       id,
-      withCode(scene(frame, frame.on === "phone" ? data.iPhone : data.computer).view),
+      scene(frame, frame.on === "phone" ? data.iPhone : data.computer).root,
     ]);
   return Object.fromEntries([
-    ...all(buttons, (frame, device) => {
-      const props = Object.assign({}, look, frame.props);
-      const scene = HtmlScene.start(frames.button(frame, device), props);
-      const { balance } = frame.reads ?? {};
-      return balance == null ? scene : scene.loaded("balance", balance);
-    }),
-    ...all(lists, (frame, device) =>
-      HtmlScene.start(frames.list(frame, device), { ...panel, ...frame.props }),
+    ...all(buttons, (frame, device) =>
+      HtmlScene.start(frames.button(frame, device), Object.assign({}, look, frame.props)),
     ),
-    ...all(accounts, (frame) => {
-      const { balance, can } = frame.reads ?? {};
-      const scene = HtmlScene.start(frames.account(frame), { ...panel, ...frame.props });
-      if (balance === null) scene.loadFailed("balance", frames.offline);
-      else if (balance !== undefined) scene.loaded("balance", balance);
-      return can === undefined ? scene : scene.loaded("capabilities", can);
+    ...all(lists, (frame, device) => {
+      const scene = HtmlScene.start(frames.list(frame, device), { ...panel, ...frame.props });
+      return frame.model.state?.waiting?.shows?._tag === "Code"
+        ? scene.givenChild(WalletCode, { code: data.secret })
+        : scene;
     }),
+    ...all(accounts, (frame) =>
+      HtmlScene.start(frames.account(frame), { ...panel, ...frame.props }),
+    ),
     ...all(networks, (frame, device) =>
       HtmlScene.start(frames.network(frame, device), { ...panel, ...frame.props }),
     ),
@@ -134,12 +118,13 @@ describe.each(Object.values(locales))("in $locale", (language) => {
     }
   });
 
-  it("a name stands apart from the words around it, which may go the other way", () => {
+  it("a name that goes the other way stands apart from the words around it", () => {
     // "WalletConnect" is also what a wallet works with, in a sentence.
     const names = [...data.some, ...data.strange]
       .filter(({ id }) => id !== data.anyWallet.id)
       .map(({ name }) => name.replace(" (passkey)", ""))
-      .concat(data.alice.name!, data.treasury.name!);
+      .concat(data.alice.name!, data.treasury.name!)
+      .filter((name) => language === locales.ar || /\p{Script=Arabic}/u.test(name));
     const isIn = (text: string) => names.some((name) => text.includes(name));
     const loose = (node: Locator.Node): ReadonlyArray<string> =>
       node.text !== undefined
@@ -176,11 +161,11 @@ it("a link to a page opens beside this one, and a link to an app opens nothing e
 it("the wallet of the last visit, asked with no window, has nobody wait for an answer", () => {
   const waiting = { id: 1, wallet: data.metaMask.id, for: "Connect", shows: null } as const;
   const state = data.changed(data.here, { connection: data.reconnecting, waiting });
-  const { view } = HtmlScene.start(
+  const { root } = HtmlScene.start(
     frames.button({ about: "", model: { state } }, data.computer),
     {},
   );
-  expect(controlsOf(withCode(view)).join(" ")).not.toContain("waits");
+  expect(controlsOf(root).join(" ")).not.toContain("waits");
 });
 
 it("the address of an account of the last visit is not to copy before its wallet said yes", () => {
@@ -605,7 +590,7 @@ describe("beside what the gallery shows", () => {
   });
 
   it("two wallets that look the same say who they are, whatever else is said of them", () => {
-    const rows = (names: ReadonlyArray<string>, model: object = {}) => {
+    const listOf = (names: ReadonlyArray<string>, model: object = {}) => {
       const wallets = names.map((name, index) => ({
         id: `org.wallet${index}`,
         name,
@@ -616,8 +601,9 @@ describe("beside what the gallery shows", () => {
         connection: { _tag: "Disconnected", left: "org.wallet0" },
       });
       const list = { about: "", model: { step: Step.AllWallets(), state, ...model } };
-      return controlsOf(states({}, { lists: { list } })["list"]!).slice(3);
+      return states({}, { lists: { list } })["list"]!;
     };
+    const rows = (...args: Parameters<typeof listOf>) => controlsOf(listOf(...args)).slice(3);
     const [recent, installed] = ["Recent", "Installed"];
     const both = [`One org.wallet0 ${recent}`, `One org.wallet1 ${installed}`];
     expect(rows(["One", "Two"])).toEqual([`One ${recent}`, `Two ${installed}`]);
@@ -627,6 +613,10 @@ describe("beside what the gallery shows", () => {
       const row = `${hidden} org.wallet1 ${installed}`;
       expect(new Set(rows(["One", hidden])), hidden).toEqual(new Set([both[0], row]));
     }
+    const ids = Locator.elements(listOf(["One", "One"])).filter(
+      ({ attrs }) => attrs?.["class"] === "ethect-id" && attrs["dir"] === "ltr",
+    );
+    expect(ids.map((id) => textsOf(id).join())).toEqual(["org.wallet0", "org.wallet1"]);
     // one with nothing to read is called by its id
     expect(rows(["One", "\u{200B}\u{3164}"])).toContain(`org.wallet1 ${installed}`);
   });
@@ -707,7 +697,7 @@ describe("beside what the gallery shows", () => {
             model: {
               picked: 8453,
               state: data.changed(data.waits("Sign", data.refused), {
-                moving: { chainId: 8453, failure: "refused" },
+                moving: { chainId: 8453, failure: { reason: "refused" } },
               }),
             },
           },

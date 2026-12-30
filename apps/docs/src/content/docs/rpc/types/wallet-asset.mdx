@@ -59,7 +59,6 @@ const tokens = Effect.gen(function* () {
 Build one to name the assets you want.
 
 ```ts
-import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { type WalletAsset } from "@ethect/core/rpc";
 
@@ -68,18 +67,15 @@ const ACCOUNT = Address.makeUnsafe(
 );
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
-const filter = Effect.gen(function* () {
-  const named: WalletAsset.Filter = {
-    account: ACCOUNT,
-    assetFilter: {
-      1: [
-        { address: "native", type: "native" },
-        { address: USDC, type: "erc20" },
-      ],
-    },
-  };
-  return named;
-});
+const filter: WalletAsset.Filter = {
+  account: ACCOUNT,
+  assetFilter: {
+    1: [
+      { address: "native", type: "native" },
+      { address: USDC, type: "erc20" },
+    ],
+  },
+};
 ```
 
 ## Behavior
@@ -93,5 +89,3 @@ const filter = Effect.gen(function* () {
 - **Every key must be a chain id.** A key of the answer that is not a hex quantity, such as
   `"1"`, fails the decoding. So does a key of a filter's `assetFilter` that is not a number,
   when it is encoded.
-- **Lowercase addresses.** The `address` of a token decodes to a lowercase
-  [`Address`](/reference/primitives/address/), whatever case the wallet sent.

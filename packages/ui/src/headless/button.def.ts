@@ -2,41 +2,21 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Address, Connection } from "@ethect/core";
-import { balanceArgs, GetBalance } from "../balances.ts";
-import { Device, Panel, State } from "../data.ts";
-import { type Look, look } from "../props.ts";
+import { balanceArgs, GetBalance } from "../internal/balances.ts";
+import { Device, Panel, State } from "../internal/data.ts";
+import { type Speaks, speaks } from "../internal/props.ts";
+import { InButton, Panels } from "../internal/panels.ts";
 
-/** What `WalletButton` is given. All of it can be left out. */
-export interface WalletButtonProps extends Look {
-  /**
-   * What the button shows of the account. Default: `["avatar", "name"]`. The avatar alone makes a
-   * small square. With none, no button is drawn: the panels are there for `WalletUi.connect` and
-   * `WalletUi.open`, and for a button of your own.
-   */
-  readonly show?: ReadonlyArray<"avatar" | "name" | "balance" | "network">;
-  readonly size?: "normal" | "small";
-  /**
-   * The button of the network, beside the other one: its icon alone, or its icon and its name.
-   * Default: `"icon"`. With `false` there is none: the panel of the account changes the network too.
-   * It is there once a wallet is connected, when the app has several networks, or when the wallet is on
-   * another one. A server does not know the networks: with `initial`, say which button it is, even the
-   * default, and the first HTML has it.
-   */
-  readonly networkButton?: "icon" | "name" | false;
-  /** Whether it shows what waits in the wallet, as `WalletRequest` does. Default: `true`. */
-  readonly requests?: boolean;
-  /**
-   * The connection to draw first, before the browser knows better: `Connection.fromCookie` reads it
-   * from a request. A server then sends the account in its HTML.
-   */
+/** What it is given. All of it can be left out. */
+export interface WalletButtonProps extends Speaks {
+  /** Whether it reads the balance. Default: `false`. */
+  readonly balance?: boolean;
+  /** The connection to draw first, before the browser knows better: see `Connection.fromCookie`. */
   readonly initial?: Connection.State;
 }
 export const WalletButtonProps: Schema.Codec<WalletButtonProps, unknown> = Schema.Struct({
-  ...look,
-  show: Schema.optionalKey(Schema.Array(Schema.Literals(["avatar", "name", "balance", "network"]))),
-  size: Schema.optionalKey(Schema.Literals(["normal", "small"])),
-  networkButton: Schema.optionalKey(Schema.Literals(["icon", "name", false])),
-  requests: Schema.optionalKey(Schema.Boolean),
+  ...speaks,
+  balance: Schema.optionalKey(Schema.Boolean),
   initial: Schema.optionalKey(Connection.State),
 });
 
@@ -67,7 +47,7 @@ export const WalletButtonMessage = UiSchema.TaggedEnum({
   ClickedNetwork: {},
   /** A program asks for a panel. */
   RequestedOpen: { panel: Panel },
-  /** A program, Escape, a press outside, a swipe or the cross asks to close. */
+  /** A program, Escape, a press outside or a swipe asks to close, or a panel that is over. */
   RequestedClose: {},
   /** A panel asks for another one, with a way back. */
   RequestedPanel: { panel: Panel },
@@ -89,6 +69,8 @@ export const WalletButtonModel = Schema.Struct({
   before: Schema.NullOr(Panel),
   /** The panel that opened this one: its arrow goes back there. */
   from: Schema.NullOr(Panel),
+  /** The button of the network opened it: the focus goes back there. */
+  isByNetwork: Schema.Boolean,
   /** Goes up each time a panel opens: a part of its key, so that it starts anew. */
   opened: Schema.Number,
   /** What a screen reader is told, once it happened. */
@@ -104,11 +86,16 @@ export const WalletButtonDef = Html.component({
   queries: {
     balance: {
       query: GetBalance,
-      args: ({ model, props }) =>
-        props.show?.includes("balance") ? balanceArgs(model.state) : undefined,
+      args: ({ model, props }) => (props.balance === true ? balanceArgs(model.state) : undefined),
       // that of another account, or of another network, is not shown while this one is read
       dropPrevious: true,
     },
+  },
+  shares: {
+    key: Panels,
+    value: ({ model }) => ({ canGoBack: model.from !== null }),
+    schema: InButton,
+    receives: ["RequestedClose", "RequestedBack", "RequestedPanel"],
   },
   // after a way back in the history it starts again: what it showed is over
   restore: false,

@@ -31,10 +31,11 @@ import {
 import { Query } from "effect/ui";
 import { BrowserHost } from "effect/ui/html";
 import { type Chain, Connection, Signer, Transport, Wallets } from "@ethect/core";
-import type { ElementOptions, Needs, Options } from "../WalletUi.ts";
+import type { ElementOptions, Needs, Options, Services } from "../WalletUi.ts";
 import * as Asking from "./asking.ts";
 import { GetBalance } from "./balances.ts";
 import { GetCapabilities } from "./capabilities.ts";
+import { commands } from "./commands.ts";
 import { type Network, type Panel, type Profile, start, type State } from "./data.ts";
 import { addInPage, addInShadow, inShadow } from "./drawing.ts";
 import { changed, type Kept, settled } from "./kept.ts";
@@ -65,10 +66,13 @@ const refused = new Signer.Rejected({ message: "The user connected no wallet" })
 /** Whether a program can show something: there is no page on a server. */
 const hasPage = () => (globalThis.document as Document | undefined) !== undefined;
 
-const make = Effect.fnUntraced(function* <R>(
+const make = Effect.fnUntraced(function* <R = never>(
   profile: Options<R>["profile"],
-  /** Puts a button on the page that draws nothing but its panels, until the scope closes. */
-  add: Effect.Effect<Element, never, WalletUi | GetBalance | GetCapabilities | Scope.Scope>,
+  /**
+   * Puts a button on the page that draws nothing but its panels, until the scope closes. With none, the
+   * components of the app are all there is.
+   */
+  add?: Effect.Effect<Element, never, WalletUi | GetBalance | GetCapabilities | Scope.Scope>,
 ) {
   const connection = yield* Connection.Connection;
   const wallets = yield* Wallets.Wallets;
@@ -123,7 +127,7 @@ const make = Effect.fnUntraced(function* <R>(
     kept,
     update,
     left: asking.leave,
-    add: Effect.suspend(() => Effect.provideService(add, WalletUi, ui)),
+    ...(add && { add: Effect.suspend(() => Effect.provideService(add, WalletUi, ui)) }),
   });
 
   const following = Effect.fnUntraced(function* <A>(
@@ -192,7 +196,11 @@ const make = Effect.fnUntraced(function* <R>(
     );
   });
 
-  const inList = places.awaited((at) => answer((now) => Places.hasList(now, at)));
+  const inList = Effect.raceFirst(
+    places.awaited((at) => answer((now) => Places.hasList(now, at))),
+    // a page that has none of our components may ask a wallet by itself
+    answer(() => true),
+  );
 
   /** Runs for as long as somebody waits for it, and no longer than the layer. */
   const owned = <A, E>(work: Effect.Effect<A, E>) =>
@@ -255,7 +263,7 @@ const make = Effect.fnUntraced(function* <R>(
     leave: asking.leave,
     handOver: asking.handOver,
     openApp: asking.openApp,
-    openWindow: asking.openWindow,
+    openWallet: asking.openWallet,
     dismiss: Effect.suspend(() => {
       const { shown, state } = now();
       const quiet = set({ quiet: state.waiting?.id ?? null });
@@ -279,10 +287,28 @@ const make = Effect.fnUntraced(function* <R>(
 const reads = Layer.merge(GetBalance.layer, GetCapabilities.layer);
 
 export const layer = <R = never>({ profile, ...look }: Options<R> = {}): Layer.Layer<
-  WalletUi | GetBalance | GetCapabilities,
+  Services,
   never,
   Needs | R
-> => Layer.effect(WalletUi)(make(profile, addInPage(look))).pipe(Layer.provideMerge(reads));
+> =>
+  commands.pipe(
+    Layer.provideMerge(Layer.effect(WalletUi)(make(profile, addInPage(look)))),
+    Layer.provideMerge(reads),
+  );
+
+/**
+ * Layer: what the headless components need. It draws nothing: `WalletUi.connect` and `WalletUi.open` use the
+ * list that is on the page, and wait for one that is not there yet. After a second they say so in the log.
+ */
+export const bare = <R = never>({ profile }: Pick<Options<R>, "profile"> = {}): Layer.Layer<
+  Services,
+  never,
+  Needs | R
+> =>
+  commands.pipe(
+    Layer.provideMerge(Layer.effect(WalletUi)(make(profile))),
+    Layer.provideMerge(reads),
+  );
 
 /** One for all the tags of a page: it knows when nobody sees them. A server has no page to know of. */
 const cache = Layer.suspend(() =>
@@ -291,12 +317,15 @@ const cache = Layer.suspend(() =>
 
 export const element = <R = never>(
   options: ElementOptions<R> = {},
-): Layer.Layer<WalletUi | GetBalance | GetCapabilities | Query.Cache, never, Needs | R> =>
-  Layer.effect(WalletUi)(
-    Effect.gen(function* () {
-      const draw = inShadow(options, yield* Query.Cache);
-      const ui = yield* make(options.profile, addInShadow(draw));
-      if (hasPage()) yield* Effect.provideService(drawAll(draw), WalletUi, ui);
-      return ui;
-    }),
-  ).pipe(Layer.provideMerge(Layer.merge(reads, cache)));
+): Layer.Layer<Services | Query.Cache, never, Needs | R> => {
+  const service = Effect.gen(function* () {
+    const draw = inShadow(options, yield* Query.Cache);
+    const ui = yield* make(options.profile, addInShadow(draw));
+    if (hasPage()) yield* Effect.provideService(drawAll(draw), WalletUi, ui);
+    return ui;
+  });
+  return commands.pipe(
+    Layer.provideMerge(Layer.effect(WalletUi)(service)),
+    Layer.provideMerge(Layer.merge(reads, cache)),
+  );
+};

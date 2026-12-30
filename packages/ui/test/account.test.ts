@@ -4,10 +4,10 @@ import { Effect } from "effect";
 import { Component } from "effect/ui";
 import { HtmlCommand } from "effect/ui/html";
 import { Story } from "effect/ui/testing";
-import { WalletAccountMessage as Message } from "../src/internal/account/def.ts";
+import { WalletAccountMessage as Message } from "../src/headless/account.def.ts";
 import { Copy, Tell } from "../src/internal/commands.ts";
 import type { State } from "../src/internal/data.ts";
-import { WalletAccount, WalletAccountEvents as Events } from "../src/WalletAccount.ts";
+import { WalletAccount, WalletAccountEvents as Events } from "../src/headless/WalletAccount.ts";
 import { alice, bob } from "./app.ts";
 import { connected, disconnected, known, reconnecting } from "./states.ts";
 
@@ -30,7 +30,7 @@ const has = (s: Panel, connection: State["connection"]) => {
 };
 const inPage = Effect.map(Story.make(WalletAccount, {}), (s) => has(s, connected()));
 /** Its title takes the focus with the account: there is none to take it before. */
-const inDialog = Effect.map(Story.make(WalletAccount, { titleId: "title" }), (s) =>
+const inDialog = Effect.map(Story.make(WalletAccount, { inDialog: true }), (s) =>
   has(s.expectNone(), connected()).resolve(Focus, { found: true }),
 );
 

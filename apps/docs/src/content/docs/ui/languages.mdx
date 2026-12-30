@@ -26,13 +26,16 @@ const Button = WalletUi.element({ locales: [ar, de, fr, ja] });
 
 ## Language
 
-`Language` is the type of each: `locale`, its tag, and a sentence for each key. A key that is missing does not compile.
+`Language` is the type of each: `locale`, its tag, and a sentence for each key. One that is missing is said in English,
+so that a sentence that a later version adds breaks no translation. A key that does not exist does not compile.
 
 ```ts
 import { en, type Language } from "@ethect/ui/locales";
 
 const mine: Language = { ...en, "button.connect": "Sign in" };
 ```
+
+`Required<Language>` has the compiler ask for every sentence.
 
 A name between braces is replaced by the name of a wallet or of a network, which is not translated. It may be anywhere in
 its sentence.

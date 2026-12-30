@@ -52,6 +52,9 @@ const isAsked = ([first]: ReadonlyArray<Fields>) =>
  * sends before this one is signed and sent takes it: this one can then never be mined, and is prepared
  * again. So let nothing else send from the account meanwhile. The fees are those of now too.
  *
+ * It is for an account that has a key. A contract signs no transaction: a Safe has `Safe.prepare`, and a
+ * smart account `UserOperation.prepare`.
+ *
  * What is set in `fields` is kept. The blobs of a `sidecar` are not in the transaction, which has their
  * names: `Blob.attach` puts them beside it once it is signed. It takes no `Tx.delegate`, which signs an
  * authorization: give one that is signed, in `fields.authorizationList`.

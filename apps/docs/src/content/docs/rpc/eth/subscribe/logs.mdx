@@ -122,7 +122,6 @@ Which logs to push. Both fields are optional.
 | `topics` | `Filter.Topics` | the topics to match, by position: a hash, an array of alternatives, or `null` for any value |
 
 ```ts
-import { Effect, Stream } from "effect";
 import { Address, Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -132,16 +131,14 @@ const RECIPIENT = Address.makeUnsafe(
   "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
 );
 
-const received = Effect.gen(function* () {
-  return Eth.subscribe.logs({
-    address: [WETH, USDC],
-    topics: [
-      Hash.keccak256Utf8("Transfer(address,address,uint256)"),
-      null, // from: anyone
-      `0x${RECIPIENT.slice(2).padStart(64, "0")}`, // to: padded to 32 bytes
-    ],
-  });
-}).pipe(Stream.unwrap);
+const received = Eth.subscribe.logs({
+  address: [WETH, USDC],
+  topics: [
+    Hash.keccak256Utf8("Transfer(address,address,uint256)"),
+    null, // from: anyone
+    `0x${RECIPIENT.slice(2).padStart(64, "0")}`, // to: padded to 32 bytes
+  ],
+});
 ```
 
 ## Behavior
@@ -153,10 +150,8 @@ const received = Effect.gen(function* () {
   subscription is opened.
 - **A reorg pushes dropped logs again.** The logs of a block that is replaced come a second
   time, with `removed: true`.
-- **Unsubscribes when the stream ends.** When the stream ends or is interrupted, the transport
-  sends `eth_unsubscribe`.
-- **Carries on over a reconnection.** The subscription is issued again on the new connection.
-  The logs of the blocks added in between are not replayed: fetch them with `Eth.getLogs`.
+- **After a reconnection.** The logs of the blocks added in between are not replayed: fetch
+  them with `Eth.getLogs`.
 
 ## Errors
 

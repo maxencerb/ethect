@@ -32,7 +32,7 @@ const user = (...refused: ReadonlyArray<string>) => {
 const wallet = (options: Omit<TestWallet.Options, "accounts">) =>
   Effect.gen(function* () {
     const [alice] = yield* Eth.accounts();
-    const made = yield* TestWallet.make({ accounts: [alice!], ...options });
+    const made = yield* TestWallet.make({ accounts: [alice!], permitted: true, ...options });
     return { made, sign: Effect.provide(Signer.wallet(made.provider)) };
   });
 

@@ -47,7 +47,6 @@ const sent = Effect.gen(function* () {
 Writing one by hand looks like this.
 
 ```ts
-import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { type AccessList } from "@ethect/core/rpc";
 
@@ -55,15 +54,12 @@ const CONTRACT = Address.makeUnsafe(
   "0x5FbDB2315678afecb367f032d93F642f64180aa3",
 );
 
-const list = Effect.gen(function* () {
-  const accessList: AccessList.AccessList = [
-    {
-      address: CONTRACT,
-      storageKeys: [`0x${"00".repeat(32)}`], // slot 0
-    },
-  ];
-  return accessList;
-});
+const list: AccessList.AccessList = [
+  {
+    address: CONTRACT,
+    storageKeys: [`0x${"00".repeat(32)}`], // slot 0
+  },
+];
 ```
 
 ## Result fields
@@ -80,8 +76,5 @@ const list = Effect.gen(function* () {
 
 - **An address can have no keys.** An entry with an empty `storageKeys` declares the address
   alone.
-- **An empty list is a list.** A transfer of ether to an account without code gives `[]`.
-- **Storage keys are 32 bytes.** A shorter key is refused by the schema.
 - **`error` is not a failure.** A transaction that would revert still gives a result, with
   `error` set. Test it before using the list.
-- **Lowercase addresses.** The addresses of a list returned by a node are lowercase.

@@ -267,7 +267,8 @@ const Mainnet = Transport.layer(
     FetchHttpClient.layer,
   ]),
 );
-// Layer<Transport | Subscriptions, Transport.UnknownChain>
+// Layer<Transport | Subscriptions | Transport.Chains | Call.Reader,
+//   Transport.UnknownChain>
 ```
 
 | When | The subscription is held by |

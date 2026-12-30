@@ -1,163 +1,147 @@
-import { weiOf } from "../balances.ts";
-import { canOf } from "../capabilities.ts";
-import { type Account, Avatar, accountOf } from "../look/account.ts";
-import { Chain, hasLeft, labelled, Unsupported } from "../look/chain.ts";
+import { Schema } from "effect";
+import type { Component } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { WalletAccountEvents as Events } from "../../headless/account.def.ts";
+import type { WalletAccount as Headless } from "../../headless/WalletAccount.ts";
+import { Chain, Unsupported } from "../look/chain.ts";
 import { Head, Title } from "../look/head.ts";
 import { Icon } from "../look/icons.ts";
-import { Copied, CopyText, Link, Panel } from "../look/panel.ts";
+import { Copied, CopyText, Panel } from "../look/panel.ts";
+import { insideOf } from "../look/part.ts";
 import { Logo } from "../look/picture.ts";
-import { nameOf } from "../look/wallets.ts";
-import { en } from "../text/en.ts";
-import { amount, inShort } from "../text/numbers.ts";
-import { say, tell } from "../text/say.ts";
-import {
-  WalletAccountDef,
-  WalletAccountMessage as Message,
-  type WalletAccountModel,
-} from "./def.ts";
+import type { ShownAccount, ShownBalance } from "../look/shown.ts";
+import { type Look, look, type Placed, placed } from "../props.ts";
+import { say, tell, textsOf } from "../text/say.ts";
 
-type Model = typeof WalletAccountModel.Type;
+/** What `WalletAccount` is given. All of it can be left out. */
+export interface WalletAccountProps extends Look, Placed {}
+export const WalletAccountProps: Schema.Codec<WalletAccountProps> = Schema.Struct({
+  ...look,
+  ...placed,
+});
+
+const Def = Html.component({
+  name: "WalletAccount",
+  props: WalletAccountProps,
+  model: Schema.Null,
+  message: Events,
+  events: Events,
+});
+type Parts = Component.Headless.Parts<typeof Headless>;
 
 /** The picture, the name and the address, which is copied by a press on it, once the wallet gave it. */
-const user = WalletAccountDef.fragment((h, account: Account, isCopied: boolean) => {
-  const { language = en } = h.props;
-  const { address, isUnsure, profile } = account;
-  return h.div.class("ethect-user").children(
-    Avatar(h, account),
-    h.div(
-      profile?.name !== undefined && h.strong(h.bdi(profile.name)),
-      h.button
-        .class("ethect-link")
-        .attrs({ type: "button", "data-copied": isCopied ? "" : undefined })
-        .disabled(isUnsure)
-        .on("click", Message.ClickedCopyAddress())
-        .children(
-          h.bdi.attr("dir", "ltr").children(inShort(address)),
-          isUnsure
-            ? h.span(language["button.checking"])
-            : CopyText(h, language, "account", isCopied),
-        ),
-      Copied(h, language, "account", isCopied),
-    ),
-  );
+const user = Def.fragment((h, parts: Parts, { isUnsure, name, short }: ShownAccount) => {
+  const texts = textsOf(h.props.language);
+  const { isCopied } = parts;
+  return h.div
+    .class("ethect-user")
+    .children(
+      parts.avatar(h.img.class("ethect-avatar")),
+      h.div(
+        name !== undefined && h.strong(h.bdi(name)),
+        parts
+          .copy(h.button.class("ethect-link").attr("data-copied", isCopied ? "" : undefined))
+          .children(
+            h.bdi.attr("dir", "ltr").children(short),
+            isUnsure ? h.span(texts["button.checking"]) : CopyText(h, texts, "account", isCopied),
+          ),
+        Copied(h, texts, "account", isCopied),
+      ),
+    );
 });
 
 /** The balance has a place of one height, whatever is known of it. It is never a zero that nobody read. */
-const balanceLine = WalletAccountDef.fragment((h, { state }: Model, account: Account) => {
-  const { language = en } = h.props;
-  const network = state.networks.find((network) => network.id === account.chainId);
-  const wei = weiOf(h.queries.balance);
-  return (
-    network &&
-    h.div
-      .class("ethect-line")
-      .children(
-        h.span.class("ethect-label").children(language["account.balance"]),
-        wei === undefined
-          ? h.span.class("ethect-coming").attr("aria-busy", "true").children()
-          : wei === null
-            ? h.span.class("ethect-unread").children(language["account.unread"])
-            : h.bdi.attr("dir", "ltr").children(amount(language, wei, network)),
-      )
-  );
-});
+const balanceLine = Def.fragment((h, { _tag, text }: ShownBalance) =>
+  h.div
+    .class("ethect-line")
+    .children(
+      h.span.class("ethect-label").children(textsOf(h.props.language)["account.balance"]),
+      _tag === "Reading"
+        ? h.span.class("ethect-coming").attr("aria-busy", "true").children()
+        : _tag === "Unread"
+          ? h.span.class("ethect-unread").children(text)
+          : h.bdi.attr("dir", "ltr").children(text),
+    ),
+);
 
-/** What the wallet can do for the account where it is, under its name. */
-const abilities = WalletAccountDef.fragment((h, account: Account) => {
-  const { language = en } = h.props;
-  const can = canOf(h.queries.capabilities);
-  return (
-    can.length > 0 &&
-    h.ul
-      .class("ethect-can")
-      .attrs({
-        // Safari takes a list with no marks for no list
-        role: "list",
-        "aria-label": tell(language, "account.can", { wallet: nameOf(account.wallet) }),
-      })
-      .children(
-        can.map((name) =>
-          h.li.key(name).children(Icon(h, "check"), h.span(language[`account.${name}`])),
-        ),
-      )
-  );
-});
-
-const details = WalletAccountDef.fragment((h, model: Model, account: Account) => {
-  const { language = en } = h.props;
-  const { networks } = model.state;
-  const isElsewhere = hasLeft(networks, account.chainId);
-  const network = [
-    h.span.class("ethect-label").children(language["account.network"]),
+const details = Def.fragment((h, parts: Parts, { network, wallet }: ShownAccount) => {
+  const texts = textsOf(h.props.language);
+  const { balance, can } = parts;
+  const where = [
+    h.span.class("ethect-label").children(texts["account.network"]),
     h.span
       .class("ethect-held")
       .children(
-        Chain(h, labelled(language, networks, account.chainId)),
-        isElsewhere && Unsupported(h, language["network.unsupported"]),
+        Chain(h, network),
+        network.isUnsupported && Unsupported(h, texts["network.unsupported"]),
       ),
   ];
-  return h.div
-    .class("ethect-details")
-    .children(
-      networks.length > 1 || isElsewhere
-        ? h.button
-            .class("ethect-line")
-            .attr("type", "button")
-            .on("click", Message.ClickedNetwork())
-            .children(network, Icon(h, "next"))
-        : h.div.class("ethect-line").children(network),
-      balanceLine(h, model, account),
-      h.div
-        .class("ethect-line")
+  return h.div.class("ethect-details").children(
+    parts.networks(h.button.class("ethect-line"))?.children(where, Icon(h, "next")) ??
+      h.div.class("ethect-line").children(where),
+    balance && balanceLine(h, balance),
+    h.div
+      .class("ethect-line")
+      .children(
+        h.span.class("ethect-label").children(texts["account.wallet"]),
+        h.span.class("ethect-held").children(Logo(h, wallet), h.bdi(wallet.name)),
+      ),
+    // what the wallet can do for the account where it is, under its name
+    can.length > 0 &&
+      h.ul
+        .class("ethect-can")
+        .attrs({
+          // Safari takes a list with no marks for no list
+          role: "list",
+          "aria-label": tell(texts, "account.can", { wallet: wallet.name }),
+        })
         .children(
-          h.span.class("ethect-label").children(language["account.wallet"]),
-          h.span
-            .class("ethect-held")
-            .children(Logo(h, account.wallet), h.bdi(nameOf(account.wallet))),
+          can.map(({ name, text }) => h.li.key(name).children(Icon(h, "check"), h.span(text))),
         ),
-      abilities(h, account),
-    );
+  );
 });
 
-export const walletAccountView = WalletAccountDef.view((h, now) => {
-  const { language = en } = h.props;
-  const model = now.left === null ? now : { ...now, state: now.left };
-  const account = accountOf(model.state);
-  const explorer = model.state.networks.find(({ id }) => id === account?.chainId)?.explorer;
-  return Panel(h, h.props)
-    .class("ethect-account")
-    .children(
-      account && [
-        Head(h, language, {
-          back: h.props.canGoBack === true && Message.ClickedBack(),
-          close: h.props.canClose === true && Message.ClickedClose(),
-          children: [Title(h, h.props, language["account.title"])],
-        }),
-        h.div
-          .class("ethect-scroll")
-          .children(
-            user(h, account, model.isCopied),
-            details(h, model, account),
-            account.hasOthers &&
-              h.p
-                .class("ethect-note")
-                .children(say(h, language, "account.several", { wallet: nameOf(account.wallet) })),
-            explorer !== undefined &&
-              Link(h, `${explorer}/address/${account.address}`)
-                .class("ethect-row")
-                .children(Icon(h, "external"), h.span(language["account.explorer"])),
-            !account.isHost &&
-              h.button
-                .class("ethect-row")
-                .attr("type", "button")
-                .on("click", Message.ClickedSwitchWallet())
-                .children(Icon(h, "swap"), h.span(language["account.change"])),
-            h.button
-              .class("ethect-row ethect-leave")
-              .attr("type", "button")
-              .on("click", Message.ClickedDisconnect())
-              .children(Icon(h, "leave"), h.span(language["account.leave"])),
-          ),
-      ],
-    );
-});
+/** The look of `WalletAccount`, over what it does. */
+export const walletAccountOver = (Does: typeof Headless) =>
+  Def.make({
+    init: () => null,
+    update: ($, event) => $.emit(event),
+    view: (h) => {
+      const texts = textsOf(h.props.language);
+      return Does(h, {
+        props: insideOf(h.props),
+        onEmit: (event) => event,
+        view: (parts) => {
+          const { account } = parts;
+          return parts.root(Panel(h, h.props).class("ethect-account")).children(
+            account && [
+              Head(h, texts, {
+                back: parts.back,
+                close: h.props.canClose === true && parts.close,
+                children: [Title(h, h.props, parts.title, texts["account.title"])],
+              }),
+              h.div
+                .class("ethect-scroll")
+                .children(
+                  user(h, parts, account),
+                  details(h, parts, account),
+                  account.hasOthers &&
+                    h.p
+                      .class("ethect-note")
+                      .children(say(h, texts, "account.several", { wallet: account.wallet.name })),
+                  parts
+                    .explorer(h.a.class("ethect-row"))
+                    ?.children(Icon(h, "external"), h.span(texts["account.explorer"])),
+                  parts
+                    .wallets(h.button.class("ethect-row"))
+                    ?.children(Icon(h, "swap"), h.span(texts["account.change"])),
+                  parts
+                    .disconnect(h.button.class("ethect-row ethect-leave"))
+                    .children(Icon(h, "leave"), h.span(texts["account.leave"])),
+                ),
+            ],
+          );
+        },
+      });
+    },
+  });
