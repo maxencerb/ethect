@@ -1209,6 +1209,41 @@ describe("a relay that refuses", () => {
   );
 });
 
+describe("a message as a relay writes it", () => {
+  it.effect(
+    "is read without the numbers it writes in another way, and answered when it is none",
+    () =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        const relay = yield* client(live);
+        const heard: Array<Relay.Incoming> = [];
+        yield* relay.subscribe(topic, (incoming) => Effect.sync(() => void heard.push(incoming)));
+        const [socket] = live.sockets;
+        const give = (id: number, data: unknown) =>
+          socket!.say({
+            id,
+            jsonrpc: "2.0",
+            method: "irn_subscription",
+            params: { id: "x", data },
+          });
+        give(1, { topic, message: "one", tag: "1108", publishedAt: null });
+        give(2, { topic, message: 5, tag: 1108, publishedAt: 1 });
+        give(3, null);
+        // of a topic nobody listens to: it is left for who comes back
+        give(4, { topic: other, message: "four", tag: 1108, publishedAt: 1 });
+        give(5, { topic, message: "five", tag: 1108, publishedAt: 1 });
+        yield* until(() => heard.length === 2);
+        yield* settled;
+        assert.deepStrictEqual(heard, [
+          { topic, message: "one", tag: 0, publishedAt: 0 },
+          { topic, message: "five", tag: 1108, publishedAt: 1 },
+        ]);
+        const answers = live.frames.flatMap(({ id, result }) => (result === true ? [id] : []));
+        assert.sameMembers(answers, [1, 2, 3, 5]);
+      }),
+  );
+});
+
 describe("the identity", () => {
   it.effect("is drawn once, and kept in the store", () =>
     Effect.gen(function* () {

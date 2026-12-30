@@ -42,8 +42,10 @@ import {
   Effect,
   Exit,
   Latch,
+  Option,
   Queue,
   Result,
+  Schema,
   type Scope,
 } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
@@ -75,6 +77,20 @@ const DEAD = 10_000;
  */
 const UNREAD = 2_000_000;
 const EACH = 1000;
+
+/** A number that is left out when a relay writes it in another way: the message counts for more. */
+const Count = Schema.optionalKey(Schema.Int.pipe(Schema.catchDecoding(() => Effect.succeedNone)));
+/** What a relay gives with `irn_subscription`. */
+const givenIn = Schema.decodeUnknownOption(
+  Schema.Struct({
+    data: Schema.Struct({
+      topic: Schema.String,
+      message: Schema.String,
+      tag: Count,
+      publishedAt: Count,
+    }),
+  }),
+);
 
 /** A question that waits for its answer. */
 interface Call {
@@ -366,22 +382,15 @@ export const make = (
     const sizeOf = ({ message }: Incoming) => message.length + EACH;
 
     const deliver = (to: Link, id: unknown, params: unknown) => {
-      const {
-        topic: name,
-        message: text,
-        tag,
-        publishedAt,
-      } = Read.fields(Read.fields(params)["data"]);
       const acknowledge = to.write(JSON.stringify({ id, jsonrpc: "2.0", result: true }));
-      const topic = topics.get(Read.text(name));
+      const given = Option.getOrUndefined(givenIn(params));
+      // nobody can read it: answered, it does not come again
+      if (given === undefined) return acknowledge;
+      const { message: text, publishedAt = 0, tag = 0, topic: name } = given.data;
+      const topic = topics.get(name);
       // Not listened to any more, and not answered either: it is still there for who comes back.
       if (topic === undefined) return Effect.void;
-      const message: Incoming = {
-        topic: Read.text(name),
-        message: Read.text(text),
-        tag: Read.count(tag) ?? 0,
-        publishedAt: Read.count(publishedAt) ?? 0,
-      };
+      const message: Incoming = { topic: name, message: text, tag, publishedAt };
       // Nor is what there is no room for, and what follows it: they come again, in their order.
       if (topic.isBehind || topic.size + sizeOf(message) > UNREAD) {
         topic.isBehind = true;
