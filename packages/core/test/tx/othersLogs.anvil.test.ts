@@ -6,13 +6,18 @@
 import { assert } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { KeyValueStore } from "effect/persistence";
+import { SmartAccount } from "../../src/erc4337.ts";
 import { type Address, type Call, Fn, type Hash, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestBundler } from "../../src/testing.ts";
-import { InsufficientBalance, Token } from "../contract/definitions.ts";
-import { bob, deployed, funded, giving, Mine, setup } from "../erc4337/kit.ts";
+import { InsufficientAllowance, InsufficientBalance, Token } from "../contract/definitions.ts";
+import { bob, deployed, funded, giving, key, Mine, setup } from "../erc4337/kit.ts";
+import { deploySimple, simple } from "../erc4337/simple.ts";
+import { charging } from "../erc4337/sponsor.ts";
+import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
 import { mined } from "../harness/chain.ts";
+import { deploy } from "../harness/deploy.ts";
 import { gives, on } from "../signer/wallet/scripted.ts";
 
 const ID = "0xba7c";
@@ -176,6 +181,33 @@ anvil("A wallet whose account is a contract, in a bundle with others", (it) => {
           [status, true],
         ]);
       }
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("one call that a paymaster undid says so, and with what", () =>
+    Effect.gen(function* () {
+      const simply = yield* deploySimple("0.7");
+      const token = yield* deploy(TokenCode);
+      const { paymaster, layer } = yield* charging(simply.entryPoint, token);
+      const Sponsored = SmartAccount.sponsored(simple(simply)).pipe(
+        Layer.provide([Signer.privateKey(key(0)), layer]),
+      );
+      const { mint, balanceOf } = Token(token);
+      const alice = yield* Effect.provide(Signer.address, Sponsored);
+      const call = mint(alice, 10n);
+      // it runs, and the paymaster was approved nothing
+      yield* Effect.provide(Tx.submit(call), Sponsored);
+      const whole = yield* mined(yield* TestBundler.bundle);
+      assert.strictEqual(yield* balanceOf(alice), 0n);
+      const error = yield* Effect.flip(Effect.provide(Tx.send(call), walletOf(alice, whole)));
+      if (error._tag !== "TxReverted") return assert.fail(error._tag);
+      const due = new InsufficientAllowance({ spender: paymaster, allowance: 0n, needed: 1n });
+      // no call is named: none of them reverted
+      assert.isUndefined(error.call);
+      assert.strictEqual(
+        error.message,
+        `The calls ran, and were undone: the paymaster could not take its due after them. It reverted: ${due.message}`,
+      );
     }).pipe(Effect.provide(Manual)),
   );
 

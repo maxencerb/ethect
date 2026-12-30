@@ -53,6 +53,7 @@ import { receiptOf } from "../../internal/inChain.ts";
 import { now } from "../../internal/now.ts";
 import { Resends } from "../../internal/resends.ts";
 import type * as Hash from "../../primitives/Hash.ts";
+import type * as Hex from "../../primitives/Hex.ts";
 import {
   getUserOperationByHash,
   getUserOperationReceipt,
@@ -70,7 +71,6 @@ import type { EntryPoint } from "../EntryPoint.ts";
 import { fateOf, FURTHER, type Given, type Unread, unreadBecause } from "../operation/fate.ts";
 import { deploys } from "../operation/forms.ts";
 import { type Outcome, outcomeOf } from "../operation/logs.ts";
-import { undoneBy } from "../operation/undone.ts";
 import { heldIn } from "../operation/pending.ts";
 import { given } from "../operation/send.ts";
 import type { SmartAccount } from "../SmartAccount.ts";
@@ -78,6 +78,29 @@ import type { First } from "./first.ts";
 import type { Lanes } from "./lanes.ts";
 
 const pending: Tx.Handle.Status = { _tag: "Pending" };
+
+/**
+ * What undid the calls of an operation, when that may be its paymaster: it takes its due after
+ * them, and the entry point undoes them when it cannot. From 0.7 the entry point logs it. 0.6 logs
+ * nothing, as for a call that reverted without data.
+ */
+const undoneBy = (
+  { version }: EntryPoint,
+  { data, paymaster, unpaid }: Outcome,
+): { readonly undone: string; readonly data: Hex.Hex } | undefined => {
+  if (paymaster === undefined) return undefined;
+  if (unpaid !== undefined) {
+    return {
+      undone: `The calls ran, and were undone: the paymaster ${paymaster} could not take its due after them`,
+      data: unpaid,
+    };
+  }
+  if (version !== "0.6" || data !== "0x") return undefined;
+  return {
+    undone: `The calls were undone. Either one of them reverted without data, or they all ran and the paymaster ${paymaster} could not take its due: look at what the account approved to it`,
+    data,
+  };
+};
 
 /** An outcome as `Tx.wait` reads it. */
 const settled = (

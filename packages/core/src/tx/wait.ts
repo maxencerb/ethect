@@ -98,9 +98,9 @@ const judged = Effect.fnUntraced(function* (
   );
   const ended = own.map((one) => one?.receipt);
   const receipts = yield* succeeded(ended, source, callOf, atomic);
-  const index = own.findIndex((one) => one?.undone !== undefined);
+  const index = own.findIndex((one) => one?.why !== undefined);
   if (index !== -1) {
-    return yield* reverted({ ...callOf(index), ...own[index]!.undone }, source, receipts);
+    return yield* reverted({ ...callOf(index), ...own[index]!.why }, source, receipts);
   }
   return dropped === undefined ? receipts : yield* dropped;
 });
@@ -371,9 +371,9 @@ const settledAs = Effect.fnUntraced(function* (
   // Its transactions are not one per call: which call reverted is the signer's to say, or that of
   // the account that ran them. What a wallet does not say, the chain may.
   const said: Known = status._tag === "Reverted" ? status : {};
-  const { call, data, undone } =
+  const { call, data, undone }: Known =
     said.call === undefined && said.data === undefined
-      ? ((own.find((one) => one?.undone !== undefined)?.undone as Known | undefined) ?? said)
+      ? { ...said, ...own.find((one) => one?.why !== undefined)?.why }
       : said;
   // A signer that says what it reverted with is believed, and nothing is run again.
   const receipts =

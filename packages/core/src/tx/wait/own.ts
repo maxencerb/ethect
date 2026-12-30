@@ -14,8 +14,7 @@
  * are believed.
  */
 import { v06, v07, v08, v09 } from "../../erc4337/EntryPoint.ts";
-import { outcomeOf, RAN } from "../../erc4337/operation/logs.ts";
-import { undoneBy } from "../../erc4337/operation/undone.ts";
+import { RAN, rangeOf, reasonIn, succeededIn, unwrapped } from "../../erc4337/operation/logs.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
@@ -24,27 +23,34 @@ import type { Known } from "../declared.ts";
 /** The part of an account in a transaction. */
 export interface Own {
   readonly receipt: Receipt.Receipt;
-  /** What its calls reverted with, when nothing of it was made. */
-  readonly undone?: Pick<Known, "data" | "undone">;
+  /** Why its calls were undone, when nothing of it was made. */
+  readonly why?: Pick<Known, "data" | "undone">;
 }
 
 const ENTRY_POINTS = [v06, v07, v08, v09];
 
+/** From the entry point 0.7. Before it, nothing tells a paymaster that reverts after the calls. */
+const UNPAID = "The calls ran, and were undone: the paymaster could not take its due after them";
+
 export const ownOf = (receipt: Receipt.Receipt, account: Address.Address): Own => {
   const from = account.toLowerCase();
   if (receipt.from === from) return { receipt };
-  const ran = receipt.logs.flatMap(({ address, topics: [event, hash, sender] }) => {
-    const entryPoint = ENTRY_POINTS.find((one) => one.address === address);
-    const isIts = event === RAN && sender?.slice(26) === from.slice(2);
-    const outcome =
-      entryPoint && isIts ? outcomeOf(receipt.logs, address, hash as Hash.Hash) : undefined;
-    return outcome === undefined ? [] : [{ entryPoint: entryPoint!, outcome }];
+  const ran = receipt.logs.flatMap(({ address, topics: [event, hash, sender], data }) => {
+    const isIts =
+      event === RAN &&
+      sender?.slice(26) === from.slice(2) &&
+      ENTRY_POINTS.some((one) => one.address === address);
+    const isDone = isIts ? succeededIn(data) : undefined;
+    if (isDone === undefined) return [];
+    const range = rangeOf(receipt.logs, address, hash as Hash.Hash)!;
+    const logs = receipt.logs.slice(range.from, range.to);
+    // the entry point says why it undid an operation before it says that it ran
+    const said = reasonIn(logs.find((log) => log.address === address && log.topics[1] === hash));
+    const reason = unwrapped(said ?? "0x");
+    const undone = said !== undefined && reason !== said && { undone: UNPAID };
+    return [{ logs, why: isDone ? undefined : { data: reason, ...undone } }];
   });
-  const [first] = ran;
-  if (first === undefined) return { receipt };
-  const logs = ran.flatMap(({ outcome }) => receipt.logs.slice(outcome.logs.from, outcome.logs.to));
-  const own = { receipt: { ...receipt, logs } };
-  if (ran.some(({ outcome }) => outcome.success)) return own;
-  const { entryPoint, outcome } = first;
-  return { ...own, undone: undoneBy(entryPoint, outcome) ?? { data: outcome.data } };
+  if (ran.length === 0) return { receipt };
+  const why = ran.every((one) => one.why !== undefined) ? ran[0]!.why : undefined;
+  return { receipt: { ...receipt, logs: ran.flatMap(({ logs }) => logs) }, ...(why && { why }) };
 };

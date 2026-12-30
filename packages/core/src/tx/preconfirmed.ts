@@ -30,7 +30,7 @@ import { ownOf } from "./wait/own.ts";
 const early = (found: Receipt.Receipt, from?: Address.Address, said?: Said): Preconfirmed => {
   const own = from === undefined || said?.logs ? undefined : ownOf(found, from);
   const { transactionHash, blockNumber, status, gasUsed, logs } = own?.receipt ?? found;
-  const isReverted = said?._tag === "Reverted" || own?.undone !== undefined;
+  const isReverted = said?._tag === "Reverted" || own?.why !== undefined;
   return {
     transactionHash,
     blockNumber,
