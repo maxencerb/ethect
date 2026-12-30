@@ -130,16 +130,9 @@ export interface Codec<out T, out E = never> {
   readonly source: Source;
 }
 
-const proto: Pipeable.Pipeable = {
-  pipe() {
-    // oxlint-disable-next-line prefer-rest-params
-    return Pipeable.pipeArguments(this, arguments);
-  },
-};
-
 /** A type of its codec. */
 export const make = <T, E = never>(codec: Codec<T, E>): Type<T, E> => {
-  const type = Object.create(proto) as { [TypeId]: Codec<T, E> };
+  const type = Object.create(Pipeable.Prototype) as { [TypeId]: Codec<T, E> };
   type[TypeId] = codec;
   return type as Type<T, E>;
 };
