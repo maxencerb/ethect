@@ -24,7 +24,7 @@ import * as Hex from "../primitives/Hex.ts";
 import type { Delegate, Execution } from "./Delegation.ts";
 
 /** `executeBatch((address target, uint256 value, bytes data)[])`, of `Simple7702Account`. */
-export const EXECUTE_BATCH = "0x34fcd5be";
+const EXECUTE_BATCH = "0x34fcd5be";
 /** `execute(bytes32 mode, bytes executionData)`, of ERC-7821. */
 const EXECUTE = "0xe9ae5c53";
 /** The mode of ERC-7821 for calls that all succeed or all fail. */
