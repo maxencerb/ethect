@@ -1043,6 +1043,7 @@ export const parts = [
           { label: "Change the look", slug: "ui/guides/look" },
           { label: "Translate it", slug: "ui/guides/languages" },
           { label: "Names and pictures", slug: "ui/guides/names" },
+          { label: "Draw your own", slug: "ui/guides/your-own" },
         ],
       },
       {
@@ -1060,6 +1061,7 @@ export const parts = [
           { label: "Network panel", badge: "WalletNetworks", slug: "ui/wallet-networks" },
           { label: "Request reminder", badge: "WalletRequest", slug: "ui/wallet-request" },
           { label: "Account picture", badge: "AddressAvatar", slug: "ui/address-avatar" },
+          { label: "With no look", badge: "Headless", slug: "ui/headless" },
           { label: "Languages", badge: "locales", slug: "ui/languages" },
         ],
       },
