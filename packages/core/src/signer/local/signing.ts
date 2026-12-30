@@ -149,8 +149,9 @@ const delegating = Effect.fnUntraced(function* (
  * one, and only one of them can be mined. Give the second one `fields: { nonce: first.nonce + 1 }`.
  * Most browser wallets cannot sign without sending.
  *
- * It looks before it signs, as a send does: with no contract where the call goes it fails with
- * `Tx.NoContract`, and with `Tx.Reverted` for a call that would revert, unless `gas` is set.
+ * It looks before it signs, as a send does. It fails with `Tx.NoContract` if the node reports
+ * no contract where the function is called, and with `Tx.Reverted` if estimating gas finds
+ * a revert. Setting `gas` skips the estimate.
  *
  * What is piped around it holds, and its argument wins: `Tx.from`, `Tx.fields`, where a list has
  * one set, `Tx.maxFee`, `Tx.maxGasPrice` and `Tx.delegate`. A capability asked with
@@ -237,7 +238,7 @@ export const signTransaction: <const C extends Tx.Sendable>(
  * another nonce.
  *
  * Whoever holds it can send it, until the account uses that nonce. The contract can then move all
- * the account holds, and stays until the account signs for another.
+ * the account holds, and stays until replaced or revoked on chain.
  *
  * A node that reports no contract stops the signature, as the account would lose its code. No
  * answer is no refusal. The zero address, `deployedLater` and `everyChain` skip the check.

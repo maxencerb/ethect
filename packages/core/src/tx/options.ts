@@ -154,13 +154,13 @@ export const Delegating: Context.Reference<
 /**
  * Has the account that sends take the code of the contract at `address` in the same transaction,
  * before its calls run (EIP-7702). It replaces the contract the account runs, whatever it is, and
- * stays until `Delegation.revoke`, also when the calls revert. It is piped after one send or one
- * submit: of several transactions, the first carries it. Piped after
+ * stays even when the calls revert, until replaced or revoked. It is piped after one send or
+ * one submit: of several transactions, the first carries it. Piped after
  * `Signer.signTransaction`, it is in the transaction that is signed, and after `Tx.simulate`, the
  * calls run on an account that has the code.
  *
- * With no contract at `address`, a send fails with `Tx.NoContract` before anything is signed: the
- * account would run nothing. The zero address is how it stops, `Delegation.revoke`.
+ * If the node reports no contract at `address`, a send fails with `Tx.NoContract` before anything
+ * is signed. No answer lets the send go on. The zero address stops delegation, as `Delegation.revoke` does.
  *
  * Without a call there is no transaction, and nothing carries it: `Delegation.set` sends one that
  * does nothing else.

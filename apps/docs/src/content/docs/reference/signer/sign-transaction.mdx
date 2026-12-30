@@ -263,11 +263,12 @@ Signs for an address that has [no contract yet](#a-contract-that-the-bundle-depl
   is not known to the counter. Once that transaction is mined, the next send finds
   "nonce too low", reads the count again and goes on.
 - **The chain is the one of the transport.** The transaction is good for that chain only.
-- **It looks for the contract, as a send does.** With no code where a function is called, it fails with
-  `Tx.NoContract`. Raw bytes and ether alone are signed as they are.
+- **It looks for the contract, as a send does.** If the node reports no code where a function
+  is called, it fails with `Tx.NoContract`. No answer lets it go on. Raw bytes and ether alone
+  skip the check.
 - **A call that would revert fails with `Tx.Reverted`** when its gas is estimated, and nothing is
   signed. Set `gas` to sign it anyway.
-- **It asks for [a fifth more gas](/reference/tx/gas-margin/) than the estimate,** as a send does.
+- **It uses the [gas margin](/reference/tx/gas-margin/) of a send.**
 - **The type follows the fees.** EIP-1559 where the chain has a base fee, unless `gasPrice` or
   `type` says otherwise. `legacy`, `eip2930` and `eip1559` are signed, `eip7702` when
   `fields` holds an `authorizationList`, and `eip4844` when it holds a `sidecar`.
