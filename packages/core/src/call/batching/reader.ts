@@ -20,7 +20,7 @@ import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { Transport, type Error } from "../../transport/service.ts";
 import { direct } from "../direct.ts";
-import type { Reader, Request as Read } from "../Reader.ts";
+import { batching, type Reader, type Request as Read } from "../Reader.ts";
 import type { Batching } from "./batching.ts";
 import type { GroupFor, Keyed } from "./byChain.ts";
 import { collector } from "./collect.ts";
@@ -156,7 +156,8 @@ export const make = (options: Batching = {}, keyed?: Keyed): Omit<Reader, "read"
   /** What the node of whoever reads is asked through. */
   const nodeFor = perTransport((transport) => nodeOf(settings, transport, keyed));
 
-  return {
+  const reader: Omit<Reader, "read"> & { [batching]: true } = {
+    [batching]: true,
     // one step to the node of whoever reads, in the context it reads in
     call: (read) =>
       Effect.withFiber((fiber) => {
@@ -168,6 +169,7 @@ export const make = (options: Batching = {}, keyed?: Keyed): Omit<Reader, "read"
             Effect.flatMap(group([read]), ([outcome]) => outcome ?? direct.call(read));
       }),
   };
+  return reader;
 };
 
 /**

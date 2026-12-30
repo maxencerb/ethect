@@ -1,5 +1,6 @@
 /** Several reads as one: issued together, they leave together. */
 import { Cause, type Context, Effect, Exit, Result, type Types } from "effect";
+import { TypeId } from "../contract/internal/function.ts";
 import type * as Internal from "../contract/internal/call.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
@@ -8,8 +9,10 @@ import type * as Transport from "../transport/service.ts";
 import { type Answer, collector } from "./batching/collect.ts";
 import type { Error as ReadError, Raw, Reader as ReaderOf, View, ReadOptions } from "./Call.ts";
 import { ofNode, type Sink } from "./cache/memory.ts";
-import { aroundOf, moves, plan, run } from "./read.ts";
-import { Reader } from "./Reader.ts";
+import { moving } from "../internal/chain.ts";
+import { stayingHere } from "../internal/onChain.ts";
+import { aroundOf, canBatch, moves, plan, run } from "./read.ts";
+import { batching, Reader } from "./Reader.ts";
 import { merge } from "../internal/merge.ts";
 
 type Reads = ReadonlyArray<Internal.Any>;
@@ -77,7 +80,17 @@ const outcomesOf = (
         never,
         Transport.Transport
       >;
-      return Effect.flatMap(read, (exits) => {
+      // A wallet can move between requests. A batch that has to split checks the chain
+      // itself. Where calls can leave separately, hold the chain here for them all.
+      const separate =
+        calls.length > 1 &&
+        moving(around.transport) &&
+        (!(batching in reader) ||
+          !canBatch(around.options) ||
+          calls.some(
+            ({ to, data }) => to === undefined || (typeof data === "object" && data.fn[TypeId].ask),
+          ));
+      return Effect.flatMap(separate ? stayingHere(read) : read, (exits) => {
         const failed = exits.find(ofNode);
         if (failed !== undefined) return failed as Exit.Exit<never, Transport.Error>;
         // what is left failed for the call alone: it has an error
@@ -202,8 +215,13 @@ const gather = (entry: unknown, flat: Array<Internal.Any>): Filled | string => {
  * past the limits of a multicall, in several pinned to one block: the calls asked are read at
  * one block. With `from`, `gas`, an override, `batch: false` or `Call.direct`, each call asked is
  * a request of its own, sent concurrently: at a tag that moves, as `"latest"`, two of them can be
- * read at two blocks. With a reader of your own, as its `callMany` makes them, else as its `call`
- * does. A block named, `Call.block(n)`, gives one block with any reader.
+ * read at two blocks. A creation has no address to aggregate and leaves alone too. With a
+ * reader of your own, as its `callMany` makes them, else as its `call` does. A block named,
+ * `Call.block(n)`, gives one block with any reader.
+ *
+ * A wallet given for no chain can move between requests. For several calls that can leave
+ * separately, it is asked `eth_chainId` first and beside each request. A move it reports fails
+ * the group with `WrongChain`. This includes a reader of your own, `Fn.firstOf` and `Fn.optional`.
  *
  * At a tag that moves, an answer taken from memory or from a read on its way can be of an
  * earlier block than the calls asked. A read of the state of the chain among the calls

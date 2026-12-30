@@ -47,8 +47,13 @@ the symbol, decimals and balance reads on a chain with Multicall3. Only requests
 
 <Trace />
 
-A single call goes directly to the node. `from`, `gas`, overrides and the
-[batch limits](/reference/call/batching/#the-limits) can also change the request count.
+A single call goes directly to the node. A creation has no address to aggregate and leaves alone too.
+`from`, `gas`, overrides and the [batch limits](/reference/call/batching/#the-limits) can also change
+the request count.
+
+Over [a wallet given for no chain](/reference/eip1193/#layer), several calls that can leave
+separately ask `eth_chainId` first and beside each request. That includes a reader of your
+own, `Fn.firstOf` and `Fn.optional`. A move the wallet reports fails the group with `WrongChain`.
 
 <details>
 <summary>Exact requests and exceptions</summary>
@@ -71,7 +76,7 @@ A single call goes directly to the node. `from`, `gas`, overrides and the
 | one | the `eth_call` of that call |
 | with `from`, `gas`, an override or `batch: false` | one `eth_call` per call |
 | with [the state of the chain](/reference/call/state/) among them | the same `eth_call`: each value is one more call of its `aggregate3`. At a tag that moves, every call whose key has a block is asked in it, kept or not |
-| with `Call.baseFee`, on a node that [cannot be paid inside a call](/reference/call/state/#basefee) | `eth_getBlockByNumber` first, then the `eth_call` at the hash of that block |
+| with `Call.baseFee`, on a node that [cannot be paid inside a call](/reference/call/state/#basefee) | the header first, then the `eth_call` at the hash of that block. By hash the header takes `eth_getBlockByHash`, then `eth_getBlockByNumber` with `requireCanonical: true` |
 | with `Call.blockHash` of a block [the chain no longer holds](/reference/call/state/#blockhash) | the `eth_call`, then `eth_getBlockByNumber` for that hash |
 | more than [the limits](/reference/call/batching/#the-limits) | `eth_blockNumber` first, then one `eth_call` per piece at that number |
 
