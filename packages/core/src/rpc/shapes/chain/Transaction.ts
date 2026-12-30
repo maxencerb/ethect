@@ -244,13 +244,11 @@ export interface schema extends Schema.Union<typeof members> {
  * A union tries its members in turn, and each of the six decodes the fields
  * they share before it reads `type`. So the union starts with a copy of each
  * named type whose `type` is its literal on the wire, by which Effect's union
- * goes straight to the one member: an EIP-7702 transaction no longer decodes
- * as four others first. The six follow for what the copies do not take, a type
- * written with padding (`"0x02"`), no type, and types with no name, and decode
- * as before.
+ * goes straight to the one member. The six follow for what the copies do not
+ * take: a type written with padding (`"0x02"`), no type, and types with no name.
  */
 export const schema: schema = Schema.Union(members).annotate({
-  // what a value that is no object is told, as before the copies, which would be listed by type
+  // what a value that is no object is told: without it, the types of the copies would be listed
   expected: "object",
 });
 /** A transaction of any type, told apart by `type`. */

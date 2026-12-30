@@ -24,6 +24,7 @@ import * as Hex from "../primitives/Hex.ts";
 import {
   child,
   HARDENED,
+  indexBytes,
   indexesOf,
   invalid,
   type Node,
@@ -139,16 +140,22 @@ const publicChild = ({ point, chainCode }: PublicNode, index: number): PublicNod
   return childPoint && { point: childPoint, chainCode: childCode };
 };
 
-/** Where the last key of a path is, under a key at `top`. `parent` is a public key. */
+/**
+ * Where the last key of a path is, under a key at `top`. `parent` is the public key right above it, and
+ * is there when the path has an index.
+ */
 const placeOf = (
   top: Place,
   indexes: ReadonlyArray<number>,
   parent: Uint8Array | undefined,
 ): Place => {
   if (parent === undefined) return top;
-  const index = Bytes.fromDigits(indexes.at(-1)!.toString(16).padStart(8, "0"));
   const depth = Uint8Array.of(top[0]! + indexes.length);
-  return Bytes.concat([depth, ripemd160(sha256(parent)).subarray(0, 4), index]);
+  return Bytes.concat([
+    depth,
+    ripemd160(sha256(parent)).subarray(0, 4),
+    indexBytes(indexes.at(-1)!),
+  ]);
 };
 
 /** The indexes of a path under a key: the depth of the last one is a byte too. */

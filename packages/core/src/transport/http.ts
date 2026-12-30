@@ -79,7 +79,7 @@ const saying = (failure: Error): Error => {
 };
 
 /** The failure of an answer to another request, such as one a cache gave out twice. */
-const elsewhere = (id: number, { reason }: TransportError) =>
+const ofAnother = (id: number, { reason }: TransportError) =>
   new TransportError({
     reason,
     message: `The answer is to another request: its id is not ${id}, the one that was asked`,
@@ -126,7 +126,6 @@ export const over = (
         Effect.flatMap(textWithin(response, { left: most }), (text) =>
           text === undefined ? tooLong(name, most) : Effect.succeed(text),
         );
-      // the key of a secret URL may be in the host it leads to
       let nextId = 0;
 
       // Sends a request and returns what came back as JSON, with the failure of whatever in it
@@ -165,7 +164,8 @@ export const over = (
                     message:
                       elsewhere === undefined
                         ? `${name} answered with HTTP status ${status}`
-                        : `${name} ${notFollowed(elsewhere, Redacted.isRedacted(url))}`,
+                        : // the key of a secret URL may be in the host it leads to
+                          `${name} ${notFollowed(elsewhere, Redacted.isRedacted(url))}`,
                   }),
             ),
           ));
@@ -213,7 +213,7 @@ export const over = (
             const failure = unanswered();
             return Effect.fail(
               failure._tag === "TransportError" && failure.reason._tag === "MalformedResponse"
-                ? elsewhere(id, failure)
+                ? ofAnother(id, failure)
                 : failure,
             );
           }),
