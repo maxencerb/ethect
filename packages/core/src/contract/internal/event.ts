@@ -120,8 +120,9 @@ export const decode = <Place>(
     byTopic.set(definition.topic, candidates);
   }
   for (const log of logs) {
-    const topic = log.topics[0];
-    const candidates = topic === undefined ? undefined : byTopic.get(topic);
+    const topic = log.topics[0] ?? "";
+    // what a node answered is in lowercase already; a log from elsewhere may be in either case
+    const candidates = byTopic.get(topic) ?? byTopic.get(topic.toLowerCase());
     if (candidates === undefined) continue;
     const where = inBlock(log);
     if (where === undefined) continue;

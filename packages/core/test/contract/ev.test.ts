@@ -119,6 +119,19 @@ describe("Ev.decode", () => {
     assert.strictEqual(moved, 201n);
   });
 
+  it("reads a log whose hex is written in uppercase, its first topic included", () => {
+    const log = transfer(5n);
+    const upper = (hex: Hex.Hex) => `0x${hex.slice(2).toUpperCase()}` as Hex.Hex;
+    const [event] = Ev.decode(Transfer, [
+      { ...log, topics: log.topics.map(upper), data: upper(log.data) },
+    ]);
+    assert.deepStrictEqual([event?.from, event?.to, event?.value], [alice, bob, 5n]);
+    assert.lengthOf(
+      Ev.decode({ moved: Transfer }, [{ ...log, topics: log.topics.map(upper) }]).moved,
+      1,
+    );
+  });
+
   it("sorts the events of a record under the key of each", () => {
     const logs = [approval(100n, 0), transfer(100n, 1), deposit(100n, 2), transfer(1n, 3)];
     const sorted = Ev.decode(
