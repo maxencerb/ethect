@@ -1,3 +1,5 @@
+import { write } from "./timeline";
+
 export function traceScene(host: HTMLElement) {
   const stage = host.querySelector<HTMLElement>("[data-trace-stage]")!;
   const operation = stage.querySelector<HTMLElement>(".operation");
@@ -34,8 +36,7 @@ export function traceScene(host: HTMLElement) {
   return (index: number, time: number) => {
     if (operation) {
       const path = operations[index];
-      const text = path[Math.min(path.length - 1, Math.floor(time / 3))];
-      if (operation.textContent !== text) operation.textContent = text;
+      write(operation, path[Math.min(path.length - 1, Math.floor(time / 3))]);
     }
     lastIndex = index;
     lastTime = time;

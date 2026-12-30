@@ -1,5 +1,5 @@
 import type { Exchange } from "./trace";
-import { arc, ease, write } from "./timeline";
+import { arc, clamp, ease, write } from "./timeline";
 
 // Positions are percentages of the stage. Carry the payload between the two
 // workspaces, leaving the data on screen long enough to read at either end.
@@ -43,8 +43,7 @@ export function exchangeScene(scene: HTMLElement) {
     const move = moves[position];
     const [start, action, label, value] = move;
     const elapsed = time - start;
-    const phase = (delay: number, length: number) =>
-      Math.min(1, Math.max(0, (elapsed - delay) / length));
+    const phase = (delay: number, length: number) => clamp((elapsed - delay) / length);
     const duration = Math.min(1.65, (moves[position + 1]?.[0] ?? start + 2) - start);
     const outbound = action === "send";
     const inbound = action === "receive" || action === "push" || action === "reject";
@@ -111,7 +110,7 @@ export function exchangeScene(scene: HTMLElement) {
     );
     peak.style.setProperty("--blink", Math.sin(time * 3.6) > 0.98 ? "1" : "0");
     dots.forEach((dot, i) => {
-      const along = Math.max(0, Math.min(1, (travel - 0.045 * i) * 1.1));
+      const along = clamp((travel - 0.045 * i) * 1.1);
       dot.style.left = `${(outbound ? along : 1 - along) * 100}%`;
       dot.style.opacity = String(flight * (1 - i * 0.23));
     });

@@ -1,4 +1,4 @@
-import { arc, write } from "./timeline";
+import { arc, clamp, ease, write } from "./timeline";
 
 type Sprite = HTMLElement | SVGSVGElement;
 
@@ -31,10 +31,7 @@ export function guideScene(host: HTMLElement) {
   const records = Array.from(scene.querySelectorAll<HTMLElement>(".record"));
 
   return (index: number, time: number) => {
-    const glide = (start: number, duration: number) => {
-      const progress = Math.min(1, Math.max(0, (time - start) / duration));
-      return progress * progress * (3 - 2 * progress);
-    };
+    const glide = (start: number, duration: number) => ease(clamp((time - start) / duration));
     const hop = (start: number, duration = 0.6) => arc(glide(start, duration));
     const turn = (start: number) => Math.abs(Math.cos(Math.PI * glide(start, 0.46)));
     const burst = (left: number, top: number, start: number) => {

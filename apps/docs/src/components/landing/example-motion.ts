@@ -1,4 +1,4 @@
-import { arc, ease } from "../motion/timeline.ts";
+import { arc, clamp, ease } from "../motion/timeline.ts";
 import type { Run } from "./examples.ts";
 
 const spring = (step: number) => (step >= 1 ? 1 : 1 - Math.exp(-6 * step) * Math.cos(10 * step));
@@ -63,8 +63,7 @@ export function animateExample(svg: SVGSVGElement) {
   }
 
   let time = 0;
-  const phase = (start: number, end: number) =>
-    Math.max(0, Math.min(1, (time - start) / (end - start)));
+  const phase = (start: number, end: number) => clamp((time - start) / (end - start));
   const hop = (start: number, end: number) => arc(phase(start, end));
   const travel = (start: number, end: number) => ease(phase(start, end));
 

@@ -1,9 +1,9 @@
-import { arc, ease, write } from "./timeline";
+import { arc, clamp, ease, write } from "./timeline";
 
 type Sprite = HTMLElement | SVGSVGElement;
 
 const progress = (time: number, start: number, duration: number) =>
-  Math.max(0, Math.min(1, (time - start) / duration));
+  clamp((time - start) / duration);
 
 function move(sprite: Sprite, left: number, top: number, scale = 1, angle = 0) {
   sprite.style.left = `${left}%`;
@@ -154,7 +154,7 @@ function batching(scene: HTMLElement) {
       write(packet, label);
       packet.style.background = color;
       const distance = reply ? 1 - part : part;
-      const bend = Math.max(0, Math.min(1, (distance * 34 - 8) / 16));
+      const bend = clamp((distance * 34 - 8) / 16);
       move(
         packet,
         31 + distance * 34,
