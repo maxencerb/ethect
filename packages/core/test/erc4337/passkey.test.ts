@@ -190,6 +190,8 @@ describe("Passkey.browser", () => {
         get: () => made({ ...signed({ challenge: bytes("00") }, true), signature: bytes("30") }),
       });
       said.push(yield* failure(sign(one, challenge)));
+      // an id that was not kept as the browser wrote it: nobody is asked for a passkey
+      said.push(yield* failure(sign({ ...one, id: "not an id" }, challenge)));
       vi.stubGlobal("navigator", {});
       said.push(yield* failure(Passkey.create({ name: "Jane" })));
       assert.deepStrictEqual(said, [
@@ -198,6 +200,10 @@ describe("Passkey.browser", () => {
         ["SignerRejected", "No passkey was picked: the person canceled, or took too long"],
         ["SignerError", "No passkey was used: The rpId is not of this domain"],
         ["SignerError", "The passkey answered with bytes that are no signature"],
+        [
+          "SignerError",
+          "The id of a passkey is in base64 for URLs, and this one is not: not an id",
+        ],
         ["SignerError", "There are no passkeys here: they need a browser, and a page over HTTPS"],
       ]);
     }).pipe(Effect.provide(Passkey.browser)),

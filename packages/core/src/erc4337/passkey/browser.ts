@@ -10,8 +10,10 @@
  *                                          makes, beside the origin of the page
  * ```
  */
-import { Effect, Layer, Predicate } from "effect";
+import { Effect, Layer, Predicate, Result } from "effect";
+import * as Base64Url from "effect/encoding/Base64Url";
 import * as Bytes from "../../crypto/bytes.ts";
+import { typed } from "../../internal/quoted.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { SignerError, SignerRejected } from "../../signer/errors.ts";
 import { Passkey } from "./service.ts";
@@ -61,9 +63,15 @@ const asked = <Response extends AuthenticatorResponse>(
     );
   });
 
-/** The bytes of an id, which is written in base64 for URLs. */
-const idOf = (id: string): Uint8Array<ArrayBuffer> =>
-  Uint8Array.from(atob(id.replaceAll("-", "+").replaceAll("_", "/")), (char) => char.charCodeAt(0));
+/** A passkey by its id, as the browser is told of one. */
+const known = (id: string): Effect.Effect<PublicKeyCredentialDescriptor, SignerError> =>
+  Effect.fromResult(
+    Result.mapBoth(Base64Url.decode(id), {
+      onSuccess: (bytes) => ({ type: "public-key", id: new Uint8Array(bytes) }),
+      onFailure: () =>
+        failed(`The id of a passkey is in base64 for URLs, and this one is not: ${typed(id)}`),
+    }),
+  );
 
 /** Bytes nobody has seen: another passkey, and not one that takes the place of a first one. */
 const random = () => crypto.getRandomValues(new Uint8Array(32));
@@ -114,6 +122,7 @@ export const browser: Layer.Layer<Passkey> = Layer.succeed(Passkey)({
       }),
     ).pipe(Effect.map(({ id }) => ({ id, ...(rpId !== undefined && { rpId }) }))),
   sign: Effect.fnUntraced(function* ({ id, rpId }, challenge) {
+    const passkey = yield* known(id);
     const { response } = yield* asked<AuthenticatorAssertionResponse>(
       "used",
       (credentials, signal) =>
@@ -121,7 +130,7 @@ export const browser: Layer.Layer<Passkey> = Layer.succeed(Passkey)({
           signal,
           publicKey: {
             challenge: Bytes.fromDigits(challenge, 2) as Uint8Array<ArrayBuffer>,
-            allowCredentials: [{ type: "public-key", id: idOf(id) }],
+            allowCredentials: [passkey],
             userVerification: "required",
             ...(rpId !== undefined && { rpId }),
           },
