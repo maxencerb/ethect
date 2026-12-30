@@ -191,8 +191,12 @@ of the operation. [`Tx.wait`](/reference/tx/wait/) ends in one of these ways:
 - **`fields` takes three**: `gas` is the limit of the calls, `maxFeePerGas` and `maxPriorityFeePerGas`
   the price of the operation. Any other is refused. With a list of them, `Tx.send` sends one operation
   per call.
-- **[`Tx.limit`](/reference/tx/options/#limit) is for `maxFeePerGas`.** Nothing is signed while the base fee is above
+- **[`Tx.maxGasPrice`](/reference/tx/options/#maxgasprice) is for `maxFeePerGas`.** Nothing is signed while the base fee is above
   it. A bundler may refuse an operation whose fee is low.
+- **[`Tx.maxFee`](/reference/tx/options/#maxfee) is for all the gas of the operation**, that of a paymaster and the
+  `preVerificationGas` of the bundler included, at its `maxFeePerGas`. It is held with a paymaster too, which may ask
+  the account for a token later. Entry point 0.6 may use the gas of the verification three times with a
+  paymaster, and it is counted so.
 
 ## Errors
 
@@ -201,7 +205,8 @@ Nothing was sent when `submit` fails, whatever the error. You can send again.
 | Error | Reason | When |
 | --- | --- | --- |
 | `Signer.Error` | `Unknown` | the operation was refused: [`UserOperation.reasonOf`](/reference/erc4337/user-operation/reason-of/) says why |
-| `Signer.Error` | `FeeTooHigh` | a unit of gas costs more than the `limit` |
+| `Signer.Error` | `GasPriceTooHigh` | a unit of gas costs more than the `maxGasPrice` |
+| `Signer.Error` | `FeeTooHigh` | the operation costs more than the `maxFee`. A paymaster that raises the gas in its answer is refused too |
 | `Signer.Error` | `ChainMismatch` | the node, the bundler and the calls are not on one chain. Or the typed data to sign is for another chain than the account: nobody is asked to sign it. The account of a key (EIP-7702) signs for any chain |
 | `Signer.Error` | `Unauthorized` | `from` is not the smart account. When the layer is built: the owner is not one of the account's |
 | `Signer.Rejected` | | the person closed the dialog of their passkey |

@@ -183,9 +183,9 @@ anvil("TestSigner: one transaction per call", (it) => {
       yield* Anvil.setNextBlockBaseFeePerGas(limit / 2n);
       yield* Anvil.mine(1);
       const gift = call(bob, "0x", 1n);
-      const one = yield* Effect.provide(submit(alice, [gift], { limit }), Plain);
+      const one = yield* Effect.provide(submit(alice, [gift], { maxGasPrice: limit }), Plain);
       const both = yield* Effect.scoped(
-        Effect.provide(submit(alice, [gift, gift], { limit }), Batching),
+        Effect.provide(submit(alice, [gift, gift], { maxGasPrice: limit }), Batching),
       );
       const hashes = [
         ...(one._tag === "Transactions" ? one.hashes : []),

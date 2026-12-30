@@ -491,6 +491,19 @@ export const invalidOption = (option: string, is: string, given: unknown): TxUns
     message: `\`${option}\` is ${is}, and ${shown(given)} is not: nothing was asked of anybody`,
   });
 
+/**
+ * Why options with a `limit` are refused: the name of `maxGasPrice` before. Passed over, a send would
+ * have no maximum at all. The compiler says it first.
+ */
+export const renamed = (options: object | undefined): TxUnsupported | undefined =>
+  (options as { readonly limit?: unknown } | undefined)?.limit === undefined
+    ? undefined
+    : new TxUnsupported({
+        reason: { _tag: "InvalidOption" },
+        message:
+          "`limit` is `maxGasPrice` now, the most for a unit of gas, and `maxFee` is the most for the whole send: nothing was asked of anybody",
+      });
+
 /** What a signer says of a deployment it cannot take with other calls, or with a capability. */
 export const creation = (): TxUnsupported =>
   new TxUnsupported({

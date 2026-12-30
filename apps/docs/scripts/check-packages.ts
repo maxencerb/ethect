@@ -26,7 +26,7 @@ import { contentFiles, repoRoot, slugOf } from "./pages.ts";
 
 /** Bytes: of `AGENTS.md`, which is read whole, and of the tarball, which every install downloads. */
 const LIMITS = {
-  core: { agents: 25_000, tarball: 1_400_000 },
+  core: { agents: 25_000, tarball: 1_420_000 },
   ui: { agents: 8_000, tarball: 170_000 },
   walletconnect: { agents: 8_000, tarball: 230_000 },
 };

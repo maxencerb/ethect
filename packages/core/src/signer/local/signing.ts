@@ -116,7 +116,7 @@ const delegating = Effect.fnUntraced(function* (
   call: Call.Encoded,
   fields: Tx.Fields,
   to: NonNullable<typeof Delegating.Service>,
-  limit: bigint | undefined,
+  { maxGasPrice, maxFee }: Tx.Maxima,
 ) {
   const chainId = yield* chainOfTransport;
   const own = yield* Effect.fromResult(ownOf(from, chainId, fields));
@@ -132,18 +132,19 @@ const delegating = Effect.fnUntraced(function* (
   if (refused !== undefined) return yield* refused;
   const market = yield* Fees.market;
   const under = { [from]: { nonce, code: toCode(address) } };
-  const { fees, gas } = yield* Effect.mapError(
-    Effect.all(
-      {
-        fees: feesOf(draft, market, limit),
-        gas: Gas.alone(from, call, draft, market.blockGas, under),
-      },
-      { concurrency: "unbounded" },
+  const [priced] = yield* Effect.all(
+    {
+      fees: feesOf(draft, market, maxGasPrice),
+      gas: Gas.alone(from, call, draft, market.blockGas, under),
+    },
+    { concurrency: "unbounded" },
+  ).pipe(
+    Effect.flatMap(({ fees, gas }) =>
+      Fees.fitted([{ ...fields, ...fees, gas: gas.limit }], [fields], market.base, maxFee),
     ),
-    explained,
+    Effect.mapError(explained),
   );
-  const signed = carrying(fields, yield* authorize(nonce + 1 + own.length));
-  return { ...signed, ...fees, nonce, gas: gas.limit };
+  return { ...carrying(priced!, yield* authorize(nonce + 1 + own.length)), nonce };
 });
 
 /**
@@ -155,8 +156,8 @@ const delegating = Effect.fnUntraced(function* (
  * `Tx.NoContract`, and with `Tx.Reverted` for a call that would revert, unless `gas` is set.
  *
  * What is piped around it holds, and its argument wins: `Tx.from`, `Tx.fields`, where a list has
- * one set, `Tx.limit` and `Tx.delegate`. A capability asked with `Tx.capabilities` is refused, unless
- * it is `optional`: a transaction has no place for one.
+ * one set, `Tx.maxFee`, `Tx.maxGasPrice` and `Tx.delegate`. A capability asked with
+ * `Tx.capabilities` is refused, unless it is `optional`: a transaction has no place for one.
  *
  * ```text
  * service   Sender, and Authorizer with `Tx.delegate` around it
@@ -204,7 +205,11 @@ export const signTransaction: <const C extends Tx.Sendable>(
   const signer = yield* Sender;
   const from = yield* sender(signer, options.from);
   yield* checked(signer, options, Effect.succeed(from), "signed");
-  const { fields: set, limit } = options;
+  const { fields: set, maxGasPrice, maxFee } = options;
+  const maxima: Tx.Maxima = {
+    ...(maxGasPrice !== undefined && { maxGasPrice }),
+    ...(maxFee !== undefined && { maxFee }),
+  };
   const refused = unsendable([call]) ?? miscounted(set, 1);
   if (refused !== undefined) return yield* refused;
   const fields = (Array.isArray(set) ? set[0] : set) ?? {};
@@ -214,8 +219,8 @@ export const signTransaction: <const C extends Tx.Sendable>(
   const encoded = yield* Call.encode(call);
   const to = yield* Delegating;
   const signing = Effect.flatMap(
-    to === undefined ? Effect.succeed(fields) : delegating(from, encoded, fields, to, limit),
-    (fields) => signer.signTransaction(from, encoded, fields, limit),
+    to === undefined ? Effect.succeed(fields) : delegating(from, encoded, fields, to, maxima),
+    (fields) => signer.signTransaction(from, encoded, fields, maxima),
   );
   // the gas is measured before anything is signed: the node says there that the call reverts
   return yield* Effect.catchTag(signing, "RpcError", (error) => {

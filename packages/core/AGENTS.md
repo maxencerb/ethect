@@ -457,6 +457,31 @@ chain, in a command or in a log. The URL of a node often holds a key too: read i
 **Amounts.** Units are `bigint`. Read `decimals()` from the token: USDC has 6, not 18. Never compute with `number`.
 Check a typed amount with `Amount.parse`, which refuses what the token cannot hold.
 
+**Fees.** A key signs the price that its node names. Show `maxFee` of `Tx.estimate`, then hold the send to it. When it
+no longer fits, nothing is signed: `SignerError`, reason `FeeTooHigh`. A wallet shows its own price, and refuses the
+option.
+
+```ts
+import { Effect } from "effect";
+import { Amount, type Call, Tx } from "@ethect/core";
+
+/** `ask` shows the question to the person. */
+export const confirmed = (
+  call: Call.Call<unknown, unknown>,
+  ask: (question: string) => Effect.Effect<boolean>,
+) =>
+  Effect.gen(function* () {
+    const { maxFee } = yield* Tx.estimate(call); // in wei, for the whole send
+    if (!(yield* ask(`Up to ${Amount.format(maxFee, 18)} ether of fees?`))) {
+      return undefined;
+    }
+    return yield* Tx.send(call, { maxFee });
+  });
+```
+
+`Tx.maxGasPrice` is the most for one unit of gas. On Base and OP Mainnet, what the data costs on Ethereum is in neither:
+`Fee.estimate` of `@ethect/core/op-stack` says it.
+
 **Approvals.** Approve the amount of this call, to the contract that takes it, and not `Amount.maxUint256`. Send
 the two together, `Tx.send([approve, deposit])`: a wallet that batches does both or neither.
 

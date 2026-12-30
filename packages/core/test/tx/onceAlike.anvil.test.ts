@@ -144,7 +144,7 @@ hurriedAnvil("Tx.sendOnce, two payments alike and one that never left", (it) => 
         yield* Anvil.setNextBlockBaseFeePerGas(gwei);
         yield* Anvil.mine(1);
         // a cap of 3 gwei is suggested
-        const options = { limit: (3n * gwei) / 2n };
+        const options = { maxGasPrice: (3n * gwei) / 2n };
         yield* killed("first", options);
         const second = yield* run("second", options);
         yield* Anvil.mine(100);
@@ -269,13 +269,15 @@ hurriedAnvil("Tx.sendOnce, two payments alike and one that never left", (it) => 
       const limit = 6n * gwei;
       const sent = yield* Deferred.make<Tx.Pending>();
       const onSent = (pending: Tx.Pending) => Deferred.succeed(sent, pending);
-      const first = yield* Effect.forkChild(Effect.flip(run("first", { limit, onSent })));
+      const first = yield* Effect.forkChild(
+        Effect.flip(run("first", { maxGasPrice: limit, onSent })),
+      );
       const pending = yield* Deferred.await(sent);
       assert(pending._tag === "Transactions");
       const cap = pending.fields![0]!.maxFeePerGas!;
       assert.isTrue(cap > 100n * gwei);
       // what takes its place pays a tenth more, so it is not under that limit
-      const under = yield* Tx.cancel(pending, { limit }).pipe(
+      const under = yield* Tx.cancel(pending, { maxGasPrice: limit }).pipe(
         Effect.provide(signerOf(alice)),
         Effect.flip,
       );
@@ -288,7 +290,7 @@ hurriedAnvil("Tx.sendOnce, two payments alike and one that never left", (it) => 
       assert.strictEqual(yield* paid, before);
       // the key is free, and pays under the limit
       assert.isFalse(rows.has("first"));
-      const [receipt] = yield* run("first", { limit });
+      const [receipt] = yield* run("first", { maxGasPrice: limit });
       const paidFor = yield* Eth.getTransactionByHash(receipt!.transactionHash);
       assert.isTrue(paidFor?.type === "eip1559" && paidFor.maxFeePerGas <= limit);
       assert.strictEqual((yield* paid) - before, amount);

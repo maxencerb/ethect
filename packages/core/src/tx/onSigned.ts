@@ -20,9 +20,9 @@ import type * as Address from "../primitives/Address.ts";
 import { SignerError } from "../signer/errors.ts";
 import type { Sender } from "../signer/service.ts";
 import { delegable } from "../signer/undelegated.ts";
-import { TxUnsupported } from "./errors.ts";
+import { renamed, TxUnsupported } from "./errors.ts";
 import { Delegating } from "./options.ts";
-import type { OnSigned } from "./Tx.ts";
+import type { Maxima, OnSigned } from "./Tx.ts";
 
 /** What the program gave, and what a signer runs. */
 type Given = NonNullable<OnSigned<unknown, any>["onSigned"]>;
@@ -65,23 +65,25 @@ export const raised = <A, E, R>(sending: Effect.Effect<A, E, R>): Effect.Effect<
 
 /**
  * Fails when the signer cannot do what is asked of it: one that sends what it signs by itself never
- * runs `onSigned`, one that does not pick its fees keeps no `limit`, and one that does not delegate
- * passes over `Tx.delegate`. That is asked with a `verb`: what is done with what is signed.
+ * runs `onSigned`, one that does not pick its fees holds no `maxGasPrice` and no `maxFee`, and one that
+ * does not delegate passes over `Tx.delegate`. That is asked with a `verb`: what is done with what is
+ * signed. An option by a name it had before is refused first.
  */
 export const checked = Effect.fnUntraced(function* (
   signer: Sender["Service"],
-  {
-    onSigned,
-    limit,
-  }: { readonly onSigned?: Given | undefined; readonly limit?: bigint | undefined },
+  options: Maxima & { readonly onSigned?: Given | undefined },
   account: Effect.Effect<Address.Address, SignerError>,
   verb?: "sent" | "signed",
 ) {
+  const old = renamed(options);
+  if (old !== undefined) return yield* old;
+  const { onSigned, maxGasPrice, maxFee } = options;
+  const most = maxFee === undefined ? maxGasPrice !== undefined && "`maxGasPrice`" : "`maxFee`";
   let lacks: string | undefined;
   if (onSigned !== undefined && !(yield* signer.signsHere?.(yield* account) ?? no)) {
     lacks = "it sends what it signs by itself, and `onSigned` would never run";
-  } else if (limit !== undefined && !(yield* signer.picksFees?.(yield* account) ?? no)) {
-    lacks = "it keeps no `limit` on its fees";
+  } else if (most && !(yield* signer.capsFees?.(yield* account) ?? no)) {
+    lacks = `it holds no ${most}`;
   }
   if (lacks !== undefined) {
     return yield* new TxUnsupported({
