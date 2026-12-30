@@ -14,7 +14,7 @@ import {
   hex,
   type Quirks,
   refusal,
-  sendCallsOf,
+  requestOf,
   unasked,
   type Wallet,
 } from "./shared.ts";
@@ -80,7 +80,7 @@ const handlers = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
       respond: (params) =>
         Effect.gen(function* () {
           // The app's id is not read, and neither is a capability it does not have.
-          const { id: _, capabilities: __, ...request } = sendCallsOf(params);
+          const { id: _, capabilities: __, ...request } = requestOf(params);
           // No `from` is no account: its account lookup reads "undefined".
           const from = held(wallet, request["from"]);
           if (from === undefined) {

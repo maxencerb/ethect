@@ -76,9 +76,8 @@ const SIGNATURE = {
 /**
  * What calls would cost, sent now, with what the chain charges beside their gas: `Tx.estimate` of
  * an L2. Sends nothing, and works even when the account cannot pay. The sender is the one of
- * `Tx.estimate`: with `{ from }` no signer is needed. `Tx.delegate`
- * and `Call.stateOverride` piped around it hold. `Tx.delegate` asks for the key of the account, and
- * nothing is signed with it here.
+ * `Tx.estimate`: with `{ from }` no signer is needed. `Tx.delegate` and `Call.stateOverride` piped
+ * around it hold. `Tx.delegate` asks for the key of the account, and nothing is signed with it here.
  *
  * ```text
  * service   Call.Reader, Transport, and Sender when no `from` is given

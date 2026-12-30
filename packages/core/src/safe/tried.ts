@@ -38,7 +38,6 @@ import { TxReverted, TxUnsupported } from "../tx/errors.ts";
 import { Delegating } from "../tx/options.ts";
 import type * as Tx from "../tx/Tx.ts";
 import { type Reads, standing } from "./account.ts";
-import type { Reverted } from "../tx/Tx.ts";
 
 const tooLittle = (why: string) => new TxUnsupported({ reason: { _tag: "Gas" }, message: why });
 
@@ -68,7 +67,7 @@ const needed = Effect.fnUntraced(function* (
       ),
     );
   const least = yield* single(from, call, fields).pipe(
-    Effect.catchTag("RpcError", (error): Effect.Effect<never, RpcError | Reverted<never>> => {
+    Effect.catchTag("RpcError", (error): Effect.Effect<never, RpcError | Tx.Reverted<never>> => {
       const failure = failureOf(error);
       return Effect.fail(failure === undefined ? error : failed(failure));
     }),
@@ -107,7 +106,7 @@ export const tried = (
   from: Address.Address,
   call: Call.Encoded,
   fields: Tx.Fields,
-): Effect.Effect<bigint | undefined, Reverted<never> | TxUnsupported | Transport.Error, Reads> =>
+): Effect.Effect<bigint | undefined, Tx.Reverted<never> | TxUnsupported | Transport.Error, Reads> =>
   Effect.catchTag(needed(from, call, fields), ["TxReverted", "TxUnsupported"], (refused) =>
     Effect.flatMap(sends(from), (now) => (now ? Effect.fail(refused) : Effect.succeed(undefined))),
   );
