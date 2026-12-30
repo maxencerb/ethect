@@ -432,8 +432,12 @@ transport, only the node can say.
   confirmation, on a chain that makes no other block, it waits a minute more. The wait then fails
   with `TxDropped`, with that transaction in `replacedBy`. When there is none to name, they say so
   once their proof is 10 blocks deep, whatever `confirmations` is.
-- **A wallet that says "reverted" of a success is not believed.** When every transaction it names is
-  a success on the chain, the wait fails with `TxLost`, with their receipts. A signer that
+- **The account of a wallet may be a contract**, as in Coinbase Wallet. A bundler then sends its calls, in
+  one transaction with those of other people. The receipt has the logs of your account alone. When
+  the entry point (ERC-4337) says that its calls reverted, the wait fails with `TxReverted`, though the transaction
+  is a success. By a hash alone nobody knows whose it is: wait for what `Tx.submit` gave.
+- **A wallet that says "reverted" of a success is not believed**, unless the entry point says it too. When every
+  transaction it names is a success on the chain, the wait fails with `TxLost`, with their receipts. A signer that
   [says which call reverted, or with what](/reference/signer/#where-a-handle-stands), has read it
   on the chain: that is a `TxReverted`.
 - **Which call reverted is not always known.** The `TxReverted` has a `call` when the signer or the

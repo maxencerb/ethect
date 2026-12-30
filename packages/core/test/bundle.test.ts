@@ -773,7 +773,9 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
       `import { Signer, Tx } from ${entry("index")}; console.log(Tx.send, Signer.privateKey);`,
     );
     assert.notInclude(key, "eth_estimateUserOperationGas");
-    assert.notInclude(key, "0x4337084d9e255ff0702461cf8895ce9e3b5ff108");
+    assert.notInclude(key, "eth_getUserOperationReceipt");
+    // but for the entry points: a wait may be for the wallet of a contract account, and reads them
+    assert.include(key, "0x4337084d9e255ff0702461cf8895ce9e3b5ff108");
   });
 
   it("an estimate refuses what a signer refuses, and ships no encoder for it", async () => {

@@ -562,13 +562,13 @@ const ownOf = Effect.fnUntraced(function* (
 
 /**
  * Whether a failure of a wait leaves nothing that was made: the calls may be signed again. Of calls
- * that run as one, the transaction may be a success: a smart account or a Safe reverts inside it, and
- * an account that lost its code runs none of its batch.
+ * that run as one, the transaction may be a success: a smart account or a Safe reverts inside it, that
+ * of a wallet too, and an account that lost its code runs none of its batch.
  */
 const isUndone = (error: Failure<unknown> | TransportUnknownChain, pending: Pending): boolean =>
   isOutcome(error) &&
   (error.receipts.every(({ status }) => status === "reverted") ||
-    ((pending._tag === "Handle" || pending.atomic === true) &&
+    ((pending._tag === "Handle" || pending.atomic === true || pending.hashes.length === 1) &&
       error instanceof TxReverted &&
       error.receipts.length === 1));
 

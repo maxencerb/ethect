@@ -135,6 +135,10 @@ The withdrawals that logs of the L2 started: those of a receipt, or of
 [`Eth.getLogs`](/rpc/eth/get-logs/). Other logs are left out. It runs on `chain`, and fails on
 another one.
 
+What [`Tx.send`](/reference/tx/send/) gives has the logs of its account alone. A receipt that is read by its hash has
+those of the whole transaction, and a smart account shares it with other people: keep the withdrawals whose
+[`Withdrawal.describe`](#describe) says `from` your account.
+
 A withdrawal started elsewhere is found by the hash of its transaction on the L2:
 
 ```ts
