@@ -75,7 +75,13 @@ const follow = (state: State) =>
   WalletListDef.update(($) => {
     const { order } = $.model;
     const later = state.wallets.map(({ id }) => id).filter((id) => !order.includes(id));
-    return $.evolve({ state, order: [...order, ...later] });
+    const { waiting } = $.model.state;
+    const next = $.evolve({ state, order: [...order, ...later] });
+    // The clipboard may answer after another code has taken its place.
+    return waiting?.shows?._tag === "Code" &&
+      (waiting.id !== state.waiting?.id || state.waiting.shows?._tag !== "Code")
+      ? next.evolve({ isCopied: false }).run(Command.interrupt(CopyCode))
+      : next;
   });
 
 /** Whether it is said how a wallet is doing: it is asked, or did not connect. */

@@ -36,12 +36,13 @@ export const WalletAccount = WalletAccountDef.make({
         const isSame = has.address === had?.address;
         const $next = $.evolve({ state, left: null, isCopied: (isCopied) => isCopied && isSame });
         // its title is drawn with the account, and not before
+        if (had !== undefined && !isSame) return $next.run(Command.interrupt(Copy));
         return isKnown(before) ? $next : $next.run(...(isInDialog($) ? [focusTitle] : []));
       }
       if (had === undefined && isKnown(before)) return $.evolve({ state });
       const left = had !== undefined && isInDialog($) ? before : null;
       return $.combine(
-        ($) => $.evolve({ state, left, isCopied: false }),
+        ($) => $.evolve({ state, left, isCopied: false }).run(Command.interrupt(Copy)),
         tellButton(PanelsMessage.RequestedClose()),
       ).emit(Events.Disconnected());
     },
