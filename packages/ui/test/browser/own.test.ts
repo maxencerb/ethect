@@ -150,4 +150,23 @@ describe("a wallet button of your own", () => {
     second();
     await expect.poll(seen).toBe("0,0,255,255");
   });
+
+  test("draws an account whose picture fails by its own address", async ({ open }) => {
+    const visit = await open(app);
+    const { hand, page } = visit;
+    await page.route("https://pictures.test/**", (route) =>
+      route.fulfill({ contentType: "image/png", body: "no picture" }),
+    );
+    await connect(visit);
+    await button(page, "0xf39F").click();
+    const picture = page.getByRole("dialog").locator("img").first();
+    await expect(picture).toHaveAttribute("src", /^data:/);
+    const first = await picture.getAttribute("src");
+    await hand(({ metamask }) => metamask.becomes("0x70997970c51812dc3a010c7d01b50e0d17dc79c8"));
+    await expect(page.getByRole("dialog")).toContainText("0x7099");
+    // that of the second account was asked for, and failed too
+    await page.waitForTimeout(300);
+    await expect(picture).toHaveAttribute("src", /^data:/);
+    expect(await picture.getAttribute("src")).not.toBe(first);
+  });
 });
