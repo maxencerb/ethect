@@ -64,8 +64,8 @@ export const market: Effect.Effect<Market> = Effect.gen(function* () {
 });
 
 /**
- * A node that suggests nothing, and is asked nothing: the fees it gives have
- * the fields a transaction will have, each at zero where none is set.
+ * A node that suggests nothing, and is asked nothing: the fees it gives have the fields a transaction
+ * will have, at zero where nothing is set. A tip that is alone is its own cap.
  */
 export const nothing: Market = {
   price: Effect.succeed(0n),
@@ -116,12 +116,13 @@ const byGasPrice = ({ gasPrice, type }: Tx.Fields) =>
 /**
  * The fees of a transaction with these fields. The rule is `Tx.Fees`: twice the base fee and the tip.
  *
- * | The fields have           | The fees are                                           |
- * | ------------------------- | ------------------------------------------------------ |
- * | `gasPrice`, or its type   | `gasPrice`, set or suggested                           |
- * | `maxFeePerGas`            | that cap, and the tip set or suggested, never above it |
- * | neither, with a base fee  | those of the rule, with the tip that was set           |
- * | neither, and no base fee  | the suggested `gasPrice`                               |
+ * | The fields have         | The fees are                                                |
+ * | ----------------------- | ----------------------------------------------------------- |
+ * | `gasPrice`, or its type | `gasPrice`, set or suggested                                |
+ * | `maxFeePerGas`          | that cap, and the tip: set, or suggested and never above it |
+ * | a tip alone             | those of the rule, with that tip                            |
+ * | none, with a base fee   | those of the rule                                           |
+ * | none, and no base fee   | the suggested `gasPrice`                                    |
  */
 export const of: (fields: Tx.Fields, market: Market) => Asked<Fees, Error | SignerError> =
   Effect.fnUntraced(function* (fields, market) {
