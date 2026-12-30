@@ -481,6 +481,14 @@ describe("Safe.predict", () => {
         expect(Address.checksum(address)).toBe(at);
       }),
   );
+
+  it.effect("stays where it is for a setup that leaves the rest to its defaults", () =>
+    Effect.gen(function* () {
+      // money may wait at this address: another default would give another one
+      const address = yield* Safe.predict({ owners: [first], threshold: 1 });
+      expect(Address.checksum(address)).toBe("0xeC1375F292583c77d7B38105c7F1Df19219bbFA7");
+    }),
+  );
 });
 
 describe("Safe.pack", () => {
