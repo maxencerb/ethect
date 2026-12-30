@@ -6,13 +6,19 @@ import { Eth } from "../../src/rpc.ts";
 import { Safe } from "../../src/safe.ts";
 import { TestBundler } from "../../src/testing.ts";
 import { Batching, chain, deposit } from "../delegation/kit.ts";
-import { bob, ether, funded, Mine, recorded, setup } from "../erc4337/kit.ts";
+import { betweenNode, bob, ether, funded, Mine, recorded, setup } from "../erc4337/kit.ts";
 import { hurriedAnvil } from "../harness/anvil.ts";
 import * as Safes from "../harness/safes.ts";
 import { alice, nobody, signerOf } from "../safe/owners.ts";
 import { quickly } from "./kit.ts";
 
 // What leaves an account on a real node, whatever the library says of it: the balances are read.
+
+/** All the gas that an operation may be charged for. */
+const gasOf = (operation: Record<string, string>) =>
+  BigInt(operation["callGasLimit"]!) +
+  BigInt(operation["verificationGasLimit"]!) +
+  BigInt(operation["preVerificationGas"]!);
 
 const tooHigh = (error: { readonly _tag: string }) => {
   assert.instanceOf(error, Signer.Error);
@@ -52,10 +58,6 @@ hurriedAnvil("Under a `maxFee`", (it) => {
         const spent = ether - 2n - (yield* Eth.getBalance(me));
         assert.isTrue(spent > 0n && spent <= maxFee);
         assert.lengthOf(operations, 2);
-        const gasOf = (operation: Record<string, string>) =>
-          BigInt(operation["callGasLimit"]!) +
-          BigInt(operation["verificationGasLimit"]!) +
-          BigInt(operation["preVerificationGas"]!);
         // what the entry point charged for the first one
         const [event] = Ev.decode(EntryPoint.Contract.UserOperationEvent, receipts[0]!.logs);
         const left = maxFee - event!.actualGasCost;
@@ -66,6 +68,41 @@ hurriedAnvil("Under a `maxFee`", (it) => {
         assert.strictEqual(first![1], maxFee / first![0]!);
         assert.strictEqual(second![1], left / second![0]!);
       }).pipe(Effect.provide(Mine()), provide, Effect.provide(TestBundler.layer()));
+    }).pipe(quickly),
+  );
+
+  it.effect("an operation signed again, once another program used its nonce, is under it too", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      const { operations, provide } = recorded();
+      let stale: string | undefined;
+      // a machine of the node that is a block behind, asked once for the nonce
+      const lagging = betweenNode((request) => (method, params) => {
+        const [{ data = "" } = {}] = params as ReadonlyArray<{ data?: string }>;
+        if (stale === undefined || !data.startsWith("0x35567e1a")) return request(method, params);
+        const answer = stale;
+        stale = undefined;
+        return Effect.succeed(answer);
+      });
+      yield* Effect.gen(function* () {
+        const [here, there] = [Mine(), Mine()];
+        const pay = { to: bob, data: "0x", value: 1n } as const;
+        yield* Effect.provide(Effect.andThen(funded, Tx.send(pay)), here);
+        yield* Effect.gen(function* () {
+          yield* Tx.send(pay);
+          const last = operations.at(-1)!;
+          const used = BigInt(last.nonce) + 1n;
+          yield* Effect.provide(Tx.send(pay), here);
+          stale = `0x${used.toString(16).padStart(64, "0")}`;
+          const maxFee = (gasOf(last) * BigInt(last["maxFeePerGas"]!) * 3n) / 4n;
+          yield* Tx.send(pay, { maxFee });
+          const [refused, sent] = operations.slice(-2);
+          assert.notStrictEqual(refused!.nonce, sent!.nonce);
+          for (const operation of [refused!, sent!]) {
+            assert.strictEqual(BigInt(operation["maxFeePerGas"]!), maxFee / gasOf(operation));
+          }
+        }).pipe(Effect.provide(there));
+      }).pipe(lagging, provide, Effect.provide(TestBundler.layer()));
     }).pipe(quickly),
   );
 

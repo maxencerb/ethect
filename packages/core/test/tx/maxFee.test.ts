@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Result } from "effect";
+import { Effect, Fiber, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { parseTransaction } from "viem";
 import * as Mark from "../../src/internal/mark.ts";
@@ -7,6 +7,7 @@ import { Blob, type Hex, Signer, Transaction, Transport, Tx } from "../../src/in
 import { TestSigner } from "../../src/testing.ts";
 import { first as blob, second, sidecarOf } from "../fixtures/blobs.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
+import { refusal } from "../harness/mockPool.ts";
 import * as Ledger from "../signer/local/ledger.ts";
 import { Alice, alice, bob, keyOf, pay } from "../signer/local/kit.ts";
 import { scripted } from "./kit.ts";
@@ -57,6 +58,32 @@ const mining = <A, E, R>(node: ReturnType<typeof market>, sending: Effect.Effect
     yield* TestClock.adjust("4 seconds");
     return yield* Fiber.join(fiber);
   });
+
+/** The same node, whose receipts say no price, as one from before London. */
+const priceless =
+  (node: ReturnType<typeof market>) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.updateService(Transport.Transport, (transport) => ({
+        ...transport,
+        request: (method, params) =>
+          Effect.map(transport.request(method, params), (answer) =>
+            method === "eth_getTransactionReceipt" && answer !== null
+              ? { ...(answer as object), effectiveGasPrice: undefined }
+              : answer,
+          ),
+      })),
+      node.provide,
+    );
+
+/** A node that is behind: it has no receipt of what it counts. */
+const receiptless = Effect.updateService(Transport.Transport, (transport) => ({
+  ...transport,
+  request: (method, params) =>
+    method === "eth_getTransactionReceipt"
+      ? Effect.succeed(null)
+      : transport.request(method, params),
+}));
 
 describe("one call from a key, under a `maxFee`", { concurrent: true }, () => {
   it.effect.each([
@@ -276,6 +303,28 @@ describe("several calls from a key, under a `maxFee`", { concurrent: true }, () 
       }).pipe(Effect.provide(Alice), node.provide);
     },
   );
+
+  it.effect.each([
+    ["a cap", {}],
+    ["a gas price", { gasPrice: 21n * gwei }],
+  ] as const)(
+    "a receipt that says no price: it counts at the one that was signed, %s",
+    ([, own]) => {
+      const node = market();
+      const { raws, onSigned } = signing();
+      return Effect.gen(function* () {
+        const maxFee = 2n * FREE + GAS * 9n * gwei;
+        const fields = [own, own, {}];
+        const sending = Tx.send(three, { batch: "never", maxFee, onSigned, fields });
+        const sent = yield* mining(node, sending);
+        assert(Result.isFailure(sent) && sent.failure._tag === "TxPartial");
+        const { cause, failedAt } = sent.failure;
+        assert.deepStrictEqual([raws.length, failedAt], [2, 2]);
+        tooHigh(cause, 2n * FREE + GAS * 10n * gwei, maxFee);
+        assert.isTrue(total(raws) <= maxFee);
+      }).pipe(Effect.provide(Alice), priceless(node));
+    },
+  );
 });
 
 describe("what a transaction carries is in its `maxFee`", { concurrent: true }, () => {
@@ -412,6 +461,7 @@ describe("the empty transaction that takes a nonce nobody uses", { concurrent: t
     ["what is left", 23n, [11n]],
     ["one of two, which takes it all", 12n + 23n, [21n], 2],
     ["both", 12n + 42n, [21n, 21n], 2],
+    ["two of three, which take it all", 12n + 42n, [21n, 21n], 3],
   ] as const)("beside the one that went out: %s", ([, most, caps, holes = 1]) => {
     const { onSigned, fate, as, run, empties, all } = crowded();
     return Effect.gen(function* () {
@@ -431,6 +481,85 @@ describe("the empty transaction that takes a nonce nobody uses", { concurrent: t
       );
       assert.isTrue(all() <= maxFee);
     }).pipe(run);
+  });
+
+  it.effect.each([
+    ["nothing is left", 21n, []],
+    ["what is left", 23n, [11n]],
+  ] as const)("beside one that was signed again at another nonce: %s", ([, most, caps]) => {
+    const { node, fate, as, run, empties } = crowded();
+    return Effect.gen(function* () {
+      const own = fate({ answersIn: 300 });
+      let signed = 0;
+      // another program of the account takes its nonce, just before it leaves
+      const onSigned = () => Effect.sync(() => void (signed++ === 0 && node.elsewhere(500n)));
+      const sending = yield* Effect.forkChild(
+        Tx.submit(payment, { maxFee: most * GAS * gwei, fields, onSigned }).pipe(as(own)),
+      );
+      yield* TestClock.adjust("50 millis");
+      // what has the next one is refused once the first is signed again above it
+      yield* Effect.forkChild(
+        Effect.exit(Tx.submit(payment).pipe(as(fate({ refuses: true, answersIn: 1_000 })))),
+      );
+      yield* TestClock.adjust("200 millis");
+      own.answersIn = 2_000;
+      yield* TestClock.adjust("9 seconds");
+      yield* Fiber.join(sending);
+      assert.deepStrictEqual([signed, node.taken.map(({ nonce }) => nonce)[0]], [2, 2]);
+      assert.deepStrictEqual(
+        empties(),
+        caps.map((cap) => cap * gwei),
+      );
+    }).pipe(run);
+  });
+
+  it.effect("below a delegation, which has that much less once it is signed again", () => {
+    const { node, onSigned, fate, as, run, empties } = crowded();
+    /** The most that each signature of the delegation takes. */
+    const signed: Array<bigint> = [];
+    let isGapped = true;
+    // the node takes nothing of an account that delegates above a gap, and says so
+    const strict = Effect.updateService(Transport.Transport, (transport) => ({
+      ...transport,
+      request: (method, params) => {
+        const [raw = ""] = params as ReadonlyArray<string>;
+        if (method !== "eth_sendRawTransaction" || !raw.startsWith("0x04") || !isGapped) {
+          return transport.request(method, params);
+        }
+        if (empties().length > 0) {
+          // the empty one is mined, and another program takes the nonce after it in dearer blocks
+          isGapped = false;
+          node.mine();
+          node.elsewhere(500n);
+          node.state.base = 15n * gwei;
+          return transport.request(method, params);
+        }
+        return Effect.fail(refusal("gapped-nonce tx from delegated accounts"));
+      },
+    }));
+    return Effect.gen(function* () {
+      const { gas } = (yield* Tx.estimate(payment).pipe(Tx.delegate(simple7702.address)))
+        .fields[0]!;
+      const maxFee = (gas + GAS) * 21n * gwei;
+      yield* Effect.forkChild(
+        Effect.exit(Tx.submit(payment).pipe(as(fate({ refuses: true, answersIn: 300 })))),
+      );
+      yield* TestClock.adjust("50 millis");
+      const sending = yield* Effect.forkChild(
+        Tx.submit(payment, {
+          maxFee,
+          onSigned: (one) =>
+            Effect.andThen(
+              onSigned(one),
+              Effect.sync(() => signed.push(mostOf(one.raw))),
+            ),
+        }).pipe(Tx.delegate(simple7702.address), as(fate({}))),
+      );
+      yield* TestClock.adjust("20 seconds");
+      yield* Fiber.join(sending);
+      assert.deepStrictEqual(empties(), [21n * gwei]);
+      assert.deepStrictEqual(signed, [gas * 21n * gwei, gas * 21n * gwei]);
+    }).pipe(strict, run);
   });
 
   it.effect("in the place of the second of a list, beside the first", () => {
@@ -553,6 +682,103 @@ describe("Tx.speedUp and Tx.cancel, under a `maxFee`", { concurrent: true }, () 
       assert.isTrue(GAS * first!.cap + 2n * GAS * second!.cap <= maxFee);
       assert.isTrue(first!.cap >= 11n * gwei && second!.cap >= 22n * gwei);
     }).pipe(Effect.provide(Alice), node.provide);
+  });
+
+  it.effect.each([
+    ["speedUp", "what it paid", 1n],
+    ["cancel", "what it paid", 1n],
+    ["speedUp", "the most it could, when no price is said", 12n * gwei],
+    ["cancel", "the most it could, when no price is said", 12n * gwei],
+  ] as const)("Tx.%s: what is mined of a list counts for %s", ([verb, , price]) => {
+    const node = market();
+    return Effect.gen(function* () {
+      const fields = { gas: GAS, maxFeePerGas: 12n * gwei };
+      const sent = yield* Tx.submit([payment, payment, payment], { fields });
+      // the first one is mined, and the node forgets the others
+      for (const nonce of [2, 1]) node.forget(nonce);
+      node.mine();
+      assert.lengthOf(node.chain(), 1);
+      // and a tenth more for the two that wait
+      const least = GAS * (price + 2n * 13_200_000_000n);
+      const error = yield* Effect.flip(Tx[verb](sent, { maxFee: least - 1n }));
+      tooHigh(error, least, least - 1n);
+      assert.include(error.message, "of it for what is mined already");
+      assert.lengthOf(node.taken, 3);
+      const raised = yield* Tx[verb](sent, { maxFee: least + 2n * GAS });
+      assert.deepStrictEqual(
+        node.taken.slice(3).map(({ cap }) => cap),
+        [13_200_000_001n, 13_200_000_001n],
+      );
+      // once all is mined there is nothing to sign, whatever was paid
+      node.mine();
+      assert.strictEqual(yield* Tx[verb](raised, { maxFee: 1n }), raised);
+    }).pipe(Effect.provide(Alice), price === 1n ? node.provide : priceless(node));
+  });
+
+  it.effect("what is mined of a list is in the sum when the raises alone would fit", () => {
+    const node = market();
+    return Effect.gen(function* () {
+      const fields = { gas: GAS, maxFeePerGas: 12n * gwei };
+      const sent = yield* Tx.submit([payment, payment], { fields });
+      node.forget(1);
+      node.mine();
+      // no receipt from a node that is behind: 12 gwei for the first one, and 21 for the other
+      const maxFee = GAS * 32n * gwei;
+      yield* Tx.speedUp(sent, { maxFee });
+      assert.strictEqual(node.taken.at(-1)!.cap, 20n * gwei);
+    }).pipe(Effect.provide(Alice), receiptless, node.provide);
+  });
+
+  it.effect("what is mined of a list may be what was sent in its place", () => {
+    const node = market();
+    return Effect.gen(function* () {
+      const fields = { gas: GAS, maxFeePerGas: 12n * gwei };
+      const sent = yield* Tx.submit([payment, payment], { fields });
+      const cancelled = yield* Tx.cancel(sent, { maxGasPrice: 14n * gwei });
+      assert.deepStrictEqual(cancelled.hashes, (sent as Tx.Transactions).hashes);
+      node.forget(1);
+      node.mine();
+      // the receipt says 1 wei
+      yield* Tx.speedUp(cancelled, { maxFee: GAS * (16n * gwei + 1n) });
+      assert.strictEqual(node.taken.at(-1)!.cap, 16n * gwei);
+    }).pipe(Effect.provide(Alice), node.provide);
+  });
+
+  it.effect("raised once more for Besu, both maxima hold, beside what is mined", () => {
+    const raised = (maxima: Tx.ReplaceOptions) => {
+      const node = market();
+      node.state.client = "besu";
+      return Effect.gen(function* () {
+        const fields = { gas: GAS, maxFeePerGas: 10_500_000_000n, maxPriorityFeePerGas: gwei };
+        const sent = yield* Tx.submit([payment, payment], { fields });
+        // the first one is mined, and the other waits all along
+        node.forget(1);
+        node.mine();
+        yield* Tx.submit(payment, { fields: { ...fields, nonce: 1 } });
+        yield* Effect.exit(Tx.speedUp(sent, maxima));
+        // the raise that is refused, then the one with a tenth of the base fee in its tip
+        return node.sent.slice(3).map(({ cap }) => cap);
+      }).pipe(
+        Effect.provideService(Tx.Fees, ({ base, tip }) => ({
+          maxFeePerGas: base + tip,
+          maxPriorityFeePerGas: tip,
+        })),
+        Effect.provide(Alice),
+        receiptless,
+        node.provide,
+      );
+    };
+    return Effect.gen(function* () {
+      const free = yield* raised({ maxFee: GAS * 100n * gwei });
+      assert.lengthOf(free, 2);
+      const [first, second] = free as [bigint, bigint];
+      assert.isTrue(second > first);
+      // the second one has room under neither
+      const beside = { maxFee: GAS * (10_500_000_000n + second - 1n) };
+      assert.deepStrictEqual(yield* raised(beside), [first]);
+      const both = { maxFee: GAS * 100n * gwei, maxGasPrice: second - 1n };
+      assert.deepStrictEqual(yield* raised(both), [first]);
+    });
   });
 
   it.effect("a maximum for a unit of gas still holds, once the sum is made", () => {
@@ -709,6 +935,44 @@ describe("Tx.sendOnce, under a `maxFee`", { concurrent: true }, () => {
   });
 });
 
+describe("what an operation took of the `maxFee` of a list", { concurrent: true }, () => {
+  const word = (value: bigint) => value.toString(16).padStart(64, "0");
+  const [own, other] = [`0x${"0a".repeat(32)}`, `0x${"0b".repeat(32)}`] as const;
+  /** The event of the entry point: the nonce, whether it succeeded, what it cost, and its gas. */
+  const ran = (id: string, cost: bigint, words = [1n, 1n, cost, 9n ** 20n]) => ({
+    topics: [`0x${"49".repeat(32)}`, id],
+    data: `0x${words.map(word).join("")}`,
+  });
+
+  it.effect.each([
+    ["what its event says", [ran(own, 500n)], 500n],
+    ["not what another one cost", [ran(other, 900n), ran(own, 500n)], 500n],
+    ["not another event that has its hash", [ran(own, 500n), ran(own, 0n, [900n])], 500n],
+    ["the most of two", [ran(own, 500n), ran(own, 900n), ran(own, 1n)], 900n],
+    ["all of the bundle, without one", [ran(other, 900n)], 21_000n],
+  ] as const)("%s", ([, logs, cost]) => {
+    const node = market();
+    return Effect.gen(function* () {
+      const { hashes } = (yield* Tx.submit(payment)) as Tx.Transactions;
+      node.mine();
+      const receipt = Option.getOrThrow(yield* Tx.receipt(hashes[0]!));
+      const receipts = [{ ...receipt, logs: logs as never }];
+      const signer = scripted({
+        account: alice.address,
+        capsFees: () => Effect.succeed(true),
+        submit: ({ from, chainId }) =>
+          Effect.succeed({ _tag: "Handle", kind: "test", id: own, from, chainId }),
+        status: () => Effect.succeed({ _tag: "Included", hashes, receipts }),
+      });
+      yield* Tx.send([payment, payment], { batch: "never", maxFee: FREE }).pipe(signer.provide);
+      assert.deepStrictEqual(
+        signer.asked.submits.map(({ maxFee }) => maxFee),
+        [FREE, FREE - cost],
+      );
+    }).pipe(Effect.provide(Alice), node.provide);
+  });
+});
+
 describe("a signer that holds no `maxFee`", { concurrent: true }, () => {
   it.effect("is a wallet, which is asked nothing", () => {
     const node = market();
@@ -794,6 +1058,45 @@ describe("`limit`, the name of `maxGasPrice` before", { concurrent: true }, () =
       }).pipe(Effect.provide([Alice, Table]), node.provide);
     },
   );
+});
+
+describe("a maximum that is no bigint", { concurrent: true }, () => {
+  it.effect.each([
+    ["maxFee", 400_000_000_000_000],
+    ["maxFee", Number.NaN],
+    ["maxFee", "0.0004"],
+    ["maxFee", null],
+    ["maxGasPrice", 15_000_000_000],
+    ["maxGasPrice", "15"],
+    ["maxGasPrice", null],
+  ] as const)("`%s` of %s: each verb says so, and asks nobody", ([option, given]) => {
+    const node = market();
+    const { rows, Table } = table();
+    return Effect.gen(function* () {
+      const sent = yield* Tx.submit(payment);
+      const before = node.asked.length;
+      const maxima: any = { [option]: given, key: "invoice-7" };
+      const refusals = yield* Effect.all([
+        Effect.flip(Tx.send(payment, maxima)),
+        Effect.flip(Tx.send([payment, payment], { ...maxima, batch: "never" })),
+        Effect.flip(Tx.submit(payment, maxima)),
+        Effect.flip(Tx.submit(payment).pipe(Tx[option](given as never))),
+        Effect.flip(Tx.sendOnce(payment, maxima)),
+        Effect.flip(Tx.estimate(payment, maxima)),
+        Effect.flip(Tx.speedUp(sent, maxima)),
+        Effect.flip(Tx.cancel(sent, maxima)),
+        Effect.flip(Signer.signTransaction(payment, maxima)),
+      ]);
+      for (const error of refusals) {
+        assert(error._tag === "TxUnsupported");
+        assert.strictEqual(error.reason._tag, "InvalidOption");
+        assert.include(error.message, `\`${option}\` is a bigint of wei`);
+      }
+      assert.deepStrictEqual([node.taken.length, node.asked.length, rows.size], [1, before, 0]);
+      const late = yield* Effect.flip(Tx.prepare(payment, maxima));
+      assert.strictEqual(late._tag, "TxUnsupported");
+    }).pipe(Effect.provide([Alice, Table]), node.provide);
+  });
 });
 
 describe("what `FeeTooHigh` says", { concurrent: true }, () => {

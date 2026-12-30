@@ -39,7 +39,8 @@ export const allRead = <A>(inboxes: Iterable<Inbox<A>>): Effect.Effect<void> =>
     (inbox) => {
       const read = Deferred.makeUnsafe<void>();
       Queue.offerUnsafe(inbox, read);
-      return Effect.raceFirst(Deferred.await(read), Effect.ignore(Queue.await(inbox)));
+      // an inbox that is shut down ends with an interruption, which is not of whoever waits here
+      return Effect.raceFirst(Deferred.await(read), Effect.exit(Queue.await(inbox)));
     },
     { discard: true },
   );
