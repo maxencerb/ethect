@@ -93,7 +93,7 @@ anvil("reference: Signer.wallet", (it) => {
   const wallet = (options: Omit<TestWallet.Options, "accounts">) =>
     Effect.gen(function* () {
       const { alice } = yield* users;
-      const made = yield* TestWallet.make({ accounts: [alice], ...options });
+      const made = yield* TestWallet.make({ accounts: [alice], permitted: true, ...options });
       return { made, sign: Effect.provide(Signer.wallet(made.provider)) };
     });
 
@@ -176,7 +176,7 @@ anvil("reference: Signer.wallet", (it) => {
   it.effect("a wallet on another chain, never asked to change: the app asks the user", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
-      const made = yield* TestWallet.make({ accounts: [alice] });
+      const made = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const { provider } = made;
       // Never asks the wallet to change chain.
       const Strict = Signer.wallet(provider, { onWrongChain: "fail" });

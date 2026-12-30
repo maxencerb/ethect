@@ -10,7 +10,7 @@ import { ANNOUNCE, page, REQUEST } from "../wallets/page.ts";
 const [alice] = TestSigner.accounts;
 
 /** A wallet over a node that only says its chain. */
-const wallet = TestWallet.make({ accounts: [alice], permitted: false }).pipe(
+const wallet = TestWallet.make({ accounts: [alice] }).pipe(
   Effect.provideService(Transport.Transport, MockChain.make({ chainId: 31337 }).transport),
 );
 
@@ -91,7 +91,6 @@ describe("TestWallet.announce", () => {
     Effect.gen(function* () {
       const slow = yield* TestWallet.make({
         accounts: [alice],
-        permitted: false,
         approve: () => Effect.as(Effect.sleep("3 seconds"), true),
       }).pipe(Effect.provideService(Transport.Transport, MockChain.make().transport));
       const answered = yield* Effect.forkChild(

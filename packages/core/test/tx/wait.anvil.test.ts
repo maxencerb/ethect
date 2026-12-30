@@ -319,7 +319,7 @@ anvil("Tx.wait: what a wallet sent, waited for after a reload", (it) => {
   /** What the app stored of a transfer its wallet sent, read back, and the request at its nonce. */
   const stored = Effect.gen(function* () {
     const { alice, bob } = yield* users;
-    const wallet = yield* TestWallet.make({ accounts: [alice] });
+    const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
     yield* Chain.automine(false);
     const nonce = yield* Eth.getTransactionCount(alice, "pending");
     const pending = yield* Tx.submit({ to: bob, value: 1n }, { fields: fees }).pipe(

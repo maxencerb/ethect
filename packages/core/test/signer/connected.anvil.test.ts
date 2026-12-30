@@ -279,7 +279,7 @@ anvil("Signer.connected", (it) => {
 
   it.effect("makes a send issued while reconnect runs wait for it", () =>
     Effect.gen(function* () {
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const source = yield* announcing;
       const stored = Connection.fromJson(
         Connection.toJson({

@@ -2,7 +2,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { Call, Signer, Tx } from "../../src/index.ts";
+import { Call, Connection, Signer, Tx, Wallets } from "../../src/index.ts";
 import { AnvilNode, TestSigner, TestWallet } from "../../src/testing.ts";
 
 const [alice, bob] = TestSigner.accounts;
@@ -29,10 +29,12 @@ layer(Node, { buildPerTest: true, excludeTestServices: true })("an app, on anvil
 
   it.effect("connects a wallet", () =>
     Effect.gen(function* () {
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
-      const receipt = yield* Tx.send({ to: bob, value: 1n }).pipe(
-        Effect.provide(Signer.wallet(wallet.provider)),
-      );
+      const { wallet } = yield* TestWallet.make({ accounts: [alice] });
+      const Page = Connection.page({ wallets: Wallets.of([wallet]), remember: false });
+      const receipt = yield* Effect.gen(function* () {
+        yield* Connection.connect(wallet);
+        return yield* Tx.send({ to: bob, value: 1n });
+      }).pipe(Effect.provide(Page));
       assert.strictEqual(receipt.from, alice);
     }),
   );

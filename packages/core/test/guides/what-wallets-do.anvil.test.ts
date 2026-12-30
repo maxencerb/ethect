@@ -47,7 +47,7 @@ anvil("guides/what-wallets-do", (it) => {
         [{ ...metamask, eip7702: [31337] }, "wallet_sendCalls", 1],
         [rabby, "eth_sendTransaction", 2],
       ] as const) {
-        const wallet = yield* TestWallet.make({ accounts: [alice], like });
+        const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true, like });
         const signer = Effect.provide(Signer.wallet(wallet.provider));
         const before = yield* Erc4626(vault).balanceOf(alice);
         yield* deposit(approveAndDeposit(token, vault, 5n, alice)).pipe(signer);

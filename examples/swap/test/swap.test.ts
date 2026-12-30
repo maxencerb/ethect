@@ -43,7 +43,12 @@ const order = (from: string, to: string, typed: string) =>
 const newWallet = (options: Omit<TestWallet.Options, "accounts"> = {}) =>
   Effect.gen(function* () {
     const account = yield* yield* NextAccount;
-    const wallet = yield* TestWallet.make({ atomic: "none", ...options, accounts: [account] });
+    const wallet = yield* TestWallet.make({
+      atomic: "none",
+      ...options,
+      accounts: [account],
+      permitted: true, // the page is connected: it swaps
+    });
     return {
       account,
       swap: (order: Order, tell: Tell = () => {}) =>

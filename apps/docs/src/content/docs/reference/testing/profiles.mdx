@@ -73,7 +73,11 @@ layer(Node, { buildPerTest: true, excludeTestServices: true })(
       Effect.gen(function* () {
         for (const like of Object.values(TestWallet.profiles)) {
           const [alice, bob, carol] = TestSigner.accounts;
-          const wallet = yield* TestWallet.make({ accounts: [alice], like });
+          const wallet = yield* TestWallet.make({
+            accounts: [alice],
+            permitted: true, // the page was connected before
+            like,
+          });
           const before = yield* Eth.getBalance(carol, "latest");
           yield* split([bob, carol]).pipe(
             Effect.provide(Signer.wallet(wallet.provider)),
@@ -91,6 +95,7 @@ layer(Node, { buildPerTest: true, excludeTestServices: true })(
         const [alice, bob, carol] = TestSigner.accounts;
         const wallet = yield* TestWallet.make({
           accounts: [alice],
+          permitted: true,
           like: TestWallet.profiles.ambire,
           // it waits for a password nobody types
           silent: ["wallet_getCapabilities"],

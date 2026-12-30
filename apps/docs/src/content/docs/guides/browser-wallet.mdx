@@ -206,12 +206,11 @@ import { TestSigner, TestWallet } from "@ethect/core/testing";
 
 const asks = TestWallet.make({
   accounts: TestSigner.accounts,
-  permitted: false, // a first visit: connecting asks too
   approve: ({ method }) => window.confirm(`${method}?`),
 });
 ```
 
-A wallet with `permitted: false` forgets the page at a reload, unless you
+This wallet forgets the page at a reload, unless you
 [keep its memory](/reference/testing/test-wallet/#optionsmemory-optional).
 
 **A wallet that people have.** `like` makes it answer as [Ambire, MetaMask, Rabby or Rainbow](/reference/testing/profiles/) does.
