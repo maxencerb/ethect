@@ -12,6 +12,7 @@
  * service, and no request.
  */
 import { Effect, Option, Result, Schema } from "effect";
+import * as Base64 from "effect/encoding/Base64";
 import * as Base64Url from "effect/encoding/Base64Url";
 import { RecapError } from "./errors.ts";
 import type { Fields } from "./Siwe.ts";
@@ -105,12 +106,10 @@ const readJson = Schema.decodeUnknownResult(
 const decodeResult = (uri: string): Result.Result<Recap, RecapError> => {
   if (!uri.startsWith(PREFIX)) return failed(`A ReCap is a URI that starts with ${PREFIX}`);
   // Some wallets write the other alphabet of base64, or its padding.
-  const payload = uri
-    .slice(PREFIX.length)
-    .replace(/={1,2}$/, "")
-    .replaceAll("+", "-")
-    .replaceAll("/", "_");
-  const read = Result.flatMap(Base64Url.decodeString(payload), readJson);
+  const read = Base64.decodeLenient(uri.slice(PREFIX.length)).pipe(
+    Result.map((bytes) => new TextDecoder().decode(bytes)),
+    Result.flatMap(readJson),
+  );
   if (Result.isFailure(read)) {
     return failed(`The ReCap is not the JSON of ERC-5573 in base64url: ${read.failure.message}`);
   }
