@@ -155,6 +155,11 @@ describe("the hosts Call.ccipRead asks", () => {
         "[::1]:2376",
         "[::ffff:127.0.0.1]",
         "[2606:4700::1111]",
+        // a URL takes them, and DNS has none of them
+        "-a.example.com",
+        "a-.example.com",
+        ".example.com",
+        `${"a".repeat(64)}.example.com`,
       ]) {
         const url = `https://${host}/{data}`;
         assert.strictEqual(
