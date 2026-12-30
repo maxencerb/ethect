@@ -4107,6 +4107,49 @@ export const signing = {
       },
     ],
   },
+  "reference/mnemonic/address": {
+    question: "How does a server give addresses with no key?",
+    paths: [
+      {
+        label: "Customer 7",
+        summary: "Go from the text of an extended public key to one address below it.",
+        demo: {
+          api: "Mnemonic.address(xpub, 7)",
+          moves: [
+            ["test", ["xpub6…", "checksum"], "Text", "Equal"],
+            ["decode", "78 bytes", "Public key", "point, chain code"],
+            ["hash", ["point, chain code", "7"], "Public key", "point of 7"],
+            ["hash", "point of 7", "Address", "20 bytes"],
+          ],
+        },
+        names: ["Checksum", "Read", "Child", "Address"],
+        steps: [
+          ["Program", "Read the 111 characters, and compare the checksum.", "SHA-256 checksum"],
+          ["Program", "Take the public key and the chain code out of them.", "Public key"],
+          ["Program", "One HMAC-SHA512 with the index gives what is added to the key.", "Index 7"],
+          ["Program", "Hash the new public key. No private key was there.", "Keccak-256"],
+        ],
+      },
+      {
+        label: "Hardened path",
+        summary: "Refuse a path that only a private key can follow.",
+        demo: {
+          api: "Mnemonic.xpubAt → Hardened",
+          moves: [
+            ["test", ["xpub6…", "checksum"], "Text", "Equal"],
+            ["test", ["m/0'", "public key"], "Path", "Hardened", true],
+            ["store", "Hardened", "Failure", "MnemonicError", true],
+          ],
+        },
+        names: ["Checksum", "Path", "Fail"],
+        steps: [
+          ["Program", "Read the 111 characters, and compare the checksum.", "SHA-256 checksum"],
+          ["Program", "Find an index with `'`: it is derived from the private key.", "0'"],
+          ["Program", "Fail with `Hardened`. The phrase gives that one.", "Hardened"],
+        ],
+      },
+    ],
+  },
   "reference/transaction/parse": {
     question: "How do bytes become a transaction again?",
     paths: [

@@ -8,10 +8,12 @@
 import { type Brand, Effect, Layer, Predicate, Redacted, Result } from "effect";
 import { randomBytes } from "../crypto/random.ts";
 import { reveal, revealText, textOf } from "../internal/secret.ts";
+import type * as Address from "../primitives/Address.ts";
 import * as Hex from "../primitives/Hex.ts";
 import * as Signer from "../signer/Signer.ts";
 import { derived } from "./derivation.ts";
 import { MnemonicError } from "./errors.ts";
+import { addressUnder, keyUnder, xprvOf, xpubOf, xpubUnder } from "./extended.ts";
 import { checked, COUNTS, fromEntropy, seedOf, wrongCount } from "./phrase.ts";
 
 export { MnemonicError as Error } from "./errors.ts";
@@ -92,6 +94,19 @@ export const toSeed = (
 /** `m/44'/60'/0'/0/<index>`: where MetaMask, Foundry and viem derive the account at `index`. */
 export const path = (index: number): string => `m/44'/60'/0'/0/${index}`;
 
+/** The bytes of a seed. What holds none is a seed of no byte, which is refused. */
+const bytesOf = (seed: Redacted.Redacted<Uint8Array>): Uint8Array => {
+  const bytes = reveal(seed);
+  return Predicate.isUint8Array(bytes) ? bytes : new Uint8Array();
+};
+
+/** A key as a secret. Its bytes are wiped. */
+const keyOf = (key: Uint8Array): Redacted.Redacted<string> => {
+  const hex = Hex.fromBytes(key);
+  key.fill(0);
+  return Redacted.make<string>(hex);
+};
+
 /**
  * The private key at a path of a seed, as `Signer.privateKey` and `SignOnly.privateKey` take it. Of
  * a phrase: `Mnemonic.privateKey(yield* Mnemonic.toSeed(phrase), Mnemonic.path(0))`.
@@ -103,16 +118,57 @@ export const privateKey = (
   seed: Redacted.Redacted<Uint8Array>,
   path: string,
 ): Effect.Effect<Redacted.Redacted<string>, MnemonicError> =>
-  Effect.suspend(() => {
-    const bytes = reveal(seed);
-    return Effect.fromResult(
-      Result.map(derived(Predicate.isUint8Array(bytes) ? bytes : new Uint8Array(), path), (key) => {
-        const hex = Hex.fromBytes(key);
-        key.fill(0);
-        return Redacted.make(hex);
-      }),
-    );
-  });
+  Effect.suspend(() => Effect.fromResult(Result.map(derived(bytesOf(seed), path), keyOf)));
+
+/**
+ * The extended private key at a path of a seed, `xprv…`: all the keys below that path, and no other
+ * of the phrase. It is a secret, as the phrase is. For the addresses of {@link path}, the path is
+ * `m/44'/60'/0'/0`.
+ */
+export const xprv = (
+  seed: Redacted.Redacted<Uint8Array>,
+  path: string,
+): Effect.Effect<Redacted.Redacted<string>, MnemonicError> =>
+  Effect.suspend(() =>
+    Effect.fromResult(
+      Result.map(xprvOf(bytesOf(seed), path), (text) => Redacted.make(text, { label: "xprv" })),
+    ),
+  );
+
+/**
+ * The extended public key of an extended private one, `xpub…`: the address of every key below it that is
+ * not hardened, and no key. Whoever has it sees all these accounts. With it and one private key right
+ * below it, they have them all.
+ */
+export const xpub = (xprv: Redacted.Redacted<string>): Effect.Effect<string, MnemonicError> =>
+  Effect.suspend(() => Effect.fromResult(xpubOf(revealText(xprv))));
+
+/**
+ * The address of the account at `index` under an extended public key. No secret is needed. Under the
+ * one of `m/44'/60'/0'/0`, it is the address of `Mnemonic.path(index)`.
+ *
+ * Fails with `InvalidExtendedKey` on what is no `xpub…`, and with `InvalidPath` on an index that is not
+ * a whole number from 0 to 2^31 - 1.
+ */
+export const address = (
+  xpub: string,
+  index: number,
+): Effect.Effect<Address.Address, MnemonicError> =>
+  Effect.suspend(() => Effect.fromResult(addressUnder(xpub, index)));
+
+/**
+ * The extended public key at a path under another one, where `m` is the one given: `m/0` of the key of an
+ * account, as a hardware wallet exports it. Fails with `Hardened` on a path with a hardened index.
+ */
+export const xpubAt = (xpub: string, path: string): Effect.Effect<string, MnemonicError> =>
+  Effect.suspend(() => Effect.fromResult(xpubUnder(xpub, path)));
+
+/** The private key at a path under an extended private key, where `m` is the one given: `m/7`. */
+export const privateKeyAt = (
+  xprv: Redacted.Redacted<string>,
+  path: string,
+): Effect.Effect<Redacted.Redacted<string>, MnemonicError> =>
+  Effect.suspend(() => Effect.fromResult(Result.map(keyUnder(revealText(xprv), path), keyOf)));
 
 /**
  * The accounts of a phrase as one signer: each path is an account, `from` picks one, and the
