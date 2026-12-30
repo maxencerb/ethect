@@ -6,9 +6,10 @@
  * password belong to the program. A password and a key are each a `Redacted`: neither is
  * written by a log, a span or a failure, nor is anything the file holds.
  */
-import { Effect, Predicate, Redacted, Result } from "effect";
+import { Effect, Redacted, Result } from "effect";
 import { randomBytes } from "../crypto/random.ts";
 import * as Secp256k1 from "../crypto/Secp256k1.ts";
+import { revealText, textOf } from "../internal/secret.ts";
 import * as Hex from "../primitives/Hex.ts";
 import { aes, derived, macOf, subtleCrypto, uuid, wiping } from "./cipher.ts";
 import { KeystoreError } from "./errors.ts";
@@ -21,19 +22,6 @@ const failed = (reason: KeystoreError["reason"], message: string) =>
 
 /** Its message is the same for any key: it quotes nothing. */
 const invalidKey = () => failed({ _tag: "InvalidKey" }, new Secp256k1.InvalidKey().message);
-
-/**
- * The text of a password. What is no string is a defect: a variable that is not set would
- * encrypt a key with the password "undefined".
- */
-const textOf = (password: Redacted.Redacted<string>): string => {
-  const held = Result.try((): unknown => Redacted.value(password));
-  if (Result.isFailure(held)) throw new Error("The password cannot be read: it was wiped");
-  if (Predicate.isString(held.success)) return held.success;
-  throw new Error(
-    `Expected a password that is a string, got ${typeof held.success}: check where it is read from, such as a variable that is not set`,
-  );
-};
 
 const addressOf = (key: Uint8Array) =>
   Effect.fromResult(
@@ -60,7 +48,7 @@ export const decrypt = (
   Effect.gen(function* () {
     const subtle = yield* subtleCrypto();
     const { kdf, iv, ciphertext, mac, address } = yield* Effect.fromResult(read(json));
-    return yield* wiping(derived(subtle, kdf, textOf(password)), (derived) =>
+    return yield* wiping(derived(subtle, kdf, textOf("password", password)), (derived) =>
       Effect.gen(function* () {
         if (macOf(derived, ciphertext) !== mac)
           return yield* failed(
@@ -102,20 +90,15 @@ export const encrypt = (
     const subtle = yield* subtleCrypto();
     // read inside of `wiping`: an interrupt between the two would leave its bytes. What is no key
     // gives none, and `addressOf` refuses that
-    const read = () => {
-      const held = Result.getOrUndefined(Result.try((): unknown => Redacted.value(key)));
-      return Result.getOrElse(
-        Secp256k1.privateKey(Predicate.isString(held) ? held : ""),
-        () => new Uint8Array(),
-      );
-    };
+    const read = () =>
+      Result.getOrElse(Secp256k1.privateKey(revealText(key)), () => new Uint8Array());
     return yield* wiping(read, (key) =>
       Effect.gen(function* () {
         const address = yield* addressOf(key);
         const kdf: Kdf = { name: "scrypt", ...COST, salt: yield* randomBytes(32) };
         const iv = yield* randomBytes(16);
         const id = yield* uuid();
-        return yield* wiping(derived(subtle, kdf, textOf(password)), (derived) =>
+        return yield* wiping(derived(subtle, kdf, textOf("password", password)), (derived) =>
           Effect.map(
             Effect.promise(() => aes(subtle, derived, iv, key)),
             (ciphertext) =>

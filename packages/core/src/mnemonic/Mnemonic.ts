@@ -7,6 +7,7 @@
  */
 import { type Brand, Effect, Layer, Predicate, Redacted, Result } from "effect";
 import { randomBytes } from "../crypto/random.ts";
+import { reveal, revealText, textOf } from "../internal/secret.ts";
 import * as Hex from "../primitives/Hex.ts";
 import * as Signer from "../signer/Signer.ts";
 import { derived } from "./derivation.ts";
@@ -43,23 +44,6 @@ export interface Options {
 /** Marks a phrase as checked. The label is what says which secret it was once it is wiped. */
 const phraseOf = (phrase: string) => Redacted.make(phrase, { label: "mnemonic" }) as Mnemonic;
 
-/** What a secret holds. A secret that was wiped holds nothing any more. */
-const reveal = (secret: Redacted.Redacted<unknown>): unknown =>
-  Result.getOrUndefined(Result.try(() => Redacted.value(secret)));
-
-/**
- * The text of a passphrase. What is no string is a defect: a variable that is not set would be
- * the passphrase "undefined", which opens a wallet of its own.
- */
-const textOf = (passphrase: Redacted.Redacted<string>): string => {
-  const held = Result.try((): unknown => Redacted.value(passphrase));
-  if (Result.isFailure(held)) throw new Error("The passphrase cannot be read: it was wiped");
-  if (Predicate.isString(held.success)) return held.success;
-  throw new Error(
-    `Expected a passphrase that is a string, got ${typeof held.success}: check where it is read from, such as a variable that is not set`,
-  );
-};
-
 /**
  * A new phrase each time it is run, of 12 words or as many as asked. Its random bytes are those
  * of Effect's `WebCrypto` reference, `globalThis.crypto` unless a program replaces it.
@@ -83,12 +67,9 @@ export const make = (
   phrase: Redacted.Redacted<string>,
   wordlist: Wordlist,
 ): Effect.Effect<Mnemonic, MnemonicError> =>
-  Effect.suspend(() => {
-    const text = reveal(phrase);
-    return Effect.fromResult(
-      Result.map(checked(Predicate.isString(text) ? text : "", wordlist), phraseOf),
-    );
-  });
+  Effect.suspend(() =>
+    Effect.fromResult(Result.map(checked(revealText(phrase), wordlist), phraseOf)),
+  );
 
 /**
  * The seed of a phrase: 64 bytes, all its keys are derived from. It is made to be slow, a few
@@ -100,7 +81,10 @@ export const toSeed = (
 ): Effect.Effect<Redacted.Redacted<Uint8Array>> =>
   Effect.sync(() =>
     Redacted.make(
-      seedOf(Redacted.value(mnemonic), passphrase === undefined ? "" : textOf(passphrase)),
+      seedOf(
+        Redacted.value(mnemonic),
+        passphrase === undefined ? "" : textOf("passphrase", passphrase),
+      ),
       { label: "seed" },
     ),
   );
