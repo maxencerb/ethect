@@ -4,7 +4,7 @@
  */
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Result, Schema } from "effect";
-import { Abi, type Address, Call, Contract, Err, Ev, Fn } from "../../src/index.ts";
+import { Abi, type Address, Call, Contract, Erc20, Err, Ev, Fn } from "../../src/index.ts";
 import { UserOperation } from "../../src/erc4337.ts";
 import { MULTICALL3 } from "../../src/internal/addresses.ts";
 import * as Multicall3 from "../../src/call/batching/multicall3.ts";
@@ -31,6 +31,13 @@ class TooBig extends Err.make("TooBig", { size: Abi.uint8 }) {}
 const Unreadable = Contract.make(
   Abi.fromJson([{ type: "function", name: "odd", inputs: [{ type: "uint7" }] }]),
 );
+const lineOf = Fn.view("lineOf", { inputs: [Abi.uint256], outputs: Line });
+/** The bytes of an `Order` whose id is 0, which a `Line` refuses. */
+const noId = Effect.runSync(Abi.encode(Order, { ...order, id: 0n }));
+const Small = Abi.fromSchema(Abi.schema(Abi.uint8).check(Schema.isLessThanOrEqualTo(100)));
+/** One word that is no text: a token of before strings would give text in 32 bytes. */
+const noText = words("ff".repeat(32));
+const symbol = Erc20(MULTICALL3).symbol();
 const silent = FakeReader.make(() => "0x");
 const big = 1n << 256n;
 
@@ -68,6 +75,12 @@ const failures: ReadonlyArray<readonly [Tag, string, Effect.Effect<unknown, unkn
   ["InvalidData", "raw data", Call.encode({ to: USER, data: "0x123" })],
   ["InvalidData", "of a multicall", Effect.fromResult(Multicall3.outcomesOf(words("20", "0"), 1))],
   ["InvalidData", "a packed operation", unpacked()],
+  // the bytes are those of the plain type: what is refused is still what was read
+  ["InvalidData", "read, and refused by a Schema", Abi.decode(Line, noId)],
+  ["InvalidData", "a result that a Schema refuses", Fn.decodeOutput(lineOf, noId)],
+  ["InvalidData", "a number that a Schema refuses", Abi.decode(Small, words("65"))],
+  ["InvalidData", "a symbol that is no text", FakeReader.make(() => noText).provide(symbol)],
+  ["InvalidData", "nothing, to decode by itself", Abi.decode(Abi.uint256, "0x")],
 
   ["NoData", "no contract", silent.provide(balanceOf(USER).at(MULTICALL3))],
   ["NoData", "a result", Fn.decodeOutput(balanceOf, "0x")],

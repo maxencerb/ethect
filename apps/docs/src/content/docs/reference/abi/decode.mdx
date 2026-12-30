@@ -152,6 +152,6 @@ What is let through, as Solidity lets it through:
 | Error | When |
 | --- | --- |
 | [`AbiError`](/reference/abi/error/) | the data fails one of the [checks](#what-is-checked): its `reason` is `InvalidData` |
-| `AbiError` | a type made with `Abi.fromSchema` refuses the decoded value, with a check or a transformation of its own |
+| `AbiError` | a type made with `Abi.fromSchema` refuses the decoded value, with a check or a transformation of its own: `InvalidData` too |
 | `E` | a [type of your own](/reference/abi/#abimaporfail) refuses the decoded value, with its error |
 | `AbiError` | `type` is not a Solidity type |

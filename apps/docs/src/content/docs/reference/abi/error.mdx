@@ -43,7 +43,7 @@ const encodeShares = (shares: bigint) =>
 | --- | --- | --- |
 | `OutOfRange` | a number does not fit in its type | `256` for a `uint8`, `-1n` for a `uint256` |
 | `InvalidValue` | a value is not one of its type for any other reason | a `number` for a `uint256`, 3 bytes for a `bytes4`, a field that is missing |
-| `InvalidData` | bytes are not the encoding of the types | data cut short, a `bool` that is 2 |
+| `InvalidData` | bytes are not the encoding of the types | data cut short, a `bool` that is 2, a value read that a type of your own refuses, `0x` given to `Abi.decode` |
 | `NoData` | a call gave no bytes back | no contract at the address, or one of another ABI |
 | `InvalidDefinition` | a type, a signature or an item of a JSON ABI is not one of Solidity | `uint7` |
 | `NotFound` | a name or a selector is none of those given | calldata of another function, a filter on a field that is not indexed |

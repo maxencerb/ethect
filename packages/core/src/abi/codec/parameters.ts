@@ -161,7 +161,8 @@ export const decodeParameters = (
     if (isStop(value)) {
       return isFailure(value)
         ? Result.fail(value)
-        : failed(value.tag, `Cannot decode ${valueAt(types, index)}: ${value.message}`);
+        : // whatever refuses it, what was read is wrong, and no value of the program
+          failed("InvalidData", `Cannot decode ${valueAt(types, index)}: ${value.message}`);
     }
     values[index] = value;
   }
