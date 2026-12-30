@@ -45,6 +45,106 @@ const alice = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" as Address.Address;
 const bob = "0x70997970c51812dc3a7c5e88d8f8f8a8a5d0a9d3" as Address.Address;
 const TOKEN = "0x5fbdb2315678afecb367f032d93f642f64180aa3" as Address.Address;
 
+const erc20Names = [
+  "name",
+  "symbol",
+  "decimals",
+  "totalSupply",
+  "balanceOf",
+  "allowance",
+  "transfer",
+  "approve",
+  "transferFrom",
+  "Transfer",
+  "Approval",
+];
+
+/**
+ * Every name a standard has: what its EIP declares. The reference promises that no version adds
+ * one. In `Contract.extend(mine, Erc20)` the standard is given second, so a name it gained would
+ * take the place of the one a program declares, and nothing would say so.
+ */
+const promised: Readonly<Record<string, ReadonlyArray<string>>> = {
+  Erc20: erc20Names,
+  Erc721: [
+    "balanceOf",
+    "ownerOf",
+    "safeTransferFrom",
+    "transferFrom",
+    "approve",
+    "setApprovalForAll",
+    "getApproved",
+    "isApprovedForAll",
+    "supportsInterface",
+    "name",
+    "symbol",
+    "tokenURI",
+    "totalSupply",
+    "tokenByIndex",
+    "tokenOfOwnerByIndex",
+    "Transfer",
+    "Approval",
+    "ApprovalForAll",
+    // each of the two that share a name, under its signature
+    "safeTransferFrom(address,address,uint256)",
+    "safeTransferFrom(address,address,uint256,bytes)",
+  ],
+  Erc1155: [
+    "balanceOf",
+    "balanceOfBatch",
+    "setApprovalForAll",
+    "isApprovedForAll",
+    "safeTransferFrom",
+    "safeBatchTransferFrom",
+    "supportsInterface",
+    "uri",
+    "TransferSingle",
+    "TransferBatch",
+    "ApprovalForAll",
+    "URI",
+  ],
+  Erc6909: [
+    "balanceOf",
+    "allowance",
+    "isOperator",
+    "transfer",
+    "transferFrom",
+    "approve",
+    "setOperator",
+    "supportsInterface",
+    "name",
+    "symbol",
+    "decimals",
+    "contractURI",
+    "tokenURI",
+    "totalSupply",
+    "Transfer",
+    "OperatorSet",
+    "Approval",
+  ],
+  Erc4626: [
+    ...erc20Names,
+    "asset",
+    "totalAssets",
+    "convertToShares",
+    "convertToAssets",
+    "maxDeposit",
+    "previewDeposit",
+    "deposit",
+    "maxMint",
+    "previewMint",
+    "mint",
+    "maxWithdraw",
+    "previewWithdraw",
+    "withdraw",
+    "maxRedeem",
+    "previewRedeem",
+    "redeem",
+    "Deposit",
+    "Withdraw",
+  ],
+};
+
 const standards: ReadonlyArray<
   readonly [name: string, module: Contract.Any, viem: ViemAbi, signatures: ReadonlyArray<string>]
 > = [
@@ -86,7 +186,7 @@ const sample = (type: string): unknown => {
 const only = <Kind extends ViemAbi[number]["type"]>(abi: ViemAbi, kind: Kind) =>
   abi.filter((item): item is Extract<ViemAbi[number], { type: Kind }> => item.type === kind);
 
-describe.each(standards)("%s", (_, standard, viem, signatures) => {
+describe.each(standards)("%s", (name, standard, viem, signatures) => {
   const functions = functionsOf(standard);
   const events = eventsOf(standard);
 
@@ -98,6 +198,10 @@ describe.each(standards)("%s", (_, standard, viem, signatures) => {
     for (const [key, one] of Object.entries(standard)) {
       assert.isTrue(Fn.isFn(one) || isOverloaded(one) || Ev.isEv(one) || Err.isErr(one), key);
     }
+  });
+
+  it("has the names its EIP declares, and gains none: a program's own would be lost", () => {
+    assert.sameMembers(Object.keys(standard), [...promised[name]!]);
   });
 
   it("declares no error", () => {
