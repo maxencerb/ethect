@@ -37,7 +37,7 @@
  *
  * The same bytes twice are safe for as long as nothing said that they are over: `counter.ts`.
  */
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Schedule } from "effect";
 import type { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
 import * as Now from "../../internal/now.ts";
@@ -55,8 +55,7 @@ import { heardAgain } from "./deliver.ts";
 import * as Refusals from "../refusals.ts";
 
 /** How many times a gap is looked at again before it is one, and how long apart. */
-const AGAIN = 6;
-const APART = "500 millis";
+const AGAIN = { times: 6, schedule: Schedule.spaced("500 millis") };
 
 /**
  * How long a look is good for where nothing waits for one, in milliseconds. A look has as long to
@@ -259,17 +258,17 @@ const failure = (
  * The first gap that `matters`, once a node had time to hear of what another one has. A relay has
  * more time for what the program sent itself: see {@link warn}.
  */
-const lasting = Effect.fnUntraced(function* (
+const lasting = (
   counter: Counter.Counter,
   matters: (gap: Counter.Gap) => boolean,
-): Effect.fn.Return<Counter.Gap | undefined, Error, Transport> {
-  for (let tries = 0; ; tries++) {
-    const gap = (yield* look(counter)).find(matters);
-    const isKnown = gap === undefined || gap.refused !== undefined || gap.isTheirs;
-    if (isKnown || tries === AGAIN) return gap;
-    yield* Effect.sleep(APART);
-  }
-});
+): Effect.Effect<Counter.Gap | undefined, Error, Transport> =>
+  Effect.repeat(
+    Effect.map(look(counter), (gaps) => gaps.find(matters)),
+    {
+      until: (gap) => gap === undefined || gap.refused !== undefined || gap.isTheirs === true,
+      ...AGAIN,
+    },
+  );
 
 /**
  * What a send looks at before it leaves: it fails when it would wait behind a gap for good. Not
