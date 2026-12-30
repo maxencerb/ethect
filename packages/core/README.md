@@ -124,6 +124,9 @@ of every module, and a page per JSON-RPC method. Five pages to start with:
 - [Why ethect](https://ethect.dev/getting-started/why-ethect/): what the package holds, and
   what it does not have.
 
+A coding agent finds the same in the package: [`AGENTS.md`](https://ethect.dev/getting-started/work-with-an-agent/),
+the guides in `docs/`, and a few lines to paste so that it reads them.
+
 ## Status
 
 Alpha: the versions are published under the `alpha` tag of npm, and the API can still change

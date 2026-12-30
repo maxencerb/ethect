@@ -63,7 +63,7 @@ const hashIn = (outcome: Outcome | undefined): Outcome | undefined =>
   outcome !== undefined &&
   Exit.isSuccess(outcome) &&
   outcome.value.length === 66 &&
-  BigInt(outcome.value) !== 0n
+  outcome.value !== `0x${word(0)}`
     ? outcome
     : undefined;
 

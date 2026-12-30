@@ -227,13 +227,11 @@ export const from = (fromBlock: bigint): Given => {
     },
     take: (what) => ("logs" in what ? ranged(what) : told(what)),
     lacked: ({ fromBlock: first, toBlock, logs }) =>
-      absentFrom(first, new Map(logs.flatMap(placed)))
-        .map(([, { block }]) => block)
-        .filter(({ number }) => number <= toBlock)
-        .reduce<Known | undefined>(
-          (lowest, block) => (lowest && lowest.number <= block.number ? lowest : block),
-          undefined,
-        ),
+      inOrder(
+        absentFrom(first, new Map(logs.flatMap(placed)))
+          .map(([, { block }]) => block)
+          .filter(({ number }) => number <= toBlock),
+      )[0],
     floor,
     node: { pace: undefined },
     lowest: () => [...gone.values()].reduce<bigint | undefined>((a, b) => smaller(b, a), undefined),
