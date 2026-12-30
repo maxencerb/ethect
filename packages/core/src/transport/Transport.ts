@@ -158,7 +158,8 @@ export interface SocketOptions {
   readonly reconnect?: Schedule.Schedule<unknown, TransportError>;
   /**
    * Calls `net_version` this often to keep the connection open, and reconnects
-   * when the node does not answer before the next one is due.
+   * when the node does not answer before the next one is due. While a call sent
+   * before is still waited for, it keeps the connection.
    */
   readonly keepAlive?: Duration.Input | false;
   /**
