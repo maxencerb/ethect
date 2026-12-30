@@ -23,7 +23,7 @@
 import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import * as Err from "../contract/Err.ts";
-import { isDelegated } from "../delegation/code.ts";
+import { isContract } from "../delegation/code.ts";
 import type { RpcError } from "../errors/RpcError.ts";
 import { ask } from "../internal/ask.ts";
 import { type Failure, failureOf } from "../internal/halts.ts";
@@ -81,7 +81,7 @@ const needed = Effect.fnUntraced(function* (
     );
   }
   const code = yield* ask(getCode(from, "latest"));
-  if ((code !== "0x" && !isDelegated(code)) || (yield* Delegating) !== undefined) {
+  if (isContract(code) || (yield* Delegating) !== undefined) {
     return yield* tooLittle(
       `The calls of this transaction need more gas than a node estimates, and ${from} is a contract, or becomes one: its gas is not set here. Execute it from the account of a key`,
     );

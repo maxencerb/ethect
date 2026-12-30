@@ -11,7 +11,7 @@
  * the account is at its nonce          eth_getTransactionCount   ┘
  * ```
  */
-import { Effect, Option, Result } from "effect";
+import { Effect, Result } from "effect";
 import { Options } from "../call/read.ts";
 import * as Signed from "../crypto/authorization.ts";
 import { ask } from "../internal/ask.ts";
@@ -20,7 +20,7 @@ import type * as Address from "../primitives/Address.ts";
 import { getCode, getTransactionCount } from "../rpc/namespaces/eth/state.ts";
 import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
 import type * as Transport from "../transport/service.ts";
-import { fromCode } from "./code.ts";
+import { isContract } from "./code.ts";
 import { DelegationSkipped as Skipped } from "./errors.ts";
 
 export const check: (
@@ -54,7 +54,7 @@ export const check: (
       [ask(getCode(authority, block)), ask(getTransactionCount(authority, block))],
       { concurrency: "unbounded" },
     );
-    if (code !== "0x" && Option.isNone(fromCode(code))) {
+    if (isContract(code)) {
       return yield* skipped(
         { _tag: "Code" },
         `${authority} is a contract: only an account without code of its own takes that of another`,
