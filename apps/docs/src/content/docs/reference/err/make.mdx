@@ -181,7 +181,7 @@ class Broken extends Err.make("Broken", { 0: Abi.uint256 }) {}
   `error.message_`. `new` takes it under that name, and so does JSON. An error that has a
   `message_` of its own keeps it: the other is then `message__`.
 - **Text in the message is between quotes.** `NotListed(name: "usdc")`: a line break in it is
-  written `\n`, so that no contract writes a line in your log. Hex is as it is.
+  written `<U+000A>`, so that no contract writes a line in your log. Hex is as it is.
 - **A field named `_tag` is dropped.** It is decoded from revert data and kept nowhere: the
   tag is the name of the error, and the field is not written. Give it another name: only the
   order and the types of the fields are in the selector.
