@@ -84,6 +84,20 @@ const fieldsOf = (
   { calls }: Step<unknown, unknown>,
 ) => (Array.isArray(fields) ? fields.slice(first, first + calls.length) : fields);
 
+/** What a signer with a key says of each transaction beside its hash: what takes its place needs it. */
+const KNOWN = ["nonces", "fields", "contents", "calls"] as const;
+
+/** What it said of all the transactions, one of each per hash. Nothing, when one of them has none. */
+const known = (sent: ReadonlyArray<Pending>, count: number) =>
+  Object.fromEntries(
+    KNOWN.map((key) => [
+      key,
+      sent.flatMap((each): ReadonlyArray<unknown> =>
+        each._tag === "Handle" ? [] : (each[key] ?? []),
+      ),
+    ]).filter(([, said]) => said?.length === count),
+  );
+
 /**
  * The failure of one signature, as a failure of the whole send: its call is counted from the
  * first call sent, and the receipts of the signatures before it come first. Three failures say
@@ -95,7 +109,7 @@ const placed =
   (
     { calls, from, chainId }: Step<unknown, unknown>,
     { first, of }: Place,
-    before: ReadonlyArray<Receipt.Receipt>,
+    { receipts: before, sent }: Pick<At, "receipts" | "sent">,
   ) =>
   (error: Failure<unknown>): Failure<unknown> => {
     // by their tags: a signer of a second copy of this package has classes of its own
@@ -112,11 +126,13 @@ const placed =
     if (first === 0) return error;
     // a signer that sends several in a row may have stopped among them
     const [own, cause] = error._tag === "TxPartial" ? [error, error.cause] : [undefined, error];
-    const hashes = before.map(({ transactionHash }) => transactionHash);
+    const mined = before.map(({ transactionHash }) => transactionHash);
+    const hashes = [...mined, ...(own?.sent.hashes ?? [])];
     return new TxPartial({
       sent: {
         _tag: "Transactions",
-        hashes: [...hashes, ...(own?.sent.hashes ?? [])],
+        hashes,
+        ...known(own ? [...sent, own.sent] : sent, hashes.length),
         from,
         chainId,
       },
@@ -204,6 +220,7 @@ const sign = Effect.fnUntraced(function* (
     }),
   );
   if (maxFee !== undefined) at.paid += paidFor(pending, receipts);
+  at.sent.push(pending);
   return receipts;
 }, handing);
 
@@ -233,6 +250,8 @@ interface At {
   /** What the empty transactions of the signature that goes now took. */
   empties: Taken;
   readonly receipts: Array<Receipt.Receipt>;
+  /** What the signer answered for them. */
+  readonly sent: Array<Pending>;
 }
 
 /** Each step in turn: one is signed once the one before it is in a block. */
@@ -261,7 +280,7 @@ const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
         (error) => splits && error._tag === "TxUnsupported" && APART.has(error.reason._tag),
         (error) => Effect.succeed(error as TxUnsupported),
       ),
-      Effect.mapError(placed(step, { first, of }, receipts)),
+      Effect.mapError(placed(step, { first, of }, at)),
     );
     // Of what is signed next, nothing left yet. One of a program may have sent what it refuses.
     const refused = "_tag" in signed;
@@ -349,6 +368,7 @@ export const send: <
     paid: 0n,
     empties: { taken: 0n, isOver: false },
     receipts: [],
+    sent: [],
   };
   const sending = limited(run(options, input, at), options.timeout, (reached) => {
     const { step, first, receipts } = at;
@@ -357,7 +377,7 @@ export const send: <
     if (step !== undefined && first >= of) return Effect.succeed(receipts);
     const before = step !== undefined && first + step.calls.length < of;
     const failure = timedOut(reached, step, { after: first > 0, before });
-    return Effect.fail(step ? placed(step, { first, of }, receipts)(failure) : failure);
+    return Effect.fail(step ? placed(step, { first, of }, at)(failure) : failure);
   });
   const receipts = yield* raised(sending);
   return isCalls(input) ? receipts : receipts[0];

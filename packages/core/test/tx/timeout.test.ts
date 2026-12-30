@@ -251,6 +251,32 @@ describe("Tx.timeout, with a key", () => {
     ),
   );
 
+  it.effect("a list, one by one, cut in its second wait: that one can still be cancelled", () =>
+    keyed((node) =>
+      Effect.gen(function* () {
+        const calls = [1n, 2n, 3n].map((value) => pay(bob.address, value));
+        const options = { fields: { ...fields }, batch: "never", timeout } as const;
+        const sending = yield* Effect.forkChild(Effect.flip(Tx.send(calls, options)));
+        yield* TestClock.adjust("1 second");
+        node.mine();
+        yield* TestClock.adjust("59 seconds");
+        const error = yield* Fiber.join(sending);
+        assert.instanceOf(error, Tx.Partial);
+        assert.deepStrictEqual([error.failedAt, error.receipts.length], [2, 1]);
+        assert.deepStrictEqual(
+          error.sent.hashes,
+          node.sends.map((raw) => keccak256(raw)),
+        );
+        // as a program that starts again reads it
+        const { value } = (yield* Tx.fromJson(Tx.toJson(error.sent))) as { value: Tx.Transactions };
+        assert.deepStrictEqual(value.nonces, [0, 1]);
+        yield* Tx.cancel(value, { fees: more });
+        const last = parseTransaction(node.sends.at(-1)!);
+        assert.deepStrictEqual([node.sends.length, last.nonce, last.value ?? 0n], [3, 1, 0n]);
+      }),
+    ),
+  );
+
   it.effect("a list of three, cut as the second one leaves: the first is out for sure", () =>
     keyed((node, silent) =>
       Effect.gen(function* () {
