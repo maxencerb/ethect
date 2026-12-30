@@ -16,13 +16,16 @@ export type Opened = Mine & { readonly owner: Owner };
 const KEY = "device";
 const Text = Schema.fromJsonString(Schema.toCodecJson(Mine));
 const listeners = new Set<() => void>();
-let read: { readonly text: string | null; readonly mine: Mine | undefined } | undefined;
-const mine = () => {
+/** `unreadable`: a text is there, as of a later version of the page, and nothing is written over it. */
+type Kept = Mine | "unreadable" | undefined;
+let read: { readonly text: string | null; readonly kept: Kept } = { text: null, kept: undefined };
+const kept = () => {
   const text = localStorage.getItem(KEY);
-  if (read?.text !== text) {
-    read = { text, mine: Option.getOrUndefined(Schema.decodeUnknownOption(Text)(text)) };
+  if (read.text !== text) {
+    const mine = Option.getOrUndefined(Schema.decodeUnknownOption(Text)(text));
+    read = { text, kept: text === null ? undefined : (mine ?? "unreadable") };
   }
-  return read?.mine;
+  return read.kept;
 };
 const keep = (device: Mine | undefined) =>
   Effect.sync(() => {
@@ -38,7 +41,7 @@ const subscribe = (listener: () => void) => {
     window.removeEventListener("storage", listener);
   };
 };
-export const useDevice = () => useSyncExternalStore(subscribe, mine);
+export const useDevice = () => useSyncExternalStore(subscribe, kept);
 
 /** Forgets the account here. The passkey stays on the device, and opens it again. */
 export const leave = keep(undefined);
