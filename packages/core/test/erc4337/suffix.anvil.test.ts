@@ -89,13 +89,16 @@ anvil("The code of an app, on what a smart account sends", (it) => {
       yield* Effect.gen(function* () {
         const call = Token(token).mint(yield* funded, 1n);
         const dataSuffix = { value: yield* Call.attribution(["my-app"]) };
-        for (const [capabilities, said] of [
+        // the types refuse the first ones: these are what a program without types may give
+        const wrong: ReadonlyArray<readonly [capabilities: unknown, said: string]> = [
           [{ dataSuffix: { value: "my-app" } }, 'takes its bytes as { value: "0x…" }'],
           [{ dataSuffix: { value: "0x123" } }, "was given 0x123"],
           [{ dataSuffix: { optional: true } }, "was given undefined"],
           [{ dataSuffix, paymasterService: { url: "https://example.com" } }, '"paymasterService"'],
-        ] as const) {
-          const error = yield* Effect.flip(Tx.send(call, { capabilities }));
+        ];
+        for (const [given, said] of wrong) {
+          const options = { capabilities: given } as Tx.SendOptions;
+          const error = yield* Effect.flip(Tx.send(call, options));
           assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Capability");
           assert.include(error.message, said);
         }
