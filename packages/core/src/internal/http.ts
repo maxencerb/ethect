@@ -3,7 +3,7 @@
  * names, or where an NFT keeps its metadata. It is bounded, and it carries
  * nothing but what is asked.
  */
-import { Clock, Deferred, Effect, Ref, Result, Semaphore } from "effect";
+import { Clock, Context, Deferred, Effect, Ref, Result, Semaphore } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { attributesOf } from "../transport/url.ts";
 import { type Ask, askingInSpan, requestOf, textOf, type Told } from "./client.ts";
@@ -130,16 +130,41 @@ export const servers = (
     (servers) => ({ ...servers, hosts }),
   );
 
+/** The hosts of the layer that reads through this one, when it names some. */
+const Above = Context.Reference<Servers["hosts"]>("@ethect/core/internal/http/Above", {
+  defaultValue: () => undefined,
+});
+
+/** The hosts that both name. Who names none asks any. */
+const both = (hosts: Servers["hosts"], others: Servers["hosts"]): Servers["hosts"] => {
+  if (hosts === undefined || others === undefined) return hosts ?? others;
+  const named = others.map((host) => host.toLowerCase());
+  return hosts.filter((host) => named.includes(host.toLowerCase()));
+};
+
+/**
+ * Reads for a layer that names its hosts. They hold for the reader it reads through too, which may
+ * follow lookups before this layer sees them: a `Call.ccipRead` below `Ens.layer`.
+ */
+export const only =
+  (hosts: Servers["hosts"]) =>
+  <A, E, R>(reads: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    hosts === undefined
+      ? reads
+      : Effect.flatMap(Above, (above) => Effect.provideService(reads, Above, both(hosts, above)));
+
 /** The servers of a layer, with the whole budget of one lookup, and its own places. */
 export const within = (servers: Servers): Effect.Effect<Http> =>
   Effect.map(
     Effect.all({
+      above: Above,
       requests: Ref.make(MAX_REQUESTS),
       end: Deferred.make<number>(),
       places: Semaphore.make(MAX_OF_ONE),
     }),
-    ({ end, places, requests }) => ({
+    ({ above, end, places, requests }) => ({
       ...servers,
+      hosts: both(servers.hosts, above),
       // its own first: what waits for one of these is not before the other lookups
       inPlace: (work) => places.withPermit(servers.inPlace(work)),
       budget: { requests, end, bytes: { left: MAX_BYTES } },

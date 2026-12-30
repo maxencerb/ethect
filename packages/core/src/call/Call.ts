@@ -275,6 +275,8 @@ export interface CcipRead {
    *
    * Only `https` is asked, but for a gateway on the program's own machine: `localhost`,
    * `127.0.0.1` or `[::1]`, once named here.
+   *
+   * Of two layers that follow lookups, one over the other, a server is asked only when both allow it.
    */
   readonly hosts?: ReadonlyArray<string> | undefined;
 }

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer, Option, Redacted } from "effect";
+import { Effect, Exit, Fiber, Layer, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import {
   decodeAbiParameters,
@@ -8,7 +8,7 @@ import {
   encodeFunctionData,
   parseAbi,
 } from "viem";
-import { type Call, type Hex, Transport } from "../../src/index.ts";
+import { Call, type Hex, Transport } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import * as MockFetch from "../harness/mockFetch.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
@@ -340,6 +340,28 @@ describe("the hosts of Ens.layer", () => {
         "The gateway https://names.example.com/{data} gave no answer: names.example.com is not one of the hosts the program allows",
       );
       assert.strictEqual(http.requests.length, 1);
+    }),
+  );
+
+  // the reader below follows the lookups first, and asks servers by itself
+  it.effect.each([
+    ["any host", undefined, 0],
+    ["this host", ["names.example.com"], 0],
+    ["this host, where Ens names it too", ["names.example.com"], 1],
+  ] as const)("they hold for a Call.ccipRead below that asks %s", ([, inner, times]) =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => record("found"));
+      const reads = Call.ccipRead({ hosts: inner }).pipe(Layer.provide(http.layer));
+      const names = Names.make({
+        http,
+        hosts: times === 0 ? [] : ["NAMES.example.com"],
+        over: (reader) => Layer.provide(reads, reader),
+        answer: (request, index) =>
+          index === 0 ? lookup(urls) : Names.resolved(responseOf(request)),
+      });
+      const exit = yield* Effect.exit(Effect.provide(Ens.text("a.eth", "url"), names.layer));
+      assert.strictEqual(http.requests.length, times);
+      assert.strictEqual(Exit.isSuccess(exit), times > 0);
     }),
   );
 });

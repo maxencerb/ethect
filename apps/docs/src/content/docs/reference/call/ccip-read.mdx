@@ -133,6 +133,9 @@ address, a name with no dot, or one of a private network, is asked only when it 
 a private network by its end: `.internal`, `.local`, `.localhost`, `.lan`, `.home`, `.corp`,
 `.intranet`, `.private`, `.localdomain` and `.arpa`.
 
+Of two layers that follow lookups, one over the other, a server is asked only when both allow it. An
+[`Ens.layer`](/reference/ens/layer/) with `hosts` is one of them.
+
 ## Behavior
 
 What a server is sent:
