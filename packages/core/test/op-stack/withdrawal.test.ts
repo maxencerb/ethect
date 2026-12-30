@@ -11,7 +11,7 @@ import {
   toHex,
 } from "viem";
 import { buildProveWithdrawal, getWithdrawalHashStorageSlot } from "viem/op-stack";
-import { base } from "../../src/chains.ts";
+import { base, optimism } from "../../src/chains.ts";
 import { Address, type Hash, Transport } from "../../src/index.ts";
 import { Withdrawal } from "../../src/op-stack.ts";
 import { Proof } from "../../src/rpc.ts";
@@ -67,7 +67,7 @@ const withdrawal: Withdrawal.Withdrawal = {
 };
 
 /** What reading a text fails with. */
-const unread = (stored: string) => Effect.flip(Withdrawal.fromJson(stored));
+const unread = (stored: string) => Effect.flip(Withdrawal.fromJson(base, stored));
 
 describe("a withdrawal, stored", () => {
   it.effect(
@@ -75,7 +75,7 @@ describe("a withdrawal, stored", () => {
     () =>
       Effect.gen(function* () {
         const text = Withdrawal.toJson(withdrawal);
-        assert.deepStrictEqual(yield* Withdrawal.fromJson(text), Option.some(withdrawal));
+        assert.deepStrictEqual(yield* Withdrawal.fromJson(base, text), Option.some(withdrawal));
         assert.include(JSON.parse(text), {
           chainId: 8453,
           sender: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
@@ -88,10 +88,33 @@ describe("a withdrawal, stored", () => {
     Effect.gen(function* () {
       // written on 2026-12-30: it stays as it is, since programs have such texts
       const written = `{"chainId":8453,"sourceId":1,"portal":"0x49048044D57e1C92A77f79988d21Fa8fAF74E97e","transactionHash":"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","blockNumber":"0x46ecfc9","timestamp":"0x6b2c49c3","nonce":"0x1000000000000000000000000000000000000000000000000000000000007","sender":"0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266","target":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","value":"0x2386f26fc10000","gasLimit":"0x186a0","data":"0x","hash":"0xf68e067114a18df5786e0cc966ca925701ad6f20a9e2d110b0a665f640013503"}`;
-      assert.deepStrictEqual(yield* Withdrawal.fromJson(written), Option.some(withdrawal));
+      assert.deepStrictEqual(yield* Withdrawal.fromJson(base, written), Option.some(withdrawal));
       const more = JSON.stringify({ version: 2, ...JSON.parse(written), note: "for the rent" });
-      assert.deepStrictEqual(yield* Withdrawal.fromJson(more), Option.some(withdrawal));
+      assert.deepStrictEqual(yield* Withdrawal.fromJson(base, more), Option.some(withdrawal));
     }),
+  );
+
+  it.effect(
+    "is refused with a portal that is not the one of its chain: the hash says nothing of it",
+    () =>
+      Effect.gen(function* () {
+        const forger = Address.makeUnsafe("0x00000000000000000000000000000000000000a1");
+        const forged = Withdrawal.toJson({ ...withdrawal, portal: forger });
+        const expected = base.opStack.portal;
+        const changed = yield* unread(forged);
+        assert.deepStrictEqual(changed.reason, { _tag: "OtherPortal", portal: forger, expected });
+        assert.include(changed.message, forger);
+        assert.include(changed.message, expected);
+
+        // one of Base, read with another chain
+        const text = Withdrawal.toJson(withdrawal);
+        const elsewhere = yield* Effect.flip(Withdrawal.fromJson(optimism, text));
+        assert.deepStrictEqual(elsewhere.reason, {
+          _tag: "OtherPortal",
+          portal: expected,
+          expected: optimism.opStack.portal,
+        });
+      }),
   );
 
   it("is a field of data of one's own", () => {
@@ -105,7 +128,7 @@ describe("a withdrawal, stored", () => {
     Effect.gen(function* () {
       const { hash: _, ...without } = JSON.parse(Withdrawal.toJson(withdrawal));
       for (const stored of [null, undefined]) {
-        assert.deepStrictEqual(yield* Withdrawal.fromJson(stored), Option.none());
+        assert.deepStrictEqual(yield* Withdrawal.fromJson(base, stored), Option.none());
       }
       const cut = Withdrawal.toJson(withdrawal).slice(0, -1);
       for (const stored of [
