@@ -5,15 +5,20 @@
  * `Signer.signTypedData` signs what it writes. Typed data that comes as JSON, from a server or
  * another app, goes to it as it is.
  */
-import { Pipeable } from "effect";
+import { Effect, Pipeable } from "effect";
 import type * as Abi from "../abi/Abi.ts";
 import { layoutOf, structLayout } from "../abi/codec/layout.ts";
 import { codecOf, isStop, isType, TypeId } from "../abi/Type.ts";
 import { struct } from "../abi/types/struct.ts";
+import type { TypedDataError } from "../crypto/errors.ts";
+import * as Crypto from "../crypto/TypedData.ts";
 import type { Solidity, TypeOf } from "../internal/abi.ts";
 import type * as Address from "../primitives/Address.ts";
+import * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Signer from "./Signer.ts";
+
+export { TypedDataError as Error } from "../crypto/errors.ts";
 
 /** Typed data to sign, as `Signer.signTypedData` takes it: what a {@link Struct} writes. */
 export type TypedData = Signer.TypedData;
@@ -38,6 +43,23 @@ export interface Struct<A> extends Abi.Reference<A> {
   (data: { readonly domain: Domain; readonly message: NoInfer<A> }): Signer.TypedData;
   /** The name it is written under: the primary type of the data it gives. */
   readonly name: string;
+  /**
+   * The hash of a message alone, with no domain: `hashStruct` of EIP-712. An order book names an
+   * order by it, and a contract writes it in its events. It is not what is signed.
+   *
+   * ```text
+   * service   none: it is arithmetic
+   * RPC       none
+   * ```
+   */
+  readonly hash: (message: NoInfer<A>) => Effect.Effect<Hash.Hash, TypedDataError>;
+  /**
+   * The struct as EIP-712 writes it, followed by the structs it uses:
+   * `Order(address maker,Item[] items)Item(address token,uint256 amount)`.
+   */
+  readonly encodedType: Effect.Effect<string, TypedDataError>;
+  /** The hash of {@link encodedType}: the constant a contract has as `ORDER_TYPEHASH`. */
+  readonly typeHash: Effect.Effect<Hash.Hash, TypedDataError>;
 }
 
 type Fields = Signer.TypedData["types"][string];
@@ -126,9 +148,39 @@ export const make = <const F extends { readonly [name: string]: Abi.Type<any, ne
     };
   };
   const named = { ...codec, source: { kind: "struct", fields, name } };
+  const encodedType = Effect.suspend(() =>
+    Effect.fromResult(Crypto.typeOf(written.types, written.primaryType)),
+  );
+  const hashes = {
+    encodedType,
+    typeHash: Effect.map(encodedType, Hash.keccak256Utf8),
+    hash: (message: unknown) =>
+      Effect.suspend(() => {
+        const data = write({ domain: {}, message });
+        return Effect.fromResult(Crypto.structHash(data.types, data.primaryType, data.message));
+      }),
+  };
   return Object.defineProperty(
-    Object.assign(write, Pipeable.Prototype, { [TypeId]: named, reference: true }),
+    Object.assign(write, Pipeable.Prototype, hashes, { [TypeId]: named, reference: true }),
     "name",
     { value: name },
   ) as never;
 };
+
+/**
+ * The hash of a domain, its separator: what a contract gives as `DOMAIN_SEPARATOR()`. Compare the
+ * two to know that a domain is the one of the contract, before anybody signs for it:
+ *
+ * ```ts
+ * const separator = yield* TypedData.separator(domain);
+ * ```
+ *
+ * ```text
+ * service   none: it is arithmetic
+ * RPC       none
+ * ```
+ *
+ * A field that no domain has is a failure, as it is for a signature.
+ */
+export const separator = (domain: Domain): Effect.Effect<Hash.Hash, TypedDataError> =>
+  Effect.suspend(() => Effect.fromResult(Crypto.separator(domain as Signer.TypedData["domain"])));
