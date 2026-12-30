@@ -55,6 +55,7 @@ bun run check:snippets                   # typechecks every ts and tsx fence, an
 bun run check:snippets guides/errors     # only the pages whose path contains a filter
 bun run check:packages                   # packs the packages: what an agent reads in them, its links, its size
 bun run check:coverage                   # every export of the entry points has a page
+bun run check:pages                      # opens the built site in Chromium: what a page runs, and what its policy refuses
 bun run build                            # the full gate: MDX, every internal link and anchor
 bun run typecheck                        # tsc, on the components and scripts
 node scripts/picture-wallet-demo.ts      # takes the pictures of the live button, of the built site
@@ -66,6 +67,8 @@ The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:sni
 - **Run the full build before pushing.** The snippet gate does not render MDX or check links.
   The build fails on a link to a page or a heading that does not exist.
 - **The build prints no warning.** Keep it that way.
+- **A page runs the scripts of the site and no other.** A service that adds a script to the pages, such as
+  the analytics of Cloudflare, needs its address in the `script-src` of `public/_headers` first.
 
 ## Where things are
 
@@ -74,6 +77,7 @@ The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:sni
 | `site.mjs`                    | the site URL, the repository and npm links, the title and description: change them here only |
 | `sidebar.mjs`                 | the four sidebars: a new page must be added here. Its header says where it goes              |
 | `redirects.mjs`               | the old address of each page that moved, and the new one                                     |
+| `policy.mjs`                  | the scripts that a page may run: the build adds their hashes to `public/_headers`            |
 | `src/content/docs/**`         | the pages, by the prefix of their address: `guides/`, `reference/`, `rpc/`, `ui/` and so on  |
 | `src/styles/tokens.css`       | design tokens (`--site-*`), dark by default, light under `data-theme="light"`                |
 | `src/styles/theme.css`        | maps the tokens onto Starlight's `--sl-*` variables and restyles its chrome                  |
@@ -94,6 +98,7 @@ The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:sni
 | `scripts/format-code.ts`      | the code of the pages at 80 characters, with the lines a fence marks moved along             |
 | `scripts/check-guides.ts`     | the form of a guide: its budgets are the constants at the top                                |
 | `scripts/check-snippets.ts`   | the snippet gate                                                                             |
+| `scripts/check-pages.ts`      | one page of each kind, used in a browser with the headers of the site                        |
 | `scripts/check-coverage.ts`   | the coverage gate: the entry points and their exports are read from the built package        |
 | `cloudflare.config.ts`        | the Cloudflare Workers static-assets deployment (`bun run deploy`), served at `ethect.dev`   |
 

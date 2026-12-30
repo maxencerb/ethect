@@ -58,6 +58,9 @@ jobs:
         with:
           tasks: docs
           replay: ${{ inputs.replay }}
+      - name: Chromium
+        run: node_modules/.bin/playwright install --only-shell chromium
+        working-directory: apps/docs
       - name: Build everything, then check the types of the site, the code and the coverage of the pages
         run: vp run check:docs
 
