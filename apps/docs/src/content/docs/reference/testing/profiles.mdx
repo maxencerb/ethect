@@ -5,7 +5,7 @@ description: The wallets a TestWallet can answer as, each read in its source at 
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-Does your app work with an Ambire, or with a Rabby? A [`TestWallet`](/reference/testing/test-wallet/)
+A [`TestWallet`](/reference/testing/test-wallet/)
 given one of these profiles answers as that wallet does, read in its source.
 
 ## Usage
@@ -36,8 +36,8 @@ Only what a profile names differs from
 `atomic` keeps its meaning, and `atomic: "none"` is still a wallet with no EIP-5792. A test
 that runs once for each: [A test for each](#a-test-for-each).
 
-Under each wallet are the files it was read in, at the commit of its release. A weekly check fetches them
-at the latest release, and fails when one has changed: the profile is then read again.
+Under each wallet are the files it was read in, at the commit of its release. A nightly check fetches them
+at the latest release and fails if one has changed.
 
 ## A test for each
 
@@ -121,8 +121,8 @@ their password, `wallet.unlock` in a test, the late answer serves the next plan.
 
 ## Play its user
 
-Each profile is also compared with the wallet's extension, over the same scenarios. For what your
-user sees with each, read [When a wallet does something else](/guides/what-wallets-do/).
+The tests also run against the Ambire, MetaMask, Rabby and Rainbow extensions. For what your
+user sees, read [When a wallet does something else](/guides/what-wallets-do/).
 To play that user:
 
 - **Give `atomic: "ready"` with `metamask` and `rainbow`.** Both ask their user to upgrade the

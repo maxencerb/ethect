@@ -5,8 +5,8 @@ description: Something an app asks of a wallet. What it is, read and checked, th
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-Something an app asks. [`Wallet.run`](/walletconnect/wallet/#run) gives it to your screen. It waits until you
-answer it or its time is over, even if the wallet closes meanwhile.
+[`Wallet.run`](/walletconnect/wallet/#run) answers reads itself. It passes other requests to `onRequest`, one at a time.
+If the wallet closes before you answer, it can show the request again while the session and request are still valid.
 
 ## Usage
 
@@ -34,7 +34,7 @@ The guide has [the text to show](/walletconnect/guides/show-a-request/) for each
 | `chainId` | `number` | The chain it is for: one of the session. |
 | `ask` | [`Wallet.Ask`](#ask) | What it asks, read and checked. |
 | `method`, `params` | `string`, `unknown` | The same as the app wrote it. |
-| `expiresAt` | `DateTime.Utc` | When the app stops waiting. |
+| `expiresAt` | `DateTime.Utc` | When the wallet stops taking an answer. The app can stop waiting sooner. |
 | `answerWith` | function | [Does the work once](#answerwith), and tells the app. |
 | `reject` | `Effect<void>` | The user said no: `4001`. |
 | `over` | `Effect<void>` | Done once nobody waits: it was answered, the session ended, or the time is over. |
@@ -80,11 +80,13 @@ What an app sends is not to be trusted. Some of it never reaches your screen: th
 | asks for a method your wallet does not know, or for `eth_sign`, which signs bytes nobody can read | `4200` |
 | adds an authorization or a blob, which the wallet would drop | `4200` |
 | sends typed data, a transaction or a call for another chain than the one it asks on | `-32602` |
-| writes two different `data` in one transaction | `-32602` |
+| gives different bytes in `data` and `input` for the same transaction | `-32602` |
 | gives a type or a field of typed data a name that is no identifier, such as `a b` | `-32602` |
 | sends typed data that nobody could sign, or read: a domain field no type declares, names over 256 characters, more than 64 types, values nested over 64 deep | `-32602` |
 | writes a `value` or a `gas` of more than 256 bits | `-32602` |
-| has 20 requests that wait, or 400,000 characters of them | `-32005`, for the next one |
+| requires a capability on an individual call | `5700` |
+| reuses the id of a batch that is still waiting | `5720` |
+| would exceed 20 waiting requests or 400,000 characters of JSON params in one session | `-32005` |
 
 The rest is taken out or written out, and the request goes on:
 
@@ -134,14 +136,13 @@ const onRequest = Effect.fnUntraced(function* (asked: Wallet.Request) {
 `fee` is what it would cost at the price of the latest block.
 
 - **The gas an app sets is kept.** A large one makes a large `maxFee`.
-- **It fails when the call would revert, or when no node answers.** The question is asked all the same, with a fee that
-  is not known. A handler that ends there asks the user nothing, and the app waits until its time is over.
+- **An estimate can fail** if a call reverts or the node is down. The example still asks the user.
+  Setting `gas` skips the gas estimate for that transaction, so a revert can go undetected.
 - **It has no time limit of its own.** `Effect.timeout` gives it one.
 - **On a chain of the OP Stack**, such as Base, the fee to publish the data comes on top.
   [`Fee.estimate`](/reference/op-stack/fee/) counts it.
 
-It asks the node what [`Tx.estimate`](/reference/tx/estimate/) asks: `eth_estimateGas`, or `eth_simulateV1` for
-several calls, then the latest block and `eth_maxPriorityFeePerGas`. A message asks it nothing.
+For the node requests, see [`Tx.estimate`](/reference/tx/estimate/#under-the-hood). A message needs none.
 
 ## answer
 
@@ -154,16 +155,15 @@ It never fails: a refusal or a failure of the signer is what the app is told. Re
 [what it is told](#what-the-app-is-told) below.
 
 **It gives `true` while the relay is away too.** The answer is kept, and goes out once the relay is back, for as long
-as the app waits. The call ends after 5 seconds. Show [`Relay.changes`](/walletconnect/relay/#changes) beside it, so that
+as the app waits. After the work ends, delivery can hold up the caller for up to 5 seconds. Show [`Relay.changes`](/walletconnect/relay/#changes) beside it, so that
 nobody reads "done" as "the app knows": `Wallet.layer` gives the relay it takes.
 
 **A [`Tx.maxGasPrice`](/reference/tx/options/#maxgasprice) and a [`Tx.maxFee`](/reference/tx/options/#maxfee) around the
 wallet hold** for each request it answers. They are the only options read there: the app says the rest. A signer that
 keeps none is not asked, and the app is told `4200`.
 
-**Two tabs send one after the other**, for one account on one chain. Two that asked the node at once would take the
-same nonce, and two equal payments would be one. A payment that waits for the other tab until its request is over is
-not sent, and the app is told so.
+**With Web Locks, tabs take turns sending from the same account on the same chain.** This keeps two payments from
+taking the same nonce. A payment that expires while waiting for the lock is refused. Without Web Locks, use one tab.
 
 ## answerWith
 
@@ -175,12 +175,10 @@ gives `null`.
 - **Once.** ethect writes down that the work begins, then does it. A wallet that closes in the middle does not
   start it again. Until the work is done it keeps no hash: [keep a list](#keep-a-list-of-what-was-done)
   for the user to look at.
-- **First answer wins.** A second answer does nothing, even from another tab. It waits until the first one is done or
-  the request is over, and gives `false`. Where a page has no Web Locks, such as over plain http, it gives `false`
-  at once.
+- **First answer wins.** A second answer here gives `false` at once. Another tab with Web Locks waits for the lock
+  or for the request to end. Without Web Locks the tabs can check the same store at the same time.
 - **While the app waits.** Once the request is over, or the session no longer allows it, nothing is done.
-- **Until the app is told.** The answer is kept until the relay has it. Your code waits 5 seconds at most, and the
-  sending goes on after that.
+- **Delivery.** After 5 seconds the caller can continue while the wallet keeps trying to reach the relay.
 
 If the work crashes or is interrupted, the app is told that it may have been done. A crash is logged, and your
 program goes on. If the tab that does the work is closed, the app is told so at the next start, or once the user
@@ -192,7 +190,7 @@ answers the same question in another tab.
 | --- | --- | --- |
 | `true` | this call answered the app, at once or [when the relay is back](#answer) | was done, or was refused. To know which, listen to the work, as below |
 | `true` | the store takes or reads nothing, and the app was told so | was not done |
-| `false` | nobody waits any more: another tab answered, the time is over, or the session is | was not done |
+| `false` | somebody else is answering, or the request or session ended | was not done |
 
 ```ts
 import { Effect } from "effect";
@@ -292,6 +290,8 @@ Does what is asked, and gives what the app is to be told. It is the work to give
 
 | Method | Done with | Gives |
 | --- | --- | --- |
+| `eth_accounts`, `eth_requestAccounts` | the session | the approved accounts on this chain |
+| `eth_chainId` | the request | its chain id in hex |
 | `personal_sign` | [`Signer.signMessage`](/reference/signer/sign-message/) | the signature |
 | `eth_signTypedData_v4` | [`Signer.signTypedData`](/reference/signer/sign-typed-data/) | the signature |
 | `eth_sendTransaction` | the `Sender` | the hash. A smart account is waited for until it is known |
@@ -306,19 +306,19 @@ Does what is asked, and gives what the app is to be told. It is the work to give
 | The signer | The app requires all or nothing | Then |
 | --- | --- | --- |
 | takes them as one | | they go as one |
-| does not | yes | `5760`: nothing is sent, and the app sends each on its own |
+| does not | yes | `5760`. Nothing is sent. The app decides whether to ask again |
 | does not | no | one transaction for each, in order |
 
 **`5760` is said after the yes.** `Wallet.run` does not know what your signer can do, so your `onRequest` is run all
 the same. With a signer that sends calls one by one, refuse before the question: `ask.atomicRequired` says it, and
 `request.answerWith` takes the `Refusal`.
 
-When some went out and one was refused, the app gets the id of the batch, whose status is then `600`: some of
-it is done. It is not told that you refused.
+If one transaction is refused after others went out, the app gets a batch id. The status stays `100` while those
+transactions are pending. It becomes `600` if any succeeded, `500` if all reverted.
 
 When another program uses the nonce of your smart account first, or deploys the account, the status of the batch
 is `100` until that is 10 blocks deep, and for 15 seconds at least when an operation did it. The status is then
-`400`. An app that hears `400` asks for its calls again, and a reorg could otherwise have both of them run.
+`400`. An app that hears `400` may ask again, and a reorg could otherwise have both of them run.
 
 The id an app gives to its calls stays between the app and this wallet: your signer never gets it, and one app
 cannot ask about the calls of another.
@@ -367,14 +367,14 @@ without the address of the node, which may hold a key.
     <Request to="other" label="the relay" method="wc_sessionRequest">opened with the key of the session</Request>
     <Case when="its time is over" fails="8000">nobody waits for it</Case>
     <Case when="the session does not have the chain, the method or the account" fails="4100">nobody sees it</Case>
-    <Case when="20 of this app wait, or 400,000 characters" fails="-32005">the store of a page is small, and all apps share it</Case>
-    <Request to="program" gives="`request`">reads what is asked, and writes it to the store as waiting</Request>
+    <Case when="this session would exceed 20 requests or 400,000 characters of params" fails="-32005" />
+    <Case when="the batch id is waiting already" fails="5720" />
+    <Request to="program" gives="`request`">save it as waiting unless it is a read</Request>
   </Phase>
   <Phase when="`answerWith`">
     <Request to="program">looks once more: still waiting, still in time, still allowed</Request>
     <Case when="the store does not say" fails="-32603">"Look in the wallet before you ask again". Another tab may have done it</Case>
-    <Request to="program">writes that it begins, and does the work</Request>
-    <Request to="program">writes the answer</Request>
+    <Request to="program">mark the request as begun, run the work and save the answer. Reads skip both writes</Request>
     <Request to="other" label="the relay" method="irn_publish">the answer, sealed. Tried again while the app may wait for it</Request>
   </Phase>
   <Phase when="the time of the request is over">

@@ -191,7 +191,7 @@ In `main.tsx`, keep the extension of `./App.tsx`. On macOS and Windows, `./App` 
 ## Variations
 
 **A phone and a passkey in the same list.** WalletConnect needs one more package, and a `projectId`: make a free
-project at [dashboard.reown.com](https://dashboard.reown.com). Then only `app.ts` changes:
+project at [dashboard.reown.com](https://dashboard.reown.com). Replace `app.ts`, then add the QR code component linked below.
 
 ```sh
 npm install @ethect/walletconnect@alpha
@@ -235,8 +235,8 @@ export const App = Connection.page({
 
 A phone scans a code that your page draws: [Wallet picker](/walletconnect/guides/picker/) has the component.
 
-**The page is open in the app of a wallet.** It is connected as it opens, with no click. That wallet is the only one
-that can sign there, so list it alone:
+**The page is open in the app of a wallet.** A host wallet can connect when the page opens.
+To show only host wallets when present, filter the list.
 
 ```ts
 import type { Wallets } from "@ethect/core";
@@ -247,8 +247,8 @@ const toList = (wallets: ReadonlyArray<Wallets.Wallet>) => {
 };
 ```
 
-**The wallet forgets the page.** After a disconnect, the next click connects with no prompt, for the wallet still
-allows your page. To take that away too, in the wallets that can:
+**Revoke access on disconnect.** A wallet can reconnect without a prompt if it still allows your page.
+`Wallets.revoking` asks wallets that support revocation to remove that permission.
 
 ```ts
 import { Connection, Wallets } from "@ethect/core";

@@ -6,7 +6,7 @@ description: Keys that a phone, a laptop or a password manager keeps, and that s
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 A passkey is a key that a device or a password manager keeps. It signs once its owner shows a
-finger, a face or a PIN. Your page never sees the key.
+finger, a face or a PIN. Your page receives the public key. The private key stays with the authenticator.
 
 ```ts title="sign-up.ts"
 import { Effect } from "effect";
@@ -15,7 +15,7 @@ import { Passkey } from "@ethect/core/erc4337";
 // Stores it on your server, beside the user it is for.
 declare const save: (passkey: Passkey.Credential) => Effect.Effect<void>;
 
-// Run it from a click: a browser shows no dialog otherwise.
+// Run it from a click. Some browsers require a user gesture.
 export const signUp = Effect.gen(function* () {
   const passkey = yield* Passkey.create({ name: "ada@example.com" });
   // { id: "tWqL…", publicKey: "0x8b3d…" }: nothing in it is secret
@@ -77,7 +77,7 @@ export const addDevice = (
   );
 ```
 
-- **Without it, the device makes a second one.** The person takes it for a backup, and loses both
+- **Without it, the device may make a second one.** The person takes it for a backup, and loses both
   with the device.
 - **A password manager is one device.** It says it has the passkey on each phone and laptop it
   follows the person to.

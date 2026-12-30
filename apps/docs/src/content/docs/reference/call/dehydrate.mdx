@@ -33,8 +33,8 @@ const card = (token: Address.Address, me: Address.Address) =>
 export const server = (token: Address.Address, me: Address.Address) =>
   Effect.gen(function* () {
     const [symbol, decimals, balance] = yield* card(token, me);
-    const html = `<p>${Amount.format(balance, decimals)} ${symbol}</p>`;
-    return { html, cache: yield* Call.dehydrate };
+    const text = `${Amount.format(balance, decimals)} ${symbol}`;
+    return { text, cache: yield* Call.dehydrate };
   });
 
 // in the browser, before its first read:
@@ -245,13 +245,18 @@ export const card = (
 ) =>
   Effect.gen(function* () {
     const [symbol, decimals, allowance, balance] = yield* Call.all([
-      Token(token).symbol(), // kept for good
+      Token(token).symbol(), // kept a day at the latest block
       Token(token).decimals(), // kept for good
       Token(token).allowance(me, spender), // kept a minute
       Token(token).balanceOf(me), // not kept
     ]);
     const show = (units: bigint) => Amount.format(units, decimals);
-    return `<p>${show(balance)} ${symbol}, ${show(allowance)} approved</p>`;
+    // The token chooses its symbol. Escape it before putting it in HTML.
+    const text = symbol
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;");
+    return `<p>${show(balance)} ${text}, ${show(allowance)} approved</p>`;
   });
 ```
 ```ts title="contracts.ts"
@@ -265,7 +270,7 @@ export const MORPHO = Address.makeUnsafe(
 );
 
 // A standard under the program's rules: `allowance` kept a minute.
-// `symbol` and `decimals` are kept for good by the standard itself.
+// At the latest block, `symbol` lasts a day and `decimals` has no expiry.
 export const Token = Contract.rules(Erc20, {
   allowance: { cache: { timeToLive: "1 minute" } },
 });
@@ -417,11 +422,6 @@ Several chains go in one value: the chain id is in each key, and two values merg
 - **None of them asks a node.** `Call.recorded` sends what its effect sends, and nothing more.
 - **The time is the program's clock**, as Effect's `Clock` gives it: a `TestClock` moves it in a
   test.
-- **A program that names none of them ships none of them.** A browser that only hydrates ships
-  neither the walk nor the encoding back. Beside a program that reads an ERC-20, 246.8 kB
-  minified with rolldown, `Call.hydrate`, `Call.dehydrate` and
-  `Call.recorded` add 1.0 kB each. With esbuild, import `Call` from `@ethect/core/Call`: from
-  `@ethect/core` it keeps all three, about 2.1 kB.
 - **Where there is no `WeakRef`**, an old runtime, no memory is tracked. `Call.dehydrate` gives
   nothing, `Call.recorded` is whole, and every read works as before.
 

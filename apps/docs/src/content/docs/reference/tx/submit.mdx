@@ -7,7 +7,7 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Signs one step and hands it to the network. It gives what to wait for, and does not wait.
 
-- **With a key, a call that reverts is not sent.** With a wallet, nothing checks:
+- **A key stops if the gas estimate finds a revert.** With a wallet or `gas` set,
   [ask first](/reference/tx/send/#with-a-wallet-check-first).
 - **A key signs one transaction per call.** The first can be mined and the second fail. With
   [`Delegation.batching`](/reference/delegation/batching/) it signs one for all.
@@ -31,8 +31,7 @@ const pay = (usdc: Address.Address, to: Address.Address) =>
   });
 ```
 
-`Tx.submit` is the one place where a [`Signer`](/reference/signer/) is asked to sign. What it
-answers is plain data, a [`Tx.Pending`](/reference/tx/wait/#txpending): keep it, store it,
+The [`Signer`](/reference/signer/) answers with plain data, a [`Tx.Pending`](/reference/tx/wait/#txpending): keep it, store it,
 and give it to [`Tx.wait`](/reference/tx/wait/) when you want.
 
 ### A step, or calls
@@ -118,9 +117,8 @@ const together = (
 
 ### Every field set
 
-What `fields` sets is not estimated. With the gas and the fees set, a local signer asks
-the node nothing before it sends. Only [whether there is a contract](#is-there-a-contract) is asked:
-once, or at each send for an account that delegates.
+Setting gas and fees skips estimation. A key still needs the chain and the first nonce. It checks
+[the contract](#is-there-a-contract) and can ask for the latest block to enforce a [fee cap](/reference/tx/options/#maxgasprice).
 
 ```ts
 import { type Address, Erc20, Tx } from "@ethect/core";
@@ -193,7 +191,7 @@ signer can resolve. `E` is the errors the calls declare.
 | --- | --- | --- |
 | a local key | `Tx.Transactions`, with its nonce and [what it went out with](/reference/tx/wait/#txtransactions): its gas and its fees | `Tx.Transactions`: one hash per call, each with its nonce, its gas and its fees |
 | a local key with `Delegation.batching` | the same | `Tx.Transactions`: one hash, and `atomic: true` |
-| a wallet | `Tx.Transactions`: one hash, and nothing else | `Tx.Handle`: the id of the batch, and its `hashes` when the wallet names them |
+| a wallet | normally `Tx.Transactions` with one hash, `from` and `chainId`. A batch of one gives a `Tx.Handle` | `Tx.Handle`: the id of the batch, and its `hashes` when the wallet names them |
 
 ## Parameters
 
@@ -373,7 +371,7 @@ guide [Send blobs](/guides/blobs/) has the whole program.
 - **The first call is checked.** With no contract at its address, nothing is signed: see
   [below](#is-there-a-contract).
 - **Calls are encoded here.** A signer never sees an ABI. An argument that does not encode
-  fails with an `AbiError` before the signer is asked anything.
+  fails with an `AbiError` before any signature.
 - **[`Tx.sync`](/reference/tx/sync/) changes nothing here.** The pending comes as soon as the node has
   the transaction.
 - **Optional capabilities are dropped here, not by the signer.** When one is marked
@@ -398,10 +396,10 @@ guide [Send blobs](/guides/blobs/) has the whole program.
   `Tx.Transactions` are the nonce, the gas and the fees as they were signed, estimated or
   set. A wallet decides them itself and says only the hash: its pending has no `fields`.
 - **Fields on a wallet batch are refused.** EIP-5792 has no place for a nonce, a gas limit or
-  fees: several calls with `fields` set fail with `TxUnsupported` `Atomic` on a wallet. A smart
-  account takes none for one call either: that is `Signing`.
+  fees: several calls with `fields` set fail with `TxUnsupported` `Atomic` on a wallet. A wallet batch
+  for a contract account or with a capability fails with `Signing`, even for one call.
 - **No call is nothing to sign.** A list of no call gives a `Tx.Transactions` with no hash,
-  and the signer is not asked. With a `sidecar` it fails with `Signing`: no transaction would
+  and no signature is requested. The chain and account are still read. With a `sidecar` it fails with `Signing`: no transaction would
   carry the blobs.
 
 ### Is there a contract?
@@ -415,6 +413,7 @@ and nothing is signed.
 | --- | --- |
 | the first call, when it is a function of a contract | yes |
 | the first call of a later signature | yes, when its turn comes |
+| a call with an `authorizationList` on the first transaction | no, the accounts may gain code in that transaction |
 | the other calls of a signature | no: an earlier call may deploy their contract |
 | raw bytes, ether alone, a deployment | no |
 | a function of the account that sends, wherever it is in the list | yes, unless [the send gives the account its contract](#the-account-that-sends) |
@@ -503,10 +502,10 @@ The `Signer` is asked. What it sends is its own: see
       </Case>
     </Case>
     <Request to="program" label="encode">every call: selector and arguments. No request</Request>
-    <Request to="signer" method="submit({ calls, atomic, from, chainId, id, capabilities, fields })" />
+    <Request to="signer" method="submit({ calls, atomic, from, chainId, id, capabilities, fields, maxFee, maxGasPrice })" />
 
     <Case when="a wallet, one call" gives="a hash">
-      <Request to="node" method="eth_getCode(from)">a contract: as several calls, when its wallet says it can</Request>
+      <Request to="node" method='eth_getCode(from, "latest")'>for a plain call. A contract whose wallet supports batches takes the batch path below</Request>
       <Request to="wallet" method="eth_chainId" />
       <Request to="wallet" method="eth_sendTransaction" />
     </Case>

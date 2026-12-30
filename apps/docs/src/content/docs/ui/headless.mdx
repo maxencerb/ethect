@@ -19,15 +19,17 @@ const Networks = <M>(h: Html.H<M>) =>
   Headless.WalletNetworks(h, {
     onEmit: () => undefined,
     view: ({ screen, ...parts }) =>
-      h.section(
-        parts.title(h.h2),
-        ...screen.networks.map((network) =>
-          parts
-            .network(h.button.key(`${network.id}`), network)
-            .children(network.name),
+      parts
+        .root(h.section)
+        .children(
+          parts.title(h.h2),
+          ...screen.networks.map((network) =>
+            parts
+              .network(h.button.key(`${network.id}`), network)
+              .children(network.name),
+          ),
+          parts.back(h.button),
         ),
-        parts.back(h.button),
-      ),
   });
 ```
 
@@ -45,7 +47,7 @@ const Networks = <M>(h: Html.H<M>) =>
 | [`Headless.WalletRequest`](#walletrequest) | component | What waits in the wallet. |
 | [`Headless.WalletCode`](#walletcode) | component | A code to scan, and the link that opens an app with it. |
 | [`Headless.Screen`](#screens) | type | What a component has to show at one moment. |
-| [`Headless.screenOf(state, wallet?)`](#in-any-other-page) | function | The same with no effect/ui, and eight more. |
+| [`Headless.screenOf(state, wallet?, options?)`](#in-any-other-page) | function | The same with no effect/ui, and eight more. |
 
 ## layer
 
@@ -55,7 +57,7 @@ What the components need, as [`WalletUi.layer`](/ui/#layer) gives it to the draw
 [the name and the picture](/ui/#a-name-and-a-picture) of an account.
 
 It has nothing to draw. [`WalletUi.connect`](/ui/#connect) and [`WalletUi.open`](/ui/#open) use the list or the button
-that is on the page. With none there, `connect` waits for one, and the log says so after a second.
+that is on the page. If none appears within a second, both log a warning. `connect` keeps waiting and `open` returns.
 
 ## WalletButton
 
@@ -201,7 +203,8 @@ What a screen gives it:
 
 | Field | Type | Is |
 | --- | --- | --- |
-| `request` | `number \| null` | which request the code is of |
+| `language` | `Language`, optional | the words for the picture and link |
+| `request` | `number \| null` | the id of the request the code belongs to |
 | `opens` | `"link"`, `"code"`, `"nothing"` or `{ link }` | what a press on the link follows |
 
 ## Screens
@@ -242,7 +245,7 @@ End a `switch` over `_tag` with a `default`: a later version may have another on
 | `Headless.Account` | `address`, `short`, `name`, `picture`, `landscape`, `wallet`, `network`, `explorer`, `isUnsure` until the wallet of the last visit has answered, `hasOthers`, `isHost` |
 | `Headless.Balance` | `text`, and `wei` once it is known. `_tag` is `"Known"`, `"Reading"` or `"Unread"` |
 | `Headless.Network` | `id`, `name`, `icon`, `instead`, `isTest`, `isCurrent`, `isUnsupported` |
-| `Headless.Wallet` | `id`, `name`, `icon`, `kind`, `store`, `isPressed`, `hasTwin`, and `tag`, the one thing to say beside its name: its `text` is "Installed" |
+| `Headless.Wallet` | `id`, `name`, `icon`, `kind`, `store`, `isPressed`, `hasTwin`, and `tag`, the one thing to say beside its name: for example, "Installed" or "Recent" |
 
 A name, a picture and a link of these come from wallets and from the owners of names. Draw a picture in an `<img>`. The
 parts do more: the server of the picture of an account is not told what page shows it, and a link is followed only when

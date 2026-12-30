@@ -3,6 +3,7 @@ import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256 } from "viem";
 import { type Call, type Hash, Signer, Tx } from "../../src/index.ts";
+import { programs } from "../harness/page.ts";
 import * as MockPool from "../harness/mockPool.ts";
 import { Alice, alice, bob, pay } from "../signer/local/kit.ts";
 import { gives, on as wallet } from "../signer/wallet/scripted.ts";
@@ -14,11 +15,13 @@ import { sendAll, settled } from "./failures.ts";
 const calls = [1000n, 1001n, 1002n, 1003n].map((value) => pay(bob.address, value));
 
 type Node = ReturnType<typeof MockPool.make>;
-/** A wallet that takes one call at a time: each is in a block at once. */
+/** A wallet that offers to batch. One receipt could then cover several payments. */
 const inWallet = (node: Node, then: (asked: number) => void) => {
   const hashes: Array<Hash.Hash> = [];
   const { provider } = wallet(31337, {
     eth_accounts: gives([alice.address]),
+    wallet_getCapabilities: gives({ "0x7a69": { atomic: { status: "supported" } } }),
+    wallet_sendCalls: () => Effect.fail({ code: 4001, message: "Expected separate payments" }),
     eth_sendTransaction: () =>
       Effect.sync(() => {
         const hash = `0x${String(hashes.length + 1).padStart(64, "0")}` as const;
@@ -53,7 +56,11 @@ describe("page: what is left of a list", () => {
       node.state.down = asked === 3;
     });
     return Effect.gen(function* () {
-      const sending = yield* Effect.forkChild(sendAll(calls));
+      const page = yield* programs<{ readonly sendAll: typeof sendAll }>("reference/tx/failures", [
+        "settled.ts",
+        "sendAll.ts",
+      ]);
+      const sending = yield* Effect.forkChild(page.sendAll(calls));
       yield* TestClock.adjust("3 seconds");
       assert.strictEqual(hashes.length, 3);
       assert.isTrue(node.state.down);
