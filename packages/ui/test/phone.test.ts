@@ -98,7 +98,11 @@ describe("openApp", () => {
   const sent = () => {
     const went: Array<string> = [];
     vi.spyOn(window, "location", "get").mockReturnValue(
-      Object.defineProperty({} as Location, "href", { set: (href: string) => went.push(href) }),
+      Object.defineProperty({} as Location, "href", {
+        set: (href: string) => {
+          went.push(href);
+        },
+      }),
     );
     return went;
   };
