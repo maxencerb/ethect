@@ -13,9 +13,9 @@ import { functionOf, type Payability } from "./define.ts";
 import { addressOf, AlreadyDeployed, factory } from "./explain.ts";
 
 /**
- * A deployment at an address known before it is sent, the same on every chain
- * ({@link deterministic}). It is a call like any other: it goes in a batch, takes `Tx.value`, and
- * `Tx.simulate` gives the address.
+ * A deployment at an address known before it is sent, the same on chains with the
+ * {@link factory} and Ethereum's CREATE2. It is a call like any other: it goes in a batch,
+ * takes `Tx.value`, and `Tx.simulate` gives the address.
  */
 export interface Deterministic<
   out E,
