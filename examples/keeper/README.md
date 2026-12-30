@@ -43,6 +43,8 @@ Read this before you run it with real money.
   above what a liquidation costs you in gas and in selling the collateral.
 - **Interest since the last action on the market is not counted.** A position is seen a little late in
   a market nobody touches.
+- **Morpho may take any amount of the loan token from its wallet**, once and for good. Whoever has its
+  key has the rest: give it a wallet of its own, with what a few liquidations need, and `chmod 600 .env`.
 - **One key, one keeper.** Another program that sends with the same key takes its nonces.
 - **Everyone sees what it sends.** Others can copy a liquidation out of the public pool.
 

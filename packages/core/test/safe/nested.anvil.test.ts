@@ -5,13 +5,25 @@
 import { assert } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { Address, Transport, Tx } from "../../src/index.ts";
-import { Anvil } from "../../src/rpc.ts";
-import { Safe, SafeApp } from "../../src/safe.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
+import { Safe, SafeApp, SafeQueue } from "../../src/safe.ts";
 import { make } from "../../src/safe/app/messages.ts";
+import { handleOf } from "../../src/safe/handle.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Safes from "../harness/safes.ts";
 import { around, Refusal, SITE } from "./around.ts";
-import { alice, as, nobody } from "./owners.ts";
+import { alice, as, bytesOf, nobody } from "./owners.ts";
+
+/** A transaction whose call fails, and which succeeds all the same: it has gas of its own to spend. */
+const failing = Effect.fnUntraced(function* (safe: Address.Address, nonce: number) {
+  const prepared = yield* Safe.prepare(safe, [{ to: safe, data: "0xffffffff" }], { nonce });
+  const fields = { ...prepared.fields, safeTxGas: 50_000n };
+  return yield* Safe.sign({
+    ...prepared,
+    fields,
+    safeTxHash: yield* Safe.hash({ ...prepared, fields }),
+  });
+});
 
 /** Safe{Wallet} whose service has not seen this one run yet, over the node of the test. */
 const waitingFor = Effect.fnUntraced(function* (one: Safe.Transaction) {
@@ -67,5 +79,38 @@ anvil("a transaction of a Safe that executes the next one", (it) => {
         assert.deepInclude(status, { _tag: "Executed", hash: receipt!.transactionHash });
       }
     }).pipe(as(alice)),
+  );
+
+  it.effect.each(Safes.versions)(
+    "is what it did itself when its nonce moved, and not what ran inside it: %s",
+    (version) =>
+      Effect.gen(function* () {
+        const { safe } = yield* Safes.make({ version, owners: [alice.address] });
+        const inner = yield* failing(safe, 2);
+        const inside = { to: safe, data: yield* bytesOf(inner) };
+        // made for the nonce 0, and sending it is the approval
+        const outer = yield* Safe.prepare(safe, [{ to: nobody, value: 7n }, inside]);
+        // another one takes that nonce before it is in a block
+        const before = yield* Safe.sign(yield* Safe.prepare(safe, [{ to: nobody }]));
+        yield* Tx.wait(yield* Safe.execute(before));
+        const moved = yield* Safe.prepare(safe, [{ to: nobody, value: 7n }, inside], { nonce: 1 });
+        const [receipt] = yield* Tx.wait(yield* Safe.execute(moved, { approve: true }));
+        assert.strictEqual(yield* Eth.getBalance(nobody, "latest"), 7n);
+
+        const hash = receipt!.transactionHash;
+        const { chainId } = outer;
+        const sent: Tx.Transactions = {
+          _tag: "Transactions",
+          hashes: [hash],
+          from: alice.address,
+          chainId,
+        };
+        const status = yield* Safe.status(handleOf(outer, sent));
+        assert.deepInclude(status, { _tag: "Executed", hash });
+        assert.deepInclude(yield* Safe.status(yield* Safe.propose(inner)), {
+          _tag: "Failed",
+          hash,
+        });
+      }).pipe(as(alice), Effect.provide(SafeQueue.memory)),
   );
 });

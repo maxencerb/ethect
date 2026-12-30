@@ -12,11 +12,6 @@ describe("codePointsOf", () => {
       codePointsOf(text),
       [0x61, 0x1f4a9, 0xd83d, 0x62, 0xdca9, 0xdca9, 0xd83d],
     );
-    // what the string iterator gives
-    assert.deepStrictEqual(
-      codePointsOf(text),
-      Array.from(text, (character) => character.codePointAt(0)!),
-    );
     assert.deepStrictEqual(codePointsOf(""), []);
   });
 });

@@ -13,15 +13,20 @@ hero:
     - text: Why ethect?
       link: /getting-started/why-ethect/
       variant: minimal
-    - text: GitHub
-      link: https://github.com/maxencerb/ethect
-      icon: github
+    - text: Wallet button
+      link: /#wallet
       variant: minimal
 ---
 
 import { LinkButton } from '@astrojs/starlight/components';
-import { Anatomy, Closing, Compare, Entries, LandingFooter, Runs, Section, Starts, Status } from '~/components/landing';
+import { Anatomy, Closing, Compare, Entries, LandingFooter, Runs, Section, Starts, Status, Wallet } from '~/components/landing';
 import PeakIcon from '~/components/PeakIcon.astro';
+
+<Section id="wallet" eyebrow="@ethect/ui" title="Add a wallet button." highlight="wallet button.">
+
+<Wallet />
+
+</Section>
 
 <Section id="start" eyebrow="Start here" title="What are you building?" highlight="building?">
 

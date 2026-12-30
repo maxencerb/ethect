@@ -11,7 +11,7 @@ import type { Signature } from "../Signature.ts";
 import type { Unsigned } from "../Transaction.ts";
 import { layouts, type Type, typeOf } from "./layouts.ts";
 import * as V from "./v.ts";
-import { empty, invalid, item, quantity } from "./write.ts";
+import { invalid, item, quantity } from "./write.ts";
 
 /**
  * What ends the list. Signed, it is the signature. Not signed, a typed
@@ -26,7 +26,9 @@ const ending = (
   const chain = chainId === undefined ? undefined : BigInt(chainId);
   if (signature === undefined) {
     return Result.succeed(
-      type === "legacy" && chain !== undefined ? [Bytes.fromUint(chain), empty, empty] : [],
+      type === "legacy" && chain !== undefined
+        ? [Bytes.fromUint(chain), Bytes.empty, Bytes.empty]
+        : [],
     );
   }
   const { r, s, yParity } = signature;

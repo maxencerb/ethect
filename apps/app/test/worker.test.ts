@@ -127,6 +127,7 @@ describe("the Worker", () => {
 
     const manifest = await fetch(new URL("manifest.json", url));
     expect(manifest.headers.get("access-control-allow-origin")).toBe("*");
+    expect(manifest.headers.get("x-content-type-options")).toBe("nosniff");
     const { iconPath, name } = await manifest.json();
     expect(name).toBe("ethect");
     const icon = await fetch(new URL(iconPath, url));

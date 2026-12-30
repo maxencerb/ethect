@@ -18,6 +18,7 @@ const AVATAR = "https://alice.example/me.png";
 /** `alice.eth` points to an address that points back, and no other name points anywhere. */
 const Names = Layer.succeed(Ens.Ens)({
   address: (name) => Effect.succeed(name === "alice.eth" ? Option.some(ALICE) : Option.none()),
+  addressBytes: () => Effect.succeedNone,
   name: (account) => Effect.succeed(account === ALICE ? Option.some("alice.eth") : Option.none()),
   text: () => Effect.succeedNone,
   avatar: () => Effect.succeedSome(AVATAR),

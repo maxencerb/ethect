@@ -3,44 +3,21 @@
  * written from the integers a transaction holds.
  */
 import { Result } from "effect";
+import * as Encoding from "effect/encoding/Hex";
 import { typed } from "../internal/quoted.ts";
 import * as Hex from "../primitives/Hex.ts";
 
-/** No byte at all. */
-const empty = Uint8Array.of();
+export { concat } from "effect/Bytes";
 
-/** Joins byte arrays into one. */
-export const concat = (parts: ReadonlyArray<Uint8Array>): Uint8Array => {
-  const joined = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
-  let offset = 0;
-  for (const part of parts) {
-    joined.set(part, offset);
-    offset += part.length;
-  }
-  return joined;
-};
-
-/** The value of each hex digit, by its character code: a table read is cheaper than a parse. */
-const DIGITS = (() => {
-  const values = new Uint8Array(128);
-  for (let digit = 0; digit < 10; digit++) values[48 + digit] = digit;
-  for (let letter = 0; letter < 6; letter++)
-    values[65 + letter] = values[97 + letter] = 10 + letter;
-  return values;
-})();
+/** No byte at all: zero as RLP writes it, and the `to` of a deployment. */
+export const empty = Uint8Array.of();
 
 /**
- * The bytes of hex digits that are known to be digits, two to a byte, from
- * the one at `start`: `fromDigits(hex, 2)` reads past the `0x` without
- * copying the rest.
+ * The bytes of hex digits that are known to be digits, two to a byte, from the one at `start`:
+ * `fromDigits(hex, 2)` reads past the `0x`. What is no digit after all makes no byte, and no throw.
  */
-export const fromDigits = (digits: string, start = 0): Uint8Array => {
-  const bytes = new Uint8Array((digits.length - start) >> 1);
-  for (let index = 0, at = start; index < bytes.length; index++, at += 2) {
-    bytes[index] = (DIGITS[digits.charCodeAt(at)]! << 4) | DIGITS[digits.charCodeAt(at + 1)]!;
-  }
-  return bytes;
-};
+export const fromDigits = (digits: string, start = 0): Uint8Array =>
+  Result.getOrElse(Encoding.decode(digits.slice(start)), () => empty);
 
 /** The bytes of a hex string of exactly `size` bytes, or `undefined` when it is anything else. */
 export const sized = (hex: unknown, size: number): Uint8Array | undefined =>

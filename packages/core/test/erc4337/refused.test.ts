@@ -145,6 +145,11 @@ describe("UserOperation.Refused", () => {
       read(cause, about).message,
       "The bundler refused the operation (the bundler said: Invalid params: missing field `sender`)",
     );
+    const data = `${String.fromCharCode(27)}[2Jgone`;
+    assert.include(
+      read(RpcError.fromWire({ code: -32602, message: "Invalid params", data }), about).message,
+      "Invalid params: <U+001B>[2Jgone",
+    );
   });
 
   it("says what the account has and what it needs, in the currency of the chain", () => {

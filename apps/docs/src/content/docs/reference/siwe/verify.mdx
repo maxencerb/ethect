@@ -165,7 +165,7 @@ missing from a session never means "any account".
 | Field | Type | The message has to be |
 | --- | --- | --- |
 | `domain` | `string` | for this host, with its port when it has one |
-| `uri` | `string`, optional | for this URI |
+| `uri` | `string`, optional | for this URI. Left out, a message with any URI is taken: give it when several services share your domain, or when you use the URI yourself |
 | `scheme` | `string`, optional | for this scheme. Default: `https`, which a message without one is for |
 | `address` | [`Address`](/reference/primitives/address/), optional | of this account |
 | `chainId` | `number`, optional | for this chain |

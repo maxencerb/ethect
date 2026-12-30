@@ -140,6 +140,36 @@ const nodeAt = (times: ReadonlyArray<number>) => {
 };
 
 describe("the block of the L2 at a time", () => {
+  it.effect("is not looked for without end when the node gives one block for every number", () =>
+    Effect.gen(function* () {
+      const node = nodeAt(Array.from({ length: 300 }, (_, index) => 1_000 + index * 2));
+      const stuck = Transport.Transport.of({
+        request: (method, params) =>
+          node.asked() > 100
+            ? Effect.die("the search does not end")
+            : node.transport.request(
+                method,
+                (params as ReadonlyArray<string>)[0] === "latest" ? params : ["0x3", false],
+              ),
+      });
+      const error = yield* lastBlockAt(1_400n, { number: 0n, timestamp: 1_000n }).pipe(
+        Effect.provideService(Transport.Transport, stuck),
+        Effect.flip,
+      );
+      assert.include(error.message, "The node has no block");
+      assert.isAtMost(node.asked(), 3);
+    }),
+  );
+
+  it.effect("is none for a time before the block that the search starts from", () =>
+    Effect.gen(function* () {
+      const node = nodeAt([1_000, 1_000, 1_000, 1_000]);
+      const found = lastBlockAt(999n, { number: 0n, timestamp: 1_000n });
+      const number = yield* Effect.provideService(found, Transport.Transport, node.transport);
+      assert.isUndefined(number);
+    }),
+  );
+
   /** The last block at a time or before it, from the first one. */
   const search = (times: ReadonlyArray<number>, time: number) =>
     Effect.gen(function* () {

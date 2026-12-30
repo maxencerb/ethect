@@ -21,7 +21,7 @@ const METAMASK_TX =
 const METAMASK_APPROVAL =
   "https://github.com/MetaMask/core/blob/e12dae84191fd33e43e0996607a15828ef7539da/packages/approval-controller";
 const RAINBOW =
-  "https://github.com/rainbow-me/browser-extension/blob/5caa9e2aaef2e28367d2e5c06f0b95db98e40451";
+  "https://github.com/rainbow-me/browser-extension/blob/62ea10cc0e98cf05eab68b6dafc8d392183f87dc";
 const RAINBOW_PROVIDER =
   "https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9";
 const SAFE =
@@ -42,7 +42,7 @@ export const profiles: {
    */
   readonly metamask: Profile;
   /**
-   * Rainbow v1.6.11. `from` required, -32004 when the account cannot be delegated. A chain it does
+   * Rainbow v1.6.13. `from` required, -32004 when the account cannot be delegated. A chain it does
    * not know is an invalid request, -32600, and a refused one is -32003. No permission to read.
    */
   readonly rainbow: Profile;
@@ -111,7 +111,7 @@ export const profiles: {
   },
   rainbow: {
     _tag: "Rainbow",
-    release: "v1.6.11, with @rainbow-me/provider 0.2.0",
+    release: "v1.6.13, with @rainbow-me/provider 0.2.0",
     sources: [
       // wallet_sendCalls: version, chainId, calls, from and atomicRequired, or -32602
       `${RAINBOW_PROVIDER}/src/handleProviderRequest.ts#L612-L637`,

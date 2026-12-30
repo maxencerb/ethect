@@ -5,6 +5,8 @@ import { Ens } from "../../src/ens.ts";
 /** A lookup as a recording names it: which function, and with what. */
 export type Lookup =
   | { readonly lookup: "address"; readonly args: readonly [string, { chainId: number }?] }
+  // a coin type as a number, since a recording is JSON
+  | { readonly lookup: "coin"; readonly args: readonly [string, number] }
   | { readonly lookup: "name"; readonly args: readonly [string, { chainId: number }?] }
   | { readonly lookup: "text"; readonly args: readonly [string, string] }
   | { readonly lookup: "avatar"; readonly args: readonly [string] };
@@ -33,6 +35,12 @@ export const lookups: { readonly [file: string]: Lookup } = {
   "address-on-ethereum": { lookup: "address", args: ["vitalik.eth", { chainId: 1 }] },
   "address-on-base": { lookup: "address", args: ["jesse.base.eth", { chainId: 8453 }] },
   "address-on-optimism": { lookup: "address", args: ["vitalik.eth", { chainId: 10 }] },
+  // the bytes for a chain that is no EVM chain: Bitcoin, Solana, Litecoin offchain,
+  // and Dogecoin where the name has none
+  "coin-bitcoin": { lookup: "coin", args: ["luc.eth", 0] },
+  "coin-solana": { lookup: "coin", args: ["luc.eth", 501] },
+  "coin-offchain": { lookup: "coin", args: ["1.offchainexample.eth", 2] },
+  "coin-none": { lookup: "coin", args: ["ens.eth", 3] },
   // offchain names: the resolver names a gateway
   "address-offchain": { lookup: "address", args: ["jesse.base.eth"] },
   "address-offchain-example": { lookup: "address", args: ["1.offchainexample.eth"] },
@@ -76,6 +84,8 @@ const ask = ({ lookup, args }: Lookup) => {
   switch (lookup) {
     case "address":
       return Ens.address(...args);
+    case "coin":
+      return Ens.address(args[0], { coinType: BigInt(args[1]) });
     case "name":
       return Ens.name(args[0] as Address.Address, args[1]);
     case "text":

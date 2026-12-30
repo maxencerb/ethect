@@ -26,6 +26,9 @@ const nonceRoute = async () => {
 `Siwe.nonce` is an effect: it gives a new nonce each time it runs. A program that provides no
 [`Siwe.Nonces`](#nonces) does not compile.
 
+**Limit how often one address can ask for a nonce.** Each one is kept for ten minutes, and nothing
+else bounds how many there are.
+
 ### Nonces.memory
 
 Nonces in the memory of the process, for one server. A restart forgets them, and a user who was

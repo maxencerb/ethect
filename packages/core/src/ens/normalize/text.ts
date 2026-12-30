@@ -3,16 +3,8 @@
 import { rules } from "./rules.ts";
 
 /** The code points of a text. Half of a surrogate pair, alone, is one: no script has it. */
-export const codePointsOf = (text: string): Array<number> => {
-  const codePoints: Array<number> = [];
-  for (let index = 0; index < text.length; index++) {
-    const codePoint = text.codePointAt(index)!;
-    codePoints.push(codePoint);
-    // a pair is two code units
-    if (codePoint > 0xffff) index++;
-  }
-  return codePoints;
-};
+export const codePointsOf = (text: string): Array<number> =>
+  Array.from(text, (character) => character.codePointAt(0)!);
 
 // `String.fromCodePoint` takes its code points as arguments, and a call takes only so many.
 const CHUNK = 4096;

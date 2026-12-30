@@ -168,8 +168,10 @@ const undone = (of: Sent, sent: Outcome): Asked =>
 /**
  * What became of a transaction executed at once, in the transaction its owner sent. When sending it
  * was the approval, that one may run at a later nonce than the one it was made for, when another
- * got in before it: its receipt says it, and the hash does not. With no receipt, the owner may have
- * sent it again with more fees: the logs have it, or nothing is said of it.
+ * got in before it: its receipt says it, and the hash does not. It is the last one of the Safe there:
+ * a transaction leaves its log once its calls are over, after those that ran inside them. With no
+ * receipt, the owner may have sent it again with more fees: the logs have it, or nothing is said of
+ * it.
  */
 const inReceipt: (of: Sent, hash: Hash.Hash) => Asked = Effect.fnUntraced(function* (of, hash) {
   const receipt = yield* ask(getTransactionReceipt(hash));
@@ -177,7 +179,7 @@ const inReceipt: (of: Sent, hash: Hash.Hash) => Asked = Effect.fnUntraced(functi
   if (receipt.status === "reverted") return yield* undone(of, { _tag: "Reverted", hash });
   const own = executions(of.safe, receipt.logs);
   const found = own.find((execution) => execution.of === of.safeTxHash);
-  return (found ?? (of.signedBy === undefined ? own[0] : undefined))?.outcome ?? open;
+  return (found ?? (of.signedBy === undefined ? own.at(-1) : undefined))?.outcome ?? open;
 });
 
 /** What became of a transaction of a Safe. */
