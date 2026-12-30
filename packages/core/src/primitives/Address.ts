@@ -19,7 +19,6 @@ import { addressOf } from "../crypto/addressOf.ts";
 import * as Bytes from "../crypto/bytes.ts";
 import * as Rlp from "../crypto/Rlp.ts";
 import * as Bounded from "../internal/bounded.ts";
-import * as Plain from "../internal/plain.ts";
 import { LONGEST, numberOf, quoted, textOf, typed } from "../internal/quoted.ts";
 import type { Hash } from "./Hash.ts";
 import * as Hex from "./Hex.ts";
@@ -334,10 +333,6 @@ const AnyCase = Schema.String.check(isValid).pipe(
 
 const isLowerAddress = (value: string): boolean => LOWER_ADDRESS_REGEXP.test(value);
 
-// What is read of an address in an answer that is trusted (`Hex.Check`): `0x` and its length.
-const hasAddressShape = (value: string): boolean =>
-  value.length === 42 && value.charCodeAt(0) === 48 && value.charCodeAt(1) === 120;
-
 /** The type of {@link wireSchema}, under a name: the types built on it stay short. */
 export interface wireSchema extends Schema.decodeTo<
   Schema.brand<Schema.refine<Hex.Hex, Schema.String>, "Address">,
@@ -360,16 +355,10 @@ export const wireSchema: wireSchema = Schema.String.pipe(
   Schema.decodeTo(
     Schema.String.pipe(
       // one check, after the text is lowercased: what is written has to be lowercase already
-      Schema.refine(
-        (value): value is Hex.Hex => isLowerAddress(value),
-        Plain.trusting(
-          hasAddressShape,
-          Plain.tested(isLowerAddress, {
-            expected: "an address of 0x and 40 hex digits, in lowercase as Address.make gives it",
-            arbitraryConstraint: { patterns: [{ source: "^0x[0-9a-f]{40}$", flags: "" }] },
-          }),
-        ),
-      ),
+      Schema.refine((value): value is Hex.Hex => isLowerAddress(value), {
+        expected: "an address of 0x and 40 hex digits, in lowercase as Address.make gives it",
+        arbitraryConstraint: { patterns: [{ source: "^0x[0-9a-f]{40}$", flags: "" }] },
+      }),
       Schema.brand("Address"),
     ),
     SchemaTransformation.transform<string, string>({

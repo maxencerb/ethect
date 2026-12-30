@@ -68,7 +68,18 @@ export class TransactionError extends Data.TaggedError("TransactionError")<{
   readonly message: string;
 }> {}
 
-/** Typed data that cannot be hashed. `message` names the type or the field. */
+/** Typed data that cannot be hashed. */
 export class TypedDataError extends Data.TaggedError("TypedDataError")<{
+  /**
+   * - `InvalidDefinition`: a struct that cannot be written, or that has a field of a type nothing
+   *   declares
+   * - `InvalidDomain`: a domain with a field that no domain has: it would not be signed
+   * - `InvalidValue`: a value that is missing, or is none of its type
+   */
+  readonly reason:
+    | { readonly _tag: "InvalidDefinition" }
+    | { readonly _tag: "InvalidDomain" }
+    | { readonly _tag: "InvalidValue" };
+  /** Names the type or the field. */
   readonly message: string;
 }> {}

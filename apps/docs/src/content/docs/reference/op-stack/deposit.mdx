@@ -33,6 +33,7 @@ export const deposit = (to: Address.Address, value: bigint) =>
 | [`Deposit.of(chain, receipt)`](#of) | function | The transactions of the L2 a receipt creates. |
 | [`Deposit.describe(chain, receipt)`](#describe) | function | What each deposit of a receipt moves. |
 | [`Deposit.transactions(chain, receipt)`](#transactions) | function | The same transactions in full. |
+| [`Deposit.parse(raw)`](#parse) | function | Reads the bytes of a deposit transaction. |
 | [`Deposit.wait(deposits, options?)`](#wait) | function | Waits for them on the L2. |
 | [`Deposit.retry(undelivered)`](#retry) | function | The call that asks again for what the L2 did not give. |
 | [`Deposit.Ether`](#ether) | type | The options of a deposit of ether. |
@@ -212,8 +213,42 @@ export const carry = (receipt: Tx.Receipt) =>
 | `mint` | `bigint` | the ether that comes from Ethereum. `from` gets it, whatever the call does |
 | `value` | `bigint` | the ether `from` sends to `to` |
 | `gas` | `bigint` | the gas that was bought on Ethereum |
+| `isSystemTx` | `boolean` | whether the chain itself made it, outside the gas of its block. Always `false` since the upgrade Regolith, in 2023 |
 | `input` | `Hex` | the data of the call |
 | `serialized` | `Hex` | the bytes the hash is of |
+
+## parse
+
+- **Type:** `(raw: Hex.Hex) => Effect<Deposit.Transaction, Transaction.Error>`
+
+Reads the bytes of a deposit transaction, type `0x7e`: those that `debug_getRawTransaction` gives on
+an L2, or the `serialized` of [`transactions`](#transactions). It gives the same fields. No node is
+asked.
+
+```ts
+import { Effect } from "effect";
+import type { Hash } from "@ethect/core";
+import { Deposit } from "@ethect/core/op-stack";
+import { Debug } from "@ethect/core/rpc";
+
+const minted = (hash: Hash.Hash) =>
+  Effect.gen(function* () {
+    const raw = yield* Debug.getRawTransaction(hash);
+    // the node does not know it
+    if (raw === null) return undefined;
+    const { from, mint } = yield* Deposit.parse(raw);
+    return { from, mint };
+  });
+```
+
+- **Nobody signs a deposit.** The bytes alone do not prove that `from` sent it, or that it is on the
+  chain: ask a node of the L2 for its `hash`.
+- **The other types are read by [`Transaction.parse`](/reference/transaction/parse/).** Each of the two
+  refuses what the other reads, with the reason `UnsupportedType`.
+- **Bytes that a node would not write are refused**, with the reason `InvalidBytes`: cut, followed by
+  others, or with a number that starts with a zero byte. The `message` names the field.
+
+The form is in [the specification of the OP Stack](https://specs.optimism.io/protocol/deposits.html#the-deposited-transaction-type).
 
 ## wait
 
@@ -338,6 +373,9 @@ that much.
   </Phase>
   <Phase when="`Deposit.of(base, receipt)`, `Deposit.transactions(base, receipt)`">
     <Request to="program">no request: the event `TransactionDeposited` of the portal is written as a transaction of type `0x7e`, and hashed</Request>
+  </Phase>
+  <Phase when="`Deposit.parse(raw)`">
+    <Request to="program">no request: the bytes after `0x7e` are read as a list of eight fields, and hashed</Request>
   </Phase>
   <Phase when="`Deposit.wait(deposits)`">
     <Request to="node" label="node of the L2" method="eth_getTransactionReceipt" repeat="then at each new block of the L2, until it is in one">asked first</Request>

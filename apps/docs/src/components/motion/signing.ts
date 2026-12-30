@@ -2040,6 +2040,53 @@ export const signing = {
       },
     ],
   },
+  "reference/signature/unwrap": {
+    question: "How does a contract take the signature of a wallet that is not there yet?",
+    paths: [
+      {
+        label: "Take apart",
+        summary: "Split the bytes into the call that deploys the wallet and its signature.",
+        demo: {
+          api: "Signature.unwrap(signed)",
+          moves: [
+            ["test", ["…6492 6492", "6492 × 16"], "Last 32 bytes", "ERC-6492"],
+            ["decode", "(address, bytes, bytes)", "Factory", "0xba5e…5842"],
+            ["store", "0x2f72…1b", "Signature", "Ready"],
+          ],
+        },
+        names: ["Ending", "Parts", "Inside"],
+        steps: [
+          ["Program", "Compare the last 32 bytes with `6492` written 16 times.", "ERC-6492"],
+          [
+            "Program",
+            "Read the rest as the factory, the call to make on it, and a signature.",
+            "factory, factoryData",
+          ],
+          [
+            "Program",
+            "Give the signature inside to the contract, once the wallet is deployed.",
+            "signature",
+          ],
+        ],
+      },
+      {
+        label: "Any other",
+        summary: "Give back a signature that says no deployment.",
+        demo: {
+          api: "Signature.unwrap(signature)",
+          moves: [
+            ["test", ["…0d1b", "6492 × 16"], "Last 32 bytes", "Other", true],
+            ["store", "0x563b…0d1b", "Signature", "Unchanged"],
+          ],
+        },
+        names: ["Ending", "Whole"],
+        steps: [
+          ["Program", "The last 32 bytes are of the signature itself.", "No factory"],
+          ["Program", "Give the signature back as it is.", "signature"],
+        ],
+      },
+    ],
+  },
   "reference/signature/from-der": {
     question: "How do 71 bytes of a KMS become 64?",
     paths: [

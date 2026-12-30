@@ -2,9 +2,8 @@
  * `0x`-prefixed hexadecimal strings, the wire format of every Ethereum JSON-RPC
  * byte value.
  */
-import { Context, Data, Effect, Result, Schema, SchemaTransformation } from "effect";
+import { Data, Effect, Result, Schema, SchemaTransformation } from "effect";
 import * as Encoding from "effect/encoding/Hex";
-import * as Plain from "../internal/plain.ts";
 import { quoted, textOf, typed } from "../internal/quoted.ts";
 
 /**
@@ -63,46 +62,6 @@ export const make = (value: string): Effect.Effect<Hex, HexError> =>
  */
 export const makeUnsafe = (value: string): Hex => Result.getOrThrow(makeResult(value));
 
-// Whether `value` starts with `0x`: all that is read of the hex of an answer that is trusted.
-const prefixed = (value: string): boolean =>
-  value.charCodeAt(0) === 48 && value.charCodeAt(1) === 120;
-
-/**
- * How the hex of what a node answers is checked: its hashes, its addresses and
- * its bytes.
- *
- * ```text
- * "shape"    it is a string that starts with `0x`, as long as what it is: 66 characters
- *            for a hash, 42 for an address, any length for bytes. Its digits are not read
- * "strict"   the same, and every character after `0x` is a hex digit
- * ```
- *
- * Either way it decodes to lowercase. A quantity is always read in full: its
- * digits are what it is worth. So is everything a program passes in: an
- * address, the params of a call.
- */
-export type Check = "shape" | "strict";
-
-/**
- * How the hex of an answer is checked inside a program: a reference, `"shape"`
- * where nothing says otherwise. Reading every digit of an answer is most of
- * what decoding it costs, and a node a program chose is trusted to send hex
- * where hex goes. One that is not is checked with `"strict"`: for one call
- * with {@link withCheck}, for a whole program with
- * `Layer.succeed(Hex.Check, "strict")`. A read of a function with a read rule that joins the
- * same read on its way, or is answered from memory, gets the answer as the read that asked the
- * node had it checked: for a strict check of every answer, give it to the whole program.
- */
-export const Check: Context.Reference<Check> = Context.Reference<Check>("@ethect/core/Hex/Check", {
-  defaultValue: () => "shape",
-});
-
-/** Every answer decoded inside `effect` has its hex checked as `check` says. */
-export const withCheck =
-  (check: Check) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-    Effect.provideService(effect, Check, check);
-
 /**
  * Schema for a hex string matching `pattern`, described as `expected` in
  * decoding errors. The pattern is written for lowercase digits and must only
@@ -131,29 +90,17 @@ export interface schema extends Schema.decodeTo<Schema.refine<Hex, Schema.String
 
 /**
  * What {@link matching} builds, as one check in place of the pattern and the
- * refinement after it: a node's answers hold thousands of hashes, and each
- * check is a step of the decoder for every one of them. `digits` is the
- * pattern of what the schema generates.
+ * refinement after it: a node's answers hold thousands of hashes. `digits` is
+ * the pattern of what the schema generates.
  */
-const lowercased = (
-  is: (value: string) => boolean,
-  shape: (value: string) => boolean,
-  digits: string,
-  expected: string,
-): schema =>
+const lowercased = (is: (value: string) => boolean, digits: string, expected: string): schema =>
   Schema.String.pipe(
     Schema.decodeTo(
       Schema.String.pipe(
-        Schema.refine(
-          (value): value is Hex => is(value),
-          Plain.trusting(
-            shape,
-            Plain.tested(is, {
-              expected,
-              arbitraryConstraint: { patterns: [{ source: `^0x${digits}$`, flags: "" }] },
-            }),
-          ),
-        ),
+        Schema.refine((value): value is Hex => is(value), {
+          expected,
+          arbitraryConstraint: { patterns: [{ source: `^0x${digits}$`, flags: "" }] },
+        }),
       ),
       SchemaTransformation.toLowerCase(),
     ),
@@ -163,13 +110,12 @@ const lowercased = (
  * Schema for any `0x`-prefixed hexadecimal string. An odd number of digits is
  * allowed: quantities are hex too.
  */
-export const schema: schema = lowercased(isHex, prefixed, "[0-9a-f]*", "a 0x-prefixed hex string");
+export const schema: schema = lowercased(isHex, "[0-9a-f]*", "a 0x-prefixed hex string");
 
 /** Schema for exactly `size` bytes of hex, such as a 32-byte hash or an 8-byte nonce. */
 export const sized = (size: number): schema =>
   lowercased(
     (value) => value.length === 2 + size * 2 && isHex(value),
-    (value) => value.length === 2 + size * 2 && prefixed(value),
     `[0-9a-f]{${size * 2}}`,
     `${size} bytes of 0x-prefixed hex`,
   );

@@ -58,8 +58,11 @@ export const hostOf = (url: string): string => {
 const ARCHIVES: Readonly<Record<number, ReadonlyArray<string>>> = {
   [chains.arbitrum.id]: ["https://arbitrum-one.public.blastapi.io"],
   [chains.arbitrumSepolia.id]: ["https://arbitrum-sepolia.drpc.org"],
+  [chains.arcTestnet.id]: ["https://rpc.drpc.testnet.arc.io"],
   [chains.bscTestnet.id]: ["https://bsc-testnet-dataseed.bnbchain.org"],
   [chains.celoSepolia.id]: ["https://celo-sepolia.drpc.org"],
+  [chains.coreDao.id]: ["https://rpcar.coredao.org"],
+  [chains.kava.id]: ["https://kava.drpc.org"],
   [chains.robinhood.id]: ["https://robinhood.drpc.org"],
   [chains.stable.id]: ["https://stable-mainnet.rpc.sentio.xyz"],
 };

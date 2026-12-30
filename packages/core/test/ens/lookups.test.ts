@@ -65,7 +65,7 @@ describe("a lookup is one read of the Universal Resolver", () => {
         ],
       });
       assert.deepStrictEqual(requests, [
-        { to: Names.UNIVERSAL, data, block: "latest", batch: true },
+        { to: Names.UNIVERSAL, data, block: "latest", batch: true, follow: false },
       ]);
     }),
   );
@@ -87,7 +87,13 @@ describe("a lookup is one read of the Universal Resolver", () => {
       assert.lengthOf(requests, 1);
       // the whole request, as the reader gets it: at the latest block, free to join a batch
       assert.deepStrictEqual(requests, plain);
-      assert.deepStrictEqual(Object.keys(requests[0]!).sort(), ["batch", "block", "data", "to"]);
+      assert.deepStrictEqual(Object.keys(requests[0]!).sort(), [
+        "batch",
+        "block",
+        "data",
+        "follow",
+        "to",
+      ]);
       assert.strictEqual(requests[0]!.block, "latest");
       assert.isTrue(requests[0]!.batch);
     }),
@@ -120,7 +126,7 @@ describe("a lookup is one read of the Universal Resolver", () => {
         args: [VITALIK, 60n, ["x-batch-gateway:true"]],
       });
       assert.deepStrictEqual(requests, [
-        { to: Names.UNIVERSAL, data, block: "latest", batch: true },
+        { to: Names.UNIVERSAL, data, block: "latest", batch: true, follow: false },
       ]);
     }),
   );

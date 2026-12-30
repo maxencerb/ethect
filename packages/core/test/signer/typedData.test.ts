@@ -1,8 +1,8 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect, Result, Schema } from "effect";
-import { hashTypedData } from "viem";
+import { domainSeparator, hashStruct, hashTypedData } from "viem";
 import { digest } from "../../src/crypto/TypedData.ts";
-import { Abi, Address, Fn, Signer, TypedData } from "../../src/index.ts";
+import { Abi, Address, Fn, Hash, Hex, Signer, TypedData } from "../../src/index.ts";
 import { ok } from "../crypto/keys.ts";
 import { mail, permit, permit2Batch } from "../crypto/typedData.fixtures.ts";
 import { Alice, alice } from "./local/kit.ts";
@@ -236,4 +236,108 @@ describe("TypedData.make", () => {
     // @ts-expect-error a Schema is no type of Solidity
     void TypedData.make("Refused", { value: Schema.String });
   });
+});
+
+describe("the hashes of a struct and of a domain", () => {
+  const Person = TypedData.make("Person", { name: Abi.string, wallet: Abi.address });
+  const Mail = TypedData.make("Mail", { from: Person, to: Person, contents: Abi.string });
+  const message = mail.message as Parameters<typeof Mail.hash>[0];
+
+  it.effect("are those the standard prints for its mail", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(
+        yield* Mail.encodedType,
+        "Mail(Person from,Person to,string contents)Person(string name,address wallet)",
+      );
+      assert.strictEqual(
+        yield* Mail.typeHash,
+        "0xa0cedeb2dc280ba39b857546d74f5549c3a1d7bdc2dd96bf881f76108e23dac2",
+      );
+      assert.strictEqual(
+        yield* Mail.hash(message),
+        "0xc52c0ee5d84264471806290a3f2c4cecfc5490626bf912d01f240d7a274b371e",
+      );
+      assert.strictEqual(
+        yield* TypedData.separator(mail.domain),
+        "0xf2cee375fa42b42143804025fc449deafd50cc031ca257e0b194a650a912090f",
+      );
+    }),
+  );
+
+  it.effect.prop(
+    "are the two halves of what is signed, and those of viem",
+    {
+      maker: Hex.sized(20),
+      amount: Schema.BigInt.check(
+        Schema.isBetweenBigInt({ minimum: 0n, maximum: 2n ** 256n - 1n }),
+      ),
+      note: Schema.String,
+      salt: Hex.sized(32),
+      // which of the five fields the domain has
+      has: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 31 })),
+    },
+    ({ maker, amount, note, salt, has }) =>
+      Effect.gen(function* () {
+        const token = Address.makeUnsafe(maker);
+        const item = { token, amount };
+        const order = {
+          maker: token,
+          items: [item, item],
+          pair: [item, item] as const,
+          open: amount % 2n === 0n,
+          note,
+          expiry: 7,
+        };
+        const all = { name: note, version: "", chainId: amount, verifyingContract: token, salt };
+        const domain: TypedData.Domain = Object.fromEntries(
+          Object.entries(all).filter((_, bit) => (has >> bit) % 2 === 1),
+        );
+        const data = Order({ domain, message: order });
+        const struct = yield* Order.hash(order);
+        const separator = yield* TypedData.separator(domain);
+        assert.strictEqual(
+          struct,
+          hashStruct({ data: data.message, primaryType: "Order", types: data.types } as never),
+        );
+        assert.strictEqual(separator, domainSeparator({ domain } as never));
+        assert.strictEqual(
+          Hash.keccak256(yield* Hex.toBytes(Hex.concat(["0x1901", separator, struct]))),
+          ok(digest(data)),
+        );
+      }),
+  );
+
+  it.effect("say which of the three is wrong, and never die", () =>
+    Effect.gen(function* () {
+      const why = <A>(self: Effect.Effect<A, TypedData.Error>) =>
+        Effect.map(Effect.flip(self), ({ reason, message }) => [reason._tag, message]);
+      const Unnamed = TypedData.make("Unnamed", { point: Abi.struct({ x: Abi.uint256 }) });
+      const unnamed = [
+        "InvalidDefinition",
+        "Unnamed.point is of type (uint256), which is neither declared nor a type of Solidity",
+      ];
+      assert.deepStrictEqual(yield* why(Unnamed.encodedType), unnamed);
+      assert.deepStrictEqual(yield* why(Unnamed.typeHash), unnamed);
+      assert.deepStrictEqual(yield* why(Unnamed.hash({ point: { x: 1n } })), unnamed);
+
+      const [tag, message] = yield* why(Item.hash({ ...item, amount: -1n }));
+      assert.strictEqual(tag, "InvalidValue");
+      assert.include(message, "Item.amount");
+      for (const value of [undefined, null, 1, "", [], { token: item.token }]) {
+        assert.strictEqual((yield* why(Item.hash(value as never)))[0], "InvalidValue");
+      }
+
+      const chainID = { name: "Exchange", chainID: 1 } as never;
+      assert.deepStrictEqual(yield* why(TypedData.separator(chainID)), [
+        "InvalidDomain",
+        "The domain has the field chainID, which EIP-712 does not define",
+      ]);
+      assert.deepStrictEqual(yield* why(TypedData.separator({ salt: "0x12" })), [
+        "InvalidValue",
+        "EIP712Domain.salt is not of type bytes32",
+      ]);
+      // from JavaScript
+      assert.strictEqual((yield* why(TypedData.separator(undefined as never)))[0], "InvalidDomain");
+    }),
+  );
 });

@@ -1,6 +1,6 @@
 /**
- * What each character is worth as a hex digit, 16 for what is none. A node's answers are mostly
- * hex, and reading it from a table costs less than a pattern and a parse of each value. Built by a
+ * What each character is worth as a hex digit, 16 for what is none. What a contract takes and
+ * gives is read digit by digit, and a table costs less there than a parse of each value. Built by a
  * call, which the build marks pure: a program that reads no hex drops it.
  */
 const DIGITS = (() => {
