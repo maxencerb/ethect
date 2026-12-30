@@ -396,7 +396,7 @@ What `request` is told, as its third argument. The `subscribe` of a
 | Field | Type | Holds |
 | --- | --- | --- |
 | `chain` | [`Chain.Chain`](/reference/chain/) | the chain the transport is for |
-| `transport` | `string` | the name of the transport that is wrapped, and never its URL: the host of the URL, `<redacted>` for a secret one, `ipc`, `eip1193`, `custom` for a transport you wrote, `fallback(a.example, b.example)` for a merged one |
+| `transport` | `string` | the name of the transport that is wrapped, and never its URL: the host of the URL, `<redacted:RPC_URL>` for a secret one that this variable says, `ipc`, `eip1193`, `custom` for a transport you wrote, `fallback(a.example, b.example)` for a merged one |
 | `model` | `Model` | what `init` made for this transport. `undefined` without an `init` |
 
 ## Behavior
@@ -425,8 +425,9 @@ What `request` is told, as its third argument. The `subscribe` of a
   [`Transport.wrapSubscriptions`](/reference/transport/wrap-subscriptions/) is around it.
 - **What a transport pushes goes by.** The layer provides `Subscriptions` when the transport
   that is wrapped does, and the items are those of that transport.
-- **A secret URL stays secret.** `transport` is `<redacted>`, and the failures `request` sees
-  are already [written without the URL](/reference/transport/http/#url).
+- **A secret URL stays secret.** `transport` is `<redacted>`, with the name of the variable that
+  says the URL, and the failures `request` sees are already
+  [written without the URL](/reference/transport/http/#url).
 - **As a member, it comes with its transport.** `flow(Transport.http(url), logged)` is a
   member. A wrap alone in the list of a merged transport does not compile: it is no
   `Transport.Connector`, and the error is on that entry of the list.

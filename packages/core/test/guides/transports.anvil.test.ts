@@ -1,5 +1,14 @@
 import { assert } from "@effect/vitest";
-import { Config, ConfigProvider, Effect, Fiber, Layer, type ManagedRuntime } from "effect";
+import {
+  Clock,
+  Config,
+  ConfigProvider,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  type ManagedRuntime,
+} from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { anvil as local, base } from "../../src/chains.ts";
@@ -123,6 +132,72 @@ anvil("guides/transports", (it) => {
       );
       assert.strictEqual(error._tag, "TransportUnknownChain");
       assert.include(error.message, "BACKUP_RPC_URL");
+    }),
+  );
+
+  it.effect("paced.ts: at most ten requests leave in any second, and all of them do", () =>
+    Effect.gen(function* () {
+      const { paced } = yield* programs<{ readonly paced: Transport.Wrap }>("guides/transports", [
+        "paced.ts",
+      ]);
+      const left: Array<number> = [];
+      const Node = Transport.layer(
+        local.pipe(
+          Transport.fromLayer(
+            Layer.succeed(Transport.Transport)({
+              request: () =>
+                Effect.flatMap(Clock.currentTimeMillis, (now) => {
+                  left.push(now);
+                  return Effect.succeed("0x7a69");
+                }),
+            }),
+          ),
+          paced,
+        ),
+      );
+      // the first one, then a crowd at the end of its second: a count that starts again each second
+      // lets ten go before that end, and ten after it
+      const reading = yield* Effect.all(
+        Array.from({ length: 35 }, (_, index) =>
+          Effect.delay(Eth.blockNumber(), index === 0 ? 0 : "900 millis"),
+        ),
+        { concurrency: "unbounded" },
+      ).pipe(Effect.provide(Node), Effect.forkChild);
+      for (let tenth = 0; tenth < 60; tenth++) yield* TestClock.adjust("100 millis");
+      yield* Fiber.join(reading);
+      assert.isAtLeast(left.length, 35);
+      const inTheSecondAfter = (from: number) =>
+        left.filter((at) => at >= from && at < from + 1000).length;
+      assert.isAtMost(Math.max(...left.map(inTheSecondAfter)), 10);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("logged.ts: it says which of the two answered, and no URL", () =>
+    Effect.gen(function* () {
+      const { Node } = yield* programs<{ readonly Node: Node }>(
+        "guides/transports",
+        ["logged.ts"],
+        chains,
+      );
+      const said: Array<string> = [];
+      const log = Logger.make(({ message }) => void said.push(String(message)));
+      const read = (isDown: boolean) =>
+        Effect.gen(function* () {
+          yield* Call.blockNumber.pipe(
+            Effect.provide(Node),
+            both,
+            yield* gateways((url) => (isDown && url.startsWith(FIRST) ? "away" : "answers")),
+            Effect.provide(Logger.layer([log])),
+          );
+          return said.splice(0).at(-1);
+        });
+      assert.deepStrictEqual(
+        [yield* read(false), yield* read(true)],
+        [
+          "<redacted:RPC_URL> answered eth_blockNumber",
+          "<redacted:BACKUP_RPC_URL> answered eth_blockNumber",
+        ],
+      );
     }),
   );
 
