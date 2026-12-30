@@ -1338,4 +1338,18 @@ describe("a URL", () => {
       assert.include(error.message, "The relay <redacted> cannot be reached");
     }),
   );
+
+  it.effect(
+    "that is secret is not repeated after a relay that says it, however it is written",
+    () =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        // a sign of percent with no digits after it is good in a path, and decodes to nothing
+        live.refusal = (url) => `Project not found at ${url.pathname}`;
+        const url = Redacted.make("wss://relay.example.com/100%marker");
+        const error = yield* Effect.flip((yield* client(live, { url })).publish(message("one")));
+        assert.strictEqual(error.reason._tag, "ProjectId");
+        assert.include(error.message, "Project not found at <redacted>");
+      }),
+  );
 });

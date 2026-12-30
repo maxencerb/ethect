@@ -785,6 +785,27 @@ describe("the id of a batch", () => {
     }),
   );
 
+  it.effect("that cannot be read is no batch that nobody knows", () =>
+    Effect.gen(function* () {
+      const { ask, store } = yield* answering({ submit: () => sent("1") });
+      const { get } = store;
+      const broken = new KeyValueStore.KeyValueStoreError({ method: "get", message: "broken" });
+      // as the request comes, and once it is answered
+      for (const fails of [1, 2]) {
+        let times = 0;
+        Object.assign(store, {
+          get: (name: string) =>
+            Effect.suspend(() =>
+              name.includes("/batch/") && ++times === fails ? Effect.fail(broken) : get(name),
+            ),
+        });
+        const { code, message } = yield* Effect.flip(ask("wallet_getCallsStatus", ["1"]));
+        assert.strictEqual(code, -32603, "another tab may have sent it");
+        assert.include(message, "could not read what it kept of");
+      }
+    }),
+  );
+
   it.effect("is free again when nothing went out, for certain", () =>
     Effect.gen(function* () {
       let says: ReturnType<Signer.Sender["Service"]["submit"]> = Effect.fail(
