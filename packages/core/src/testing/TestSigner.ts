@@ -124,15 +124,18 @@ const gasOf = (
       );
 
 /**
- * The fields of each transaction, with the fees a signer with a key picks under this limit and by
- * `Tx.Fees`, or its `FeeTooHigh`. With neither the node picks them.
+ * The fields of each transaction, with the fees a signer with a key picks under `maxGasPrice` and by
+ * `Tx.Fees`, or its `GasPriceTooHigh`. With neither the node picks them.
  */
-const priced = Effect.fnUntraced(function* (fields: ReadonlyArray<Tx.Fields>, limit?: bigint) {
+const priced = Effect.fnUntraced(function* (
+  fields: ReadonlyArray<Tx.Fields>,
+  maxGasPrice?: bigint,
+) {
   const suggested = yield* market;
-  if (limit === undefined && suggested.rule === twice) return fields;
+  if (maxGasPrice === undefined && suggested.rule === twice) return fields;
   const mark = yield* Marking;
   return yield* Effect.forEach(fields, (one) =>
-    Effect.map(feesOf(one, suggested, limit, mark), (fees) => ({ ...one, ...fees })),
+    Effect.map(feesOf(one, suggested, maxGasPrice, mark), (fees) => ({ ...one, ...fees })),
   );
 });
 
@@ -230,7 +233,7 @@ const service = (
     chainId: number,
     calls: ReadonlyArray<Call.Encoded>,
     fields?: Tx.Fields | ReadonlyArray<Tx.Fields>,
-    limit?: bigint,
+    maxGasPrice?: bigint,
   ) =>
     Effect.gen(function* () {
       if (atomic === "unsupported") {
@@ -241,7 +244,7 @@ const service = (
       }
       const refused = listed(fields);
       if (refused !== undefined) return yield* refused;
-      const [first] = yield* priced([(fields as Tx.Fields | undefined) ?? {}], limit);
+      const [first] = yield* priced([(fields as Tx.Fields | undefined) ?? {}], maxGasPrice);
       const shared = set(first);
       const batch = calls.flatMap(({ to, ...call }) => (to === undefined ? [] : [{ to, ...call }]));
       if (batch.length < calls.length) return yield* creation();
@@ -266,7 +269,7 @@ const service = (
     sender: {
       accounts: held,
       capabilities: () => Effect.succeed({ atomic, unattended, all: {} }),
-      picksFees: () => Effect.succeed(true),
+      capsFees: () => Effect.succeed(true),
       delegates: () => never((_delegate, verb) => (verb === "sent" ? undelegated() : unsigned())),
       submit: own(
         ({
@@ -276,7 +279,7 @@ const service = (
           chainId,
           capabilities,
           fields: given,
-          limit,
+          maxGasPrice,
           delegate,
         }) =>
           Effect.gen(function* () {
@@ -300,8 +303,8 @@ const service = (
               .find(Predicate.isNotUndefined);
             if (refused !== undefined) return yield* refused;
             return calls.length > 1 && together
-              ? yield* asOne(from, chainId, calls, given, limit)
-              : yield* each(from, chainId, calls, yield* priced(fields, limit));
+              ? yield* asOne(from, chainId, calls, given, maxGasPrice)
+              : yield* each(from, chainId, calls, yield* priced(fields, maxGasPrice));
           }),
       ),
       replace: irreplaceable("test it with `Signer.privateKey`, on anvil"),

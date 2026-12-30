@@ -68,11 +68,11 @@ export const assemble = (
 export const feesOf = (
   fields: Tx.Fields,
   market: Fees.Market,
-  limit: bigint | undefined,
+  maxGasPrice: bigint | undefined,
   mark?: Marks,
 ) => {
   const fees = Effect.flatMap(Fees.of(fields, market), (picked) =>
-    Fees.within(picked, fields, market.base, limit, mark),
+    Fees.within(picked, fields, market.base, maxGasPrice, mark),
   );
   return fields.sidecar?.priced(fees, fields, market !== Fees.nothing) ?? fees;
 };
@@ -80,7 +80,7 @@ export const feesOf = (
 /**
  * What is impossible is found before the node is asked anything: a type that
  * is not sent from here, a deployment that carries authorizations, a tip
- * above its cap, a fee above the `limit`, several calls on a chain that measures none together. Each
+ * above its cap, a price above `maxGasPrice`, several calls on a chain that measures none together. Each
  * transaction is tried with nothing for what is still to be asked. A chain that
  * is not known decides none of it.
  *
@@ -95,11 +95,11 @@ export const possible = Effect.fnUntraced(function* (
   chainId: number | undefined,
   calls: ReadonlyArray<Call.Encoded>,
   fields: ReadonlyArray<Tx.Fields>,
-  limit: bigint | undefined,
+  maxGasPrice: bigint | undefined,
   trial: Trial,
 ) {
   yield* Gas.measurable(chainId, fields);
-  const fees = yield* Effect.forEach(fields, (fields) => feesOf(fields, Fees.nothing, limit));
+  const fees = yield* Effect.forEach(fields, (fields) => feesOf(fields, Fees.nothing, maxGasPrice));
   const gas = fields.map(({ gas }) => gas);
   yield* Effect.forEach(assemble(chainId ?? 1, calls, fields, fees, gas), (draft) =>
     signable({ ...draft, nonce: draft.nonce ?? 0 }, trial),

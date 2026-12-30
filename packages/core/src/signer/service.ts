@@ -58,11 +58,11 @@ export class Sender extends Context.Service<
      */
     readonly signsHere?: (account: Address.Address) => Effect.Effect<boolean, SignerError>;
     /**
-     * Whether the fees of an account are picked here, under the `limit` of a send. A signer whose
-     * fees somebody else picks, such as a wallet, leaves it out: a send with a `limit` then fails
-     * with `Tx.Unsupported`, and nothing is asked of it.
+     * Whether the fees of an account are picked here, under the `maxGasPrice` of a send. A signer
+     * whose fees somebody else picks, such as a wallet, leaves it out: a send with a `maxGasPrice`
+     * then fails with `Tx.Unsupported`, and nothing is asked of it.
      */
-    readonly picksFees?: (account: Address.Address) => Effect.Effect<boolean, SignerError>;
+    readonly capsFees?: (account: Address.Address) => Effect.Effect<boolean, SignerError>;
     /**
      * Whether an account can take the code of a contract as it sends: `submit` reads `delegate`, and
      * `signTransaction` the `authorizationList` of its fields. A signer that leaves it out does not:
@@ -88,10 +88,10 @@ export class Sender extends Context.Service<
       readonly fields?: Tx.Fields | ReadonlyArray<Tx.Fields>;
       /**
        * The most to pay for a unit of gas, tip included, in wei. When the base fee is above it, or a
-       * fee of `fields`, nothing is signed: `SignerError` `FeeTooHigh`. Given only to a signer that
-       * `picksFees`.
+       * fee of `fields`, nothing is signed: `SignerError` `GasPriceTooHigh`. Given only to a signer
+       * that `capsFees`.
        */
-      readonly limit?: bigint;
+      readonly maxGasPrice?: bigint;
       /**
        * The contract whose code the account takes in the first transaction (EIP-7702), as
        * `Tx.delegate` asks. `authorize` signs it for a nonce: the one the account has when the
@@ -154,7 +154,7 @@ export class Sender extends Context.Service<
       call: Call.Encoded,
       fields: Tx.Fields,
       /** As that of `submit`. */
-      limit?: bigint,
+      maxGasPrice?: bigint,
     ) => Effect.Effect<
       Signed,
       SignerRejected | TxUnsupported | SignerError | Transport.Error,

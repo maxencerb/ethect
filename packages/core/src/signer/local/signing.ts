@@ -116,7 +116,7 @@ const delegating = Effect.fnUntraced(function* (
   call: Call.Encoded,
   fields: Tx.Fields,
   to: NonNullable<typeof Delegating.Service>,
-  limit: bigint | undefined,
+  maxGasPrice: bigint | undefined,
 ) {
   const chainId = yield* chainOfTransport;
   const own = yield* Effect.fromResult(ownOf(from, chainId, fields));
@@ -135,7 +135,7 @@ const delegating = Effect.fnUntraced(function* (
   const { fees, gas } = yield* Effect.mapError(
     Effect.all(
       {
-        fees: feesOf(draft, market, limit),
+        fees: feesOf(draft, market, maxGasPrice),
         gas: Gas.alone(from, call, draft, market.blockGas, under),
       },
       { concurrency: "unbounded" },
@@ -155,7 +155,7 @@ const delegating = Effect.fnUntraced(function* (
  * `Tx.NoContract`, and with `Tx.Reverted` for a call that would revert, unless `gas` is set.
  *
  * What is piped around it holds, and its argument wins: `Tx.from`, `Tx.fields`, where a list has
- * one set, `Tx.limit` and `Tx.delegate`. A capability asked with `Tx.capabilities` is refused, unless
+ * one set, `Tx.maxGasPrice` and `Tx.delegate`. A capability asked with `Tx.capabilities` is refused, unless
  * it is `optional`: a transaction has no place for one.
  *
  * ```text
@@ -204,7 +204,7 @@ export const signTransaction: <const C extends Tx.Sendable>(
   const signer = yield* Sender;
   const from = yield* sender(signer, options.from);
   yield* checked(signer, options, Effect.succeed(from), "signed");
-  const { fields: set, limit } = options;
+  const { fields: set, maxGasPrice } = options;
   const refused = unsendable([call]) ?? miscounted(set, 1);
   if (refused !== undefined) return yield* refused;
   const fields = (Array.isArray(set) ? set[0] : set) ?? {};
@@ -214,8 +214,8 @@ export const signTransaction: <const C extends Tx.Sendable>(
   const encoded = yield* Call.encode(call);
   const to = yield* Delegating;
   const signing = Effect.flatMap(
-    to === undefined ? Effect.succeed(fields) : delegating(from, encoded, fields, to, limit),
-    (fields) => signer.signTransaction(from, encoded, fields, limit),
+    to === undefined ? Effect.succeed(fields) : delegating(from, encoded, fields, to, maxGasPrice),
+    (fields) => signer.signTransaction(from, encoded, fields, maxGasPrice),
   );
   // the gas is measured before anything is signed: the node says there that the call reverts
   return yield* Effect.catchTag(signing, "RpcError", (error) => {

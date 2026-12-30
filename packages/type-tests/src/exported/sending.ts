@@ -34,10 +34,10 @@ export const deep = Tx.wait(pending, {
 });
 
 // something in the place of what is not mined yet
-export const faster = Tx.speedUp(pending, { limit: 1n });
+export const faster = Tx.speedUp(pending, { maxGasPrice: 1n });
 export const cancelled = Tx.cancel(pending);
-export const raisedUntil = (awaited: Tx.Pending, limit: bigint) =>
-  Effect.flatMap(Tx.speedUp(awaited, { limit }), (raised) => Tx.wait(raised));
+export const raisedUntil = (awaited: Tx.Pending, maxGasPrice: bigint) =>
+  Effect.flatMap(Tx.speedUp(awaited, { maxGasPrice }), (raised) => Tx.wait(raised));
 
 // where one transaction stands now, and a pending as the text it is stored as
 export const standing = Tx.receipt("0x11");

@@ -94,8 +94,12 @@ const gasOf = (
 const free: Costing["blobs"] = { fee: 0n, maxFee: 0n };
 
 /** What a transaction pays for one unit of gas, and for its blobs: now, and at most. */
-const priced = Effect.fnUntraced(function* (fields: Fields, market: Fees.Market, limit?: bigint) {
-  const fees = yield* feesOf(fields, market, limit);
+const priced = Effect.fnUntraced(function* (
+  fields: Fields,
+  market: Fees.Market,
+  maxGasPrice?: bigint,
+) {
+  const fees = yield* feesOf(fields, market, maxGasPrice);
   const blobs = fields.sidecar === undefined ? free : yield* fields.sidecar.cost(fees, fields);
   if (fees.gasPrice !== undefined) {
     return { fees, blobs, price: fees.gasPrice, cap: fees.gasPrice };
@@ -132,7 +136,7 @@ export const costs = Effect.fnUntraced(function* <A>(
     fields: ReadonlyArray<Fields>,
   ) => Effect.Effect<A, Transport.Error, Transport.Transport>,
 ) {
-  const { from: said, fields: asked, limit }: EstimateOptions = merge(yield* Options, given);
+  const { from: said, fields: asked, maxGasPrice }: EstimateOptions = merge(yield* Options, given);
   const calls: ReadonlyArray<Call.Call<unknown, unknown, unknown>> = Array.isArray(input)
     ? input
     : [input];
@@ -157,14 +161,14 @@ export const costs = Effect.fnUntraced(function* <A>(
       ? fields
       : fields.map((each, index) => (index === 0 ? carrying(each, unsigned(delegate, 0)) : each));
   const chain = chainOf(yield* Transport.Transport)?.id;
-  yield* possible(chain, encoded, drafts, limit, Layouts.typeOf);
+  yield* possible(chain, encoded, drafts, maxGasPrice, Layouts.typeOf);
   const runsCode =
     delegate !== undefined || encoded.some(({ to }) => to?.toLowerCase() === from.toLowerCase());
   const market = yield* Fees.market;
   const { gas, prices, others } = yield* Effect.all(
     {
       gas: gasOf(from, encoded, drafts, market, under, runsCode),
-      prices: Effect.forEach(fields, (fields) => priced(fields, market, limit)),
+      prices: Effect.forEach(fields, (fields) => priced(fields, market, maxGasPrice)),
       others: beside(from, fields),
     },
     { concurrency: "unbounded" },

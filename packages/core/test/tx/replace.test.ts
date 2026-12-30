@@ -1148,7 +1148,7 @@ describe("on Besu, which counts the base fee in what is paid", { concurrent: tru
   );
 
   it.effect.each([
-    ["over the limit", 595n, { limit: 66n * gwei }],
+    ["over the limit", 595n, { maxGasPrice: 66n * gwei }],
     [
       "with fees of your own",
       500n,
@@ -1225,9 +1225,9 @@ describe("the fees of a replacement", { concurrent: true }, () => {
     ["an eighth more", was, {}, market(1n, 1n), [91n, 10n]],
     ["what the node suggests, when that is more", was, {}, market(100n, 20n), [220n, 20n]],
     ["each on its own", was, {}, market(10n, 30n), [91n, 30n]],
-    ["the limit, and a tip under it", was, { limit: 90n }, market(100n, 95n), [90n, 90n]],
-    ["a limit that is not reached", was, { limit: 91n }, market(1n, 1n), [91n, 10n]],
-    ["the lowest limit there is", was, { limit: 88n }, market(1n, 1n), [88n, 10n]],
+    ["the limit, and a tip under it", was, { maxGasPrice: 90n }, market(100n, 95n), [90n, 90n]],
+    ["a limit that is not reached", was, { maxGasPrice: 91n }, market(1n, 1n), [91n, 10n]],
+    ["the lowest limit there is", was, { maxGasPrice: 88n }, market(1n, 1n), [88n, 10n]],
     [
       "both given",
       was,
@@ -1239,11 +1239,17 @@ describe("the fees of a replacement", { concurrent: true }, () => {
     ["a cap given under the tip", was, { fees: { maxFeePerGas: 9n } }, silent, [9n, 9n]],
     ["the tip given", was, { fees: { maxPriorityFeePerGas: 95n } }, silent, [95n, 95n]],
     ["a gas price given, for both", was, { fees: { gasPrice: 99n } }, silent, [99n, 99n]],
-    ["given, and at the limit", was, { fees: { gasPrice: 99n }, limit: 99n }, silent, [99n, 99n]],
+    [
+      "given, and at the limit",
+      was,
+      { fees: { gasPrice: 99n }, maxGasPrice: 99n },
+      silent,
+      [99n, 99n],
+    ],
     [
       "the tip given, and the other one held under the limit",
       was,
-      { fees: { maxPriorityFeePerGas: 9n }, limit: 89n },
+      { fees: { maxPriorityFeePerGas: 9n }, maxGasPrice: 89n },
       silent,
       [89n, 9n],
     ],
@@ -1272,18 +1278,22 @@ describe("the fees of a replacement", { concurrent: true }, () => {
     ["the cap, too low for a node as well", { ...was, maxFeePerGas: 200n }, { maxFeePerGas: 99n }],
   ] as const)("%s given, over the limit: it is never lowered", ([, old, fees]) =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(raise(old, { fees, limit: 92n }, silent));
+      const error = yield* Effect.flip(raise(old, { fees, maxGasPrice: 92n }, silent));
       assert(error._tag === "SignerError");
-      assert.deepStrictEqual(error.reason, { _tag: "FeeTooHigh", fee: 99n, limit: 92n });
+      assert.deepStrictEqual(error.reason, {
+        _tag: "GasPriceTooHigh",
+        gasPrice: 99n,
+        maxGasPrice: 92n,
+      });
     }).pipe(onChain(1)),
   );
 
   it.effect("a limit under a tenth more: refused here, as the node would", () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(raise(was, { limit: 87n }, market(1n, 1n)));
+      const error = yield* Effect.flip(raise(was, { maxGasPrice: 87n }, market(1n, 1n)));
       assert(error._tag === "SignerError");
       assert.strictEqual(error.reason._tag, "ReplacementUnderpriced");
-      assert.include(error.message, "88 wei a unit of gas or more, and the limit is 87");
+      assert.include(error.message, "88 wei a unit of gas or more, and `maxGasPrice` is 87");
     }).pipe(onChain(1)),
   );
 });

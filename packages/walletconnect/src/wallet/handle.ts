@@ -27,7 +27,7 @@ import { quantity } from "../protocol/quantity.ts";
 import * as Read from "../protocol/read.ts";
 import * as Calls from "./calls.ts";
 import { codes, internal, refusal } from "./codes.ts";
-import { limitOf } from "./limit.ts";
+import { maxGasPriceOf } from "./maxima.ts";
 import { refusing } from "./refusals.ts";
 import type { Ask, Request, Wallet } from "./service.ts";
 import { inTurn } from "./turns.ts";
@@ -75,9 +75,12 @@ const transact = Effect.fnUntraced(function* (
   { call, fields, from, sends }: Extract<Ask, { readonly _tag: "Transaction" }>,
 ) {
   const sender = yield* Sender;
-  const limit = yield* limitOf(from);
+  const maxGasPrice = yield* maxGasPriceOf(from);
   if (!sends) {
-    const signed = yield* Effect.catch(sender.signTransaction(from, call, fields, limit), refusing);
+    const signed = yield* Effect.catch(
+      sender.signTransaction(from, call, fields, maxGasPrice),
+      refusing,
+    );
     return signed.raw;
   }
   const { chainId } = request;
@@ -91,7 +94,7 @@ const transact = Effect.fnUntraced(function* (
         from,
         chainId,
         fields,
-        ...(limit !== undefined && { limit }),
+        ...(maxGasPrice !== undefined && { maxGasPrice }),
       }),
       refusing,
     ),

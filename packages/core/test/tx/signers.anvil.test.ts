@@ -62,9 +62,9 @@ const replaced = (replace: typeof Tx.cancel, calls: ReadonlyArray<Call.Encoded>)
 
 const asked = {
   "several calls in one": said(Tx.submit(two, { batch: "atomic" })),
-  limit: said(Tx.submit(pay(1n), { limit: 100n * gwei })),
-  "a limit that is too low": said(Tx.submit(pay(1n), { limit: 1n })),
-  "a limit below `fields`": said(Tx.submit(pay(1n), { limit: 10n * gwei, fields: fees })),
+  limit: said(Tx.submit(pay(1n), { maxGasPrice: 100n * gwei })),
+  "a limit that is too low": said(Tx.submit(pay(1n), { maxGasPrice: 1n })),
+  "a limit below `fields`": said(Tx.submit(pay(1n), { maxGasPrice: 10n * gwei, fields: fees })),
   "Tx.Fees": ruled(),
   "Tx.Fees and `fields`": ruled({ fields: fees }),
   paymasterService: said(
@@ -87,8 +87,8 @@ const Kept = Layer.merge(SafeQueue.memory, TestBundler.layer());
 const local: Column = {
   "several calls in one": "TxUnsupported Atomic",
   limit: "yes",
-  "a limit that is too low": "SignerError FeeTooHigh",
-  "a limit below `fields`": "SignerError FeeTooHigh",
+  "a limit that is too low": "SignerError GasPriceTooHigh",
+  "a limit below `fields`": "SignerError GasPriceTooHigh",
   "Tx.Fees": "yes, the rule used",
   "Tx.Fees and `fields`": "yes, the rule not used",
   paymasterService: "TxUnsupported Capability",
@@ -175,8 +175,8 @@ const signers: Readonly<Record<string, Row>> = {
       ...other,
       "several calls in one": "yes",
       limit: "yes",
-      "a limit that is too low": "SignerError FeeTooHigh",
-      "a limit below `fields`": "SignerError FeeTooHigh",
+      "a limit that is too low": "SignerError GasPriceTooHigh",
+      "a limit below `fields`": "SignerError GasPriceTooHigh",
       "Tx.Fees": "yes, the rule not used",
       "a nonce in `fields`": "TxUnsupported Signing",
     },

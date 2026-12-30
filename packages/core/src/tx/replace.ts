@@ -263,8 +263,8 @@ const replacing = (
     return sent;
   });
   return (pending, given) =>
-    Effect.flatMap(Options, ({ timeout, limit }) => {
-      const options = merge({ timeout, limit }, given);
+    Effect.flatMap(Options, ({ timeout, maxGasPrice }) => {
+      const options = merge({ timeout, maxGasPrice }, given);
       const over = Effect.fnUntraced(function* ({ left }: Reached) {
         // what was sent before is out all along
         const stands = typeof left === "string" ? pending : left;
@@ -280,7 +280,7 @@ const replacing = (
  * What is mined already is left alone.
  *
  * Each fee is an eighth higher, or what the node suggests now if that is more, and never above the
- * `limit`. `fees` of your own that are above it fail with a `Signer.Error` `FeeTooHigh`: nothing is
+ * `maxGasPrice`. `fees` of your own that are above it fail with a `Signer.Error` `GasPriceTooHigh`: nothing is
  * signed. After a {@link cancel}, it is the cancellation that is sped up.
  */
 export const speedUp: <E = never, R = never>(
@@ -301,8 +301,8 @@ export const speedUp: <E = never, R = never>(
  * the pending it gives says which one was mined. It gives the receipts of the calls, or fails with
  * `Tx.Dropped`, reason `Cancelled`.
  *
- * It pays what a {@link speedUp} pays, under the same `limit`: `fees` above it fail with a
- * `Signer.Error` `FeeTooHigh`.
+ * It pays what a {@link speedUp} pays, under the same `maxGasPrice`: `fees` above it fail with a
+ * `Signer.Error` `GasPriceTooHigh`.
  */
 export const cancel: <E = never, R = never>(
   pending: Pending,

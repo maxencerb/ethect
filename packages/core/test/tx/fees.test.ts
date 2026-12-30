@@ -50,7 +50,7 @@ describe("Tx.Fees", { concurrent: true }, () => {
     ["a tip that was set", { maxPriorityFeePerGas: 2n * gwei }, {}, [18, 2]],
     ["a cap that was set", { maxFeePerGas: 40n * gwei }, {}, [40, 3]],
     ["a cap below its tip", { maxFeePerGas: 2n * gwei }, {}, [2, 2]],
-    ["a limit below its cap", {}, { limit: 14n * gwei }, [14, 3]],
+    ["a limit below its cap", {}, { maxGasPrice: 14n * gwei }, [14, 3]],
   ] as const)("%s: the fees are those", ([, fields, options, fees]) => {
     const node = market();
     return Effect.gen(function* () {

@@ -89,7 +89,7 @@ Tx.send(balance);
 // @ts-expect-error in a list too
 Tx.plan([deposit, balance]);
 // a verb of one's own reads what is piped around it
-const said = Effect.map(Tx.Options, ({ limit }) => limit).pipe(Tx.limit(7n));
+const said = Effect.map(Tx.Options, ({ maxGasPrice }) => maxGasPrice).pipe(Tx.maxGasPrice(7n));
 expectType<Same<typeof said, Effect.Effect<bigint | undefined>>>();
 
 // a function of one's own over any call that can be sent
@@ -345,7 +345,7 @@ export const button = stored.pipe(
   Effect.flatMap(Effect.fromOption),
   Effect.flatMap((pending) => Tx.cancel(pending)),
 );
-Tx.speedUp(transactions, { limit: 200n * 10n ** 9n });
+Tx.speedUp(transactions, { maxGasPrice: 200n * 10n ** 9n });
 Tx.speedUp(transactions, { fees: { maxFeePerGas: 90n, maxPriorityFeePerGas: 5n } });
 // @ts-expect-error the gas stays: only what is paid for it changes
 Tx.speedUp(transactions, { fees: { gas: 21_000n } });

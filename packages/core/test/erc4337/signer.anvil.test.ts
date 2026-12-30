@@ -125,15 +125,15 @@ anvil("A smart account: what a program is given", (it) => {
           yield* Anvil.setNextBlockBaseFeePerGas(10n * gwei);
           yield* Anvil.mine(1);
           const send = Tx.send({ to: bob, data: "0x", value: 1n });
-          const error = yield* Effect.flip(send.pipe(Tx.limit(9n * gwei)));
+          const error = yield* Effect.flip(send.pipe(Tx.maxGasPrice(9n * gwei)));
           assert(error._tag === "SignerError");
           assert.deepStrictEqual(error.reason, {
-            _tag: "FeeTooHigh",
-            fee: 10n * gwei,
-            limit: 9n * gwei,
+            _tag: "GasPriceTooHigh",
+            gasPrice: 10n * gwei,
+            maxGasPrice: 9n * gwei,
           });
           assert.deepStrictEqual(operations, []);
-          yield* send.pipe(Tx.limit(12n * gwei));
+          yield* send.pipe(Tx.maxGasPrice(12n * gwei));
           assert.deepStrictEqual(
             operations.map(({ maxFeePerGas }) => BigInt(maxFeePerGas!)),
             [12n * gwei],

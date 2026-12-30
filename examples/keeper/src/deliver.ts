@@ -80,7 +80,7 @@ export const makeDelivery = Effect.fn("makeDelivery")(function* (policy: Deliver
 
   /** Each version is noted down once it is signed. When that fails, it does not leave. */
   const noting = (what: string, repays: bigint) => ({
-    limit: policy.maxFeePerGas,
+    maxGasPrice: policy.maxFeePerGas,
     onSigned: Effect.fnUntraced(function* (signed: Signer.Signed) {
       const { hash, ...rest } = signed;
       const { gas = 0n, maxFeePerGas = 0n } = Tx.fromSigned(signed).fields?.[0] ?? {};
@@ -189,10 +189,10 @@ export const makeDelivery = Effect.fn("makeDelivery")(function* (policy: Deliver
     fields: Tx.Fields,
   ): Effect.fn.Return<boolean, never, Signer.Sender | Transport.Transport> {
     const isNoted = yield* Deferred.make<boolean>();
-    const { limit, onSigned } = noting(what, repays);
+    const { maxGasPrice, onSigned } = noting(what, repays);
     yield* Tx.submit(call, {
       fields,
-      limit,
+      maxGasPrice,
       onSigned: (signed) => Effect.andThen(onSigned(signed), () => Deferred.succeed(isNoted, true)),
     }).pipe(
       Effect.asVoid,

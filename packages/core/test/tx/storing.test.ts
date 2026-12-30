@@ -173,7 +173,7 @@ const cases: Readonly<
       Effect.all(
         [
           page.pay("one", payment),
-          pressing(world, (sent) => Effect.flip(Tx.speedUp(sent, { limit: 1n }))),
+          pressing(world, (sent) => Effect.flip(Tx.speedUp(sent, { maxGasPrice: 1n }))),
         ],
         { concurrency: 2 },
       ),

@@ -151,7 +151,7 @@ export const sender = (
     chainId: number,
     calls: ReadonlyArray<Call.Encoded>,
     fields: ReadonlyArray<Tx.Fields>,
-    limit: bigint | undefined,
+    maxGasPrice: bigint | undefined,
     measure: (blockGas: Fees.Market["blockGas"]) => Effect.Effect<ReadonlyArray<bigint>, E, R>,
     /** What else is asked in the same round. */
     besides: Effect.Effect<void, E2, R2> = Effect.void as Effect.Effect<void, E2, R2>,
@@ -163,7 +163,7 @@ export const sender = (
         own: Effect.mapError(
           Effect.all(
             {
-              fees: Effect.forEach(fields, (fields) => feesOf(fields, market, limit, mark)),
+              fees: Effect.forEach(fields, (fields) => feesOf(fields, market, maxGasPrice, mark)),
               gas: measure(market.blockGas),
             },
             { concurrency: "unbounded" },
@@ -237,13 +237,20 @@ export const sender = (
   /**
    * An empty transaction of the account to itself: what takes a nonce nothing else will. Its gas is
    * measured. It is not 21,000 on every chain: Arbitrum adds the price of the bytes on Ethereum.
-   * It is paid under the limit of the send that finds the hole.
+   * It is paid under the `maxGasPrice` of the send that finds the hole.
    */
-  const filling = Effect.fnUntraced(function* (chainId: number, nonce: number, limit?: bigint) {
+  const filling = Effect.fnUntraced(function* (
+    chainId: number,
+    nonce: number,
+    maxGasPrice?: bigint,
+  ) {
     const market = yield* Fees.market;
     const nothing = empty(address);
     const { fees, gas } = yield* Effect.all(
-      { fees: feesOf({}, market, limit), gas: Gas.alone(address, nothing, {}, market.blockGas) },
+      {
+        fees: feesOf({}, market, maxGasPrice),
+        gas: Gas.alone(address, nothing, {}, market.blockGas),
+      },
       { concurrency: "unbounded" },
     );
     const transaction = { ...nothing, ...fees, chainId, gas: gas.limit };
@@ -290,7 +297,7 @@ export const sender = (
    */
   const accept = Effect.fnUntraced(function* (request: Submit) {
     const { calls, atomic, from, chainId, capabilities: asked, delegate: wanted } = request;
-    const { fields: given, limit } = request;
+    const { fields: given, maxGasPrice } = request;
     yield* held(from);
     if (atomic && calls.length > 1) {
       return yield* new TxUnsupported({
@@ -321,7 +328,7 @@ export const sender = (
       delegate === undefined
         ? fields
         : [carrying(first, unsigned(delegate.address, chainId)), ...others];
-    yield* possible(chainId, calls, drafts, limit, Encode.encode);
+    yield* possible(chainId, calls, drafts, maxGasPrice, Encode.encode);
 
     /** How many nonces each transaction takes. */
     const counts = own.map(
@@ -335,7 +342,7 @@ export const sender = (
    * its transactions wait for their nonce to be measured, and `ready` does that.
    */
   const survey = Effect.fnUntraced(function* (
-    { calls, from, chainId, limit }: Submit,
+    { calls, from, chainId, maxGasPrice }: Submit,
     { fields, own, delegate, drafts, counts }: Effect.Success<ReturnType<typeof accept>>,
   ) {
     const counter = yield* Counter.of(address, chainId);
@@ -379,7 +386,7 @@ export const sender = (
         chainId,
         calls,
         drafts,
-        limit,
+        maxGasPrice,
         (blockGas) => Gas.of(from, calls, drafts, blockGas, standing && { [from]: standing }),
         besides,
       );
@@ -399,7 +406,7 @@ export const sender = (
 
   /** The third part: each transaction, signed and sent, and the pending of what went out. */
   const dispatch = Effect.fnUntraced(function* (
-    { calls, from, chainId, limit, onSigned }: Submit,
+    { calls, from, chainId, maxGasPrice, onSigned }: Submit,
     { fields, own, first, delegate, counts }: Effect.Success<ReturnType<typeof accept>>,
     { counter, shown, ahead, ready, ...before }: Effect.Success<ReturnType<typeof survey>>,
   ) {
@@ -446,7 +453,7 @@ export const sender = (
         at,
         count,
         delegates ? delegating(delegate) : sendNext(prepared[index]!, count),
-        limit,
+        maxGasPrice,
       );
       // once the last one is mined, so are those before it
       const isLast = index === calls.length - 1;
@@ -470,7 +477,7 @@ export const sender = (
     accounts: Effect.succeed([address]),
     capabilities: (asked) => Effect.as(held(asked), capabilities),
     signsHere: (asked) => Effect.as(held(asked), true),
-    picksFees: (asked) => Effect.as(held(asked), true),
+    capsFees: (asked) => Effect.as(held(asked), true),
     delegates: (asked) => Effect.as(held(asked), true),
     submit: own(
       Effect.fnUntraced(function* (request) {
@@ -514,17 +521,17 @@ export const sender = (
           `A local signer gives transaction hashes and no handle: it knows none of the kind "${handle.kind}"`,
         ),
       ),
-    signTransaction: Effect.fnUntraced(function* (asked, call, given, limit) {
+    signTransaction: Effect.fnUntraced(function* (asked, call, given, maxGasPrice) {
       yield* held(asked);
       const fields = yield* sendable(given, { fields: given });
       const chainId = yield* transportChainId;
       const own = yield* Effect.fromResult(ownOf(address, chainId, fields));
-      yield* possible(chainId, [call], [fields], limit, Encode.encode);
+      yield* possible(chainId, [call], [fields], maxGasPrice, Encode.encode);
       const under =
         own.length > 0 && fields.nonce !== undefined
           ? { [address]: { nonce: fields.nonce, code: "0x" } as const }
           : undefined;
-      const prepared = yield* prepare(chainId, [call], [fields], limit, (blockGas) =>
+      const prepared = yield* prepare(chainId, [call], [fields], maxGasPrice, (blockGas) =>
         Effect.map(Gas.alone(address, call, fields, blockGas, under), ({ limit }) => [limit]),
       );
       const transaction = prepared[0]!;

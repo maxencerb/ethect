@@ -208,7 +208,7 @@ anvil("Tx.speedUp", (it) => {
       const requests = Counting.make();
       for (const how of [Tx.speedUp, Tx.cancel]) {
         const error = yield* Effect.flip(
-          how(first, { limit: 110n * gwei - 1n }).pipe(requests.provide),
+          how(first, { maxGasPrice: 110n * gwei - 1n }).pipe(requests.provide),
         );
         assert(error._tag === "SignerError");
         assert.strictEqual(error.reason._tag, "ReplacementUnderpriced");
@@ -216,7 +216,7 @@ anvil("Tx.speedUp", (it) => {
       }
       assert.strictEqual(requests.count("eth_sendRawTransaction"), 0);
       // a tenth more is all that is needed: the limit is what is paid
-      const next = yield* Tx.speedUp(first, { limit: 110n * gwei });
+      const next = yield* Tx.speedUp(first, { maxGasPrice: 110n * gwei });
       assert.strictEqual(next.fields![0]!.maxFeePerGas, 110n * gwei);
       yield* Chain.mine();
       const [receipt] = yield* Tx.wait(next);

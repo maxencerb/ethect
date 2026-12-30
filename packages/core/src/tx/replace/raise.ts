@@ -7,12 +7,12 @@
  *
  * the fees given       as they are. One that is not is an eighth higher than it was
  * none given           each an eighth higher and 1 wei, or what `Tx.Fees` gives now if that is more
- * one given is over the limit     `FeeTooHigh`: what was given is never changed
- * one picked here is over it      the limit. When it is no tenth more, nothing is sent
+ * one given is over `maxGasPrice` `GasPriceTooHigh`: what was given is never changed
+ * one picked here is over it      `maxGasPrice`. When it is no tenth more, nothing is sent
  * ```
  *
  * The mark of a payment under a key stays in the fees that are picked here, `internal/mark.ts`, unless
- * the limit leaves no room for one a node takes.
+ * `maxGasPrice` leaves no room for one a node takes.
  */
 import { BigInt as BigInts, Effect } from "effect";
 import * as Mark from "../../internal/mark.ts";
@@ -34,7 +34,7 @@ interface Fees {
 export const higher = (fee: bigint): bigint => fee + fee / 8n + 1n;
 
 /**
- * What a `limit` has to allow: the least a node takes in the place of a fee, a tenth more, rounded
+ * What a `maxGasPrice` has to allow: the least a node takes in the place of a fee, a tenth more, rounded
  * up.
  */
 export const lowest = (fee: bigint): bigint => BigInts.max((fee * 11n + 9n) / 10n, fee + 1n);
@@ -67,11 +67,11 @@ const kept = (
   old: Market.Fees,
   next: { readonly maxFeePerGas: bigint; readonly maxPriorityFeePerGas: bigint },
   { cap, tip }: Fees,
-  limit: bigint | undefined,
+  maxGasPrice: bigint | undefined,
 ): Market.Fees => {
   const mark = Mark.read(old);
   if (mark === undefined) return next;
-  const marked = Mark.write(mark, next, limit);
+  const marked = Mark.write(mark, next, maxGasPrice);
   return marked.maxFeePerGas < cap || marked.maxPriorityFeePerGas < tip ? next : marked;
 };
 
@@ -82,7 +82,7 @@ export const raise: (
   market: Market.Market,
 ) => Effect.Effect<Market.Fees, SignerError | Error, Transport> = Effect.fnUntraced(function* (
   sent,
-  { fees, limit },
+  { fees, maxGasPrice },
   market,
 ) {
   const { maxFeePerGas, maxPriorityFeePerGas, gasPrice = 0n } = sent;
@@ -98,31 +98,31 @@ export const raise: (
     };
   }
   const own = fees?.maxFeePerGas ?? fees?.gasPrice ?? fees?.maxPriorityFeePerGas;
-  if (limit !== undefined && own !== undefined && own > limit) {
-    return yield* Market.tooHigh(own, limit, "own");
+  if (maxGasPrice !== undefined && own !== undefined && own > maxGasPrice) {
+    return yield* Market.tooHigh(own, maxGasPrice, "own");
   }
-  if (limit !== undefined && next.cap > limit) {
-    if (limit < lowest(old.cap)) {
+  if (maxGasPrice !== undefined && next.cap > maxGasPrice) {
+    if (maxGasPrice < lowest(old.cap)) {
       return yield* new SignerError({
         reason: { _tag: "ReplacementUnderpriced" },
-        message: `A node takes a replacement for ${lowest(old.cap)} wei a unit of gas or more, and the limit is ${limit}: nothing was sent, and what was sent before still stands`,
+        message: `A node takes a replacement for ${lowest(old.cap)} wei a unit of gas or more, and \`maxGasPrice\` is ${maxGasPrice}: nothing was sent, and what was sent before still stands`,
       });
     }
-    next = { cap: limit, tip: BigInts.min(next.tip, limit) };
+    next = { cap: maxGasPrice, tip: BigInts.min(next.tip, maxGasPrice) };
   }
   if (isLegacy) return { gasPrice: next.cap };
   const raised = { maxFeePerGas: next.cap, maxPriorityFeePerGas: next.tip };
   const needed = { cap: lowest(old.cap), tip: lowest(old.tip) };
-  return fees === undefined ? kept(sent, raised, needed, limit) : raised;
+  return fees === undefined ? kept(sent, raised, needed, maxGasPrice) : raised;
 });
 
 /**
  * A raise with a tenth of the base fee in its tip, for a node that refused the first one: it counts
- * the base fee in what is paid. None when that is over the limit, or the fees were given.
+ * the base fee in what is paid. None when that is over `maxGasPrice`, or the fees were given.
  */
 export const raiseMore = Effect.fnUntraced(function* (
   refused: Market.Fees,
-  { fees, limit }: ReplaceOptions,
+  { fees, maxGasPrice }: ReplaceOptions,
   market: Market.Market,
 ): Effect.fn.Return<Market.Fees | undefined, Error, Transport> {
   const { maxFeePerGas: cap, maxPriorityFeePerGas = 0n } = refused;
@@ -130,7 +130,12 @@ export const raiseMore = Effect.fnUntraced(function* (
   const base = (yield* market.base) ?? 0n;
   const tip = maxPriorityFeePerGas + (base + 9n) / 10n;
   const next = BigInts.max(cap, base + tip);
-  return limit !== undefined && next > limit
+  return maxGasPrice !== undefined && next > maxGasPrice
     ? undefined
-    : kept(refused, { maxFeePerGas: next, maxPriorityFeePerGas: tip }, { cap: next, tip }, limit);
+    : kept(
+        refused,
+        { maxFeePerGas: next, maxPriorityFeePerGas: tip },
+        { cap: next, tip },
+        maxGasPrice,
+      );
 });

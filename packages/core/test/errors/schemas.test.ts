@@ -782,7 +782,7 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
       Unknown: { _tag: "Unknown" },
       InsufficientFunds: { _tag: "InsufficientFunds" },
       FeeTooLow: { _tag: "FeeTooLow" },
-      FeeTooHigh: { _tag: "FeeTooHigh", fee: 31n, limit: 30n },
+      GasPriceTooHigh: { _tag: "GasPriceTooHigh", gasPrice: 31n, maxGasPrice: 30n },
       GasTooLow: { _tag: "GasTooLow" },
       AlreadyKnown: { _tag: "AlreadyKnown" },
       ReplacementUnderpriced: { _tag: "ReplacementUnderpriced" },

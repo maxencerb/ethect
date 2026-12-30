@@ -7,7 +7,7 @@
  *                                  for a step of Tx.plan that was looked at there
  * capabilities asked as optional   Sender.capabilities: one the signer does not have is left out
  * every call is encoded            → AbiError: nothing was asked of the signer
- * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields, limit, delegate, onSigned })
+ * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields, maxGasPrice, delegate, onSigned })
  * with a `timeout`                 all of it within that: limited.ts
  *   a call would revert            → TxReverted, read with the errors of that call first, when
  *                                    the signer says which, then with those of the others.
@@ -121,7 +121,7 @@ export const submitting = Effect.fnUntraced(function* (
   options: Asked,
 ) {
   const { calls, atomic, from, chainId } = step;
-  const { id, fields, limit } = options;
+  const { id, fields, maxGasPrice } = options;
   // calls that do not go as one are a transaction each
   const refused =
     unsendable(calls) ??
@@ -145,7 +145,7 @@ export const submitting = Effect.fnUntraced(function* (
     ...(id !== undefined && { id }),
     ...(Object.keys(capabilities).length > 0 && { capabilities }),
     ...(fields !== undefined && { fields }),
-    ...(limit !== undefined && { limit }),
+    ...(maxGasPrice !== undefined && { maxGasPrice }),
     ...(delegating !== undefined && { delegate: delegating(from, chainId) }),
     ...(save && { onSigned: (signed, call) => save(signed, { call, kind: "send" }) }),
   }).pipe(Effect.catchTag("EstimateReverted", (found) => measured(found, calls, encoded, from)));

@@ -65,23 +65,23 @@ export const raised = <A, E, R>(sending: Effect.Effect<A, E, R>): Effect.Effect<
 
 /**
  * Fails when the signer cannot do what is asked of it: one that sends what it signs by itself never
- * runs `onSigned`, one that does not pick its fees keeps no `limit`, and one that does not delegate
+ * runs `onSigned`, one that does not pick its fees holds no `maxGasPrice`, and one that does not delegate
  * passes over `Tx.delegate`. That is asked with a `verb`: what is done with what is signed.
  */
 export const checked = Effect.fnUntraced(function* (
   signer: Sender["Service"],
   {
     onSigned,
-    limit,
-  }: { readonly onSigned?: Given | undefined; readonly limit?: bigint | undefined },
+    maxGasPrice,
+  }: { readonly onSigned?: Given | undefined; readonly maxGasPrice?: bigint | undefined },
   account: Effect.Effect<Address.Address, SignerError>,
   verb?: "sent" | "signed",
 ) {
   let lacks: string | undefined;
   if (onSigned !== undefined && !(yield* signer.signsHere?.(yield* account) ?? no)) {
     lacks = "it sends what it signs by itself, and `onSigned` would never run";
-  } else if (limit !== undefined && !(yield* signer.picksFees?.(yield* account) ?? no)) {
-    lacks = "it keeps no `limit` on its fees";
+  } else if (maxGasPrice !== undefined && !(yield* signer.capsFees?.(yield* account) ?? no)) {
+    lacks = "it holds no `maxGasPrice`";
   }
   if (lacks !== undefined) {
     return yield* new TxUnsupported({

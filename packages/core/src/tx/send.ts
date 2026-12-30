@@ -249,7 +249,7 @@ const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
  *
  * It is `plan`, then `submit` and `wait` for each signature. Its options are its second argument, or
  * piped after it: `Tx.confirmations`, `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`,
- * `Tx.limit`, `Tx.sync`, `Tx.timeout`. The argument wins. `onSigned` has each signed transaction before it
+ * `Tx.maxGasPrice`, `Tx.sync`, `Tx.timeout`. The argument wins. `onSigned` has each signed transaction before it
  * leaves, to save it: it is an argument alone.
  *
  * A transaction the node or the wallet refuses is a `Signer.Error`, and its `reason` says why:

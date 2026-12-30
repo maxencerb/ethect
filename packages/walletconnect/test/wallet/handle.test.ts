@@ -306,7 +306,7 @@ describe("a signer that does not do it", () => {
     [
       "gas costs more than its limit",
       new Signer.Error({
-        reason: { _tag: "FeeTooHigh", fee: 9n, limit: 7n },
+        reason: { _tag: "GasPriceTooHigh", gasPrice: 9n, maxGasPrice: 7n },
         message: "9 wei, marker",
       }),
       -32603,
@@ -438,21 +438,21 @@ describe("a limit said around the wallet", () => {
     ["wallet_sendCalls", [{ id: "mine", calls: [pay] }]],
   ] as const;
   /** A signer of this kind under a limit of 7 wei, and the limits it was given. */
-  const under = Effect.fnUntraced(function* (picksFees?: Signer.Sender["Service"]["picksFees"]) {
+  const under = Effect.fnUntraced(function* (capsFees?: Signer.Sender["Service"]["capsFees"]) {
     const given: Array<bigint | undefined> = [];
     const { ask, session, wallet } = yield* answering(
       {
-        submit: ({ limit }) => (given.push(limit), sent("1")),
+        submit: ({ maxGasPrice: limit }) => (given.push(limit), sent("1")),
         signTransaction: (from, _call, _fields, limit) =>
           Effect.sync(() => {
             given.push(limit);
             return { raw: "0x02", hash: hash("1"), nonce: 0, from, chainId: 1 };
           }),
-        ...(picksFees && { picksFees }),
+        ...(capsFees && { capsFees }),
       },
       {},
       // what an app wants of its transaction is not said by the wallet
-      (wallet) => wallet.pipe(Tx.limit(7n), Tx.from(bob), Tx.fields({ nonce: 3 })),
+      (wallet) => wallet.pipe(Tx.maxGasPrice(7n), Tx.from(bob), Tx.fields({ nonce: 3 })),
     );
     return { ask, given, batch: wallet.batches.get(session, "mine") };
   });
@@ -467,8 +467,8 @@ describe("a limit said around the wallet", () => {
 
   it.effect("is not dropped by a signer that cannot keep it: it is not asked", () =>
     Effect.gen(function* () {
-      for (const picksFees of [undefined, () => Effect.succeed(false)]) {
-        const { ask, batch, given } = yield* under(picksFees);
+      for (const capsFees of [undefined, () => Effect.succeed(false)]) {
+        const { ask, batch, given } = yield* under(capsFees);
         for (const [method, params] of ways) {
           assert.strictEqual((yield* Effect.flip(ask(method, params))).code, 4200, method);
         }

@@ -188,10 +188,10 @@ const suggested = ({
         }),
       );
 
-/** The fees of an operation, under the `limit` of its send. */
-const feesOf = (given: Given, limit: bigint | undefined) =>
+/** The fees of an operation, under the `maxGasPrice` of its send. */
+const feesOf = (given: Given, maxGasPrice: bigint | undefined) =>
   Effect.gen(function* () {
-    return yield* within(yield* suggested(given), given, baseFee, limit, yield* Marking);
+    return yield* within(yield* suggested(given), given, baseFee, maxGasPrice, yield* Marking);
   });
 
 /** The failures of an operation, as those of a signer. */
@@ -301,7 +301,7 @@ const make = Effect.fnUntraced(function* (
     ending: SmartAccount,
     calls: ReadonlyArray<Execution>,
     given: Given,
-    limit: bigint | undefined,
+    maxGasPrice: bigint | undefined,
     passing?: Lanes.Lane,
   ): Effect.Effect<Tx.Handle, Failure, Bundler | Transport.Transport> => {
     let tried: Lanes.Lane | undefined;
@@ -319,7 +319,7 @@ const make = Effect.fnUntraced(function* (
                   calls,
                   nonce: lanes.nonce(lane),
                   arrival,
-                  fees: feesOf(given, limit),
+                  fees: feesOf(given, maxGasPrice),
                   gas: given.gas === undefined ? {} : { callGasLimit: given.gas },
                   paymaster,
                 }),
@@ -374,7 +374,7 @@ const make = Effect.fnUntraced(function* (
         // The chain says that an operation of another program used the nonce, or deployed the
         // account: this one can never run, and is prepared again, once, where that one is not.
         return passing === undefined
-          ? Effect.andThen(leaves("nothing"), operate(ending, calls, given, limit, tried))
+          ? Effect.andThen(leaves("nothing"), operate(ending, calls, given, maxGasPrice, tried))
           : Effect.fail(refusal);
       }),
     );
@@ -428,7 +428,7 @@ const make = Effect.fnUntraced(function* (
   const sender: Sender["Service"] = {
     accounts: Effect.succeed([address]),
     capabilities: (from) => Effect.as(held(from), capabilities),
-    picksFees: (from) => Effect.as(held(from), true),
+    capsFees: (from) => Effect.as(held(from), true),
     delegates: (from) =>
       Effect.andThen(
         held(from),
@@ -445,7 +445,7 @@ const make = Effect.fnUntraced(function* (
         capabilities: asked,
         delegate,
         fields,
-        limit,
+        maxGasPrice,
       }) {
         yield* held(from);
         if (delegate !== undefined) return yield* undelegated(delegate.address);
@@ -453,7 +453,7 @@ const make = Effect.fnUntraced(function* (
         const runs = yield* executions(calls);
         const given = yield* fieldsOf(fields);
         yield* callsOnChain(bundler, chainId);
-        return yield* operate(ending, runs, given, limit).pipe(
+        return yield* operate(ending, runs, given, maxGasPrice).pipe(
           asSigner,
           Effect.provideService(Bundler, bundler),
         );
