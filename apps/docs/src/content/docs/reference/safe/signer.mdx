@@ -215,7 +215,7 @@ const hashOf = (pending: Tx.Pending) =>
 | Error | Reason | When |
 | --- | --- | --- |
 | `SignerError` | `Unauthorized` | the signer holds no owner of the Safe. For a message: the threshold is more than one |
-| `SignerError` | `ChainMismatch` | the `Transport` is on another chain. From `Tx.wait`: the user of a wallet moved it to another one, and left it there |
+| `SignerError` | `ChainMismatch` | the `Transport` is on another chain. Or the typed data to sign is for another one: no owner is asked. From `Tx.wait`: the user of a wallet moved it to another one, and left it there |
 | `SignerError` | `Unknown` | the address is no Safe, or the queue failed. The message says it. When the queue cannot tell the next nonce, give one. The `cause` is the [`SafeQueueError`](/reference/safe/queue/#failures). Its reason `RateLimited` has a `retryAt` |
 | `TxUnsupported` | `Atomic` | several calls that cannot be one transaction: they have different nonces, or the chain has no contract of Safe that runs several. [`Tx.send`](/reference/tx/send/) sends them one by one |
 | `TxUnsupported` | `Creation` | a call that deploys a contract |

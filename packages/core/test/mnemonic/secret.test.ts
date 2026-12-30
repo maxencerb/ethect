@@ -12,6 +12,12 @@ import { given } from "./kit.ts";
 
 const junk = "test test test test test test test test test test test junk";
 
+/**
+ * The phrase of the tests that look in memory. No other test has it: the files of a worker share
+ * their memory, and what one of them left there of anvil's phrase would look like a leak.
+ */
+const own = "myself sentence double cake flower defense cool indoor vanish invite copper asset";
+
 /** Everything a value shows of itself. */
 const shown = (value: unknown) =>
   [
@@ -84,7 +90,7 @@ describe("a seed phrase stays secret", () => {
 
   it.effect("in memory too: no key on the way to an account is left there", () =>
     Effect.gen(function* () {
-      const phrase = yield* given(junk, english);
+      const phrase = yield* given(own, english);
       const paths = ["m", "m/44'/60'/1'/0/0", "m/0'/7"];
       const root = HDKey.fromMasterSeed(Redacted.value(yield* Mnemonic.toSeed(phrase)));
       const { looked, left } = yield* residue(
@@ -110,7 +116,7 @@ describe("a seed phrase stays secret", () => {
 
   it.live("nor the seed of a signer that is interrupted, at any of its steps", () =>
     Effect.gen(function* () {
-      const phrase = yield* given(junk, english);
+      const phrase = yield* given(own, english);
       const seed = Redacted.value(yield* Mnemonic.toSeed(phrase));
       const building = Signer.accounts.pipe(Effect.provide(Mnemonic.signer(phrase)));
       const { steps, leaking } = yield* residueOfInterrupts(building, [seed]);

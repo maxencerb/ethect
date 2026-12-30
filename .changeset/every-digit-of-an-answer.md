@@ -2,7 +2,7 @@
 "@ethect/core": patch
 ---
 
-**Breaking.** `Hex.withCheck` and `Hex.Check` are gone. Remove them, and write nothing in their place: every digit of what a node sends is now read, as `"strict"` did.
+**Breaking:** `Hex.withCheck` and `Hex.Check` are gone. Remove them, and write nothing in their place: every digit of what a node sends is now read, as `"strict"` did.
 
 ```ts
 // before

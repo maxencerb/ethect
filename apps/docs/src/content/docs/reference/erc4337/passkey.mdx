@@ -49,7 +49,7 @@ gives it an account.
 | `name` | `string` | what the person sees when they pick one of their passkeys: an e-mail, a name |
 | `app` (optional) | `string` | the app, as the dialog calls it. Default: the host of the page |
 | `rpId` (optional) | `string` | the domain it is for. Default: the one of the page |
-| `exclude` (optional) | `ReadonlyArray<string \| Pick<Credential, "id">>` | the passkeys the person has for this account, or their ids. See [a second device](#a-second-device) |
+| `exclude` (optional) | `ReadonlyArray<string \| Pick<Credential, "id" \| "rpId">>` | the passkeys the person has for this account, or their ids. See [a second device](#a-second-device) |
 
 A passkey made with `rpId: "example.com"` signs on `app.example.com` too. It never signs on
 another domain, so choose it before your first user.
@@ -68,6 +68,7 @@ export const addDevice = (
   name: string,
   owners: ReadonlyArray<SmartAccount.CoinbaseOwner>,
 ) =>
+  // the `rpId` the first passkey was made with, if it had one, goes here too
   Passkey.create({ name, exclude: owners }).pipe(
     Effect.map((passkey) => ({ passkey, isNew: true as const })),
     Effect.catchTag("PasskeyExists", () =>
@@ -81,6 +82,9 @@ export const addDevice = (
 - **A password manager is one device.** It says it has the passkey on each phone and laptop it
   follows the person to.
 - **Give the owners as they are.** An address among them is no passkey, and changes nothing.
+- **Give the `rpId` of the first passkey.** A browser looks for the passkeys of one domain. When an
+  owner is for `example.com` and the page at `app.example.com` gives no `rpId`, `create` is a
+  `Signer.Error` that names the domain to give, before the dialog opens. An id alone says no domain.
 - **An id that is not in base64 for URLs is a `Signer.Error`**, before the dialog opens. Its device
   would be left out of the list.
 

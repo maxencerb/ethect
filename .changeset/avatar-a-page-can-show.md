@@ -2,7 +2,7 @@
 "@ethect/core": patch
 ---
 
-`Ens.avatar` gives an `https` URL or a `data:image/…` URI, and nothing else. A record that is an `http` address, or a `data:` URI of something that is no image, is none.
+**Breaking:** `Ens.avatar` gives an `https` URL or a `data:image/…` URI, and nothing else. A record that is an `http` address, or a `data:` URI of something that is no image, is none.
 
 ```ts
 yield* Ens.avatar("alice.eth"); // the record is http://example.com/me.png

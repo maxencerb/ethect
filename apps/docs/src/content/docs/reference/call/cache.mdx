@@ -195,11 +195,17 @@ It fails when the arguments do not encode, as the read would.
   [`Call.hydrate`](/reference/call/dehydrate/#hydrate) gave and no read took yet.
 - **A read already on its way is answered, and its answer is not kept.** It may be from before the
   write. A read that begins after `Call.forget` does not join it.
-- **A store that cannot delete keeps its answer** until the rule ends: one of your own with no
-  `remove`, or one that is down. Read with `Call.fresh` there: it writes the new answer.
+- **An answer asked before is not taken later**, wherever it comes from: a store that cannot delete,
+  another program that writes the same store a moment after, a server that sends at the next page what
+  its memory still holds. This is so for the last 1,000 calls forgotten.
 - **Name the function the program reads with.** `Erc20.allowance` and the `Token.allowance` above are
   two functions, with a memory each.
-- **Another process keeps what its memory has.** The store alone is shared.
+- **Another process keeps what its memory has**, and takes what the store has. Where the store cannot
+  delete, read with `Call.fresh`: it writes the new answer for all.
+- **Behind a URL with several nodes, the one that is asked next may not have your block yet.** Its old
+  answer is then kept. To be sure of what you show, read at the block of the receipt,
+  [`Call.block({ blockHash: receipt.blockHash })`](/reference/call/options/#block): a node that does not
+  have it refuses, and gives no older answer.
 
 ## cacheKey
 

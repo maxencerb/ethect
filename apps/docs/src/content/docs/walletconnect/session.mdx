@@ -208,7 +208,8 @@ Any request on a session that is over fails with `4900`, `eth_accounts` included
 :::caution[The identity at the relay]
 Your app has an id at the relay, and a session only works under the id it was made with. Keep the
 sessions and that identity in the same store: ethect does this unless you provide two. A session that
-finds another identity fails with `Ended`, and its message says what to do.
+finds another identity fails with `Ended`, and its message says what to do. The wallets of a list leave
+it out: your page is disconnected, and whoever connects is shown a code.
 :::
 
 ## Under the hood

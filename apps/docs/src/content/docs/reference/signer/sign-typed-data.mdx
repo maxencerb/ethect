@@ -126,6 +126,7 @@ after that, and a signature given there reaches nobody: see
 | `Signer.Rejected` | | the user refused in the wallet, or on the device |
 | `Signer.Error` | `TimedOut` | the `timeout` was over before anybody signed |
 | `Signer.Error` | `Unauthorized` | the signer does not hold `from`, or holds no account |
+| `Signer.Error` | `ChainMismatch` | the `chainId` of the domain is another one than that of the signer: a wallet that stayed on another chain, or a smart account or a Safe, whose signature is good on its own chain alone. A key signs for any chain |
 | `Signer.Error` | `Unknown` | the data cannot be hashed: `message` says which type or field. Or `timeout` is no duration |
 | `Signer.Error` | `InvalidKey` | what signed for a local signer is not the key of its address |
 

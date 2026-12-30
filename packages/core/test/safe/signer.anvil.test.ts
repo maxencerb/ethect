@@ -2,6 +2,7 @@ import { assert, describe, expect } from "@effect/vitest";
 import { Clock, Data, Deferred, Duration, Effect, Fiber, Layer, Option, Result } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import {
+  Abi,
   type Address,
   Blob,
   Delegation,
@@ -11,6 +12,7 @@ import {
   Signer,
   Transport,
   Tx,
+  TypedData,
 } from "../../src/index.ts";
 import * as Message from "../../src/crypto/Message.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
@@ -469,6 +471,24 @@ anvil("Safe.signer", (it) => {
         reason: { _tag: "Unknown" },
       });
       expect(owner.asked).toEqual([]);
+    }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("signs no typed data that is for another chain, and asks nobody", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: [alice.address] });
+      const owner = counted(alice);
+      const Order = TypedData.make("Order", { amount: Abi.uint256 });
+      const signing = (chainId: number) =>
+        Signer.signTypedData(Order({ domain: { chainId }, message: { amount: 1n } })).pipe(
+          Effect.provide(Safe.signer(safe).pipe(Layer.provide(owner.layer))),
+        );
+      const error = yield* Effect.flip(signing(8453));
+      expect(error).toMatchObject({ _tag: "SignerError", reason: { _tag: "ChainMismatch" } });
+      expect(error.message).toContain("for chain 8453");
+      expect(owner.asked).toEqual([]);
+      yield* signing(ANVIL);
+      expect(owner.asked).toHaveLength(1);
     }).pipe(Effect.provide(SafeQueue.memory)),
   );
 

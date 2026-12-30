@@ -1,6 +1,7 @@
 import { Effect, Layer } from "effect";
 import { BrowserHost } from "effect/ui/html";
 import { FetchHttpClient } from "effect/http";
+import { KeyValueStore } from "effect/persistence";
 import { Connection, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 import { WalletUi } from "@ethect/ui";
@@ -20,6 +21,8 @@ BrowserHost.mount(Pay, {}, document.getElementById("app")!).pipe(
   Layer.provide(Connection.page({ wallets: Wallets.browser })),
   Layer.provide(Transport.layer(network.pipe(node))),
   Layer.provide(FetchHttpClient.layer),
+  // Where a payment that is not over is kept for the next visit.
+  Layer.provide(KeyValueStore.layerStorage(() => localStorage)),
   Layer.launch,
   Effect.runFork,
 );

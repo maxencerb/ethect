@@ -164,6 +164,7 @@ A failure of the node is never kept: the next read asks again.
 | Failure | What happened | What to do |
 | --- | --- | --- |
 | an old balance after a transfer | a rule kept the one from before | `Call.forget`, or read it with `Call.fresh` |
+| an old balance after a transfer and a `Call.forget` | your URL has several nodes, and one that is behind answered | read it at the block of the receipt: `Call.block({ blockHash: receipt.blockHash })` |
 | a fork answers as the real chain does | both have one chain id, and so one memory | [`Call.caching({ shared: false })`](/reference/call/caching/#where-a-memory-lives) beside the transport of the fork |
 | a wallet is asked for the decimals each time | you gave the wallet no chain. Its user can change chain, so nothing is kept | [give it its chain](/reference/eip1193/#what-it-keeps) |
 | the store is down, or slow | the node is asked, after a second at most | nothing: the reads go on |

@@ -3,6 +3,7 @@ import { asking, own } from "../../internal/limit.ts";
 import type * as Address from "../../primitives/Address.ts";
 import { SignerError } from "../errors.ts";
 import { Authorizer, type Both, Digests, Sender, Signer } from "../service.ts";
+import { delegates } from "../undelegated.ts";
 
 /** What holds accounts: any of the services of a signer. */
 interface Holds {
@@ -78,6 +79,7 @@ const joined = (built: ReadonlyArray<Both>): Both => {
         senders.ask(account, (sender) => sender.signsHere?.(account) ?? Effect.succeed(false)),
       picksFees: (account) =>
         senders.ask(account, (sender) => sender.picksFees?.(account) ?? Effect.succeed(false)),
+      delegates: (account) => senders.ask(account, (sender) => delegates(sender, account)),
       submit: own((request) =>
         senders.ask(request.from, (sender) => asking(sender, "submit", request)),
       ),

@@ -24,6 +24,7 @@ import { market, twice } from "../signer/local/fees.ts";
 import { type Both, both, type Sender, type Signer } from "../signer/service.ts";
 import { isRefusal } from "../signer/refusals.ts";
 import { unanswered } from "../signer/unanswered.ts";
+import { never } from "../signer/undelegated.ts";
 import { explained } from "../signer/unsent.ts";
 import type { Error } from "../transport/service.ts";
 import { reverted } from "../tx/declared.ts";
@@ -161,6 +162,15 @@ const noKey = (what: string) =>
 const unsupported = (reason: TxUnsupported["reason"], message: string) =>
   new TxUnsupported({ reason, message });
 
+const undelegated = () =>
+  unsupported(
+    { _tag: "Signing" },
+    "TestSigner holds no key: its account signs no authorization, so it delegates to nothing",
+  );
+
+const unsigned = () =>
+  unsupported({ _tag: "Signing" }, "TestSigner holds no key: it signs nothing without sending");
+
 const service = (
   { atomic = "unsupported", unattended = false, accounts: given = accounts }: Options,
   batches: Batch.Batches,
@@ -257,6 +267,7 @@ const service = (
       accounts: held,
       capabilities: () => Effect.succeed({ atomic, unattended, all: {} }),
       picksFees: () => Effect.succeed(true),
+      delegates: () => never((_delegate, verb) => (verb === "sent" ? undelegated() : unsigned())),
       submit: own(
         ({
           calls,
@@ -269,12 +280,7 @@ const service = (
           delegate,
         }) =>
           Effect.gen(function* () {
-            if (delegate !== undefined) {
-              return yield* unsupported(
-                { _tag: "Signing" },
-                "TestSigner holds no key: its account signs no authorization, so it delegates to nothing",
-              );
-            }
+            if (delegate !== undefined) return yield* undelegated();
             const lacking = Batch.required(capabilities);
             if (lacking !== undefined) {
               return yield* unsupported(
@@ -326,13 +332,7 @@ const service = (
         }).pipe(
           Effect.mapError((error) => (error._tag === "SignerError" ? error : unanswered(error))),
         ),
-      signTransaction: () =>
-        Effect.fail(
-          unsupported(
-            { _tag: "Signing" },
-            "TestSigner holds no key: it signs nothing without sending",
-          ),
-        ),
+      signTransaction: () => Effect.fail(unsigned()),
     },
   };
 };

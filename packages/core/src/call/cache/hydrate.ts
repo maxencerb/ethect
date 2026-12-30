@@ -16,16 +16,23 @@
 import { Clock, Effect, Result } from "effect";
 import type * as Hex from "../../primitives/Hex.ts";
 import { lifeOf } from "./memory.ts";
-import { ages, Caching, type Dehydrated, type Hydrated } from "./configuration.ts";
+import {
+  ages,
+  Caching,
+  type Dehydrated,
+  type Hydrated,
+  isForgotten,
+  type Registry,
+} from "./configuration.ts";
 
 /**
  * What was hydrated into one registry, and how a lookup takes an entry: out of it, whatever
  * follows. A fresh read drops it. Else it is served when it has time left on the clock of the
  * lookup's fiber, by its own end and by the rule here, and its bytes decode with the function read;
- * it is dropped otherwise, and the lookup goes on. Served, it is kept as the rule keeps it from the
- * time its node was asked, and never past the entry's `until`.
+ * it is dropped otherwise, as one asked before `Call.forget`, and the lookup goes on. Served, it is
+ * kept as the rule keeps it from the time its node was asked, and never past the entry's `until`.
  */
-const taking = (): Hydrated => {
+const taking = (registry: Registry): Hydrated => {
   const entries = new Map<string, unknown>();
   return {
     entries,
@@ -53,6 +60,9 @@ const taking = (): Hydrated => {
       const decoded = decode(answer as Hex.Hex);
       if (Result.isFailure(decoded)) return undefined;
       const asked = typeof at === "number" ? at - behind : now;
+      // a server that keeps its answers sends again the one of before
+      if (isForgotten(registry, where, typeof at === "number" && behind === 0 ? at : undefined))
+        return undefined;
       // too old for the rule here. One that keeps nothing serves it once
       const life = lifeOf(timeToLive, decoded.success);
       if (life > 0 && asked + life <= now) return undefined;
@@ -76,8 +86,8 @@ const taking = (): Hydrated => {
  *
  * Nothing else is checked when it is given. An entry is taken once, by the first read of its
  * key whose lookup runs, and decoded then with that read's function: one that has ended, is older
- * than the program's rule for it, has
- * not the shape of an entry, or whose bytes do not decode is dropped, and the node is asked. A
+ * than the program's rule for it, was asked before the program forgot that read, has not the shape
+ * of an entry, or whose bytes do not decode is dropped, and the node is asked. A
  * read that is fresh drops it and asks the node. A read that runs no lookup leaves it where it
  * is: `Call.uncached`, `Call.caching(false)`, `Call.rule(fn, false)`. A memory that is not
  * shared by chain never looks: one under `Call.caching({ shared: false })`, of a transport given
@@ -102,7 +112,7 @@ export const hydrate = (dehydrated: Dehydrated): Effect.Effect<void> =>
   Effect.withFiber((fiber) => {
     const { registry } = fiber.getRef(Caching);
     const now = fiber.getRef(Clock.Clock).currentTimeMillisUnsafe();
-    const { entries } = (registry.hydrated ??= taking());
+    const { entries } = (registry.hydrated ??= taking(registry));
     // the entries held that ended leave
     for (const [where, entry] of entries) {
       const until = (entry as { readonly until?: unknown } | null)?.until;
