@@ -8,7 +8,7 @@ import type * as Log from "../rpc/shapes/chain/Log.ts";
 import { isServerError, isTransient, refusesAll } from "../transport/failures.ts";
 import { Retries } from "../transport/retries.ts";
 import type { Error, Transport } from "../transport/service.ts";
-import { numberOf } from "./blocks.ts";
+import { numberOf } from "../internal/blockAt.ts";
 import { type Criteria, logsIn, type Span } from "./criteria.ts";
 import * as Refusals from "./refusals.ts";
 
