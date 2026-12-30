@@ -96,7 +96,7 @@
  */
 
 import { existsSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -127,9 +127,8 @@ import { sidebar } from "../sidebar.mjs";
 import { runs } from "../src/components/landing/examples.ts";
 import { destinations, type Demo } from "../src/components/motion/demo.ts";
 import { traces } from "../src/components/motion/trace.ts";
+import { contentDir, contentFiles, slugOf, slugsOf } from "./pages.ts";
 
-const docsRoot = fileURLToPath(new URL("..", import.meta.url));
-const contentDir = join(docsRoot, "src/content/docs");
 const PACKAGES = ["@ethect/core", "@ethect/walletconnect", "@ethect/ui"];
 /** What the messages below call the low-level layer by. */
 const RPC = "@ethect/core/rpc";
@@ -212,13 +211,6 @@ interface Page {
   text: string;
 }
 
-const slugsOf = (item: unknown): string[] => {
-  if (typeof item !== "object" || item === null) return [];
-  if ("slug" in item && typeof item.slug === "string") return [item.slug];
-  if ("items" in item && Array.isArray(item.items)) return item.items.flatMap(slugsOf);
-  return [];
-};
-
 const fileOf = (slug: string): string | undefined =>
   [`${slug}.mdx`, `${slug}/index.mdx`, `${slug}.md`, `${slug}/index.md`]
     .map((candidate) => join(contentDir, candidate))
@@ -282,16 +274,6 @@ function namesIn(cell: string): Cell["names"] | undefined {
     link: undefined,
   }));
   return [...linked, ...alone];
-}
-
-async function contentFiles(dir: string): Promise<string[]> {
-  const out: string[] = [];
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...(await contentFiles(full)));
-    else if (/\.mdx?$/.test(entry.name)) out.push(full);
-  }
-  return out;
 }
 
 const failures: string[] = [];
@@ -1226,10 +1208,10 @@ const importPath = new RegExp(
   `(?:${PACKAGES.map(escape).join("|")})(?:/[\\w-]+)*(?:\\.(?:json|css))?`,
   "g",
 );
-for (const file of await contentFiles(contentDir)) {
-  const rel = relative(contentDir, file);
+for (const rel of await contentFiles()) {
+  const file = join(contentDir, rel);
   const source = await readFile(file, "utf8");
-  const slug = rel.replace(/(?:\/index)?\.mdx?$/, "");
+  const slug = slugOf(rel);
   const sections = source.match(/^#{2,6} Under the hood$/gim) ?? [];
   const players = source.match(/^<(?:CacheScene|Portfolio|Trace) \/>$/gm) ?? [];
   if (sections.length || players.length) {

@@ -17,13 +17,14 @@
  * It needs the `dist` of the package, and nothing else: no dependency of the site.
  */
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { parts } from "../sidebar.mjs";
 import { SITE_URL } from "../site.mjs";
 import { type Links, linksTo, markdownPath, pageToMarkdown } from "../src/lib/page-markdown.ts";
+import { contentDir, contentFiles, slugOf, slugsOf } from "./pages.ts";
 
 /** The pages each package ships, by the start of their path. */
 const PAGES: Readonly<Record<string, ReadonlyArray<string>>> = {
@@ -31,8 +32,6 @@ const PAGES: Readonly<Record<string, ReadonlyArray<string>>> = {
   walletconnect: ["walletconnect"],
   ui: ["ui"],
 };
-
-const contentDir = fileURLToPath(new URL("../src/content/docs", import.meta.url));
 
 interface Page {
   /** Its path on the site, `guides/contracts`. */
@@ -51,15 +50,12 @@ const fieldOf = (head: string, name: string, file: string): string => {
 
 /** Every page of the site, by its path. */
 const pages = async (): Promise<ReadonlyMap<string, Page>> => {
-  const files = (await readdir(contentDir, { recursive: true })).filter((file) =>
-    /\.mdx?$/.test(file),
-  );
   const found = await Promise.all(
-    files.map(async (file): Promise<[string, Page]> => {
+    (await contentFiles()).map(async (file): Promise<[string, Page]> => {
       const source = await readFile(join(contentDir, file), "utf8");
       const [whole, head = ""] = /^---\n([\s\S]*?)\n---\n/.exec(source) ?? [];
       if (whole === undefined) throw new Error(`${file}: no front matter`);
-      const slug = file.replaceAll("\\", "/").replace(/(^|\/)?(index)?\.mdx?$/, "");
+      const slug = slugOf(file);
       return [
         slug,
         {
@@ -92,12 +88,6 @@ interface Group {
   readonly label: string;
   readonly slugs: ReadonlyArray<string>;
 }
-
-const slugsOf = (item: unknown): ReadonlyArray<string> => {
-  if (typeof item !== "object" || item === null) return [];
-  if ("slug" in item && typeof item.slug === "string") return [item.slug];
-  return "items" in item && Array.isArray(item.items) ? item.items.flatMap(slugsOf) : [];
-};
 
 /** The groups of the sidebar, in its order. */
 const groups: ReadonlyArray<Group> = parts.flatMap((part) =>
