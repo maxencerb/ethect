@@ -3,6 +3,7 @@
  * classified by what Ethereum knows about its code.
  */
 import { Data, type Duration, Predicate, Schema } from "effect";
+import { plainly } from "../internal/quoted.ts";
 import { REVERT } from "../internal/revertWord.ts";
 import { codes } from "../internal/rpcCodes.ts";
 import * as Hex from "../primitives/Hex.ts";
@@ -51,7 +52,8 @@ export interface Http {
 /**
  * A JSON-RPC error. `code`, `message` and `data` are what the node sent;
  * `reason` is their classification, for `Effect.catchReason("RpcError", …)`. `http` is there
- * when the answer came with an HTTP error status.
+ * when the answer came with an HTTP error status. A character of the message that a terminal obeys
+ * is written as its code, `<U+001B>`: a contract writes a part of what a node says of its revert.
  *
  * A transaction the node refused is a `Signer.Error` when its words are known: its `reason` says
  * why (`InsufficientFunds`, `FeeTooLow`, …) and its `cause` is this error.
@@ -196,7 +198,7 @@ export const fromWire = (error: Wire, http?: Http): RpcError => {
     const { code, message, data } = error;
     return new RpcError({
       code,
-      message,
+      message: plainly(message),
       // no data is no key, as JSON has it
       ...(data === undefined ? {} : { data }),
       reason: classify(inner(error) ?? { code, message, data }, http),

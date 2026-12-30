@@ -63,6 +63,20 @@ describe("Contract.make", () => {
     assert.deepStrictEqual(Object.keys(Contract.make({})), []);
   });
 
+  it("holds a definition named `__proto__` under that key, through each way to make a contract", () => {
+    const named = Fn.view("__proto__", { outputs: Abi.uint256 });
+    const Odd = Contract.make({ ["__proto__"]: named, totalAssets });
+    for (const contract of [
+      Odd,
+      Contract.extend(Odd, { deposit }),
+      Contract.rules(Odd, { totalAssets: { gas: 50_000n } }),
+    ]) {
+      assert.include(Object.keys(contract), "__proto__");
+      assert.isTrue(Object.hasOwn(contract, "totalAssets"));
+      assert.strictEqual(Object.getPrototypeOf(contract), Function.prototype);
+    }
+  });
+
   it("keeps each function as it is defined: its name, its signature, its selector", () => {
     assert.strictEqual(Small.deposit.name, "deposit");
     assert.strictEqual(Small.deposit.length, 2);

@@ -31,7 +31,8 @@ export const Feed = Contract.rules(
 
 ## 2. Write the program
 
-Nothing changes where you read. `Call.fresh` is for the moment when a minute is too old:
+Nothing changes where you read. `Call.fresh` is for the moment when a minute is too old. This price has no date: before
+a payment depends on it, [check how old it is](/guides/amounts/#2-write-the-program).
 
 ```ts title="page.ts"
 import { Call, Erc20, type Address } from "@ethect/core";

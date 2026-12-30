@@ -36,6 +36,13 @@ export const encodeParams = <S extends Codec>(
 };
 
 /**
+ * Whether what was thrown says that the stack is full. V8 and JavaScriptCore throw a `RangeError`
+ * for it, which is thrown for other reasons as well, and SpiderMonkey an `InternalError`.
+ */
+const isTooDeep = (defect: unknown): boolean =>
+  defect instanceof Error && /call stack|too much recursion/i.test(defect.message);
+
+/**
  * Decodes what the node sent for `method`, failing with a {@link CodecError}.
  *
  * The decoder read off the schema takes what it can, and is built on the first
@@ -46,6 +53,8 @@ export const encodeParams = <S extends Codec>(
  * decoded: there is a decoder for each way, built on the first answer checked
  * that way. Schema reads every digit, so an answer it decodes alone is
  * checked in full whatever the reference says.
+ *
+ * A trace is a tree, which a node may make deeper than the stack: that is a {@link CodecError} too.
  */
 export const decodeResult = <S extends Codec>(method: string, schema: S) => {
   const decode = Schema.decodeUnknownEffect(schema);
@@ -53,12 +62,20 @@ export const decodeResult = <S extends Codec>(method: string, schema: S) => {
   return (result: unknown): Effect.Effect<S["Type"], CodecError> =>
     Effect.withFiber((fiber) => {
       const check = fiber.getRef(Hex.Check);
-      const value = (readers[check] ??= Decoder.read(schema.ast, check))(result);
+      const refused = (cause: Error) =>
+        new CodecError({ method, on: "result", value: result, cause });
+      const tooDeep = (defect: unknown) =>
+        isTooDeep(defect)
+          ? Effect.fail(refused(new Error("It nests deeper than can be read")))
+          : Effect.die(defect);
+      let value: S["Type"];
+      try {
+        value = (readers[check] ??= Decoder.read(schema.ast, check))(result);
+      } catch (defect) {
+        return tooDeep(defect);
+      }
       if (value !== Decoder.invalid) return Effect.succeed(value);
-      return Effect.mapError(
-        decode(result),
-        (cause) => new CodecError({ method, on: "result", value: result, cause }),
-      );
+      return Effect.catchDefect(Effect.mapError(decode(result), refused), tooDeep);
     });
 };
 

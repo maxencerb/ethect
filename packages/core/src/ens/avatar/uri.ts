@@ -3,7 +3,7 @@
  * something a page can load. After viem's `resolveAvatarUri`.
  */
 import { Option } from "effect";
-import { base64 } from "../../internal/base64.ts";
+import * as Base64 from "effect/encoding/Base64";
 
 /** Where content on IPFS and Arweave is loaded from, when the program says so. */
 export interface Gateways {
@@ -67,7 +67,8 @@ export const locate = (uri: string, gateways: Gateways): Option.Option<Located> 
   const ipns = protocol === "ipns:/" || subpath === "ipns/";
   const ipfs = protocol === "ipfs:/" || subpath === "ipfs/" || IPFS_HASH.test(uri);
   if (HTTP.test(uri) && !(gateways.ipfs && (ipns || ipfs))) {
-    return remote(gateways.arweave ? uri.replaceAll(ARWEAVE, arweave) : uri);
+    // at the start alone: elsewhere in a URL, it would tell another host what the gateway is
+    return remote(uri.startsWith(`${ARWEAVE}/`) ? arweave + uri.slice(ARWEAVE.length) : uri);
   }
   if ((ipns || ipfs) && target) {
     return remote(
@@ -77,7 +78,9 @@ export const locate = (uri: string, gateways: Gateways): Option.Option<Located> 
   if (protocol === "ar:/" && target) return remote(`${arweave}/${target}${subtarget}`);
   const body = uri.replace(DATA_HEAD, "");
   // SVG written out becomes a data URI an image can load
-  const content = body.startsWith("<svg") ? `data:image/svg+xml;base64,${base64(body)}` : body;
+  const content = body.startsWith("<svg")
+    ? `data:image/svg+xml;base64,${Base64.encode(body)}`
+    : body;
   return content.startsWith("data:") || content.startsWith("{")
     ? Option.some({ uri: content, inline: true, encoded: false })
     : Option.none();

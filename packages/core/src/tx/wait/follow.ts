@@ -30,6 +30,7 @@
  * ```
  */
 import { Effect, Stream } from "effect";
+import { saidOf } from "../../internal/inChain.ts";
 import { AT_ONCE } from "../../internal/atOnce.ts";
 import { mined } from "../../internal/limit.ts";
 import * as Lookout from "../../internal/lookout.ts";
@@ -41,7 +42,6 @@ import { TxDropped, TxLost } from "../errors.ts";
 import { type Confirmations, deepEnough, type Depth, isDeep, reachOf } from "./depth.ts";
 import type { Sent } from "./known.ts";
 import { inBlocks, proven } from "./proof.ts";
-import * as Receipts from "./receipts.ts";
 import { shared } from "./shared.ts";
 import { advance, type Followed } from "./standing.ts";
 import { first, type Tick, ticks } from "./ticks.ts";
@@ -187,7 +187,7 @@ const followed = Effect.fnUntraced(function* (
     transactions,
     (tx) =>
       handed(tx.hash).pipe(
-        Effect.flatMap((receipt) => (receipt ? Effect.succeed(receipt) : Receipts.of(tx.hash))),
+        Effect.flatMap((receipt) => (receipt ? Effect.succeed(receipt) : saidOf(tx.hash))),
         Effect.map((receipt): Followed => ({ ...tx, receipt, fresh: true })),
       ),
     // one alone needs no fiber of its own

@@ -70,6 +70,7 @@ import { randomBytes } from "../crypto/random.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { type Alive, alive, stopped } from "../internal/alive.ts";
 import { ask } from "../internal/ask.ts";
+import { isOf } from "../internal/isOf.ts";
 import { lone } from "../internal/beside.ts";
 import { type Input, isCalls } from "../internal/calls.ts";
 import { isOurs, type Left, leaves, type Listener } from "../internal/limit.ts";
@@ -534,7 +535,7 @@ const ownOf = Effect.fnUntraced(function* (
   if (other === undefined) return;
   const replacedBy = other.transactionHash;
   const taker = yield* ask(getTransactionByHash(replacedBy));
-  if (taker === null) {
+  if (taker === null || !isOf(replacedBy, taker.hash)) {
     return yield* new TransportError({
       reason: { _tag: "MalformedResponse", body: null },
       message: `The node has a receipt of the transaction ${replacedBy}, and not the transaction: nothing says whether it is this payment`,

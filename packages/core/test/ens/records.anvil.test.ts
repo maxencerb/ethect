@@ -9,6 +9,7 @@ import { AnvilNode, TestSigner } from "../../src/testing.ts";
 import * as Offchain from "../fixtures/contracts/OffchainResolver.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
+import { coins } from "./coins.ts";
 import { programs } from "../harness/page.ts";
 import {
   as,
@@ -29,6 +30,7 @@ import * as FakeHttp from "./fakeHttp.ts";
 
 const Resolver = Abi.parse([
   "function setText(bytes32 node, string key, string value)",
+  "function setAddr(bytes32 node, uint256 coinType, bytes a)",
   "function setApprovalForAll(address operator, bool approved)",
   "function approve(bytes32 node, address delegate, bool approved)",
 ]);
@@ -157,6 +159,29 @@ anvil("the records of a name", (it) => {
         theirs.map((value) => value?.toLowerCase()),
         ["https://alice.example", alice],
       );
+    }),
+  );
+
+  it.effect("the resolver of ENS gives back the bytes it was given for each coin type", () =>
+    Effect.gen(function* () {
+      const { alice, names, node, publicResolver, universal, viem } = yield* setup;
+      const on = Resolver(publicResolver);
+      const script = Ens.address("alice.eth", { coinType: 0n }).pipe(Effect.provide(names));
+      assert.deepStrictEqual(yield* script, Option.none());
+      // one address of each coin: the last that the standard gives
+      const kept = [...new Map(coins.map((coin) => [coin.coinType, coin.onchain]))];
+      const solana = [501n, `0x${"5a".repeat(32)}`] as const;
+      const all = [...kept, solana];
+      yield* as(alice)(all.map(([coinType, bytes]) => on.setAddr(node, coinType, bytes)));
+      for (const [coinType, bytes] of all) {
+        const found = yield* Ens.address("Alice.eth", { coinType }).pipe(Effect.provide(names));
+        assert.deepStrictEqual(found, Option.some(bytes));
+        const asked = { name: "alice.eth", coinType, universalResolverAddress: universal };
+        assert.strictEqual(yield* Effect.promise(() => viem.getEnsAddress(asked)), bytes);
+      }
+      // none of them is the address on Ethereum
+      const onEthereum = yield* Ens.address("alice.eth").pipe(Effect.provide(names));
+      assert.deepStrictEqual(onEthereum, Option.none());
     }),
   );
 

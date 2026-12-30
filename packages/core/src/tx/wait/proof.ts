@@ -35,14 +35,13 @@
 import { Effect, Schedule } from "effect";
 import { TransportError } from "../../errors/TransportError.ts";
 import { AT_ONCE } from "../../internal/atOnce.ts";
-import { hashAt } from "../../internal/inChain.ts";
+import { hashAt, saidOf } from "../../internal/inChain.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { type Confirmations, isDeep, reachOf } from "./depth.ts";
 import { isKnown } from "./known.ts";
-import * as Receipts from "./receipts.ts";
 import { isSure, seen, UNREAD } from "./signs.ts";
 import { isHeld } from "./silence.ts";
 import type { Followed } from "./standing.ts";
@@ -147,7 +146,7 @@ export const placeOf: (
   confirmations: Confirmations,
 ) => Effect.Effect<Place | undefined, Error, Transport> = Effect.fnUntraced(
   function* (hash, confirmations) {
-    const receipt = yield* Receipts.of(hash);
+    const receipt = yield* saidOf(hash);
     if (receipt === undefined) return undefined;
     // at two blocks deep, the second one is on top of its own
     const topped = typeof confirmations === "string" ? confirmations : 2;
@@ -170,7 +169,7 @@ export const isFinal: (
   confirmations: Confirmations,
 ) => Effect.Effect<boolean, never, Transport> = Effect.fnUntraced(
   function* (hash, confirmations) {
-    const receipt = yield* Receipts.of(hash);
+    const receipt = yield* saidOf(hash);
     if (receipt === undefined) return false;
     // what is final is "safe" too
     const depth = typeof confirmations === "string" ? "finalized" : confirmations;

@@ -1,7 +1,7 @@
 import { Effect, Layer, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Revert from "../../contract/Revert.ts";
-import { servers } from "../../internal/http.ts";
+import { only, servers } from "../../internal/http.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import type * as Call from "../Call.ts";
 import { complete } from "../complete.ts";
@@ -58,6 +58,7 @@ export const ccipRead = (
     Effect.gen(function* () {
       const inner = yield* Reader;
       const { follow } = following(inner, yield* servers(options.hosts));
+      const onlyHosts = only(options.hosts);
 
       const call: Call.Reader["call"] = (request) =>
         Effect.catchTag(inner.call(request), "RevertUnknown", (revert) =>
@@ -93,7 +94,7 @@ export const ccipRead = (
       const many = inner.callMany ?? each;
 
       return complete({
-        call,
+        call: (request) => onlyHosts(call(request)),
         callMany: (requests) =>
           Effect.flatMap(many(requests), (answers) =>
             Effect.forEach(
@@ -106,7 +107,7 @@ export const ccipRead = (
               },
               { concurrency: "unbounded" },
             ),
-          ),
+          ).pipe(onlyHosts),
       });
     }),
   );

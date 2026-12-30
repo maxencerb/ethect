@@ -207,7 +207,7 @@ named by the name's resolver.
 ### options.hosts (optional)
 
 - **Type:** `ReadonlyArray<string>`
-- **Default:** any host with a domain name
+- **Default:** any host with a public domain name
 
 The only servers asked, written as [`Call.ccipRead`](/reference/call/ccip-read/#optionshosts-optional)
 takes them. A gateway on another host is passed over, and a name with no other fails with an
@@ -225,7 +225,8 @@ metadata is followed only without `hosts`: Arweave's gateway answers with one.
 - **The reader is kept too.** The lookups are read with the
   [`Call.Reader`](/reference/call/reader/) there is when the layer is built, with offchain
   lookups followed on top of it. A `Call.ccipRead` below would follow them first, and fail with a
-  `TransportError`: give the names the reader without it, and `hosts` here. By default that reader merges the lookups made together into
+  `TransportError`: give the names the reader without it, and `hosts` here. If you leave it there, it
+  asks a server only when its own `hosts` and these both allow it. By default that reader merges the lookups made together into
   one `eth_call`. Build the layer on `Layer.merge(Transport.bare(chain), reader)` to choose
   another: [`Call.batching(…)`](/reference/call/batching/) tunes the merging for the names, and
   `Call.direct` turns it off.

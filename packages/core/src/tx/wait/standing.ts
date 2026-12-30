@@ -39,7 +39,7 @@ import type * as Block from "../../chain/Block.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
 import { contentOf, empty } from "../../internal/content.ts";
-import { hashAt } from "../../internal/inChain.ts";
+import { hashAt, saidOf } from "../../internal/inChain.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -168,7 +168,7 @@ export const advance = Effect.fnUntraced(function* (
   if (!(yield* deep(receipt, look.head))) return mined;
   // Deep enough. A receipt read at an earlier head is asked for once more: a reorg may have taken
   // it.
-  const still = held === undefined || fresh ? receipt : yield* Receipts.of(hash);
+  const still = held === undefined || fresh ? receipt : yield* saidOf(hash);
   return still?.blockHash === receipt.blockHash
     ? { ...mined, settled: true }
     : { ...mined, receipt: undefined, settled: false };

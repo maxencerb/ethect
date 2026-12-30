@@ -12,7 +12,7 @@ import { array } from "../../abi/types/array.ts";
 import { bool } from "../../abi/types/elementary.ts";
 import { address as target, bytes } from "../../abi/types/hex.ts";
 import { tuple } from "../../abi/types/tuple.ts";
-import { amongCalls } from "../../contract/internal/asked.ts";
+import { amongCalls } from "../../contract/internal/failedCall.ts";
 import { unknown } from "../../contract/internal/revert.ts";
 import { selectorOf, signatureOf } from "../../contract/internal/signature.ts";
 import type * as Revert from "../../contract/Revert.ts";
@@ -50,7 +50,8 @@ export const aggregate = (
 
 /**
  * What `aggregate3` returned for `count` calls, in order: the bytes each call
- * returned, or the data it reverted with.
+ * returned, or the data it reverted with. The aggregator writes the bytes of each call apart, so
+ * the answer is read twice over at most: entries that share their bytes would each be a copy of them.
  */
 export const outcomesOf = (
   data: Hex.Hex,
@@ -59,7 +60,7 @@ export const outcomesOf = (
   bytesOf(data).pipe(
     Result.flatMap(
       (returned) =>
-        decodeParameters([results], returned) as Result.Result<ReadonlyArray<unknown>, AbiError>,
+        decodeParameters([results], returned, 2) as Result.Result<ReadonlyArray<unknown>, AbiError>,
     ),
     Result.flatMap(([decoded]) => {
       const outcomes = decoded as ReadonlyArray<readonly [boolean, Hex.Hex]>;

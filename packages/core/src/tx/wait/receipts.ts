@@ -10,20 +10,17 @@
 import { Effect } from "effect";
 import type * as Block from "../../chain/Block.ts";
 import { ask } from "../../internal/ask.ts";
+import { saidOf } from "../../internal/inChain.ts";
+import { isOf } from "../../internal/isOf.ts";
 import { unserved } from "../../internal/unserved.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { getBlockReceipts } from "../../rpc/namespaces/eth/blocks.ts";
-import { getTransactionReceipt } from "../../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { once, shared } from "./shared.ts";
 
 /** How many transactions are waited for on a transport before a block's receipts are asked for at once. */
 const POOLED = 8;
-
-/** `eth_getTransactionReceipt`. None while the transaction is in no block. */
-export const of = (hash: Hash.Hash): Effect.Effect<Receipt.Receipt | undefined, Error, Transport> =>
-  Effect.map(ask(getTransactionReceipt(hash)), (receipt) => receipt ?? undefined);
 
 /**
  * `eth_getBlockReceipts`, asked once for every wait. None from a node that does not have the
@@ -63,8 +60,8 @@ export const at: (
     const { followed } = yield* shared;
     if (absentAt === head.parentHash && followed > POOLED) {
       const receipts = yield* ofBlock(head);
-      if (receipts !== undefined) return receipts.find((one) => one.transactionHash === hash);
+      if (receipts !== undefined) return receipts.find((one) => isOf(hash, one.transactionHash));
     }
-    return yield* of(hash);
+    return yield* saidOf(hash);
   },
 );

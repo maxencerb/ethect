@@ -87,6 +87,8 @@ vp test run test/node/page.test.ts -u
 
 ## A new version of a wallet
 
+Every night, `scripts/latest.ts` says in the summary of the run which wallet has one.
+
 For Rabby, in `packages/wallet-tests`:
 
 1. In `src/extension/wallets/rabby.ts`, change `release`: the version, the address of the archive,

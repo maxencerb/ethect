@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer, Option, Redacted } from "effect";
+import { Effect, Exit, Fiber, Layer, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import {
   decodeAbiParameters,
@@ -8,7 +8,7 @@ import {
   encodeFunctionData,
   parseAbi,
 } from "viem";
-import { type Call, type Hex, Transport } from "../../src/index.ts";
+import { Call, type Hex, Transport } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import * as MockFetch from "../harness/mockFetch.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
@@ -200,7 +200,7 @@ describe("an offchain lookup", () => {
       assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(
         error.message,
-        "The gateway https://three.test/{data} gave no answer: the lookup has read its 10 MiB of answers",
+        "The gateway https://three.test/{data} gave no answer: the lookup has sent and read its 10 MiB",
       );
     }),
   );
@@ -216,6 +216,42 @@ describe("an offchain lookup", () => {
         error.message,
         "The gateway https://gateway299.test/{data} gave no answer: the lookup has made its 256 requests",
       );
+    }),
+  );
+
+  it.effect(
+    "a URL is asked up to 64 kB, once it is filled, and is not made when it is longer",
+    () =>
+      Effect.gen(function* () {
+        const http = FakeHttp.make(() => record("ok"));
+        const start = "https://gateway.test/";
+        const data: Hex.Hex = `0x${"ab".repeat(20_000)}`;
+        const asked = (url: string) =>
+          Effect.provide(Ens.text("a.eth", "url"), names(lookup([url], data), http).layer);
+        yield* asked(`${start}{data}`);
+        assert.strictEqual(http.requests[0]!.url, `${start}${data}`);
+        // the third would be 600 MB: more than a text can hold
+        for (const url of [
+          `${start}{data}{data}`,
+          start + "a".repeat(70_000),
+          start + "{data}".repeat(15_000),
+        ]) {
+          const error = yield* Effect.flip(asked(url));
+          assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
+          assert.isTrue(error.message.endsWith("gave no answer: its URL is longer than 64 kB"));
+        }
+        assert.lengthOf(http.requests, 1);
+      }),
+  );
+
+  it.effect("what a lookup sends to gateways is in its 10 MiB, with what it reads", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => new Response("down", { status: 500 }));
+      const urls = Array.from({ length: 30 }, (_, index) => `https://gateway${index}.test/`);
+      const ens = names(lookup(urls, `0x${"ab".repeat(512 * 1024)}`), http);
+      const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer));
+      assert.include(error.message, "the lookup has sent and read its 10 MiB");
+      assert.lengthOf(http.requests, 9);
     }),
   );
 
@@ -251,19 +287,21 @@ describe("an offchain lookup", () => {
     }),
   );
 
-  it.effect("the text of a server and of a contract is cut, and its control characters go", () =>
-    Effect.gen(function* () {
-      const escape = String.fromCharCode(27);
-      const http = FakeHttp.make(() =>
-        FakeHttp.json({ message: `${escape}[31mred\n${"x".repeat(300)}` }, 500),
-      );
-      const ens = names(lookup([`https://gateway.test/{data}?${escape}[2J`]), http);
-      const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer));
-      assert.strictEqual(
-        error.message,
-        `The gateway https://gateway.test/{data}?${" "}[2J answered with HTTP status 500:  [31mred ${"x".repeat(191)}…`,
-      );
-    }),
+  it.effect(
+    "the text of a server and of a contract is cut, on one line, its controls as codes",
+    () =>
+      Effect.gen(function* () {
+        const [escape, turn] = [String.fromCharCode(27), String.fromCodePoint(0x202e)];
+        const http = FakeHttp.make(() =>
+          FakeHttp.json({ message: `${escape}[31mred\n${turn}${"x".repeat(300)}` }, 500),
+        );
+        const ens = names(lookup([`https://gateway.test/{data}?${escape}[2J`]), http);
+        const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer));
+        assert.strictEqual(
+          error.message,
+          `The gateway https://gateway.test/{data}?<U+001B>[2J answered with HTTP status 500: <U+001B>[31mred <U+202E>${"x".repeat(190)}…`,
+        );
+      }),
   );
 
   it.effect("a gateway is told nothing of the program: no trace header goes with the request", () =>
@@ -304,6 +342,28 @@ describe("the hosts of Ens.layer", () => {
         "The gateway https://names.example.com/{data} gave no answer: names.example.com is not one of the hosts the program allows",
       );
       assert.strictEqual(http.requests.length, 1);
+    }),
+  );
+
+  // the reader below follows the lookups first, and asks servers by itself
+  it.effect.each([
+    ["any host", undefined, 0],
+    ["this host", ["names.example.com"], 0],
+    ["this host, where Ens names it too", ["names.example.com"], 1],
+  ] as const)("they hold for a Call.ccipRead below that asks %s", ([, inner, times]) =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => record("found"));
+      const reads = Call.ccipRead({ hosts: inner }).pipe(Layer.provide(http.layer));
+      const names = Names.make({
+        http,
+        hosts: times === 0 ? [] : ["NAMES.example.com"],
+        over: (reader) => Layer.provide(reads, reader),
+        answer: (request, index) =>
+          index === 0 ? lookup(urls) : Names.resolved(responseOf(request)),
+      });
+      const exit = yield* Effect.exit(Effect.provide(Ens.text("a.eth", "url"), names.layer));
+      assert.strictEqual(http.requests.length, times);
+      assert.strictEqual(Exit.isSuccess(exit), times > 0);
     }),
   );
 });
@@ -438,8 +498,8 @@ describe("a batch of lookups, answered here", () => {
         error.message,
         "The gateway https://slow0-4.test/{data} gave no answer: the lookup has taken its 30 seconds",
       );
-      // sixteen queries at a time, three gateways each
-      assert.strictEqual(http.requests.length, 48);
+      // four queries at a time, three gateways each
+      assert.strictEqual(http.requests.length, 12);
     }),
   );
 

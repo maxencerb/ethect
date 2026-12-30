@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect, Fiber, Layer, References, Tracer } from "effect";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { send, servers, within } from "../../src/internal/http.ts";
 import { type Answer, json, serve } from "../call/ccip/gateway.ts";
@@ -37,6 +37,17 @@ const moved = Effect.gen(function* () {
 });
 
 describe.each(clients)("a server of a lookup, asked with %s", (_, client) => {
+  it.live("is not asked as a user that its URL names", () =>
+    Effect.gen(function* () {
+      const { requests, url } = yield* serve(hello);
+      for (const user of ["user:password", "user", ":password"]) {
+        const why = yield* Effect.flip(asking(url.replace("//", `//${user}@`)));
+        assert.strictEqual(why, "it holds a user or a password", user);
+      }
+      assert.lengthOf(requests, 0);
+    }).pipe(Effect.provide(client), Effect.scoped),
+  );
+
   it.live("is told nothing of the program: no trace goes with the request", () =>
     Effect.gen(function* () {
       const { requests, url } = yield* serve(hello);
@@ -83,6 +94,31 @@ describe.each(clients)("a server of a lookup, asked with %s", (_, client) => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("is not followed by a client that the program made to follow", () =>
+    Effect.gen(function* () {
+      const { other, server } = yield* moved;
+      const follows = Layer.effect(HttpClient.HttpClient)(
+        Effect.map(HttpClient.HttpClient, HttpClient.followRedirects()),
+      ).pipe(Layer.provide(client));
+      const asked = Effect.flip(asking(server.url)).pipe(Effect.provide(follows));
+      for (const why of [
+        yield* asked,
+        yield* Effect.provideService(asked, References.TracerEnabled, false),
+        yield* Effect.provideService(asked, Tracer.DisablePropagation, true),
+      ]) {
+        assert.strictEqual(why, `it redirects to ${other.host}, and is not followed`);
+      }
+      assert.lengthOf(other.requests, 0);
+      // it is followed here, to a host that was checked
+      const follow = { redirect: "follow" } as const;
+      const { body } = yield* asking(server.url, follow, [other.host]).pipe(
+        Effect.provide(follows),
+      );
+      assert.strictEqual(body, '{"data":"0x"}');
+      assert.lengthOf(other.requests, 1);
+    }).pipe(Effect.scoped),
+  );
+
   it.live("is read up to 10 MiB, and let go there", () =>
     Effect.gen(function* () {
       let [sent, isClosed] = [0, false];
@@ -98,7 +134,7 @@ describe.each(clients)("a server of a lookup, asked with %s", (_, client) => {
         more();
       });
       const why = yield* Effect.flip(asking(endless.url)).pipe(Effect.provide(client));
-      assert.strictEqual(why, "the lookup has read its 10 MiB of answers");
+      assert.strictEqual(why, "the lookup has sent and read its 10 MiB");
       yield* until(() => isClosed);
       // what was on its way is more than what was read, and is not without end
       assert.isBelow(sent, 40 * chunk.length);
@@ -131,11 +167,41 @@ describe.each(clients)("a server of a lookup, asked with %s", (_, client) => {
   );
 });
 
+describe("the text of an answer", () => {
+  it.effect("is whole wherever its bytes are cut, and says when its last letter is not", () =>
+    Effect.gen(function* () {
+      const bytes = new TextEncoder().encode('{"name":"zoé 🔑"}');
+      const inPieces = (all: Uint8Array) =>
+        MockFetch.make(() =>
+          Effect.sync(
+            () =>
+              new Response(
+                new ReadableStream({
+                  start: (controller) => {
+                    for (const byte of all) controller.enqueue(Uint8Array.of(byte));
+                    controller.close();
+                  },
+                }),
+              ),
+          ),
+        );
+      const whole = yield* asking("https://gateway.test/").pipe(Effect.provide(inPieces(bytes)));
+      assert.strictEqual(whole.body, '{"name":"zoé 🔑"}');
+      const cut = yield* asking("https://gateway.test/").pipe(
+        Effect.provide(inPieces(bytes.slice(0, -4))),
+      );
+      assert.strictEqual(cut.body, '{"name":"zoé \ufffd');
+    }),
+  );
+});
+
 describe("what fetch is told of a server of a lookup", () => {
   const options = {
     redirect: "follow",
     credentials: "include",
-    referrerPolicy: "no-referrer",
+    referrer: "https://app.test/orders/7",
+    referrerPolicy: "unsafe-url",
+    cache: "no-store",
     headers: { "x-key": "of the program" },
   } as const satisfies RequestInit;
   const init = Layer.succeed(FetchHttpClient.RequestInit)(options);
@@ -144,7 +210,7 @@ describe("what fetch is told of a server of a lookup", () => {
     ["around it", init, Layer.empty],
     ["beside the client", Layer.empty, init],
   ] as const)(
-    "is its own on cookies, headers and redirects, before the RequestInit %s",
+    "is its own on cookies, headers, redirects and the page that asks, before the RequestInit %s",
     ([, around, beside]) =>
       Effect.gen(function* () {
         const inits: Array<RequestInit> = [];
@@ -164,7 +230,9 @@ describe("what fetch is told of a server of a lookup", () => {
             method: "GET",
             redirect,
             credentials: "omit",
+            referrer: "",
             referrerPolicy: "no-referrer",
+            cache: "no-store",
           });
           assert.deepStrictEqual([...new Headers(inits[index]!.headers)], []);
         }

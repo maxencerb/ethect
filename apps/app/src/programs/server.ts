@@ -4,6 +4,9 @@
  * Give it nodes of your own: a public one counts what each address asks, and a
  * Cloudflare Worker shares its address with all the others. To sign people in,
  * a text has to be good only once: https://ethect.dev/guides/sign-in/
+ *
+ * The page says on which chain its account is. At the same address, a contract of
+ * another chain can be somebody else's: take one chain only, or keep it beside.
  */
 import { ByteSize, Effect, Schema } from "effect";
 import {

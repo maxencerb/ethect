@@ -1,10 +1,19 @@
+import { randomBytes } from "node:crypto";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
-import { encodeAbiParameters, encodeFunctionData, encodeFunctionResult, parseAbi } from "viem";
+import {
+  createPublicClient,
+  custom,
+  encodeAbiParameters,
+  encodeFunctionData,
+  encodeFunctionResult,
+  parseAbi,
+} from "viem";
 import { namehash, packetToBytes, toCoinType } from "viem/ens";
 import { bytesToHex } from "viem";
 import { Address, Call, type Hex, Revert, TransportError } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
+import { coins } from "./coins.ts";
 import * as Names from "./names.ts";
 
 const resolverAbi = parseAbi([
@@ -321,6 +330,151 @@ describe("a chain", () => {
           );
           assert.deepStrictEqual(requests, []);
         }
+      }
+    }),
+  );
+});
+
+describe("a coin type", () => {
+  const bitcoin = (name: string) => Ens.address(name, { coinType: 0n });
+  const SCRIPT = "0x76a91462e907b15cbf27d5425399ebf6f0fb50ebb88f1888ac";
+  /** What the resolver is asked with, as viem writes it. */
+  const recordOf = (coinType: bigint, name = "a.eth") =>
+    encodeFunctionData({
+      abi: resolverAbi,
+      functionName: "addr",
+      args: [namehash(name), coinType],
+    });
+  /** A coin type or a name that is refused before anything is read. */
+  const refused = (effect: Effect.Effect<unknown, unknown, Ens.Ens>) =>
+    Effect.gen(function* () {
+      const { result, requests } = yield* lookup(effect, () => Effect.die("nothing is read"));
+      assert.deepStrictEqual(requests, []);
+      const { reason, message } = (result as { failure: Ens.Error }).failure;
+      return { reason: reason._tag, message };
+    });
+
+  it.effect("asks for addr(node, coinType) in one read, and gives the bytes of the standard", () =>
+    Effect.gen(function* () {
+      for (const { coinType, text, onchain } of coins) {
+        const { result, requests } = yield* lookup(Ens.address("a.eth", { coinType }), () =>
+          Names.resolved(bytes(onchain)),
+        );
+        assert.deepStrictEqual(result, Result.succeed(Option.some(onchain)), text);
+        assert.lengthOf(requests, 1);
+        assert.isTrue(requests[0]!.data.includes(recordOf(coinType).slice(2)), text);
+      }
+    }),
+  );
+
+  it.effect("the request and the answer are those of viem, for any coin and any bytes", () =>
+    Effect.gen(function* () {
+      const random = (below: number) => Math.floor(Math.random() * below);
+      for (let run = 0; run < 200; run++) {
+        const name = `n${random(1e9).toString(36)}.eth`;
+        // the edges of the range, and in between
+        const coinType = [0n, 1n, 59n, 61n, 501n, 2n ** 31n - 1n][run] ?? BigInt(random(2 ** 31));
+        if (coinType === 60n) continue;
+        // now and then nothing, or zeros
+        const size = random(70);
+        const held = run % 10 === 0 ? new Uint8Array(size) : randomBytes(size);
+        const answer = Names.resolved(bytes(bytesToHex(held)));
+        const asked: Array<unknown> = [];
+        const client = createPublicClient({
+          transport: custom({
+            request: async ({ params }: { params: [{ data: Hex.Hex }] }) => {
+              asked.push(params[0].data);
+              return answer;
+            },
+          }),
+        });
+        const theirs = yield* Effect.promise(() =>
+          client.getEnsAddress({ name, coinType, universalResolverAddress: Names.UNIVERSAL }),
+        );
+        const { result, requests } = yield* lookup(Ens.address(name, { coinType }), () => answer);
+        assert.deepStrictEqual(result, Result.succeed(Option.fromNullishOr(theirs)), answer);
+        assert.deepStrictEqual(
+          requests.map(({ data }) => data),
+          asked,
+        );
+      }
+    }),
+  );
+
+  it.effect("the name is normalised first, and the bytes are in lowercase", () =>
+    Effect.gen(function* () {
+      const answer = Names.resolved(bytes(SCRIPT)).toUpperCase().replace("0X", "0x") as Hex.Hex;
+      const { result, requests } = yield* lookup(bitcoin("A.ETH"), () => answer);
+      assert.deepStrictEqual(result, Result.succeed(Option.some(SCRIPT)));
+      assert.isTrue(requests[0]!.data.includes(recordOf(0n).slice(2)));
+    }),
+  );
+
+  it.effect("nothing kept, and zeros alone, are none", () =>
+    Effect.gen(function* () {
+      const none = ["0x", bytes("0x"), bytes("0x00"), bytes(`0x${"00".repeat(32)}`)] as const;
+      for (const answer of none) {
+        const { result } = yield* lookup(bitcoin("a.eth"), () => Names.resolved(answer));
+        assert.deepStrictEqual(result, Result.succeed(Option.none()), answer);
+      }
+      const { result } = yield* lookup(bitcoin("a.eth"), () =>
+        Names.reverting({
+          abi: Names.universal,
+          errorName: "UnsupportedResolverProfile",
+          args: ["0xf1cb7e06"],
+        }),
+      );
+      assert.deepStrictEqual(result, Result.succeed(Option.none()));
+    }),
+  );
+
+  it.effect(
+    "an answer that is no `bytes` is a failure: an Ethereum address, a length too long",
+    () =>
+      Effect.gen(function* () {
+        // a resolver that answers its Ethereum address to every coin type sends no bitcoin there
+        const word = (value: bigint) => value.toString(16).padStart(64, "0");
+        const wrong = [VITALIK, address(VITALIK), `0x${word(32n)}${word(2n ** 40n)}`] as const;
+        for (const answer of wrong) {
+          const error = yield* failed(bitcoin("a.eth"), Names.resolved(answer));
+          assert.strictEqual((error as Ens.Error).reason._tag, "Resolver", answer);
+        }
+      }),
+  );
+
+  it.effect("of an EVM chain is refused with the id to ask for, and nothing is read", () =>
+    Effect.gen(function* () {
+      for (const chainId of [0, 1, 10, 8453, 2 ** 31 - 1]) {
+        const coinType = toCoinType(chainId);
+        assert.deepStrictEqual(yield* refused(Ens.address("a.eth", { coinType })), {
+          reason: "Resolver",
+          message: `${coinType} is the coin type of an EVM chain: ask for it with { chainId: ${chainId} }`,
+        });
+      }
+    }),
+  );
+
+  it.effect("that is none is refused, and nothing is read", () =>
+    Effect.gen(function* () {
+      for (const coinType of [-1n, -(2n ** 31n), 2n ** 32n, 2n ** 256n]) {
+        assert.deepStrictEqual(yield* refused(Ens.address("a.eth", { coinType })), {
+          reason: "Resolver",
+          message: `${coinType} is not a coin type: one is a whole number from 0 to 2147483647`,
+        });
+      }
+    }),
+  );
+
+  it.effect("is not asked of a name written with an Ethereum address, nor of what is no name", () =>
+    Effect.gen(function* () {
+      for (const name of [`${VITALIK}.eth`, `${VITALIK.slice(2)}.eth`]) {
+        assert.deepStrictEqual(yield* refused(bitcoin(name)), {
+          reason: "InvalidName",
+          message: `${name} is an address with .eth after it. It is one of Ethereum, and none of coin type 0`,
+        });
+      }
+      for (const name of [VITALIK, `0x${"ab".repeat(32)}`, "a..eth", "a b.eth"]) {
+        assert.strictEqual((yield* refused(bitcoin(name))).reason, "InvalidName", name);
       }
     }),
   );

@@ -3,14 +3,13 @@
  * what a transaction is before it is hashed, signed or sent.
  */
 import { Result } from "effect";
+import { empty } from "./bytes.ts";
 import { RlpError } from "./errors.ts";
 
 export { RlpError as Error } from "./errors.ts";
 
 /** What RLP encodes: bytes, or a list of what it encodes. */
 export type Item = Uint8Array | ReadonlyArray<Item>;
-
-const empty = Uint8Array.of();
 
 /** How many bytes a length takes, big-endian with no leading zero. */
 const sizeOf = (length: number): number => {

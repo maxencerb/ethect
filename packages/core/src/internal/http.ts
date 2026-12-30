@@ -3,11 +3,11 @@
  * names, or where an NFT keeps its metadata. It is bounded, and it carries
  * nothing but what is asked.
  */
-import { Clock, Deferred, Effect, Ref, Result, Semaphore, Stream } from "effect";
+import { Clock, Context, Deferred, Effect, Ref, Result, Semaphore } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
-import type { HttpClientResponse } from "effect/http/HttpClientResponse";
+import * as Host from "effect/net/Host";
 import { attributesOf } from "../transport/url.ts";
-import { type Ask, askingInSpan, requestOf, type Told } from "./client.ts";
+import { type Ask, askingInSpan, requestOf, textOf, type Told } from "./client.ts";
 import * as Now from "./now.ts";
 
 /** How long a server has to answer, its body included, in seconds. */
@@ -18,8 +18,15 @@ const MAX_TIME = 30;
 
 const OVER = `the lookup has taken its ${MAX_TIME} seconds`;
 
-/** How many bytes a lookup reads from servers, all their answers together: 10 MiB. */
+/** How many bytes a lookup sends to servers and reads from them, all of them together: 10 MiB. */
 const MAX_BYTES = 10 * 1024 * 1024;
+
+const SPENT = "the lookup has sent and read its 10 MiB";
+
+/** The longest URL that is asked. Servers take 8 to 32 kB, and refuse one that is longer. */
+export const MAX_URL = 64 * 1024;
+
+export const TOO_LONG = "its URL is longer than 64 kB";
 
 /** How many requests a lookup makes, whatever it is told to ask. */
 const MAX_REQUESTS = 256;
@@ -30,10 +37,13 @@ const MAX_REDIRECTS = 5;
 /** How many requests a layer has on their way, those of all its lookups together. */
 const MAX_AT_ONCE = 16;
 
+/** How many of them are of one lookup: the others do not wait for servers that never answer. */
+const MAX_OF_ONE = 4;
+
 /** What a lookup may still ask of servers. */
 interface Budget {
   readonly requests: Ref.Ref<number>;
-  /** How many bytes it may still read. */
+  /** How many bytes it may still send and read. */
   readonly bytes: { left: number };
   /** When its time is over, in milliseconds: set as its first request leaves. */
   readonly end: Deferred.Deferred<number>;
@@ -94,12 +104,19 @@ export interface Http extends Servers {
 }
 
 /**
- * `fetch` sends no cookie, whatever the program says, and no header it has for its own servers: a
- * stranger named this one.
+ * `fetch` sends no cookie, whatever the program says, no header it has for its own servers, and no
+ * address of the page that asks: a stranger named this one.
  */
 const bare =
   (redirect: "manual" | "follow"): Told =>
-  (given) => ({ ...given, headers: {}, credentials: "omit", redirect });
+  (given) => ({
+    ...given,
+    headers: {},
+    credentials: "omit",
+    referrer: "",
+    referrerPolicy: "no-referrer",
+    redirect,
+  });
 
 /** The servers of a layer: any, or the `hosts` named. They are asked with the client in context. */
 export const servers = (
@@ -114,12 +131,43 @@ export const servers = (
     (servers) => ({ ...servers, hosts }),
   );
 
-/** The servers of a layer, with the whole budget of one lookup. */
+/** The hosts of the layer that reads through this one, when it names some. */
+const Above = Context.Reference<Servers["hosts"]>("@ethect/core/internal/http/Above", {
+  defaultValue: () => undefined,
+});
+
+/** The hosts that both name. Who names none asks any. */
+const both = (hosts: Servers["hosts"], others: Servers["hosts"]): Servers["hosts"] => {
+  if (hosts === undefined || others === undefined) return hosts ?? others;
+  const named = others.map((host) => host.toLowerCase());
+  return hosts.filter((host) => named.includes(host.toLowerCase()));
+};
+
+/**
+ * Reads for a layer that names its hosts. They hold for the reader it reads through too, which may
+ * follow lookups before this layer sees them: a `Call.ccipRead` below `Ens.layer`.
+ */
+export const only =
+  (hosts: Servers["hosts"]) =>
+  <A, E, R>(reads: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    hosts === undefined
+      ? reads
+      : Effect.flatMap(Above, (above) => Effect.provideService(reads, Above, both(hosts, above)));
+
+/** The servers of a layer, with the whole budget of one lookup, and its own places. */
 export const within = (servers: Servers): Effect.Effect<Http> =>
   Effect.map(
-    Effect.all({ requests: Ref.make(MAX_REQUESTS), end: Deferred.make<number>() }),
-    ({ end, requests }) => ({
+    Effect.all({
+      above: Above,
+      requests: Ref.make(MAX_REQUESTS),
+      end: Deferred.make<number>(),
+      places: Semaphore.make(MAX_OF_ONE),
+    }),
+    ({ above, end, places, requests }) => ({
       ...servers,
+      hosts: both(servers.hosts, above),
+      // its own first: what waits for one of these is not before the other lookups
+      inPlace: (work) => places.withPermit(servers.inPlace(work)),
       budget: { requests, end, bytes: { left: MAX_BYTES } },
     }),
   );
@@ -132,33 +180,9 @@ const spend = (left: Ref.Ref<number>): Effect.Effect<void, string> =>
       enough ? Effect.void : Effect.fail(`the lookup has made its ${MAX_REQUESTS} requests`),
   );
 
-/**
- * A body as text, for as long as the lookup may read: what is over is not waited for, and closes
- * the connection. What it fails with is the reason.
- */
-const textOf = (
-  { stream }: HttpClientResponse,
-  bytes: Budget["bytes"],
-): Effect.Effect<string, string> =>
-  Effect.suspend(() => {
-    const decoder = new TextDecoder();
-    let text = "";
-    return stream.pipe(
-      // an answer with no body, as a 204
-      Stream.catchIf(
-        ({ reason }) => reason._tag === "EmptyBodyError",
-        () => Stream.empty,
-      ),
-      Stream.mapError(() => "its answer cannot be read"),
-      Stream.runForEach((chunk) => {
-        bytes.left -= chunk.length;
-        if (bytes.left < 0) return Effect.fail("the lookup has read its 10 MiB of answers");
-        text += decoder.decode(chunk, { stream: true });
-        return Effect.void;
-      }),
-      Effect.map(() => text + decoder.decode()),
-    );
-  });
+/** Takes bytes of those that are left, or fails when there are not as many. */
+const weigh = (bytes: Budget["bytes"], length: number): Effect.Effect<void, string> =>
+  Effect.suspend(() => ((bytes.left -= length) < 0 ? Effect.fail(SPENT) : Effect.void));
 
 /** Starts the time of a lookup, unless it has started, and gives the milliseconds it has left. */
 const started = ({ end }: Budget): Effect.Effect<number> =>
@@ -188,35 +212,52 @@ interface Answer {
 /** The machine the program runs on, as a URL names it. */
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
 
+/** A name with a dot in it, as DNS has them, and no address: `localhost` and `intranet` are none. */
+const isDomain = (hostname: string): boolean =>
+  Host.isDomainName(hostname) && Host.toRelative(hostname).includes(".");
+
 /**
- * A name with a dot, as DNS has them, and no address: the last part of an IPv4 is a number, an
- * IPv6 has no dot. The parser of URLs has already written `0x7f.1` as `127.0.0.1`.
+ * The end of a name that no public DNS has: reserved for the machine or for its network
+ * (RFC 6761, 6762 and 8375, and `internal` by ICANN), or taken by private networks for so long that
+ * ICANN gives it to nobody. `localhost` alone has no dot, and is no domain for {@link isDomain}.
  */
-const DOMAIN = /[^.]\.[^.]*[^.\d][^.]*\.?$/;
+const PRIVATE =
+  /\.(?:localhost|localdomain|local|internal|intranet|private|corp|home|lan|arpa)\.?$/;
 
 /**
  * Why a URL is not asked, if it is not. Only `https` is, on a host of `hosts` when the program
- * names some, else on one with a domain name: a contract alone sends no request to an address,
- * nor to a name of the network the program is in. What the name resolves to is not checked.
- * A gateway on the program's own machine is asked over `http` too, once it is named.
+ * names some, else on one with a public domain name: a contract alone sends no request to an
+ * address, nor to a name that is one of a private network. What the name resolves to is not
+ * checked. A gateway on the program's own machine is asked over `http` too, once it is named.
+ *
+ * One with a user in it is asked by nobody: `fetch` refuses it, and another client would sign in to
+ * the server as whoever the contract says.
  */
 const refused = (url: string, hosts: Servers["hosts"]): string | undefined => {
+  if (url.length > MAX_URL) return TOO_LONG;
   const parsed = Result.getOrUndefined(Result.try(() => new URL(url)));
   if (parsed === undefined) return "it is not an https URL";
-  const { protocol, host, hostname } = parsed;
+  const { protocol, host, hostname, password, username } = parsed;
   const named = hosts?.some((each) => each.toLowerCase() === host);
   if (protocol !== "https:" && !(protocol === "http:" && named && LOOPBACK.test(hostname)))
     return "it is not an https URL";
+  if (username !== "" || password !== "") return "it holds a user or a password";
   if (named === false) return `${host} is not one of the hosts the program allows`;
-  return named || DOMAIN.test(hostname)
-    ? undefined
-    : `${host} is not a domain name, and is asked only when the program names it in its hosts`;
+  if (named) return undefined;
+  const what = !isDomain(hostname)
+    ? "not a domain name"
+    : PRIVATE.test(hostname)
+      ? "a name of a private network"
+      : undefined;
+  return what && `${host} is ${what}, and is asked only when the program names it in its hosts`;
 };
 
 /** Takes a request for a URL, or fails with why it is not asked. */
 const allowed = ({ budget, hosts }: Http, url: string): Effect.Effect<void, string> => {
   const reason = refused(url, hosts);
-  return reason === undefined ? spend(budget.requests) : Effect.fail(reason);
+  return reason === undefined
+    ? Effect.andThen(spend(budget.requests), weigh(budget.bytes, url.length))
+    : Effect.fail(reason);
 };
 
 /**
@@ -226,13 +267,15 @@ const allowed = ({ budget, hosts }: Http, url: string): Effect.Effect<void, stri
 const exchange = (
   http: Http,
   url: string,
-  body: unknown,
+  body: string | undefined,
   redirects: number,
   ask = http.ask,
 ): Effect.Effect<Answer, string> =>
-  ask(attributesOf(url))(
-    requestOf(url, {}, body === undefined ? undefined : JSON.stringify(body)),
-    (response) => textOf(response, http.budget.bytes),
+  ask(attributesOf(url))(requestOf(url, {}, body), (response) =>
+    Effect.mapError(
+      textOf(response, (length) => weigh(http.budget.bytes, length)),
+      (why) => (typeof why === "string" ? why : "its answer cannot be read"),
+    ),
   ).pipe(
     Effect.mapError((why) => (typeof why === "string" ? why : "it cannot be reached")),
     Effect.flatMap(({ elsewhere, headers, status, text }) => {
@@ -264,9 +307,10 @@ const exchange = (
  * of bytes or of time, and when the server does not answer in time. An HTTP
  * error status is an answer.
  *
- * It waits for a place among the sixteen of its layer. The time of a lookup
- * starts when its first request leaves, not while that one waits: a lookup is
- * not late for those before it. From then on, waiting is of its time.
+ * It waits for one of the four places of its lookup, then for one of the
+ * sixteen of its layer. The time of a lookup starts when its first request
+ * leaves, not while that one waits: a lookup is not late for those before it.
+ * From then on, waiting is of its time.
  *
  * Nothing is added to the request. A trace header would tell the server about
  * the program, and a browser would refuse the request over it. No cookie goes
@@ -279,8 +323,10 @@ export const send: (
   url: string,
   options?: { readonly body?: unknown; readonly redirect?: "follow" },
 ) => Effect.Effect<Answer, string> = Effect.fnUntraced(function* (http, url, options) {
-  const { body, redirect } = options ?? {};
+  const { redirect } = options ?? {};
   yield* allowed(http, url);
+  const body = options?.body === undefined ? undefined : JSON.stringify(options.body);
+  yield* weigh(http.budget.bytes, body?.length ?? 0);
   const asked = exchange(http, url, body, redirect === "follow" ? MAX_REDIRECTS : 0).pipe(
     Effect.timeoutOrElse({
       duration: TIMEOUT * 1_000,

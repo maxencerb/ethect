@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { encodeErrorResult } from "viem";
+import { encodeErrorResult, encodeFunctionData, parseAbi } from "viem";
 import {
   Abi,
   type Address,
@@ -33,13 +33,13 @@ const down = new TransportError.TransportError({
 });
 
 /** What a contract reverts with to ask `urls`, in order, in the name of `sender`. */
-const asks = (urls: string | ReadonlyArray<string>, sender: string) =>
+const asks = (urls: string | ReadonlyArray<string>, sender: string, callData: Hex.Hex = "0x1234") =>
   Effect.fail(
     unknown(
       encodeErrorResult({
         abi: Names.universal,
         errorName: "OffchainLookup",
-        args: [sender as Address.Address, [urls].flat(), "0x1234", CALLBACK, "0x"],
+        args: [sender as Address.Address, [urls].flat(), callData, CALLBACK, "0x"],
       }),
     ),
   );
@@ -128,6 +128,7 @@ describe("the hosts Call.ccipRead asks", () => {
         "https://prices.example.com:8443/{data}",
         "https://sub.prices.example.com/{data}",
         "https://{data}.evil.test/",
+        "https://user:password@prices.example.com/{data}",
         "http://prices.example.com/{data}",
         "file://prices.example.com/{data}",
         "prices.example.com/{data}",
@@ -154,6 +155,11 @@ describe("the hosts Call.ccipRead asks", () => {
         "[::1]:2376",
         "[::ffff:127.0.0.1]",
         "[2606:4700::1111]",
+        // a URL takes them, and DNS has none of them
+        "-a.example.com",
+        "a-.example.com",
+        ".example.com",
+        `${"a".repeat(64)}.example.com`,
       ]) {
         const url = `https://${host}/{data}`;
         assert.strictEqual(
@@ -164,6 +170,28 @@ describe("the hosts Call.ccipRead asks", () => {
       // named, it is asked
       const url = "https://10.0.0.1:8443/{data}";
       assert.isTrue(yield* isAsked(url, { hosts: ["10.0.0.1:8443"] }));
+    }),
+  );
+
+  it.effect("with none named, a name that only a private network has is not asked", () =>
+    Effect.gen(function* () {
+      for (const host of [
+        "metadata.google.internal",
+        "app.localhost:8443",
+        "printer.local.",
+        "api.default.svc.cluster.local",
+        "Router.Home.Arpa",
+        "nas.lan",
+      ]) {
+        const url = `https://${host}/{data}`;
+        assert.strictEqual(
+          (yield* failing([url], FakeHttp.none)).message,
+          `The gateway ${url} gave no answer: ${new URL(url).host} is a name of a private network, and is asked only when the program names it in its hosts`,
+        );
+        assert.isTrue(yield* isAsked(url, { hosts: [new URL(url).host] }), host);
+      }
+      // the end of a name alone says so
+      assert.isTrue(yield* isAsked("https://internal.local.example.com/{data}"));
     }),
   );
 
@@ -434,6 +462,41 @@ describe("the servers of a Call.ccipRead", () => {
       yield* TestClock.adjust("27 seconds");
       assert.strictEqual((yield* Fiber.join(fiber)).length, 40);
       assert.strictEqual(seen.most, 16);
+    }),
+  );
+});
+
+describe("a lookup whose servers never answer", () => {
+  it.effect("has four of the sixteen places, however many it asks: another one is answered", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(({ url }) =>
+        url.includes("silent") ? Effect.never : FakeHttp.json({ data: "0x12" }),
+      );
+      const queries = Array.from({ length: 40 }, (_, index) => ({
+        sender: at(1),
+        urls: [`https://silent${index}.test/{data}`],
+        data: "0x11" as Hex.Hex,
+      }));
+      const batch = encodeFunctionData({
+        abi: parseAbi([
+          "function query((address sender, string[] urls, bytes data)[] queries) view returns (bool[], bytes[])",
+        ]),
+        args: [queries],
+      });
+      const answer = (request: Call.Request): Answer => {
+        if (isCallback(request)) return Effect.succeed("0x01");
+        return request.to === at(7)
+          ? asks("https://gateway.test/{data}", at(7))
+          : asks("x-batch-gateway:true", request.to!, batch);
+      };
+      yield* Effect.gen(function* () {
+        for (const contract of [1, 2, 3]) {
+          yield* Effect.forkChild(Effect.exit(raw(at(contract))), { startImmediately: true });
+        }
+        yield* TestClock.adjust("1 second");
+        assert.lengthOf(http.requests, 12);
+        assert.strictEqual(yield* raw(at(7)), "0x01");
+      }).pipe(reads(answer, http));
     }),
   );
 });

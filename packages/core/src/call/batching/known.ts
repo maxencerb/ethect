@@ -19,6 +19,7 @@
 import { Effect, Exit } from "effect";
 import { ask } from "../../internal/ask.ts";
 import { chainId } from "../../internal/chainId.ts";
+import { wordOf } from "../../internal/integer.ts";
 import { call } from "../../rpc/namespaces/eth/execution.ts";
 import { getCode } from "../../rpc/namespaces/eth/state.ts";
 import type * as Transport from "../../transport/service.ts";
@@ -59,7 +60,7 @@ const arbosOf = (id: Id): Asked<Transport.Error> =>
       [id, ask(call({ to: ARBSYS, data: ARB_CHAIN_ID, gas: PROBE_GAS }, "latest"))],
       { concurrency: "unbounded" },
     );
-    return answer.length === 66 && BigInt(answer) === BigInt(chain);
+    return wordOf(answer) === BigInt(chain);
   }).pipe(
     // code that is not ArbSys does not know the question
     Effect.catchReason("RpcError", "ExecutionReverted", () => Effect.succeed(false)),
@@ -95,13 +96,10 @@ export const knownOf = ({
             ? Effect.succeed(false)
             : Effect.map(aggregate([fee], fee.block, true), (outcomes) => {
                 const [seen] = outcomes ?? [];
+                const told =
+                  seen !== undefined && Exit.isSuccess(seen) ? wordOf(seen.value) : undefined;
                 // a node that answers the fee it was offered does not say the base fee
-                return (
-                  seen !== undefined &&
-                  Exit.isSuccess(seen) &&
-                  seen.value.length === 66 &&
-                  BigInt(seen.value) !== FEE_CAP
-                );
+                return told !== undefined && told !== FEE_CAP;
               }),
         ).pipe(
           // a node that refuses the request cannot be paid: that is an answer, and is kept. One

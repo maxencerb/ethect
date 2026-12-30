@@ -66,8 +66,11 @@ When the stream runs:
   [Connection lifecycle](/reference/transport/reconnecting/).
 - **A refused subscription fails the stream** with the node's `RpcError`.
 - **An item of the wrong shape fails the stream** with a `CodecError`.
-- **Unbounded buffer.** Items wait in memory until the consumer takes them. A slow consumer
-  of a busy subscription grows the buffer.
+- **A slow consumer.** Items wait in memory until the consumer takes them, up to the
+  `maxAnswerBytes` of the socket transport: 256 MiB of what the node wrote. A consumer that is
+  further behind is given what waits, then the stream fails with a `TransportError` whose reason is
+  `ConnectionLost`. [`Block.watch`](/reference/block/#watch) and
+  [`Ev.watch`](/reference/ev/watch/) read what came after from the node, and go on.
 
 ## Properties
 

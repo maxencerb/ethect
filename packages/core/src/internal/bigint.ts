@@ -1,11 +1,6 @@
 /**
- * The smaller and the larger of two amounts. Effect's `BigInt.min` takes either order of its
- * arguments, and adds six times the bytes of this one to a program.
+ * An amount under a limit that may not be given: the smaller of the two. `BigInt.min` of Effect is
+ * for two amounts that are there.
  */
-
-/** The smaller of two, of which the second may not be there. */
-export const smaller = (a: bigint, b: bigint | undefined): bigint =>
-  b === undefined || a < b ? a : b;
-
-/** The larger of two. */
-export const larger = (a: bigint, b: bigint): bigint => (a > b ? a : b);
+export const smaller = (amount: bigint, limit: bigint | undefined): bigint =>
+  limit === undefined || amount < limit ? amount : limit;

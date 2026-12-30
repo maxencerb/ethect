@@ -2,7 +2,7 @@
  * The fees of a transaction a local signer sends: what its fields set is used
  * as it is, and the node suggests the rest.
  */
-import { Effect } from "effect";
+import { BigInt as BigInts, Effect } from "effect";
 import { ask } from "../../internal/ask.ts";
 import { smaller } from "../../internal/bigint.ts";
 import { headerByNumber } from "../../internal/blockAt.ts";
@@ -79,7 +79,10 @@ export const of: (fields: Tx.Fields, market: Market) => Asked<Fees> = Effect.fnU
     if (byGasPrice(fields)) return { gasPrice: fields.gasPrice ?? (yield* market.price) };
     const { maxFeePerGas: cap, maxPriorityFeePerGas: tip } = fields;
     if (cap !== undefined) {
-      return { maxFeePerGas: cap, maxPriorityFeePerGas: tip ?? smaller(yield* market.tip, cap) };
+      return {
+        maxFeePerGas: cap,
+        maxPriorityFeePerGas: tip ?? BigInts.min(yield* market.tip, cap),
+      };
     }
     const base = yield* market.base;
     if (base === undefined && tip === undefined) return { gasPrice: yield* market.price };
@@ -154,7 +157,7 @@ export const within = Effect.fnUntraced(function* <A extends Fees, E, R>(
     if (cap !== undefined && set.maxFeePerGas === undefined) {
       picked = {
         ...picked,
-        maxFeePerGas: smaller(cap, limit),
+        maxFeePerGas: BigInts.min(cap, limit),
         maxPriorityFeePerGas: smaller(limit, tip),
       };
     }

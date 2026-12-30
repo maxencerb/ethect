@@ -12,11 +12,10 @@
  * free, or used, once `Tx.wait` says so.
  */
 import { Duration, Effect, Option, Schedule } from "effect";
-import { ask } from "../internal/ask.ts";
 import { AT_ONCE } from "../internal/atOnce.ts";
+import { saidOf } from "../internal/inChain.ts";
 import { onChain } from "../internal/onChain.ts";
 import type * as Hash from "../primitives/Hash.ts";
-import { getTransactionReceipt } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { SignerError } from "../signer/errors.ts";
 import { Sender } from "../signer/service.ts";
@@ -54,7 +53,7 @@ const each = (hashes: ReadonlyArray<Hash.Hash>, pause: Duration.Duration, said?:
   Effect.forEach(
     hashes,
     (hash) =>
-      until(Effect.map(ask(getTransactionReceipt(hash)), Option.fromNullishOr), pause).pipe(
+      until(Effect.map(saidOf(hash), Option.fromUndefinedOr), pause).pipe(
         Effect.map((found) => early(found, said)),
       ),
     AT_ONCE,

@@ -23,6 +23,9 @@ export const Account = Abi.parse([
   "function ownerAtIndex(uint256 index) view returns (bytes)",
 ]);
 
+/** What makes the account of a person, in their first operation. */
+export const FACTORY = Address.makeUnsafe("0xBA5ED110eFDBa3D005bfC882d75358ACBbB85842");
+
 /** What a call of the page may revert with, besides words. */
 export const errors = [Vault.AllCapsReached, Vault.NotEnoughLiquidity] as const;
 export type ContractError = InstanceType<(typeof errors)[number]>;

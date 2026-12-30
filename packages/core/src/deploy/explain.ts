@@ -121,7 +121,9 @@ const explain: Explain = Effect.fnUntraced(
   function* ({ from, call, before, mined, stateOverride, ...on }) {
     if (call.to !== factory || call.data.length <= SALTED) return silent;
     const at = yield* addressOf(call.data);
-    const again = before.some(({ to, data }) => to === factory && data === call.data);
+    // hex as it was given: the same bytes may be there in another case
+    const data = call.data.toLowerCase();
+    const again = before.some((each) => each.to === factory && each.data.toLowerCase() === data);
     if (again || (yield* ask(getCode(at, mined?.number ?? on.block))) !== "0x") {
       return { reason: new AlreadyDeployed({ at }) };
     }

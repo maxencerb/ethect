@@ -9,6 +9,7 @@ import {
   Erc20,
   Erc721,
   Erc1155,
+  Erc6909,
   Erc4626,
   Fn,
   Tx,
@@ -292,7 +293,7 @@ describe("a contract at an address", () => {
 
 describe("the standards are contracts", () => {
   it("each a function with its definitions on it", () => {
-    for (const standard of [Erc20, Erc721, Erc1155, Erc4626]) {
+    for (const standard of [Erc20, Erc721, Erc1155, Erc6909, Erc4626]) {
       assert.strictEqual(typeof standard, "function");
     }
     assert.isTrue(Fn.isFn(Erc20.balanceOf));

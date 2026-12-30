@@ -48,6 +48,7 @@ import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import { WebSocketConstructor, type WebSocketLike } from "effect/socket/Socket";
 import * as Ids from "../protocol/ids.ts";
 import { lasting } from "../protocol/lasting.ts";
+import { visible } from "../protocol/visible.ts";
 import * as Read from "../protocol/read.ts";
 import { audienceOf, dialed, nameOf, type Url } from "./address.ts";
 import { BATCH, endOf, LONGEST, UNWANTED } from "./bounds.ts";
@@ -403,17 +404,17 @@ export const make = (
       if (/PayloadSize/.test(said)) {
         return new RelayError({
           reason: { _tag: "TooLong" },
-          message: `This message is too long for the relay ${name}, which says ${said}`,
+          message: `This message is too long for the relay ${name}, which says ${visible(said)}`,
         });
       }
       // The relay may have taken it on the connection that was lost, and refuse what comes twice.
       if (method === "irn_publish" && first !== to)
-        return unconfirmed(`it was sent twice, and refused the second time, ${said}`);
+        return unconfirmed(`it was sent twice, and refused the second time, ${visible(said)}`);
       return new RelayError({
         reason: { _tag: "Refused" },
         message: said.includes("NotParticipant")
           ? `The relay ${name} refused ${method}: this topic already has its two sides. A session goes on under the identity it was made with, which is kept in the same KeyValueStore. Connect again`
-          : `The relay ${name} refused ${method}: ${said === "" ? "it gave no reason" : said}`,
+          : `The relay ${name} refused ${method}: ${said === "" ? "it gave no reason" : visible(said)}`,
       });
     };
 

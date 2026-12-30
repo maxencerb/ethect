@@ -103,7 +103,10 @@ const knowing =
     ["eth_blockNumber", "eth_getLogs"].includes(asked.call) ||
     asked.params[0]?.data === "0xaffed0e0"
       ? history(safe.address, 100, executions)(asked)
-      : node(answers)(asked);
+      : // each execution is in a transaction of its own
+        asked.call === "eth_getTransactionReceipt" && answers === chain
+        ? { ...receipt, transactionHash: asked.params[0] }
+        : node(answers)(asked);
 const deployed = knowing(others);
 
 const named = { safeAddress: account, chainId: 1, version: "1.4.1" };
