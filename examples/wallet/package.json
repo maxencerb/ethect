@@ -5,7 +5,7 @@
   "description": "A wallet that apps connect to over WalletConnect, and the smallest app to try it with",
   "type": "module",
   "scripts": {
-    "predev": "vp run @ethect/walletconnect#build",
+    "predev": "vp run @ethect/core#build && vp run @ethect/walletconnect#build",
     "dev": "vp dev",
     "build": "vp build",
     "test": "vp test",

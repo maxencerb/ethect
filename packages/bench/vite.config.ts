@@ -5,8 +5,9 @@ export default defineConfig({
     tasks: {
       // Never cached: what it measures is this machine, now.
       compare: {
-        command: "vpx src/compare.ts",
-        dependsOn: ["@ethect/core#build", "@ethect/walletconnect#build"],
+        // one after the other: the second one reads what the first one built
+        command:
+          "vp run @ethect/core#build && vp run @ethect/walletconnect#build && vpx src/compare.ts",
         cache: false,
       },
     },
