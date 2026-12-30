@@ -5,7 +5,8 @@
  * Each expression reads a character one way only, so that a text of any length
  * is read in one pass, whatever it holds.
  */
-import { DateTime, Option } from "effect";
+import { DateTime, Option, Result } from "effect";
+import * as NetAddress from "effect/net/NetAddress";
 
 // RFC 3986, as sources to build on.
 const UNRESERVED = "A-Za-z0-9\\-._~";
@@ -29,26 +30,10 @@ const URI = whole(
     `|(?!//)(?:${PCHAR}|/)*)(?:\\?(?:${PCHAR}|[/?])*)?(?:#(?:${PCHAR}|[/?])*)?`,
 );
 const FUTURE = whole(`[vV][0-9A-Fa-f]+\\.[${UNRESERVED}${SUB_DELIMS}:]+`);
-const OCTET = "(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])";
-const IPV4 = whole(`${OCTET}(?:\\.${OCTET}){3}`);
-const GROUP = whole("[0-9A-Fa-f]{1,4}");
-
-/**
- * An IPv6 address: eight groups, or fewer around one `::`. The last two can be written as an IPv4
- * address.
- */
-const isIpv6 = (text: string): boolean => {
-  const sides = text.split("::");
-  const groups = sides.flatMap((side) => (side === "" ? [] : side.split(":")));
-  const last = groups.at(-1);
-  const dotted = last !== undefined && text.endsWith(last) && IPV4.test(last);
-  if (!(dotted ? groups.slice(0, -1) : groups).every((group) => GROUP.test(group))) return false;
-  const count = groups.length + (dotted ? 1 : 0);
-  return sides.length === 1 ? count === 8 : sides.length === 2 && count < 8;
-};
 
 /** What is between the brackets of a host. */
-const isIpLiteral = (text: string): boolean => isIpv6(text) || FUTURE.test(text);
+const isIpLiteral = (text: string): boolean =>
+  Result.isSuccess(NetAddress.ipv6FromString(text)) || FUTURE.test(text);
 
 /** Whether `rule` reads the whole text, and what it has between brackets is an address. */
 const reads = (rule: RegExp) => (text: string) => {

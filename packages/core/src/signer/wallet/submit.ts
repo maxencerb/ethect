@@ -60,6 +60,7 @@ import { Effect, Predicate } from "effect";
 import { randomBytes } from "../../crypto/random.ts";
 import { ofEach, setIn } from "../../internal/fields.ts";
 import { answered, leaves, own } from "../../internal/limit.ts";
+import { unended } from "../../internal/quoted.ts";
 import { unserved } from "../../internal/unserved.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
@@ -107,8 +108,7 @@ const unsupported = (reason: TxUnsupported["reason"], message: string) =>
   new TxUnsupported({ reason, message });
 
 /** The wallet said it cannot, and not why: its own words, then what it may be. */
-const perhaps = (error: Method.Error, why: string) =>
-  `${error.message.replace(/[.\s]*$/, "")}. ${why}`;
+const perhaps = (error: Method.Error, why: string) => `${unended(error.message)}. ${why}`;
 
 const noCreation = (error: Method.Error) =>
   unsupported(

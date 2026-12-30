@@ -92,6 +92,8 @@ The name, as it was typed. It is normalised by the rules of
 - **An NFT is followed** ([ENSIP-12](https://docs.ens.domains/ensip/12)): the URI of the token
   is read from its contract, its metadata is read from that URI, and the `image` it names is
   given. Metadata kept onchain, as a `data:` URI or as JSON, is read without a request.
+- **`{id}` becomes the number of the token**, in the address of the metadata and in the image, as ERC-1155 asks.
+  A text longer than 64 kB keeps its `{id}`: no URL is that long.
 - **A token of another chain is not read.** The record names a chain. When it is not the chain
   of the names' transport, the avatar is none: the same address is another contract there.
 - **The owner of the token is not checked.** A name can show a token it does not hold.

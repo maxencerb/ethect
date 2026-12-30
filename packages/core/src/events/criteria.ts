@@ -1,5 +1,5 @@
 /** Which logs a filter asks a node for: the contracts they come from, and their topics. */
-import { Effect, Result } from "effect";
+import { Effect, Predicate, Result } from "effect";
 import type * as Ev from "../contract/Ev.ts";
 import { type Args, type Topics, topicsOf } from "../contract/internal/topics.ts";
 import { type Failed, fromCodec } from "../abi/codec/parameters.ts";
@@ -101,11 +101,51 @@ const once = (logs: ReadonlyArray<Log.Log>): ReadonlyArray<Log.Log> => {
   return [...byKey.values()];
 };
 
-/** `eth_getLogs` for these criteria and blocks. Nothing is asked when no log can match. */
+/** Whether a value is the one asked for, or one of several. Any is when none is named. */
+const oneOf = <A>(asked: A | ReadonlyArray<A> | null | undefined): Predicate.Predicate<unknown> => {
+  if (asked === undefined || asked === null) return () => true;
+  if (!Array.isArray(asked)) return (value) => value === asked;
+  const all = new Set<unknown>(asked);
+  return (value) => all.has(value);
+};
+
+/**
+ * Whether a log is one that the criteria ask for. A node is not believed on it: behind one URL, or
+ * a fallback, a filter may be asked of a node that has another one under the same id, and the
+ * transfer of another token would be taken for a payment.
+ */
+export const isAsked = ({ address, topics }: Criteria): Predicate.Predicate<Log.Log> => {
+  const isFrom = oneOf(address);
+  const isTopic = topics.map((topic) => oneOf(topic));
+  return (log) =>
+    isFrom(log.address) && isTopic.every((matches, index) => matches(log.topics[index]));
+};
+
+/** Whether a log is in a range, as far as its ends are numbers. */
+const isWithin =
+  ({ fromBlock, toBlock }: Span): Predicate.Predicate<Log.Log> =>
+  ({ blockNumber }) =>
+    blockNumber === null ||
+    (!(typeof fromBlock === "bigint" && blockNumber < fromBlock) &&
+      !(typeof toBlock === "bigint" && blockNumber > toBlock));
+
+/**
+ * `eth_getLogs` for these criteria and blocks. Nothing is asked when no log can match. What was not
+ * asked for is left out: an answer that holds more than the question still holds what was asked.
+ *
+ * One block that is asked for by its hash is not checked here: logs of another block say that the
+ * answer is about that one, and holds none of what was asked.
+ */
 export const logsIn = (
   criteria: Criteria | undefined,
   blocks: Blocks,
 ): Effect.Effect<ReadonlyArray<Log.Log>, Error, Transport> =>
   criteria === undefined
     ? Effect.succeed([])
-    : Effect.map(ask(getLogs({ ...criteria, ...blocks })), once);
+    : Effect.map(ask(getLogs({ ...criteria, ...blocks })), (logs) =>
+        once(
+          logs.filter(
+            Predicate.and(isAsked(criteria), "blockHash" in blocks ? () => true : isWithin(blocks)),
+          ),
+        ),
+      );

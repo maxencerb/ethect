@@ -12,6 +12,7 @@
  * ```
  */
 import { Effect, Schema } from "effect";
+import { isOf } from "../../internal/isOf.ts";
 import { now } from "../../internal/now.ts";
 import { codes } from "../../internal/rpcCodes.ts";
 import type * as Address from "../../primitives/Address.ts";
@@ -119,7 +120,9 @@ export const batches = (safe: Identity, page: Transport["Service"], prompt: Prom
       Effect.mapError(({ message }): Refusal => ({ code: codes.InternalError, message })),
     );
     // The node may be behind the service: it is in a block when the node has its receipt.
-    if (receipt === null) return { ...known, status: 100, receipts: [] };
+    if (receipt === null || !isOf(status.hash, receipt.transactionHash)) {
+      return { ...known, status: 100, receipts: [] };
+    }
     // The calls may fail in a transaction that did not. One that reverted after all, in another
     // block than the service saw it in, is what the node says it is.
     const failed = status._tag === "Failed" || receipt.status === "reverted";

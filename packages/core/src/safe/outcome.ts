@@ -31,10 +31,10 @@
  * sending it was the approval     reverted: the approval ended with that transaction
  * ```
  */
-import { Effect, Option } from "effect";
+import { BigInt as BigInts, Effect, Option } from "effect";
 import { between } from "../events/range.ts";
 import { ask } from "../internal/ask.ts";
-import { smaller } from "../internal/bigint.ts";
+import { isOf } from "../internal/isOf.ts";
 import type { SafeError } from "../internal/safeError.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import { getTransactionReceipt } from "../rpc/namespaces/eth/transactions.ts";
@@ -87,7 +87,7 @@ const inLogs: (of: Sent) => Asked = Effect.fnUntraced(function* ({
 }) {
   const now = yield* nonceAt(safe, "latest");
   if (now.nonce <= nonce) return open;
-  const from = smaller(since.block, now.block);
+  const from = BigInts.min(since.block, now.block);
   const logs = yield* between(
     { address: safe, topics: RAN },
     from > MARGIN ? from - MARGIN : 0n,
@@ -139,7 +139,7 @@ const undone = (of: Sent, sent: Outcome): Asked =>
  */
 const inReceipt: (of: Sent, hash: Hash.Hash) => Asked = Effect.fnUntraced(function* (of, hash) {
   const receipt = yield* ask(getTransactionReceipt(hash));
-  if (receipt === null) return yield* unseen(of);
+  if (receipt === null || !isOf(hash, receipt.transactionHash)) return yield* unseen(of);
   if (receipt.status === "reverted") return yield* undone(of, { _tag: "Reverted", hash });
   const own = executions(of.safe, receipt.logs);
   const found = own.find((execution) => execution.of === of.safeTxHash);

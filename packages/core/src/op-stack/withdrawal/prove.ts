@@ -113,7 +113,7 @@ export const prove: (
   if (without !== undefined) {
     // a transaction that was taken back may be in a later block since: then a later game has it
     const now = yield* ask(getStorageAt(MESSAGE_PASSER, slotOf(withdrawal), "latest"));
-    if (BigInt(now) === 0n) {
+    if (/^0x0*$/.test(now)) {
       return yield* new WithdrawalUndone({
         withdrawal: withdrawal.hash,
         transaction: withdrawal.transactionHash,

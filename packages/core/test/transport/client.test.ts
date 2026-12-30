@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer } from "effect";
+import { gzipSync } from "node:zlib";
+import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import {
   FetchHttpClient,
   HttpClient,
@@ -8,7 +9,7 @@ import {
   HttpClientResponse,
 } from "effect/http";
 import { Socket } from "effect/socket";
-import { Transport } from "../../src/index.ts";
+import { Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { json, serve } from "../call/ccip/gateway.ts";
 import { clients, until } from "../harness/clients.ts";
@@ -64,6 +65,46 @@ describe.each(clients)("a node asked with %s", (_, client) => {
       assert.include(spans, `spanId: '${spanId}'`);
       assert.include(spans, `traceId: '${traceId}'`);
       assert.include(requests[0]?.headers["b3"], spanId!);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("is read up to maxAnswerBytes, whatever its headers say, and is left there", () =>
+    Effect.gen(function* () {
+      const closed = yield* Deferred.make<void>();
+      const { url } = yield* serve(({ body, headers }, response) => {
+        const { params, ...request } = JSON.parse(body);
+        const [size] = params as readonly [string];
+        const text = JSON.stringify(MockHttp.result(request, "x".repeat(Number(size))));
+        if (size === "0") {
+          // no end
+          response.writeHead(200);
+          const more = setInterval(() => response.write(" ".repeat(10_000)), 1);
+          response.once("close", () => {
+            clearInterval(more);
+            Deferred.doneUnsafe(closed, Exit.void);
+          });
+        } else if (headers["accept-encoding"]?.includes("gzip")) {
+          // ten thousand characters are fifty bytes
+          response.writeHead(200, { "content-encoding": "gzip" });
+          response.end(gzipSync(text));
+        } else response.end(text);
+      });
+      const asked = (size: number, maxAnswerBytes?: number) =>
+        Transport.Transport.use(({ request }) => request("test_size", [String(size)])).pipe(
+          Effect.map((answer) => (answer as string).length),
+          over(url, maxAnswerBytes === undefined ? {} : { maxAnswerBytes }),
+        );
+      assert.strictEqual(yield* asked(1000, 2000), 1000);
+      assert.strictEqual(yield* asked(20_000_000), 20_000_000);
+      assert.strictEqual(yield* asked(10_000, Infinity), 10_000);
+      for (const size of [10_000, 0]) {
+        const error = yield* Effect.flip(asked(size, 2000));
+        assert.instanceOf(error, TransportError.TransportError);
+        assert.deepStrictEqual(error.reason, { _tag: "MalformedResponse", body: undefined });
+        assert.include(error.message, "more than 2000 bytes");
+      }
+      // the server is told that nobody reads any more
+      yield* Deferred.await(closed);
     }).pipe(Effect.scoped),
   );
 
