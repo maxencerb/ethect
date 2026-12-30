@@ -23,9 +23,11 @@ import { indexed } from "../abi/types/indexed.ts";
 import { uint256 } from "../abi/types/integers.ts";
 import type * as Call from "../call/Call.ts";
 import type * as Chain from "../chain/Chain.ts";
+import { byNumber } from "../chain/heads.ts";
 import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
+import { noBlock } from "../internal/noBlock.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -43,7 +45,6 @@ import { logsOf } from "./logs.ts";
 import { again, type Retry } from "./messenger.ts";
 import type { Moved } from "./moved.ts";
 import { L2_STANDARD_BRIDGE, MESSAGE_PASSER } from "./predeploys.ts";
-import { pointAt } from "./withdrawal/blocks.ts";
 import { delays as delaysOf } from "./withdrawal/delays.ts";
 import { describe as described } from "./withdrawal/describe.ts";
 import { WithdrawalNoGame, WithdrawalUndone, WithdrawalUnsupported } from "./withdrawal/errors.ts";
@@ -292,6 +293,12 @@ export const erc20 = ({
 }): Call.Write<void, never, "payable"> =>
   withdrawTo(token, to, amount, gas, "0x").at(L2_STANDARD_BRIDGE);
 
+/** The time of a block, in Unix seconds. */
+const timeOf = Effect.fnUntraced(function* (number: bigint) {
+  const head = yield* byNumber(number);
+  return head === undefined ? yield* Effect.fail(noBlock(number)) : head.timestamp;
+});
+
 /**
  * The withdrawals that logs of the L2 started: those of a receipt, or of `eth_getLogs`. The
  * transport is the one of `chain`: on another one it fails.
@@ -315,7 +322,7 @@ export const of: (
   return yield* Effect.forEach(started, ({ log, withdrawalHash, ...message }) =>
     Effect.map(
       log.blockTimestamp === undefined
-        ? Effect.map(pointAt(log.blockNumber), ({ timestamp }) => timestamp)
+        ? timeOf(log.blockNumber)
         : Effect.succeed(log.blockTimestamp),
       (timestamp): Withdrawal => ({
         chainId: chain.id,

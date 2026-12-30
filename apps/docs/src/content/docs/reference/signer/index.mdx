@@ -38,6 +38,7 @@ import { Signer } from "@ethect/core";
 | [`Signer.signTransaction(call, options?)`](/reference/signer/sign-transaction/) | function | Signs a call as a transaction, and sends nothing. |
 | [`Signer.signAuthorization(delegate, options?)`](/reference/signer/sign-authorization/) | function | Signs that an account runs the code of a contract (EIP-7702), and sends nothing. |
 | [`Signer.Nonces`](/reference/signer/nonces/) | strategies | How a local signer hands out nonces: `serial`, the default, or `pipelined`. |
+| [`Signer.BuiltInNonces`](/reference/signer/nonces/#use) | type | What `serial` and `pipelined` are: a strategy whose failures are known. |
 | [`Signer.Signer`](#the-services) | service | What signs messages and typed data. |
 | [`Signer.Sender`](#the-services) | service | What sends: [`Tx`](/reference/tx/) asks for it. |
 | [`Signer.Authorizer`](#the-services) | service | What signs an authorization. Only a key provides it. |

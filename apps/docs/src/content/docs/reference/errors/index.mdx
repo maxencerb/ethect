@@ -151,6 +151,8 @@ These failures have one:
 | [`HexError`](/reference/primitives/hex/#error) | `Characters`, `Length`, `NotText`, `OutOfRange` | |
 | [`RlpError`](/reference/primitives/rlp/#errors) | `InvalidItem`, `InvalidBytes`, `TooDeep` | |
 | [`AmountError`](/reference/primitives/amount/#error) | `Empty`, `NotANumber`, `TooManyDecimals` | |
+| [`BlockNotFound`](/reference/block/#notfound) | `BeforeFirst`, `NotYet`, `Unavailable` | `first`, `latest` and `oldest`, a block each |
+| [`BlockInvalid`](/rpc/types/block/#verify) | `OtherHash`, `Missing`, `Malformed` | `hash` of `OtherHash`, `field` of the others |
 | [`WalletsError`](/reference/wallets/#more) | `Unreachable`, `Unexpected` | |
 | [`SiweRefused`](/reference/siwe/verify/#refused) | `Domain`, `Expired`, `Nonce` | |
 | [`SafeError`](/reference/safe/#failures) | `NotAnOwner`, `NotEnough`, `Nonce` | |
@@ -225,7 +227,7 @@ const orLater = <A, E, R>(work: Effect.Effect<A, E | Signer.Error, R>) =>
 | `AmountError` | [`Amount.parse`](/reference/primitives/amount/#parse) | The text is no amount of the token, or the decimals are none. `reason` says why |
 | `SignatureError` | [`Signature`](/reference/signature/#failures) | The bytes are no signature, or what was signed cannot be hashed. `reason` says which |
 | `TransactionError` | [`Transaction`](/reference/transaction/#failures) | The bytes are no transaction, or a field cannot be written. `reason` says which |
-| `MnemonicError` | [`Mnemonic.make`](/reference/mnemonic/make/#errors), and what derives a key | The words are no seed phrase, or a path or a seed gives no key. `reason` says why |
+| `MnemonicError` | [`Mnemonic.make`](/reference/mnemonic/make/#errors), and what derives a key | The words are no seed phrase, the text is no extended key, or a path or a seed gives no key. `reason` says why |
 | `KeystoreError` | [`Keystore.decrypt`, `Keystore.encrypt`](/reference/keystore/#errors) | The password is wrong, the file is no keystore, or it holds no key. `reason` says which |
 | `TxOnceError` | [`Tx.sendOnce`, `Tx.forget`](/reference/tx/send-once/#txonceerror) | A key could not be read or written. Nothing was sent |
 | `WalletsError` | [`Wallets.more`](/reference/wallets/#more) | The rest of a list of wallets could not be loaded. `reason` says why |
@@ -233,7 +235,9 @@ const orLater = <A, E, R>(work: Effect.Effect<A, E | Signer.Error, R>) =>
 | `SiweRefused` | [`Siwe.verify`](/reference/siwe/verify/#refused) | The sign-in breaks a rule: another site, a late one, a nonce used twice. `reason` says which |
 | `SiweNoncesError` | [`Siwe.nonce`](/reference/siwe/nonces/#nonceserror), `Siwe.verify` | The store of the nonces did not answer |
 | `RecapError` | [`Recap`](/reference/siwe/recap/#failures) | What a sign-in grants cannot be read, or its statement does not say it |
+| `BlockNotFound` | [`Block.at`](/reference/block/#notfound) | There is no block for a time: the chain had not started, is not past it yet, or the node dropped the block. `reason` says which |
 | `NotDeployed` | [`Deploy.deployed`, `Deploy.find`](/reference/deploy/#notdeployed) | There is no contract to give the address of |
+| `BlockInvalid` | [`Block.verify`](/rpc/types/block/#verify) | The fields of a block do not give the hash you trust. `reason` says why |
 | `ProofInvalid` | [`Proof.verify`](/rpc/types/proof/#verify) | The proof does not hold, or is of another block. `part` says where |
 | `AnvilError` | [`AnvilNode`](/reference/testing/anvil-node/) | anvil could not be started |
 | `TestSafeError` | [`TestSafe`](/reference/testing/test-safe/#errors) | The test asked for something the Safe cannot do, or its node did not answer |
@@ -287,7 +291,7 @@ writes no failure ships no Schema for them.
 they are what reading a person's input fails with, and a program that only does that ships
 nothing of Schema. Nor are `TransactionError`, for the same reason, and `MnemonicError` and
 `KeystoreError`: a phrase and a password stay where they are typed. Nor are the four of a sign-in: a server answers with their `message`.
-Nor are `NotDeployed` and `ProofInvalid`. `AnvilError` and `TestSafeError` stay in the test
+Nor are `BlockNotFound`, `BlockInvalid`, `NotDeployed` and `ProofInvalid`. `AnvilError` and `TestSafeError` stay in the test
 that has them.
 
 ### What is no failure, and what to repeat

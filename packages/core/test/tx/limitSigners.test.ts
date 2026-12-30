@@ -305,7 +305,7 @@ describe("a time limit, with a signer of a program", () => {
         ),
       );
       const nonces: Signer.Nonces = {
-        use: (_account, _chainId, submit) =>
+        use: (_account, _chainId, _count, submit) =>
           Effect.gen(function* () {
             const transport = yield* Transport.Transport;
             const work = Effect.exit(submit(0)).pipe(

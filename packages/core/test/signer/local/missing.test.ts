@@ -427,6 +427,26 @@ describe("a payment that is over", () => {
     }).pipe(node.provide, Effect.provide(Alice));
   });
 
+  it.effect("nor when a look was asking for it again as its cancellation left", () => {
+    const node = pool();
+    const payments = () => node.sends.filter((raw) => valueOf(raw) === 1000n).length;
+    return Effect.gen(function* () {
+      yield* send(set, 1000n);
+      yield* node.forget(0);
+      node.state.refuses = () => "words that nobody knows";
+      const looking = yield* Effect.forkChild(send(open, 1n));
+      yield* TestClock.adjust(1);
+      const asked = payments();
+      assert.strictEqual(asked, 2);
+      Object.assign(node.state, { refuses: () => undefined, answersIn: 60_000 });
+      const cancelling = yield* Effect.forkChild(send(instead(0), 0n));
+      yield* TestClock.adjust("5 seconds");
+      assert.strictEqual(payments(), asked);
+      yield* Fiber.interrupt(looking);
+      yield* Fiber.interrupt(cancelling);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
   it.effect("one whose replacement was refused is still the one that is wanted", () => {
     const node = pool();
     return Effect.gen(function* () {
@@ -756,7 +776,7 @@ describe("a payment that is lost, sent again at its nonce", () => {
     pipelined: Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" }),
     "a strategy of the program": (() => {
       let next = 0;
-      return { use: (_account, _chainId, send) => Effect.suspend(() => send(next++)) };
+      return { use: (_account, _chainId, _count, send) => Effect.suspend(() => send(next++)) };
     })(),
   };
   /** What the node says of the one that is sent again, when the lost one is there after all. */
@@ -854,7 +874,7 @@ describe("a counter", () => {
         node.has.set(nonce, "0x02");
         return Effect.fail(silence);
       };
-      yield* Effect.exit(Signer.Nonces.serial.use(alice.address, ANVIL, sending));
+      yield* Effect.exit(Signer.Nonces.serial.use(alice.address, ANVIL, 1, sending));
       assert.deepStrictEqual((yield* send()).nonces, [2]);
     }).pipe(node.provide, Effect.provide(Alice));
   });
@@ -977,7 +997,9 @@ describe("a look at many nonces", () => {
     const node = pool();
     return Effect.gen(function* () {
       yield* send();
-      const given = Signer.Nonces.serial.use(alice.address, ANVIL, () => Effect.succeed("given"));
+      const given = Signer.Nonces.serial.use(alice.address, ANVIL, 1, () =>
+        Effect.succeed("given"),
+      );
       yield* Effect.repeat(given, { times: 299 });
       const above = yield* send(set, 5n);
       assert.deepStrictEqual(above.nonces, [301]);
@@ -1212,7 +1234,7 @@ describe("a nonce nothing of ours is at", () => {
     const node = pool();
     const nonces = Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" });
     return Effect.gen(function* () {
-      yield* Effect.forkChild(nonces.use(alice.address, ANVIL, () => Effect.sleep("1 hour")));
+      yield* Effect.forkChild(nonces.use(alice.address, ANVIL, 1, () => Effect.sleep("1 hour")));
       yield* TestClock.adjust(1);
       const next = yield* outcome(send(open));
       assert.deepStrictEqual(Exit.isSuccess(next) && next.value.nonces, [1]);
@@ -1284,7 +1306,7 @@ describe("a nonce nothing of ours is at", () => {
     const node = pool();
     let next = 0;
     const shared: Signer.Nonces = {
-      use: (_account, _chainId, send) => Effect.suspend(() => send(next++)),
+      use: (_account, _chainId, _count, send) => Effect.suspend(() => send(next++)),
     };
     return Effect.gen(function* () {
       yield* send(open);
@@ -1310,7 +1332,7 @@ describe("what a program sent itself, at a nonce it had from `use`", () => {
   it.effect("is not missing", () => {
     const node = pool();
     return Effect.gen(function* () {
-      const nonce = yield* serial.use(alice.address, ANVIL, Effect.succeed);
+      const nonce = yield* serial.use(alice.address, ANVIL, 1, Effect.succeed);
       assert.strictEqual(nonce, 0);
       assert.deepStrictEqual((yield* send(open)).nonces, [1]);
       assert.deepStrictEqual(node.logs, []);
@@ -1326,7 +1348,7 @@ describe("what a program sent itself, at a nonce it had from `use`", () => {
       node.state.refuses = () => refusal;
       node.state.answersIn = 2_000;
       return Effect.gen(function* () {
-        const using = serial.use(alice.address, ANVIL, (nonce) =>
+        const using = serial.use(alice.address, ANVIL, 1, (nonce) =>
           // then the program hands its own bytes to a relay, which shows them to nobody
           Effect.exit(Effect.timeoutOption(send({ ...set, nonce }), within)),
         );
@@ -1349,7 +1371,7 @@ describe("what a program sent itself, at a nonce it had from `use`", () => {
         yield* told(hashes[0]!, "lost", nonce);
         node.has.set(nonce, "0x02");
       });
-      yield* serial.use(alice.address, ANVIL, sending);
+      yield* serial.use(alice.address, ANVIL, 1, sending);
       assert.deepStrictEqual((yield* send(set, 2n)).nonces, [1]);
     }).pipe(node.provide, Effect.provide(Alice));
   });
@@ -1365,7 +1387,7 @@ describe("what a program sent itself, at a nonce it had from `use`", () => {
         node.state.answersIn = 2_000;
         const nonces: Array<number> = [];
         return Effect.gen(function* () {
-          const using = serial.use(alice.address, ANVIL, (nonce) => {
+          const using = serial.use(alice.address, ANVIL, 1, (nonce) => {
             nonces.push(nonce);
             return Effect.andThen(
               Effect.timeoutOption(send({ ...set, nonce }), within),
@@ -1386,7 +1408,7 @@ describe("what a program sent itself, at a nonce it had from `use`", () => {
     const node = pool();
     const nonces: Array<number> = [];
     return Effect.gen(function* () {
-      const nonce = yield* serial.use(alice.address, ANVIL, (nonce) => {
+      const nonce = yield* serial.use(alice.address, ANVIL, 1, (nonce) => {
         nonces.push(nonce);
         node.state.count = 1;
         return nonce === 0
@@ -1402,7 +1424,7 @@ describe("what a program sent itself, at a nonce it had from `use`", () => {
     const node = pool();
     return Effect.gen(function* () {
       yield* send();
-      yield* serial.use(alice.address, ANVIL, Effect.succeed);
+      yield* serial.use(alice.address, ANVIL, 1, Effect.succeed);
       yield* looks(12);
       assert.deepStrictEqual(node.logs, []);
       assert.deepStrictEqual((yield* send(open)).nonces, [2]);
@@ -1426,7 +1448,7 @@ describe("what a program sent itself, at a nonce it had from `use`", () => {
   it.effect("is looked for once beside a send, not again and again", () => {
     const node = pool();
     return Effect.gen(function* () {
-      yield* serial.use(alice.address, ANVIL, Effect.succeed);
+      yield* serial.use(alice.address, ANVIL, 1, Effect.succeed);
       yield* send();
       yield* TestClock.adjust("10 seconds");
       const asked = yield* node.asks(Effect.andThen(send(), TestClock.adjust("5 seconds")));

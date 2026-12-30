@@ -264,6 +264,8 @@ failure<Mnemonic.Error>((reason) => new Mnemonic.Error({ reason, message }), {
   Checksum: bare,
   InvalidSeed: bare,
   InvalidPath: bare,
+  InvalidExtendedKey: bare,
+  Hardened: bare,
 });
 failure<Transaction.Error>((reason) => new Transaction.Error({ reason, message }), {
   UnsupportedType: bare,

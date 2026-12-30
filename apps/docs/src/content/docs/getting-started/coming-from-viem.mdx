@@ -167,6 +167,7 @@ A receipt here is always a success: a transaction that reverts is a failure.
 | `dataSuffix` | [`Call.suffix(bytes)`](/reference/call/suffix/) on a call<br />No client holds it. [A few lines](/reference/call/suffix/#for-all-an-app-sends) say it for all an app sends. `ox`'s `Attribution.toDataSuffix` is [`Call.attribution(codes)`](/reference/call/suffix/#attribution) |
 | `sendCalls`, `waitForCallsStatus` | `Tx.send([a, b])`<br />The same line with a key, a wallet that batches, and one that does not |
 | `execute` of `viem/experimental/erc7821` | `Tx.send([a, b])`, on a signer with [`Delegation.batching`](/reference/delegation/batching/)<br />The calls are encoded for you, and the first batch delegates. See [Batch calls](/guides/batch-from-a-key/) |
+| `encodeExecuteData` with `opData`, `encodeExecuteBatchesData` | [`Delegation.erc7821(address).encode(calls, { opData })`](/reference/delegation/batching/#opdata), [`encodeBatches`](/reference/delegation/batching/#encodebatches)<br />The data alone, for a batch that somebody else sends |
 | `signAuthorization`, `prepareAuthorization` | [`Signer.signAuthorization`](/reference/signer/sign-authorization/)<br />For a transaction someone else sends |
 | `signAuthorization`, with `executor: "self"`, then `sendTransaction` | [`Tx.delegate(delegate)`](/reference/tx/options/#delegate) after a send<br />One step, at the right nonce |
 | `sendTransaction`, with an `authorizationList` | `Tx.send(call, { fields })`, with the same in `fields`<br />An authorization the chain is sure to pass over fails before it is sent |
@@ -413,7 +414,7 @@ nothing in.
 | `getChainId`, `getBlockNumber` | [`Eth.chainId`](/rpc/eth/chain-id/), [`Eth.blockNumber`](/rpc/eth/block-number/) |
 | `getBlock` | [`Eth.getBlockByNumber`](/rpc/eth/get-block-by-number/), [`Eth.getBlockByHash`](/rpc/eth/get-block-by-hash/) |
 | `getBalance`, `getTransactionCount`, `getCode` | [`Eth.getBalance`](/rpc/eth/get-balance/), [`Eth.getTransactionCount`](/rpc/eth/get-transaction-count/), [`Eth.getCode`](/rpc/eth/get-code/) |
-| `getStorageAt`, `getProof` | [`Eth.getStorageAt`](/rpc/eth/get-storage-at/), [`Eth.getProof`](/rpc/eth/get-proof/). [`Proof.verify`](/rpc/types/proof/#verify) checks it |
+| `getStorageAt`, `getProof` | [`Eth.getStorageAt`](/rpc/eth/get-storage-at/), [`Eth.getProof`](/rpc/eth/get-proof/). [`Proof.verify`](/rpc/types/proof/#verify) checks it, and [`Block.verify`](/rpc/types/block/#verify) the block |
 | `getTransaction`, `getTransactionReceipt` | [`Eth.getTransactionByHash`](/rpc/eth/get-transaction-by-hash/), [`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/) |
 | `call`, `estimateGas`, `createAccessList` | [`Eth.call`](/rpc/eth/call/), [`Eth.estimateGas`](/rpc/eth/estimate-gas/), [`Eth.createAccessList`](/rpc/eth/create-access-list/) |
 | `simulateBlocks` | [`Tx.simulateBlocks`](/reference/tx/simulate-blocks/), or [`Eth.simulateV1`](/rpc/eth/simulate-v1/) for the blocks as the node gives them |
