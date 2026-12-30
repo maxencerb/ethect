@@ -15,7 +15,7 @@ import { Anvil } from "../../src/rpc.ts";
 import { AnvilNode, TestSigner } from "../../src/testing.ts";
 import * as NftCode from "../fixtures/contracts/Nft.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
-import { programs } from "../harness/page.ts";
+import { printed, programs } from "../harness/page.ts";
 
 // `guides/testing` on a node, and what the reference pages say of a test. The test files of the pages
 // are loaded as the pages have them: their tests are given to Vitest here.
@@ -43,6 +43,13 @@ interface Guide {
 }
 
 layer(Node, { buildPerTest: true, excludeTestServices: true })("guides/testing", (it) => {
+  it.effect("script.ts: a wallet in a script, with no test runner", () =>
+    Effect.gen(function* () {
+      const lines = yield* printed("guides/testing", ["app.ts", "script.ts"]);
+      assert.deepStrictEqual(lines, ["Thank you"]);
+    }),
+  );
+
   it.effect("token.ts: a contract of the reader, deployed by the test", () =>
     Effect.gen(function* () {
       const [alice, bob] = TestSigner.accounts;
