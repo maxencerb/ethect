@@ -255,9 +255,9 @@ asks to refuse the first. With [a key for each payment](/guides/send-once/), it 
 [`Connection.switchChain(mainnet)`](/reference/connection/switch-chain/). It offers to add the network to a wallet that
 does not have it.
 
-**Several calls.** `pay` takes one. A list may go one call at a time: the first one is paid, and the second
-reverts. Sent again, the list pays the first one twice. Give `batch: "atomic"` to a list, so that all its calls run or none
-does. Or keep [what is left of it](/reference/tx/failures/#what-is-left-of-a-list).
+**Several calls.** `pay` takes one. Of a list, the first call may be paid, and the second revert. Sent again, the list pays
+the first one twice. With `batch: "atomic"`, all its calls run or none does. Or count [what is
+left](/reference/tx/failures/#what-is-left-of-a-list).
 
 **A key in place of a wallet.** A lost payment can be [sent again at its
 nonce](/reference/tx/failures/#sent-again-at-its-nonce), and is never paid twice. Nobody has to look.
