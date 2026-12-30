@@ -6,8 +6,7 @@ description: Keep one payment under a key and resume it after a double click, re
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 Keep one payment under a key. A second call with that key waits for what was already sent.
-For several calls, use `batch: "atomic"` or give each transaction its own key. Retrying a list of separate
-transactions under one key can repeat a payment.
+[Several payments](#several-payments) take a key each.
 
 The key names the payment, an invoice or an order. [`Tx.Once`](#txonce) says where it is kept. When you give
 no fees, their last digits [come from the key](#two-payments-alike).
@@ -65,6 +64,34 @@ export const payout = (
 ```
 
 A program that starts again and finds the payment under the key runs `onSent` again.
+
+### Several payments
+
+Give each its own key. Run it again after a crash: those that were made are waited for, and the others are sent.
+
+```ts title="payouts.ts"
+import { Effect } from "effect";
+import { type Address, Erc20, Tx } from "@ethect/core";
+
+interface Payout {
+  readonly id: string;
+  readonly to: Address.Address;
+  readonly amount: bigint;
+}
+
+export const payouts = (usdc: Address.Address, all: ReadonlyArray<Payout>) =>
+  Effect.forEach(
+    all,
+    ({ id, to, amount }) =>
+      Tx.sendOnce(Erc20(usdc).transfer(to, amount), { key: `payout-${id}` }),
+    { concurrency: 20 },
+  );
+```
+
+A list under one key is one transaction, such as an approval and the deposit after it: both are made, or none. It
+takes a wallet that batches, a smart account, a Safe, or a key with
+[`Delegation.batching`](/reference/delegation/batching/). Any other signer would make a transaction of each call: that
+fails with a [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `Atomic`, and nothing is signed.
 
 ### After a reload
 
@@ -268,7 +295,6 @@ the wallet forgot its batch, or when another one is connected.
 | a batch of an account that [lost its code](/reference/tx/failures/#txreverted) before it was mined: it ran nothing | free |
 | it reverted, from a [Safe that another account pays for](#from-a-safe-that-another-account-pays-for) | stays: the next call asks the Safe first |
 | a receipt | stays: the same call gives the same receipt |
-| two transactions stored together, one successful and one reverted | stays |
 | refused here, while another server sends the same signed bytes | stays: the next call waits for them |
 | `Tx.Lost`, `Tx.Partial`, interrupted later, or the program crashed | stays |
 
@@ -379,8 +405,7 @@ It needs a `Tx.Once`, a [`Signer`](/reference/signer/) and a [`Transport`](/refe
 
 ### calls
 
-One [call](/reference/call/), or several in one transaction. With `batch: "atomic"`, a signer that cannot
-run them together fails with [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `Atomic` before signing.
+One [call](/reference/call/), or several that run as [one transaction](#several-payments).
 
 ### options.key
 
