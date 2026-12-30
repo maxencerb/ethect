@@ -24,8 +24,8 @@ import { succeeded } from "./wait/reason.ts";
  * not wait. It asks for the receipt, then for the block at its number: some nodes give a receipt while
  * its block is being built, and that block may never be.
  *
- * A transaction that reverted is a failure, as for `Tx.wait`: a receipt that is given is always of a
- * transaction that succeeded.
+ * A transaction that reverted is a failure, as for `Tx.wait`: a receipt that is given is of a
+ * transaction that succeeded. One from before Byzantium, in 2017, has no `status`, and does not say.
  */
 export const receipt: <
   const Errors extends ReadonlyArray<new (value: any) => unknown> = readonly [],

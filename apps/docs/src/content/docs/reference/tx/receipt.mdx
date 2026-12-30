@@ -85,8 +85,9 @@ the data as it is.
 
 [`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/) is the request alone, and
 gives what the node answered. A transaction that reverted has a receipt there, with
-`status: "reverted"`. `Tx.receipt` never gives one: a receipt it gives is always of a
-transaction that succeeded, in a block of the chain. A revert is a failure, with why.
+`status: "reverted"`. `Tx.receipt` never gives one: a receipt it gives is of a transaction that
+succeeded, in a block of the chain. A revert is a failure, with why. A receipt from before Byzantium,
+in 2017, has no `status`, and does not say.
 
 | The node answers | `Tx.receipt` | `Eth.getTransactionReceipt` |
 | --- | --- | --- |
