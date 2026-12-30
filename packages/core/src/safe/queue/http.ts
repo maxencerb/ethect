@@ -64,8 +64,8 @@ import {
   named,
   reveal,
   throughout,
+  without,
   withoutCarried,
-  withoutUrl,
 } from "../../transport/url.ts";
 import { bytesOf, operationOf } from "../hash.ts";
 import type * as Safe from "../Safe.ts";
@@ -273,9 +273,11 @@ const asking = (
       body === undefined ? undefined : JSON.stringify(body),
     );
   // the URL of the service of Safe{Wallet} is everybody's
-  const withoutIt = hosted === undefined ? withoutUrl(address) : (text: string) => text;
-  const without = withoutCarried(base, key === undefined ? headers : { authorization: key });
-  const hidden = (text: string) => without(withoutIt(text));
+  const hiding = () =>
+    hosted === undefined
+      ? without(address, headers)
+      : withoutCarried(base, key === undefined ? {} : { authorization: key });
+  const hidden = (text: string) => hiding()(text);
 
   const path = `${base}/api/v1/multisig-transactions`;
 
@@ -401,7 +403,7 @@ const asking = (
   return {
     failed,
     /** What the service answered, without what is secret in any text of it. */
-    clean: throughout(hidden),
+    clean: (body: unknown) => throughout(hiding())(body),
     get: (at: string) => asked({ at }, () => undefined),
     post: (at: string, body: unknown, onLost: () => void = () => undefined) =>
       asked({ at, body }, onLost),

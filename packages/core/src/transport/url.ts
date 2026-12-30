@@ -196,15 +196,15 @@ const found = (url: string): RegExp | undefined => {
 
 /**
  * Writes a text without a URL: wherever it is found, there is its name. A secret URL is
- * unwrapped for the time of the writing, and not kept.
+ * unwrapped here: it is for the texts of one failure, and is not to be kept.
  */
-export const withoutUrl = (url: Url | URL): ((text: string) => string) => {
+const withoutUrl = (url: Url | URL): ((text: string) => string) => {
   const name = named(url);
   if (Redacted.isRedacted(url)) {
-    return (text) => {
-      const spelled = spellings(Redacted.value(url)).map(literally).join("|");
-      return text.replace(new RegExp(spelled, "gi"), () => name);
-    };
+    const spelled = spellings(Redacted.value(url)).map(literally).join("|");
+    // one that is empty is found nowhere
+    const its = new RegExp(spelled || "(?!)", "gi");
+    return (text) => text.replace(its, () => name);
   }
   const its = found(String(url));
   return its === undefined
@@ -257,23 +257,30 @@ const carriedBy = (url: Url | URL, headers: Headers): ReadonlyMap<string, string
 
 /**
  * Writes a text without what a request carries. A server may repeat it, and `fetch` quotes a header
- * it cannot send.
+ * it cannot send. It is for the texts of one failure, as `withoutUrl` is.
  */
-export const withoutCarried =
-  (url: Url | URL, headers: Headers): ((text: string) => string) =>
-  (text) => {
-    const carried = carriedBy(url, headers);
-    if (carried.size === 0) return text;
-    const spelled = Array.from(carried.keys())
-      .toSorted((a, b) => b.length - a.length)
-      .map((said) => literally(said) + (said.length < longEnoughToStandOut ? "(?!\\w)" : ""))
-      .join("|");
-    return text.replace(new RegExp(spelled, "g"), (said, at: number) =>
+export const withoutCarried = (url: Url | URL, headers: Headers): ((text: string) => string) => {
+  const carried = carriedBy(url, headers);
+  if (carried.size === 0) return (text) => text;
+  const spelled = Array.from(carried.keys())
+    .toSorted((a, b) => b.length - a.length)
+    .map((said) => literally(said) + (said.length < longEnoughToStandOut ? "(?!\\w)" : ""))
+    .join("|");
+  const its = new RegExp(spelled, "g");
+  return (text) =>
+    text.replace(its, (said, at: number) =>
       said.length < longEnoughToStandOut && /\w/.test(text.charAt(at - 1))
         ? said
         : `<redacted:${carried.get(said) ?? carried.get(said.replace(/\\+\//g, "/"))}>`,
     );
-  };
+};
+
+/** Writes the texts of one failure without the URL, nor what a request to it carries. */
+export const without = (url: Url | URL, headers: Headers): ((text: string) => string) => {
+  const withoutIt = withoutUrl(url);
+  const withoutThem = withoutCarried(url, headers);
+  return (text) => withoutThem(withoutIt(text));
+};
 
 /** How deep what a server answered is read again. A few kB of brackets are deeper than the stack. */
 const deepest = 100;
@@ -398,15 +405,14 @@ const bytes = /^(?:Reverted )?0x[\da-f]*$/i;
  * its host where it is repeated, whole or by its path. A key of it said alone is left. Nothing is
  * left of the user and the password in the URL, nor of a secret header.
  */
-export const sealing = (url: Url | URL, headers?: Headers): ((error: Error) => Error) => {
-  const withoutIt = withoutUrl(url);
-  const without = withoutCarried(url, headers);
-  const write = (text: string) => without(withoutIt(text));
-  const keep = kept(write);
-  const sealed = throughout((text) => (bytes.test(text) ? text : write(text)));
-  return (error) => {
+export const sealing =
+  (url: Url | URL, headers?: Headers): ((error: Error) => Error) =>
+  (error) => {
+    const write = without(url, headers);
+    const keep = kept(write);
     const message = write(error.message);
     if (error._tag === "RpcError") {
+      const sealed = throughout((text) => (bytes.test(text) ? text : write(text)));
       // what the node sent, as it classified: only its words are read again
       const { code, data, reason, http } = error;
       return new RpcError({
@@ -431,4 +437,3 @@ export const sealing = (url: Url | URL, headers?: Headers): ((error: Error) => E
       ...(error.cause === undefined ? {} : { cause: keep(error.cause) }),
     });
   };
-};
