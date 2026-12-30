@@ -135,7 +135,12 @@ export class Sidecar {
   isOf(hashes: ReadonlyArray<Hash.Hash>): boolean {
     const own = this.versionedHashes;
     return (
-      own.length === hashes.length && own.every((hash, at) => hash === hashes[at]!.toLowerCase())
+      Array.isArray(hashes) &&
+      own.length === hashes.length &&
+      own.every((hash, at) => {
+        const name = hashes[at];
+        return typeof name === "string" && hash === name.toLowerCase();
+      })
     );
   }
 
