@@ -66,16 +66,33 @@ const withdrawal: Withdrawal.Withdrawal = {
   ) as Hash.Hash,
 };
 
+/** What reading a text fails with. */
+const unread = (stored: string) => Effect.flip(Withdrawal.fromJson(stored));
+
 describe("a withdrawal, stored", () => {
-  it("comes back as it was, and is text a server reads: addresses in EIP-55, numbers in hex", () => {
-    const text = Withdrawal.toJson(withdrawal);
-    assert.deepStrictEqual(Withdrawal.fromJson(text), Option.some(withdrawal));
-    assert.include(JSON.parse(text), {
-      chainId: 8453,
-      sender: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-      value: "0x2386f26fc10000",
-    });
-  });
+  it.effect(
+    "comes back as it was, and is text a server reads: addresses in EIP-55, numbers in hex",
+    () =>
+      Effect.gen(function* () {
+        const text = Withdrawal.toJson(withdrawal);
+        assert.deepStrictEqual(yield* Withdrawal.fromJson(text), Option.some(withdrawal));
+        assert.include(JSON.parse(text), {
+          chainId: 8453,
+          sender: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+          value: "0x2386f26fc10000",
+        });
+      }),
+  );
+
+  it.effect("is read by the next versions: the text of today, and one that says more", () =>
+    Effect.gen(function* () {
+      // written on 2026-12-30: it stays as it is, since programs have such texts
+      const written = `{"chainId":8453,"sourceId":1,"portal":"0x49048044D57e1C92A77f79988d21Fa8fAF74E97e","transactionHash":"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","blockNumber":"0x46ecfc9","timestamp":"0x6b2c49c3","nonce":"0x1000000000000000000000000000000000000000000000000000000000007","sender":"0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266","target":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","value":"0x2386f26fc10000","gasLimit":"0x186a0","data":"0x","hash":"0xf68e067114a18df5786e0cc966ca925701ad6f20a9e2d110b0a665f640013503"}`;
+      assert.deepStrictEqual(yield* Withdrawal.fromJson(written), Option.some(withdrawal));
+      const more = JSON.stringify({ version: 2, ...JSON.parse(written), note: "for the rent" });
+      assert.deepStrictEqual(yield* Withdrawal.fromJson(more), Option.some(withdrawal));
+    }),
+  );
 
   it("is a field of data of one's own", () => {
     const Row = Schema.Struct({ user: Schema.String, withdrawal: Withdrawal.schema });
@@ -84,39 +101,59 @@ describe("a withdrawal, stored", () => {
     assert.deepStrictEqual(Schema.decodeUnknownSync(Row)(encoded), row);
   });
 
-  it("is none when nothing was stored, or something else", () => {
-    const { hash: _, ...without } = JSON.parse(Withdrawal.toJson(withdrawal));
-    for (const stored of [null, undefined, "", "{", "[]", "{}", JSON.stringify(without)]) {
-      assert.deepStrictEqual(Withdrawal.fromJson(stored), Option.none());
-    }
-  });
+  it.effect("is none when nothing was stored, and a failure when something else was", () =>
+    Effect.gen(function* () {
+      const { hash: _, ...without } = JSON.parse(Withdrawal.toJson(withdrawal));
+      for (const stored of [null, undefined]) {
+        assert.deepStrictEqual(yield* Withdrawal.fromJson(stored), Option.none());
+      }
+      const cut = Withdrawal.toJson(withdrawal).slice(0, -1);
+      for (const stored of [
+        "",
+        "{",
+        "[]",
+        "{}",
+        "null",
+        cut,
+        withdrawal.hash,
+        JSON.stringify(without),
+      ]) {
+        const error = yield* unread(stored);
+        assert.strictEqual(error.reason._tag, "Unreadable", stored);
+        assert.include(error.message, "The text that was stored is no withdrawal");
+        assert.include(error.message, "Withdrawal.of");
+      }
+    }),
+  );
 
-  it("is none once its message was edited: the hash is of another one", () => {
-    const stored = JSON.parse(Withdrawal.toJson(withdrawal));
-    const edits = {
-      nonce: "0x8",
-      sender: stored.target,
-      target: stored.sender,
-      value: "0x1",
-      gasLimit: "0x1",
-      data: "0x00",
-      hash: `0x${"bb".repeat(32)}`,
-    };
-    for (const [key, value] of Object.entries(edits)) {
-      const edited = JSON.stringify({ ...stored, [key]: value });
-      assert.deepStrictEqual(Withdrawal.fromJson(edited), Option.none(), key);
-    }
-    // more than 256 bits: no message holds it
-    const beyond = JSON.stringify({ ...stored, value: `0x1${"0".repeat(64)}` });
-    assert.deepStrictEqual(Withdrawal.fromJson(beyond), Option.none());
-    // it is written all the same, whatever it is
-    assert.include(Withdrawal.toJson({ ...withdrawal, value: 1n }), withdrawal.hash);
-    assert.include(Withdrawal.toJson({ ...withdrawal, value: -5n }), '"value":"-0x5"');
-    const loops: Record<string, unknown> = { ...withdrawal, value: 1n };
-    loops["value"] = loops;
-    const text = Withdrawal.toJson(loops as unknown as Withdrawal.Withdrawal);
-    assert.deepStrictEqual(Withdrawal.fromJson(text), Option.none());
-  });
+  it.effect("is a failure once its message was edited: the hash is of another one", () =>
+    Effect.gen(function* () {
+      const stored = JSON.parse(Withdrawal.toJson(withdrawal));
+      const edits = {
+        nonce: "0x8",
+        sender: stored.target,
+        target: stored.sender,
+        value: "0x1",
+        gasLimit: "0x1",
+        data: "0x00",
+        hash: `0x${"bb".repeat(32)}`,
+      };
+      for (const [key, value] of Object.entries(edits)) {
+        const edited = JSON.stringify({ ...stored, [key]: value });
+        assert.strictEqual((yield* unread(edited)).reason._tag, "Unreadable", key);
+      }
+      // more than 256 bits: no message holds it
+      const beyond = JSON.stringify({ ...stored, value: `0x1${"0".repeat(64)}` });
+      assert.strictEqual((yield* unread(beyond)).reason._tag, "Unreadable");
+      // it is written all the same, whatever it is
+      assert.include(Withdrawal.toJson({ ...withdrawal, value: 1n }), withdrawal.hash);
+      assert.include(Withdrawal.toJson({ ...withdrawal, value: -5n }), '"value":"-0x5"');
+      const loops: Record<string, unknown> = { ...withdrawal, value: 1n };
+      loops["value"] = loops;
+      const text = Withdrawal.toJson(loops as unknown as Withdrawal.Withdrawal);
+      assert.strictEqual((yield* unread(text)).reason._tag, "Unreadable");
+    }),
+  );
 });
 
 /** A node with a block at each of these times, in seconds. */

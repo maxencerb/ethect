@@ -39,7 +39,8 @@ export const delays: (
       finality: settings.finality().at(portal),
     }),
   );
-  if (Option.isNone(said)) return yield* new WithdrawalUnsupported({ portal });
+  if (Option.isNone(said))
+    return yield* new WithdrawalUnsupported({ reason: { _tag: "OldPortal", portal } });
   const { registry, factory, maturity, finality } = said.value;
   const { gameType, count } = yield* all({
     gameType: Games.Registry(registry).respectedGameType(),
