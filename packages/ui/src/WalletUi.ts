@@ -23,8 +23,9 @@ import {
 } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";
 import type { GetBalance } from "./internal/balances.ts";
-import type { WalletButtonProps } from "./internal/button/def.ts";
+import type { WalletButtonProps } from "./internal/button/view.ts";
 import type { GetCapabilities } from "./internal/capabilities.ts";
+import type { CopyCode, Move, Pick, Tell } from "./internal/commands.ts";
 import type { Panel, State } from "./internal/data.ts";
 import * as Built from "./internal/layer.ts";
 import type { Look } from "./internal/props.ts";
@@ -33,12 +34,14 @@ import type { Language } from "./internal/text/language.ts";
 
 export { GetBalance } from "./internal/balances.ts";
 export { GetCapabilities } from "./internal/capabilities.ts";
+export { commands, CopyCode, Move, Pick, Tell } from "./internal/commands.ts";
 export {
   Capability,
   Code,
   Device,
   Failure,
   Moving,
+  MovingFailure,
   Network,
   Panel,
   Picked,
@@ -79,12 +82,17 @@ export interface ElementOptions<R = never> extends Options<R>, WalletButtonProps
 export type Needs = Connection.Connection | Wallets.Wallets | Transport.Chains | Call.Reader;
 
 /**
+ * What the layers of this package give: the service, what its components read, and their Commands, which
+ * are what they do with it.
+ */
+export type Services = WalletUi | GetBalance | GetCapabilities | CopyCode | Move | Pick | Tell;
+
+/**
  * Layer: what the components of this package need, for an app made with effect/ui. A program can
  * open the list with nothing drawn on the page: it is then added at the end of the page.
  */
-export const layer: <R = never>(
-  options?: Options<R>,
-) => Layer.Layer<WalletUi | GetBalance | GetCapabilities, never, Needs | R> = Built.layer;
+export const layer: <R = never>(options?: Options<R>) => Layer.Layer<Services, never, Needs | R> =
+  Built.layer;
 
 /**
  * Layer: the tag `<ethect-wallet>`, a {@link WalletButton} that any page can hold. It is there for as
@@ -117,8 +125,7 @@ export const layer: <R = never>(
  */
 export const element: <R = never>(
   options?: ElementOptions<R>,
-) => Layer.Layer<WalletUi | GetBalance | GetCapabilities | Query.Cache, never, Needs | R> =
-  Built.element;
+) => Layer.Layer<Services | Query.Cache, never, Needs | R> = Built.element;
 
 /**
  * The connection. With nobody connected, it opens the list, and waits for the person to connect.
@@ -148,8 +155,8 @@ export const changes: Stream.Stream<State, never, WalletUi> = Stream.unwrap(
 );
 
 /**
- * For `profile`: the ENS name of an account and its avatar. A name that does not point back to the
- * account is none.
+ * For `profile`: the ENS name of an account and its avatar, as `Ens.avatar` gives it. A name that
+ * does not point back to the account is none.
  *
  * ```ts
  * WalletUi.element({ profile: WalletUi.ens }).pipe(
@@ -167,6 +174,6 @@ export const ens: (
 > = Effect.fnUntraced(function* (address) {
   const name = yield* Ens.name(address);
   if (Option.isNone(name)) return {};
-  const picture = yield* Effect.orElseSucceed(Ens.avatar(name.value), () => Option.none<string>());
-  return { name: name.value, ...(Option.isSome(picture) && { picture: picture.value }) };
+  const avatar = yield* Effect.orElseSucceed(Ens.avatar(name.value), () => Option.none<string>());
+  return { name: name.value, ...(Option.isSome(avatar) && { picture: avatar.value }) };
 });

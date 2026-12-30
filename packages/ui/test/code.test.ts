@@ -4,12 +4,12 @@ import { inspect } from "node:util";
 import { afterEach, assert, beforeEach, describe, it, vi } from "@effect/vitest";
 import { Effect, Logger, Redacted, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { type Component, MessageLog, Route, Router, UiSchema } from "effect/ui";
+import { MessageLog, Route, Router, UiSchema } from "effect/ui";
 import { BrowserHost, Html, HtmlServer } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { secret } from "../gallery/data.ts";
+import { WalletCode, WalletCodeProps } from "../src/headless/WalletCode.ts";
 import type { Code } from "../src/internal/data.ts";
-import { WalletCode } from "../src/internal/list/code.ts";
 import { en } from "../src/locales.ts";
 import { WalletButton } from "../src/WalletButton.ts";
 import { WalletList } from "../src/WalletList.ts";
@@ -19,7 +19,7 @@ import { draw } from "./drawn.ts";
 
 const KEY = "8f01097ec8237e49eafcbcde26d8060922ca85c7f04bbba0b9f470a8bdb4d790";
 const uri = `wc:1743646e@2?symKey=${KEY}`;
-const link = `https://phone.app/wc?uri=${encodeURIComponent(uri)}`;
+const link = `https://phone.example/wc?uri=${encodeURIComponent(uri)}`;
 
 /** All that is said, by the logger of Effect or on the console. */
 const said: Array<unknown> = [];
@@ -41,8 +41,21 @@ const pick = Effect.andThen(
   turn,
 );
 
-type Props = Component.Props<typeof WalletCode>;
-const props: Omit<Props, "as"> = { language: en, request: secret.id, wallet: "phone" };
+/** The code, as an app draws it. */
+const Drawn = Html.component({
+  name: "Drawn",
+  props: WalletCodeProps,
+  model: Schema.Null,
+  message: UiSchema.TaggedEnum({ Nothing: {} }),
+}).make({
+  init: () => null,
+  update: { Nothing: () => null },
+  view: (h) =>
+    WalletCode(h, {
+      props: h.props,
+      view: ({ link, picture }) => h.div(picture(h.img), link(h.a)),
+    }),
+});
 /** The request that waits: they are counted for the whole page. */
 const request = Effect.map(state, ({ waiting }) => waiting!.id);
 
@@ -59,29 +72,32 @@ const asked = <A, E, R>(
   });
 
 describe("the picture and the link", () => {
-  for (const as of ["scan", "press", "link"] as const) {
-    it(`are of the request that they are for, and of no other: ${as}`, () => {
-      const s = HtmlScene.start(WalletCode, { ...props, as });
-      const isThere = () => s.all(HtmlLocator.role(as === "scan" ? "img" : "link")).length === 1;
-      assert.isFalse(isThere());
-      s.given({ code: { ...secret, id: 2 } });
-      assert.isFalse(isThere());
-      s.given({ code: secret });
-      assert.isTrue(isThere());
+  for (const opens of ["nothing", "code", "link"] as const) {
+    it(`are of the request that they are for, and of no other: ${opens}`, () => {
+      const s = HtmlScene.start(Drawn, { request: secret.id, opens });
+      const has = (role: "img" | "link", name?: string) =>
+        s.all(HtmlLocator.role(role, name === undefined ? {} : { name })).length === 1;
+      const isThere = () => [has("img", en["qr.alt"]), has("link")];
+      assert.deepStrictEqual(isThere(), [false, false]);
+      s.givenChild(WalletCode, { code: { ...secret, id: 2 } });
+      assert.deepStrictEqual(isThere(), [false, false]);
+      s.givenChild(WalletCode, { code: secret });
+      assert.deepStrictEqual(isThere(), [opens !== "link", opens !== "nothing"]);
     });
   }
 
-  for (const as of ["press", "link"] as const) {
-    it.effect(`are not given up once they are pressed, since an app has them: ${as}`, () =>
+  for (const opens of ["code", "link"] as const) {
+    it.effect(`are not given up once they are pressed, since an app has them: ${opens}`, () =>
       asked((phone) =>
         Effect.gen(function* () {
           yield* phone.code(link, uri);
-          const code = yield* draw(WalletCode, { ...props, as, request: yield* request });
+          const code = yield* draw(Drawn, { opens, request: yield* request });
           const pressed = code.find("a")!;
-          assert.strictEqual(pressed.getAttribute("href"), as === "press" ? uri : link);
+          assert.strictEqual(pressed.getAttribute("href"), opens === "code" ? uri : link);
           (pressed as HTMLElement).click();
           yield* turn;
           yield* ui.use((ui) => ui.leave);
+          yield* turn;
           assert.deepStrictEqual(phone.did, []);
         }),
       ),
@@ -167,18 +183,36 @@ describe("the key", () => {
     );
   });
 
-  it.effect("is not in a failure", () =>
-    asked((phone) =>
+  it.effect("is not in a failure", () => {
+    /** The view of an app, which throws as it has the code. */
+    const Broken = Html.component({
+      name: "Broken",
+      props: WalletCodeProps,
+      model: Schema.Null,
+      message: UiSchema.TaggedEnum({ Nothing: {} }),
+    }).make({
+      init: () => null,
+      update: { Nothing: () => null },
+      view: (h) =>
+        WalletCode(h, {
+          props: h.props,
+          view: ({ uri }) => {
+            if (uri !== undefined) throw new Error("Broken");
+            return h.span("Soon");
+          },
+        }),
+    });
+    return asked((phone) =>
       Effect.gen(function* () {
+        const code = yield* draw(Broken, { opens: "code", request: yield* request });
+        assert.include(code.text(), "Soon");
+        assert.isEmpty(said);
         yield* phone.code(link, uri);
-        // a language that is not whole: the view throws as it draws the link
-        const language = { ...en, "screen.open": undefined } as unknown as typeof en;
-        yield* draw(WalletCode, { ...props, language, as: "link", request: yield* request });
         assert.isNotEmpty(said);
         assert.isFalse(hasKey(said));
       }),
-    ),
-  );
+    );
+  });
 });
 
 // --- the history of the browser -----------------------------------------------------------------

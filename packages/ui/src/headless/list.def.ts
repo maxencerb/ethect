@@ -2,12 +2,13 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Address } from "@ethect/core";
-import { Device, State } from "../data.ts";
-import { type Look, look, type Placed, placed } from "../props.ts";
+import { Device, State } from "../internal/data.ts";
+import { inButton } from "../internal/panels.ts";
+import { type Inside, inside } from "../internal/props.ts";
 
-/** What `WalletList` is given. All of it can be left out. */
-export interface WalletListProps extends Look, Placed {}
-export const WalletListProps: Schema.Codec<WalletListProps> = Schema.Struct({ ...look, ...placed });
+/** What it is given. All of it can be left out. */
+export interface WalletListProps extends Inside {}
+export const WalletListProps: Schema.Codec<WalletListProps> = Schema.Struct(inside);
 
 /** What `WalletList` reports. */
 export const WalletListEvents = UiSchema.TaggedEnum({
@@ -18,9 +19,9 @@ export const WalletListEvents = UiSchema.TaggedEnum({
     accounts: Schema.NonEmptyArray(Address.wireSchema),
     chainId: Schema.Number,
   },
-  /** The person asks to close it: `canClose` draws the button. */
+  /** The person asks to close it: a press on `close`. */
   RequestedClose: {},
-  /** The person asks for what was there before the list: `canGoBack` draws the arrow. */
+  /** The person asks for what was there before the list: a press on `back`. */
   RequestedBack: {},
 });
 export type WalletListEvents = typeof WalletListEvents.Type;
@@ -55,10 +56,8 @@ export const WalletListMessage = UiSchema.TaggedEnum({
   RequestedFocus: {},
   /** After an answer: the same wallet again, or another code. */
   ClickedAgain: {},
-  /** The window that the browser refused: this click opens it. */
-  ClickedOpenWindow: {},
-  /** The link that opens the app of the wallet was followed. */
-  FollowedLink: {},
+  /** The window that the browser refused, or the app of the wallet: this press opens it. */
+  ClickedOpenWallet: {},
   ClickedCopyLink: {},
   CopiedLink: {},
   /** "Link copied" was there long enough. */
@@ -97,6 +96,7 @@ export const WalletListDef = Html.component({
   model: WalletListModel,
   message: WalletListMessage,
   events: WalletListEvents,
+  reads: inButton,
   // after a way back in the history it starts again: what it showed is over
   restore: false,
 });
