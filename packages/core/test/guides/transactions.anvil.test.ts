@@ -34,6 +34,11 @@ interface Guide {
     to: Address.Address,
     typed: string,
   ) => Sends<Hash.Hash, Tx.Failure<never> | Amount.Error>;
+  readonly agreed: (
+    to: Address.Address,
+    amount: bigint,
+    ask: (question: string) => Effect.Effect<boolean, never, Transport.Transport>,
+  ) => Sends<Hash.Hash | "no", unknown>;
   readonly quick: (
     to: Address.Address,
     amount: bigint,
@@ -47,7 +52,12 @@ const page = Effect.gen(function* () {
   const { alice, bob, token } = yield* setup;
   yield* Anvil.setCode(USDC, yield* Eth.getCode(token));
   yield* sendNow(alice, Token(USDC).mint(alice, 10n * UNIT));
-  const guide = yield* programs<Guide>("guides/transactions", ["usdc.ts", "pay.ts", "submit.ts"]);
+  const guide = yield* programs<Guide>("guides/transactions", [
+    "usdc.ts",
+    "pay.ts",
+    "agreed.ts",
+    "submit.ts",
+  ]);
   return { ...guide, alice, bob, held: Erc20(USDC).balanceOf(bob) };
 });
 
@@ -78,6 +88,31 @@ anvil("guides/transactions", (it) => {
         Effect.flip,
       );
       assert.strictEqual(refused._tag, "SignerRejected");
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), before);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("agreed.ts: what the person agreed to is held, though gas got dearer meanwhile", () =>
+    Effect.gen(function* () {
+      const { agreed, alice, bob, held } = yield* page;
+      const asked: Array<string> = [];
+      const answer = (yes: boolean) => (question: string) =>
+        Effect.sync(() => asked.push(question)).pipe(Effect.as(yes));
+      assert.strictEqual(yield* agreed(bob, UNIT, answer(false)), "no");
+      assert.strictEqual(yield* held, 0n);
+      yield* agreed(bob, UNIT, answer(true));
+      assert.strictEqual(yield* held, UNIT);
+      assert.match(asked[1]!, /^Pay 0\.\d+ ether of fees at the most\?$/);
+
+      const before = yield* Eth.getTransactionCount(alice, "pending");
+      const dearer = () =>
+        Effect.gen(function* () {
+          yield* Anvil.setNextBlockBaseFeePerGas(1_000n * 10n ** 9n);
+          yield* Anvil.mine();
+          return true;
+        }).pipe(Effect.orDie);
+      const refused = yield* Effect.flip(agreed(bob, UNIT, dearer));
+      assert.isTrue(refused instanceof Signer.Error && refused.reason._tag === "FeeTooHigh");
       assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), before);
     }).pipe(Effect.provide(Alice), quickly),
   );

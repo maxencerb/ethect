@@ -99,8 +99,9 @@ export const maxFee = (wei: bigint) => said({ maxFee: wei });
  * It is for what a call signs: bytes that `Tx.sendOnce` kept from an earlier call leave at the fee
  * they have. `Tx.cancel` without a maximum takes their place.
  *
- * It says nothing of the amount of gas, or of what blobs cost: {@link maxFee} does. It takes a signer that picks its fees here: a key, or a smart account. With a wallet the
- * send fails with `Tx.Unsupported`, and nothing is asked of it.
+ * It says nothing of the amount of gas, or of what blobs cost: {@link maxFee} does. It takes a
+ * signer that picks its fees here: a key, or a smart account. With a wallet the send fails with
+ * `Tx.Unsupported`, and nothing is asked of it.
  */
 export const maxGasPrice = (wei: bigint) => said({ maxGasPrice: wei });
 
