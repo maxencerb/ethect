@@ -53,12 +53,13 @@ const Button = WalletUi.element({
 
 A key that does not exist does not compile.
 
-**A language that is not there.** The type asks for every text, and your editor lists them:
+**A language that is not there.** `Required<Language>` asks for every text, and your editor lists them. With `Language`,
+one that is missing is in English:
 
 ```ts nocheck
 import type { Language } from "@ethect/ui/locales";
 
-export const it: Language = {
+export const it: Required<Language> = {
   locale: "it",
   "button.connect": "Collega il portafoglio",
   "button.waiting": "{wallet} aspetta una risposta",

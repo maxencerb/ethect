@@ -127,16 +127,6 @@ no `hash`, no `from`, no signature, no place in a block.
 The transaction to fill. The fields are those of
 [`Eth.sendTransaction`](/rpc/eth/send-transaction/#request).
 
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-
-const filled = Eth.fillTransaction({ from: FROM, to: TO, value: 1n });
-```
-
 ## Behavior
 
 - **Nothing is sent.** Filling twice gives the same nonce twice: the nonce is read, not
@@ -151,8 +141,8 @@ const filled = Eth.fillTransaction({ from: FROM, to: TO, value: 1n });
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

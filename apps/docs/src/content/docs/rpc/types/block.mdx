@@ -88,8 +88,6 @@ The one error of `Block.verify`. Its `_tag` is `"BlockInvalid"`, and `reason` sa
 | `Block.fullSchema`, `Block.Full` | the same with `transactions` as [`Transaction`](/rpc/types/transaction/) objects | [`Eth.getBlockByNumber(id, true)`](/rpc/eth/get-block-by-number/) |
 | `Block.anySchema`, `Block.Any` | either of the two: `Block.Block \| Block.Full` | [`Eth.getBlockByNumber(id, full)`](/rpc/eth/get-block-by-number/#a-flag-known-at-run-time) with a `boolean` |
 
-Import a type to name it in your own signatures.
-
 ```ts
 import type { Block } from "@ethect/core/rpc";
 
@@ -144,18 +142,8 @@ const gasUsedPercent = (block: Block.Header): number =>
 
 ## Behavior
 
-- **Optional means absent.** A field marked optional is left out of the object when the node
-  omits it or sends `null`. Test it with `block.baseFeePerGas !== undefined`.
-- **`null` means pending.** `hash`, `miner`, `number` and `logsBloom` can be `null` only for a
-  block that is not mined yet, and which of them are depends on the node: anvil 1.11 gives its
-  pending block a hash, a miner and a number. They are always present, so they are typed
-  `| null`, not optional.
-- **A pending block may have no `nonce`.** The field is optional, and absent when the node
-  sends `null`.
 - **Unknown fields are dropped.** A chain that adds fields to its blocks still decodes. The
   extra fields are not in the result: [extend the schema](#extending-the-schema) to read them.
-- **Numbers.** Every quantity of a block is a `bigint`. See
-  [values on the wire](/rpc/guides/values/).
 
 ### Extending the schema
 

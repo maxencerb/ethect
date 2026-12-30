@@ -106,47 +106,18 @@ The signature, as [hex](/reference/primitives/hex/). anvil answers with 65 bytes
 
 The bytes to sign, as hex. For a text, encode it as UTF-8 with `Hex.fromUtf8`.
 
-```ts
-import { Effect } from "effect";
-import { Address, Hex } from "@ethect/core";
-import { Wallet } from "@ethect/core/rpc";
-
-const ADDRESS = Address.makeUnsafe(
-  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-);
-
-const signature = Effect.gen(function* () {
-  const message = Hex.fromUtf8("hello"); // "0x68656c6c6f"
-  return yield* Wallet.personalSign(message, ADDRESS);
-});
-```
-
 ### address
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
 
 The account to sign with. The wallet must hold its key.
 
-```ts
-import { Address, Hex } from "@ethect/core";
-import { Wallet } from "@ethect/core/rpc";
-
-const ADDRESS = Address.makeUnsafe(
-  "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-);
-
-const signature = Wallet.personalSign(Hex.fromUtf8("hello"), ADDRESS);
-```
-
 ## Behavior
 
-- **Message first.** `Wallet.personalSign(message, address)` sends the message, then the
-  address. `Eth.sign(address, message)` sends them the other way round.
 - **The brand catches a swap.** `Wallet.personalSign(address, "0x68656c6c6f")` is a type
   error: the second param must be an `Address`, and a plain hex string is not one.
 - **Same signature as `Eth.sign`.** Both sign the message under the EIP-191 prefix
-  `"\x19Ethereum Signed Message:\n"` followed by its length. Against anvil 1.11, the two return
-  the same signature for the same account and message.
+  `"\x19Ethereum Signed Message:\n"` followed by its length.
 - **Pass the bytes, not their hash.** The signer adds the prefix and hashes the result itself.
 - **EIP-55 address.** The address is sent in its EIP-55 form, whatever case you wrote it in:
   a wallet that looks accounts up by their checksum finds it.
@@ -163,8 +134,8 @@ The request of the first example, as the provider receives it:
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them and, for the two wallet codes, from EIP-1193:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them and, for the two wallet codes, from EIP-1193:
 
 | Error | Reason | When |
 | --- | --- | --- |

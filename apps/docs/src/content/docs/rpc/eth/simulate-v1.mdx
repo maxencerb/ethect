@@ -194,45 +194,12 @@ What to simulate.
 A call is a [`TransactionRequest`](/rpc/types/transaction-request/), as for
 [`Eth.call`](/rpc/eth/call/).
 
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-
-const blocks = Eth.simulateV1(
-  {
-    blockStateCalls: [
-      { calls: [{ from: FROM, to: TO, value: 1n }] },
-      { calls: [{ from: FROM, to: TO, value: 2n }] },
-    ],
-  },
-  "latest",
-);
-```
-
-Two entries give two blocks, the second built on the first.
-
 ### block (optional)
 
 - **Type:** [`BlockId.BlockId`](/rpc/types/block-id/)
 
 The block the simulated blocks are built on: a number, a tag, or an object that names the block
-by hash.
-
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-
-const blocks = Eth.simulateV1(
-  { blockStateCalls: [{ calls: [{ from: FROM, to: TO, value: 1n }] }] },
-  "finalized",
-);
-```
+by hash. Left out, [the node chooses](/rpc/guides/calling-methods/#naming-a-block).
 
 ## Behavior
 
@@ -243,13 +210,11 @@ const blocks = Eth.simulateV1(
   `code`, `message` and `data` of a JSON-RPC error. The simulation itself succeeds.
 - **A gap is filled.** When `blockOverrides.number` skips ahead, anvil returns the empty blocks
   in between too.
-- **No default block.** Left out, the param is not sent and the node chooses the block:
-  see [Naming a block](/rpc/guides/calling-methods/#naming-a-block).
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

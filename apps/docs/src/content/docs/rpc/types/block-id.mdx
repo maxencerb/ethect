@@ -30,8 +30,6 @@ const balances = Effect.all([
 | `BlockId.numberOrTagSchema`, `BlockId.NumberOrTag` | a block number or a tag | [`Eth.getBlockByNumber`](/rpc/eth/get-block-by-number/) and the other methods named `…ByNumber` or `…ByBlockNumber…`, [`Eth.feeHistory`](/rpc/eth/fee-history/), `fromBlock` and `toBlock` of a [`Filter`](/rpc/types/filter/) |
 | `BlockId.schema`, `BlockId.BlockId` | a block number, a tag, or an object naming the block by number or by hash | [`Eth.getBalance`](/rpc/eth/get-balance/) and the other state methods, [`Eth.call`](/rpc/eth/call/), [`Eth.estimateGas`](/rpc/eth/estimate-gas/), [`Eth.getBlockReceipts`](/rpc/eth/get-block-receipts/) |
 
-Import a type to name it in your own signatures.
-
 ```ts
 import { Address } from "@ethect/core";
 import { type BlockId, Eth } from "@ethect/core/rpc";

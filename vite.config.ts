@@ -20,6 +20,8 @@ export default defineConfig({
       "packages/core/src/internal/bytecode/**",
       "packages/core/test/fixtures/contracts/**",
       "examples/*/contracts/bytecode/**",
+      // Written by `vp run api`, and compared with what the packages export.
+      "packages/*/api.d.ts",
       // Written by the tests of the wallets, and compared with what they find.
       "packages/wallet-tests/results/**",
       // Written by changesets in its own style (`format: false` in `.changeset/config.json`):
@@ -49,7 +51,13 @@ export default defineConfig({
     // The fixtures of `packages/type-tests` use the built package, which does not exist before
     // a build: `vp run typecheck:checkers` checks them, under every type checker.
     // The bench reads the built package too: `vp run @ethect/bench#typecheck` types it after a build.
-    ignorePatterns: ["apps/docs/**", "packages/type-tests/src/**", "packages/bench/**"],
+    // An `api.d.ts` is a text that a person reads: no program imports it.
+    ignorePatterns: [
+      "apps/docs/**",
+      "packages/type-tests/src/**",
+      "packages/bench/**",
+      "packages/*/api.d.ts",
+    ],
   },
   test: {
     // Half of the first download a wallet and run it in a browser: `packages/wallet-tests/README.md`.

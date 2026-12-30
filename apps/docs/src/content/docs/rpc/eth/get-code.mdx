@@ -31,8 +31,7 @@ const code = await program.pipe(
 // "0x3660105763deadbeef5f526004601cfd5b5f35805f555f527fabab…abab60205fa160205ff3"
 ```
 
-The call works over every [transport](/guides/transports/). The examples below leave the
-transport out.
+The examples below leave the transport out.
 
 ### Tell a contract from a plain account
 
@@ -100,48 +99,17 @@ contract is called, not the code that created it.
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
 
-The account. A plain string is not accepted: build it with
-[`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe), or with `Address.make` when it
-comes from outside.
-
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const ADDRESS = Address.makeUnsafe(
-  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
-);
-
-const code = Eth.getCode(ADDRESS, "latest");
-```
+The account.
 
 ### block (optional)
 
 - **Type:** [`BlockId.BlockId`](/rpc/types/block-id/)
 
-The block to read at: a number, a tag (`"latest"`, `"earliest"`, `"pending"`, `"safe"`,
-`"finalized"`), or an object that names the block by hash.
-
-```ts
-import { Effect } from "effect";
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const ADDRESS = Address.makeUnsafe(
-  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
-);
-
-const codes = Effect.all([
-  Eth.getCode(ADDRESS, "finalized"),
-  Eth.getCode(ADDRESS, 19_000_000n),
-  Eth.getCode(ADDRESS, { blockHash: `0x${"ab".repeat(32)}` }),
-]);
-```
+The block to read at: a number, a tag, or an object that names the block by hash. Left out,
+[the node chooses](/rpc/guides/calling-methods/#naming-a-block).
 
 ## Behavior
 
-- **No default block.** Left out, the param is not sent and the node chooses the block:
-  see [Naming a block](/rpc/guides/calling-methods/#naming-a-block).
 - **`0x` means no code.** It is the answer for a plain account and for an address that was
   never used. It is never `null`.
 - **A delegated account has code.** An account that delegates with EIP-7702 answers `0xef0100`
@@ -150,8 +118,8 @@ const codes = Effect.all([
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

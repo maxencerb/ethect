@@ -136,4 +136,5 @@ and do not ask again by yourself.
 | show ENS names, or your own | [names.md](docs/ui/guides/names.md) |
 | place the parts in an app made with effect/ui | [components.md](docs/ui/guides/components.md) |
 | know every attribute and event of the tag | [element.md](docs/ui/element.md) |
-| draw a picker of your own, with no button | `docs/guides/wallet-selection.md` of `@ethect/core` |
+| draw the button and its panels yourself | [your-own.md](docs/ui/guides/your-own.md), and every part in [headless.md](docs/ui/headless.md) |
+| draw a picker without this package | `docs/guides/wallet-selection.md` of `@ethect/core` |

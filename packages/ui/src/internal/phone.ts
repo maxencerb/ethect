@@ -20,18 +20,26 @@ export const schemeOf = (href: string): string =>
 const NOT_AN_APP = /^(?:javascript|vbscript|data|blob):$/;
 
 /**
- * Follows a link to an app, as a press on it does, and says whether it did. The browser lets a page do
- * it for a moment after a press. The page draws no link to a script, and follows none here either.
+ * What a link to the page of somebody else has, or one to an app. A page opens beside this one. The scheme
+ * of an app opens no page: a tab for it would stay empty. A link that opens neither goes nowhere.
  */
-export const follow = (href: string): boolean => {
-  const { userActivation } = navigator as Partial<Navigator>;
+export const linkTo = (
+  href: string,
+): { readonly href?: string; readonly target?: string; readonly rel?: string } => {
   const scheme = schemeOf(href);
-  if (userActivation?.isActive !== true || NOT_AN_APP.test(scheme)) return false;
-  if (scheme === "https:") {
-    const rel = "noopener noreferrer";
-    Object.assign(document.createElement("a"), { href, rel, target: "_blank" }).click();
-  } else {
-    location.href = href;
-  }
+  if (NOT_AN_APP.test(scheme)) return {};
+  return scheme === "https:" ? { href, target: "_blank", rel: "noopener noreferrer" } : { href };
+};
+
+/** Follows a link to an app, as a press on it does, and says whether it did. */
+export const follow = (href: string): boolean => {
+  const link = linkTo(href);
+  if (link.href === undefined) return false;
+  if (link.target === undefined) location.href = link.href;
+  else Object.assign(document.createElement("a"), link).click();
   return true;
 };
+
+/** Whether the person pressed something a moment ago: a browser lets a page open an app then. */
+export const isPressed = (): boolean =>
+  (navigator as Partial<Navigator>).userActivation?.isActive === true;

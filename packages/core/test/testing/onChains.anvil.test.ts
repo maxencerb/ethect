@@ -56,7 +56,11 @@ layer(Chains, { timeout: "30 seconds", excludeTestServices: true })("TestWallet.
   it.effect("sends to the node of the chain it is on", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
-      const wallet = yield* TestWallet.onChains({ accounts: [alice], chains: [1, 8453] });
+      const wallet = yield* TestWallet.onChains({
+        accounts: [alice],
+        permitted: true,
+        chains: [1, 8453],
+      });
       const Page = Signer.wallet(wallet.provider);
       const pay = (value: bigint) => Tx.send({ to: bob, value }).pipe(Effect.provide(Page));
 
@@ -91,6 +95,7 @@ layer(Chains, { timeout: "30 seconds", excludeTestServices: true })("TestWallet.
         const answer = yield* Deferred.make<boolean>();
         const wallet = yield* TestWallet.onChains({
           accounts: [alice],
+          permitted: true,
           chains: [1, 8453],
           like,
           approve: ({ method }) =>
@@ -127,6 +132,7 @@ layer(Chains, { timeout: "30 seconds", excludeTestServices: true })("TestWallet.
       const answer = yield* Deferred.make<boolean>();
       const wallet = yield* TestWallet.onChains({
         accounts: [alice],
+        permitted: true,
         chains: [1, 8453],
         // the switch takes the payment away, in the turn both are agreed to
         approve: ({ method }) =>
@@ -153,7 +159,11 @@ layer(Chains, { timeout: "30 seconds", excludeTestServices: true })("TestWallet.
     () =>
       Effect.gen(function* () {
         const { alice, bob } = yield* users;
-        const wallet = yield* TestWallet.onChains({ accounts: [alice], chains: [8453, 1] });
+        const wallet = yield* TestWallet.onChains({
+          accounts: [alice],
+          permitted: true,
+          chains: [8453, 1],
+        });
         const overIt = (onWrongChain: "switch" | "fail") =>
           Effect.provide(
             Layer.merge(
@@ -189,7 +199,11 @@ layer(Chains, { timeout: "30 seconds", excludeTestServices: true })("TestWallet.
   it.effect("follows a batch where it was sent, after its user went to another chain", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
-      const wallet = yield* TestWallet.onChains({ accounts: [alice], chains: [8453, 1] });
+      const wallet = yield* TestWallet.onChains({
+        accounts: [alice],
+        permitted: true,
+        chains: [8453, 1],
+      });
       const before = yield* received(bob);
       const { id } = yield* Wallet.sendCalls({
         version: "2.0.0",
@@ -215,7 +229,12 @@ layer(Chains, { timeout: "30 seconds", excludeTestServices: true })("TestWallet.
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
       const like = TestWallet.profiles.ambire;
-      const wallet = yield* TestWallet.onChains({ accounts: [alice], chains: [1, 8453], like });
+      const wallet = yield* TestWallet.onChains({
+        accounts: [alice],
+        permitted: true,
+        chains: [1, 8453],
+        like,
+      });
       const before = yield* received(bob);
       yield* Wallet.sendCalls({
         version: "2.0.0",
@@ -236,7 +255,7 @@ layer(Chains, { timeout: "30 seconds", excludeTestServices: true })("TestWallet.
   it.effect("remembers over a reload which chain has the code of a batch, and puts it back", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
-      const options = { accounts: [alice], chains: [1, 8453] } as const;
+      const options = { accounts: [alice], permitted: true, chains: [1, 8453] } as const;
       const codes = Effect.all([
         Eth.getCode(alice, "latest").pipe(Transport.on(mainnet)),
         Eth.getCode(alice, "latest").pipe(Transport.on(base)),
@@ -291,6 +310,7 @@ layer(Chains, { timeout: "30 seconds", excludeTestServices: true })("TestWallet.
       const windows: Array<string> = [];
       const wallet = yield* TestWallet.onChains({
         accounts: [alice],
+        permitted: true,
         chains: [1, optimism.id],
         approve: ({ method }) => windows.push(method) > 0,
       });

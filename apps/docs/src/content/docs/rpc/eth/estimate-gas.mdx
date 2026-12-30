@@ -98,32 +98,12 @@ The transaction to estimate. Every field is optional, and an estimate uses these
 | `data` | `Hex` | the calldata, or the creation code of a contract |
 | `gas` | `bigint` | a ceiling for the estimate |
 
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-
-const gas = Eth.estimateGas({ from: FROM, to: TO, value: 1n });
-```
-
 ### block (optional)
 
 - **Type:** [`BlockId.BlockId`](/rpc/types/block-id/)
 
 The block whose state the estimate runs on: a number, a tag, or an object that names the block
-by hash.
-
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-
-const gas = Eth.estimateGas({ from: FROM, to: TO, value: 1n }, "pending");
-```
+by hash. Left out, [the node chooses](/rpc/guides/calling-methods/#naming-a-block).
 
 ### stateOverride (optional)
 
@@ -155,21 +135,6 @@ without it the node rejects the request.
 
 Header fields the estimate pretends its block has.
 
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-
-const gas = Eth.estimateGas(
-  { from: FROM, to: TO, value: 1n },
-  "latest",
-  {},
-  { time: 2_000_000_000n },
-);
-```
-
 ## Behavior
 
 - **Ether to a new account costs more since the Glamsterdam fork.** The transfer makes the
@@ -181,15 +146,13 @@ const gas = Eth.estimateGas(
   an `RpcError` whose reason is `ExecutionReverted`, with the revert data.
 - **`gas` is a ceiling.** A request that needs more than its `gas` fails instead of returning a
   higher number.
-- **No default block.** Left out, the param is not sent and the node chooses the block:
-  see [Naming a block](/rpc/guides/calling-methods/#naming-a-block).
 - **Params are positional.** To pass a `blockOverride` without a state override, pass `{}` as
   `stateOverride`.
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

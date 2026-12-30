@@ -98,7 +98,7 @@ type a resolver knows the chain by: `60` for Ethereum, `0x80000000 + chainId` fo
   account. One read does both.
 - **A name that is not normalised is no name.** An account can claim `Vitalik.eth`, which is
   not the name `vitalik.eth` and resolves to whoever registered it. The name is given only
-  when it is its own normalised form. viem gives it as it is.
+  when it is its own normalised form.
 - **The address of somebody else is no name.** An account can hold `0xc02a…6cc2.eth`, the address of
   WETH, and point it to itself. Shown in place of the account, it would be read as WETH.
 - **None when nothing holds.** No primary name, one that does not point back, one that has no

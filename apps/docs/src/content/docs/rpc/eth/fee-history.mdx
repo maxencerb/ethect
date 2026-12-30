@@ -85,23 +85,11 @@ and one array per figure.
 
 How many blocks to return, counting back from `newestBlock`.
 
-```ts
-import { Eth } from "@ethect/core/rpc";
-
-const history = Eth.feeHistory(100, "latest", []);
-```
-
 ### newestBlock
 
 - **Type:** [`BlockId.NumberOrTag`](/rpc/types/block-id/)
 
 The last block of the range: a number or a tag. A block hash is not accepted here.
-
-```ts
-import { Eth } from "@ethect/core/rpc";
-
-const history = Eth.feeHistory(100, 19_000_000n, []);
-```
 
 ### rewardPercentiles
 
@@ -109,12 +97,6 @@ const history = Eth.feeHistory(100, 19_000_000n, []);
 
 The percentiles of each block's priority fees to return, between 0 and 100, in increasing
 order. `[25, 50, 75]` gives three figures per block: a low, a median and a high one.
-
-```ts
-import { Eth } from "@ethect/core/rpc";
-
-const history = Eth.feeHistory(100, "latest", [25, 50, 75]);
-```
 
 The param is required: pass `[]` for none.
 
@@ -126,8 +108,6 @@ The param is required: pass `[]` for none.
 - **A shorter chain gives a shorter range.** When `blockCount` reaches before the first block,
   the node returns the blocks it has. Read the range from `oldestBlock` and the length of the
   arrays.
-- **Ratios are JSON numbers.** `gasUsedRatio` and `blobGasUsedRatio` are `number`s between 0 and
-  1, and a percentile is a `number` too. Fees are `bigint`, in wei.
 - **`reward` can be absent.** The field is optional in the type. With `[]`, anvil answers with
   an empty array.
 - **No block, empty arrays.** With a `blockCount` of `0`, `baseFeePerGas` and `gasUsedRatio`
@@ -136,8 +116,8 @@ The param is required: pass `[]` for none.
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |
