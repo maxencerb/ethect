@@ -99,27 +99,15 @@ Nothing. The effect succeeds when the wallet switched its active chain, and fail
 
 The chain to switch to, by its id. The method takes one object, as the EIP defines it.
 
-```ts
-import { Wallet } from "@ethect/core/rpc";
-
-// Base
-const switching = Wallet.switchEthereumChain({ chainId: 8453 });
-```
-
 ## Behavior
 
-- **The chain id is a `number`.** `{ chainId: 10 }` is sent as `{ "chainId": "0xa" }`. See
-  [values on the wire](/rpc/guides/values/).
-- **Nothing to return.** The result is `null` by the EIP. Whatever the wallet answers is
-  ignored: the effect succeeding is the answer.
 - **The change is also an event.** `Eip1193.chainChanged` is the stream of the wallet's chain
   id, each time it changes: see [`Eip1193`](/reference/eip1193/).
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, checked with a [`MockProvider`](/reference/testing/mock-provider/) and against
-anvil 1.11:
+The three [errors](/reference/errors/) of every method, and what gives them here, checked with
+a [`MockProvider`](/reference/testing/mock-provider/) and against anvil 1.11:
 
 | Error | Reason | When |
 | --- | --- | --- |

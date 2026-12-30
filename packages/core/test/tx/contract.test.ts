@@ -101,6 +101,7 @@ const signing = (atomic: Signer.Capabilities["atomic"] = "unsupported") => {
   let sent = 0;
   return scripted({
     capabilities: () => Effect.succeed({ atomic, unattended: false, all: {} }),
+    delegates: () => Effect.succeed(true),
     submit: ({ from, chainId }) =>
       Effect.sync(() => ({
         _tag: "Transactions",

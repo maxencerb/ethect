@@ -807,7 +807,7 @@ anvil("Signer.wallet: a wallet that names the transaction of a batch", (it) => {
   /** A wallet over the node, and an approval and a deposit for it. */
   const wallet = Effect.gen(function* () {
     const { alice, token, vault } = yield* setup;
-    const inner = yield* TestWallet.make({ accounts: [alice] });
+    const inner = yield* TestWallet.make({ accounts: [alice], permitted: true });
     const calls = (assets: bigint) =>
       [
         { to: token, data: Token.approve(vault, assets) },
@@ -835,7 +835,7 @@ anvil("Signer.wallet: a wallet that names the transaction of a batch", (it) => {
       // After a reload, with another wallet, which knows nothing of the batch.
       const stored = Option.getOrThrow(yield* Tx.fromJson(Tx.toJson(handle)));
       assert.deepStrictEqual(stored, handle);
-      const other = yield* TestWallet.make({ accounts: [alice] });
+      const other = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const receipts = yield* Tx.wait(stored).pipe(
         Effect.provide(Signer.wallet(other.provider)),
         quickly,

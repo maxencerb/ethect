@@ -43,10 +43,15 @@ const order = (from: string, to: string, typed: string) =>
 const newWallet = (options: Omit<TestWallet.Options, "accounts"> = {}) =>
   Effect.gen(function* () {
     const account = yield* yield* NextAccount;
-    const wallet = yield* TestWallet.make({ atomic: "none", ...options, accounts: [account] });
+    const wallet = yield* TestWallet.make({
+      atomic: "none",
+      ...options,
+      accounts: [account],
+      permitted: true, // the page is connected: it swaps
+    });
     return {
       account,
-      swap: (order: Order, tell: Tell = () => {}) =>
+      swap: (order: Order, tell: Tell = () => Effect.void) =>
         swap(order, account, tell).pipe(Effect.provide(Signer.wallet(wallet.provider))),
       /** What its user was asked, in order. */
       prompts: Effect.map(wallet.requests, (requests) =>
@@ -153,9 +158,11 @@ layer(Chain, { excludeTestServices: true, timeout: "60 seconds" })("a swap", (it
       const late = Effect.andThen(Anvil.increaseTime(1300), Anvil.mine());
       const services = yield* Effect.context<Effect.Services<typeof late>>();
       const failure = yield* wallet
-        .swap(wanted, ({ status }) => {
-          if (status === "pending") Effect.runForkWith(services)(late);
-        })
+        .swap(wanted, ({ status }) =>
+          Effect.sync(() => {
+            if (status === "pending") Effect.runForkWith(services)(late);
+          }),
+        )
         .pipe(Effect.flip, Effect.ensuring(Effect.ignore(Anvil.setAutomine(true))));
       assert.include(inWords(failure), "The swap was not mined in time");
     }),

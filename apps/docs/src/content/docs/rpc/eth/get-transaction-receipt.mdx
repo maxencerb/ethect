@@ -27,8 +27,7 @@ const receipt = await Eth.getTransactionReceipt(
 // receipt?.blockNumber: 1n
 ```
 
-The call works over every [transport](/guides/transports/). The examples below leave the
-transport out.
+The examples below leave the transport out.
 
 ### Check that it succeeded
 
@@ -131,15 +130,6 @@ It is what the node answered. On some chains that is the receipt of a block that
 
 The hash of the transaction: 32 bytes of hex.
 
-```ts
-import { Effect } from "effect";
-import { Eth } from "@ethect/core/rpc";
-
-const receipt = Eth.getTransactionReceipt(
-  "0xa23b52004fe574000765fbe20a311b2785a318c9dbe6b0bf6a4c1f8936f57ff3",
-);
-```
-
 ## Behavior
 
 - **`null` until mined.** A pending transaction has no receipt, and neither has a hash the node
@@ -147,15 +137,12 @@ const receipt = Eth.getTransactionReceipt(
   [`Eth.getTransactionByHash`](/rpc/eth/get-transaction-by-hash/) tells them apart.
 - **A revert is not an error.** A transaction that reverted has a receipt with
   `status: "reverted"`. The call itself succeeds.
-- **Logs included.** `logs` holds every log the transaction emitted, each with its position in
-  the block.
 - **A whole block at once.** [`Eth.getBlockReceipts`](/rpc/eth/get-block-receipts/)
   returns the receipts of every transaction of a block in one request.
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The case specific to this
-method:
+The three [errors](/reference/errors/) of every method, and what gives them here:
 
 | Error | Reason | When |
 | --- | --- | --- |

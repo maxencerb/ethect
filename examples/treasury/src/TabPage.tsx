@@ -7,7 +7,16 @@ import { Holdings, holdings } from "./Holdings.tsx";
 import { countText, ListForm } from "./ListForm.tsx";
 import { textOf } from "./list.ts";
 import { totalText } from "./payments.ts";
-import { forget, pay, resume, say, useSending } from "./sending.ts";
+import {
+  forget,
+  pay,
+  resume,
+  say,
+  type Sending,
+  type State,
+  Unreadable,
+  useSending,
+} from "./sending.ts";
 import { WalletPicker } from "./WalletPicker.tsx";
 
 const inSafe = `https://app.safe.global/share/safe-app?appUrl=${encodeURIComponent(location.origin)}&chain=eth`;
@@ -37,8 +46,20 @@ function Payer({ account }: { readonly account: Address.Address }) {
       <section aria-label="Your account">
         <Holdings account={account} live={held} />
       </section>
-      {state.sending ? (
-        <Progress account={account} state={state} onEdit={setText} />
+      {state.sending instanceof Unreadable ? (
+        <section role="alert">
+          <p>
+            This browser keeps a list that this page cannot read, and some of it may be paid. Load
+            the page again, or look at the activity of your wallet before you pay it a second time.
+          </p>
+          <details>
+            <summary>What is kept</summary>
+            <code>{state.sending.text}</code>
+          </details>
+          <button onClick={() => forget(account)}>I looked. Start a new list</button>
+        </section>
+      ) : state.sending ? (
+        <Progress account={account} state={state} sending={state.sending} onEdit={setText} />
       ) : (
         <ListForm
           payer={account}
@@ -49,8 +70,8 @@ function Payer({ account }: { readonly account: Address.Address }) {
           button="Pay"
           notes="The notes stay in this browser."
           onPay={(payments) => {
-            setText("");
             pay(account, payments);
+            setText("");
           }}
         />
       )}
@@ -60,14 +81,15 @@ function Payer({ account }: { readonly account: Address.Address }) {
 
 type ProgressProps = {
   readonly account: Address.Address;
-  readonly state: ReturnType<typeof useSending>;
+  readonly state: State;
+  readonly sending: Sending;
   readonly onEdit: (text: string) => void;
 };
 
 /** How far a list is, and what its user can do about it. */
-function Progress({ account, state, onEdit }: ProgressProps) {
+function Progress({ account, state, sending, onEdit }: ProgressProps) {
   const { doing, problem } = state;
-  const { asked, paid, payments } = state.sending!;
+  const { asked, paid, payments } = sending;
   const left = payments.length - paid;
   const edit = () => onEdit(textOf(forget(account)));
 

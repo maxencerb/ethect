@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { Array, Result, Schema } from "effect";
 import { useSyncExternalStore } from "react";
 import { Address, Hash, Tx } from "@ethect/core";
 
@@ -31,17 +31,28 @@ const Text = Schema.fromJsonString(Schema.toCodecJson(Transfer));
 const PREFIX = "bridge:";
 export const newId = () => `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
 
-const read = (): ReadonlyArray<Transfer> =>
-  Object.keys(localStorage)
-    .filter((key) => key.startsWith(PREFIX))
-    .toSorted()
-    .toReversed()
-    .flatMap((key) => Option.toArray(Schema.decodeUnknownOption(Text)(localStorage.getItem(key))));
+/** What this page cannot read, such as what a later version of it kept, with the hash in it. */
+export interface Unread {
+  readonly id: string;
+  readonly hash: string | undefined;
+}
 
-let transfers = read();
+const read = () => {
+  const keys = Object.keys(localStorage).filter((key) => key.startsWith(PREFIX));
+  const [transfers, unread] = Array.partition(keys.toSorted().toReversed(), (key) => {
+    const text = localStorage.getItem(key) ?? "";
+    return Result.mapError(Schema.decodeResult(Text)(text), (): Unread => ({
+      id: key.slice(PREFIX.length),
+      hash: /"(0x[0-9a-f]{64})"/i.exec(text)?.[1],
+    }));
+  });
+  return { transfers, unread };
+};
+
+let kept = read();
 const listeners = new Set<() => void>();
 const changed = () => {
-  transfers = read();
+  kept = read();
   for (const listener of listeners) listener();
 };
 window.addEventListener("storage", changed);
@@ -54,8 +65,8 @@ export const keep = (transfer: Transfer) => {
 
 /** Changes a transfer that is kept. One that was removed in the meantime stays removed. */
 export const update = (id: string, change: (transfer: Transfer) => Transfer) => {
-  const kept = read().find((transfer) => transfer.id === id);
-  if (kept) keep(change(kept));
+  const transfer = read().transfers.find((transfer) => transfer.id === id);
+  if (transfer) keep(change(transfer));
 };
 
 export const remove = (id: string) => {
@@ -67,9 +78,9 @@ export const remove = (id: string) => {
 export const hashOf = ({ first }: Transfer) =>
   first?._tag === "Transactions" ? first.hashes.at(-1) : undefined;
 
-export const all = () => transfers;
+export const all = () => kept;
 
-export const useTransfers = () =>
+export const useKept = () =>
   useSyncExternalStore((listener) => {
     listeners.add(listener);
     return () => listeners.delete(listener);

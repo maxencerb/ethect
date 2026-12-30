@@ -86,6 +86,37 @@ describe.concurrent("pay", () => {
     await expect(app.page.getByRole("alert")).toBeEmpty();
   });
 
+  test("follows a payment again after a reload", async ({ app }) => {
+    await connect(app);
+    await app.run(Anvil.setAutomine(false));
+    await pay(app, "1");
+    await app.approve();
+    await expect(status(app)).toHaveText("Sent. Waiting for its block…");
+    await app.page.reload();
+    await expect(status(app)).toHaveText("Sent. Waiting for its block…");
+    await expect(app.page.getByRole("button", { name: "Pay", exact: true })).toBeDisabled();
+    await app.run(Anvil.mine());
+    await expect(status(app)).toHaveText("Paid 1 USDC to 0x3C44…93BC");
+    await app.page.reload();
+    await expect(account(app)).toBeVisible();
+    await expect(status(app)).toBeEmpty();
+  });
+
+  test("takes no second payment before the person has looked at the first", async ({ app }) => {
+    const button = app.page.getByRole("button", { name: "Pay", exact: true });
+    await connect(app);
+    await pay(app, "1");
+    await expect(app.page.locator("dialog[data-wallet]")).toBeVisible();
+    await app.page.reload();
+    await app.reject(); // the window of the wallet is still there, and nobody hears its answer
+    await expect(status(app)).toContainText("Your wallet may have paid 1 USDC to 0x3C44…93BC");
+    await expect(button).toBeDisabled();
+    await app.page.getByRole("button", { name: "I have looked" }).click();
+    await pay(app, "1");
+    await app.approve();
+    await expect(status(app)).toHaveText("Paid 1 USDC to 0x3C44…93BC");
+  });
+
   test("keeps the wallet over a reload, and forgets it when asked", async ({ app }) => {
     const { page } = app;
     const button = page.getByRole("button", { name: "Connect wallet" });

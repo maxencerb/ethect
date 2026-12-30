@@ -183,22 +183,6 @@ Each call has four optional fields.
 | `value` | `bigint` (optional) | the wei to send with the call |
 | `capabilities` | [`WalletCapabilities.Request`](/rpc/types/wallet-capabilities/) (optional) | capabilities asked for this call only |
 
-```ts
-import { Address } from "@ethect/core";
-import { Wallet } from "@ethect/core/rpc";
-
-const TO = Address.makeUnsafe("0x…"); // who is paid
-
-const sent = Wallet.sendCalls({
-  version: "2.0.0",
-  // your own id for the batch
-  id: "0x2a",
-  chainId: 1,
-  atomicRequired: false,
-  calls: [{ to: TO, value: 1n }],
-});
-```
-
 ## Behavior
 
 - **An id, not a hash.** The result names the batch. The wallet may send it as one transaction
@@ -207,8 +191,6 @@ const sent = Wallet.sendCalls({
 - **Does not wait.** By the EIP, the wallet answers without waiting for the calls to be
   included in a block.
 - **One version.** The type accepts `version: "2.0.0"` only.
-- **Quantities are encoded.** `chainId: 1` is sent as `"0x1"` and `value: 10n ** 18n` as
-  `"0xde0b6b3a7640000"`. Addresses are sent in their EIP-55 form, the one every wallet takes.
 - **Your id comes back.** By the EIP, a wallet returns the `id` you gave, and rejects one it
   has already seen with the reason `DuplicateId`.
 - **A bare id is read too.** A wallet that answers the id alone, as a string, gives `{ id }`.
@@ -216,9 +198,8 @@ const sent = Wallet.sendCalls({
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, from EIP-5792 and checked with a
-[`MockProvider`](/reference/testing/mock-provider/):
+The three [errors](/reference/errors/) of every method, and what gives them here, from EIP-5792
+and checked with a [`MockProvider`](/reference/testing/mock-provider/):
 
 | Error | Reason | When |
 | --- | --- | --- |

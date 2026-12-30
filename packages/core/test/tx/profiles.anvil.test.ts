@@ -69,7 +69,12 @@ const depositing = (options: Omit<TestWallet.Options, "accounts">, assets: bigin
   Effect.gen(function* () {
     const kit = yield* setup;
     const { prompts, approve } = user();
-    const wallet = yield* TestWallet.make({ accounts: [kit.alice], approve, ...options });
+    const wallet = yield* TestWallet.make({
+      accounts: [kit.alice],
+      permitted: true,
+      approve,
+      ...options,
+    });
     const calls = [
       { to: kit.token, data: Token.approve(kit.vault, assets) },
       { to: kit.vault, data: Vault.deposit(assets, kit.alice) },

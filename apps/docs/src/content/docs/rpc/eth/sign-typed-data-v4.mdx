@@ -52,7 +52,8 @@ const signature = await program.pipe(
 The typed data is passed as its JSON text: `JSON.stringify` the object. The signature above is
 one string, split here to fit.
 
-ethect does not sign, and it does not hash typed data either: the node or wallet does both.
+The node or wallet hashes and signs. To sign with a key your program holds, use
+[`Signer.signTypedData`](/reference/signer/sign-typed-data/).
 
 The examples below leave the transport out.
 
@@ -98,19 +99,6 @@ The signature as [`Hex`](/reference/primitives/hex/): 65 bytes, `r` then `s` the
 
 The account whose key signs. The node or wallet must hold that key.
 
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-declare const typedData: string;
-
-const ADDRESS = Address.makeUnsafe(
-  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-);
-
-const signature = Eth.signTypedDataV4(ADDRESS, typedData);
-```
-
 ### typedData
 
 - **Type:** `string`
@@ -124,32 +112,17 @@ The typed data, as JSON text. The object has four keys, defined by EIP-712:
 | `domain` | what the signature is bound to: a name, a version, a chain id, a contract |
 | `message` | the data to sign |
 
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const ADDRESS = Address.makeUnsafe(
-  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-);
-
-const sign = (typedData: object) =>
-  Eth.signTypedDataV4(ADDRESS, JSON.stringify(typedData));
-```
-
 ## Behavior
 
 - **A string, not an object.** Passing the object is a type error. The node parses the text
   itself.
 - **Not checked here.** ethect sends the text as it is. A text that is not JSON, or that names
   a type it does not define, is refused by the node.
-- **Deterministic.** The same account and typed data give the same signature.
-- **Wallets show it.** A wallet presents the fields of `message` to its user before signing,
-  which is the point of typed data over an opaque hash.
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

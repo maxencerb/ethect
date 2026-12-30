@@ -187,6 +187,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@ethect/core": "workspace:*",
+        "@ethect/ui": "workspace:*",
         "effect": "catalog:",
         "react": "catalog:examples",
         "react-dom": "catalog:examples",
@@ -284,6 +285,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@ethect/core": "workspace:*",
+        "@ethect/ui": "workspace:*",
         "effect": "catalog:",
         "react": "catalog:examples",
         "react-dom": "catalog:examples",

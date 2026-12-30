@@ -1,12 +1,12 @@
 import { assert, describe, it, vi } from "@effect/vitest";
-import { Effect } from "effect";
+import { Cache, Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import type { ComponentType } from "react";
 import { encodeAbiParameters, toFunctionSelector } from "viem";
 import { mainnet } from "../../src/chains.ts";
 import { Address, Call, Connection, Erc20, Transport } from "../../src/index.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
-import { ran, token, USDC } from "../call/cache/machines.ts";
+import { ran, token } from "../call/cache/machines.ts";
 import * as FakeNode from "../call/fakeNode.ts";
 import { environment, programs } from "../harness/page.ts";
 import { browser } from "./browser.ts";
@@ -14,8 +14,8 @@ import { eventually } from "./ethect.ts";
 
 // The files of `guides/ssr`, taken from the page: the HTML that its server writes, then the same page
 // taken over by React in a browser, with the wallet of the test in it. The two sides have a node each,
-// behind the `fetch` of the platform. They share a process here, so what one keeps of the token is
-// forgotten before the other starts: the browser knows what the server read because it was sent.
+// behind the `fetch` of the platform. They share a process here, so the memories of the token are
+// emptied before the other starts: the browser knows what the server read because it was sent.
 
 const SECRET = "https://node.test/v2/a-key-nobody-may-see";
 
@@ -97,8 +97,8 @@ const nodes = (
 
 /** Drops what this process keeps of the token, as a process that starts has nothing. */
 const nothingKept = Effect.andThen(
-  Call.forget(Erc20(USDC).symbol()),
-  Call.forget(Erc20(USDC).decimals()),
+  Effect.flatMap(Call.cacheOf(Erc20.symbol), Cache.invalidateAll),
+  Effect.flatMap(Call.cacheOf(Erc20.decimals), Cache.invalidateAll),
 ).pipe(
   Effect.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Effect.provide(FetchHttpClient.layer),
@@ -142,9 +142,10 @@ const opened = Effect.fnUntraced(function* (
   { html, props }: { readonly html: string; readonly props: Props },
   options: { readonly cookie?: string; readonly holds?: Address.Address } = {},
 ) {
-  const wallet = yield* TestWallet.make({ accounts: [options.holds ?? alice] }).pipe(
-    Effect.provideService(Transport.Transport, FakeNode.make({ chainId: 1 }).transport),
-  );
+  const wallet = yield* TestWallet.make({
+    accounts: [options.holds ?? alice],
+    permitted: true,
+  }).pipe(Effect.provideService(Transport.Transport, FakeNode.make({ chainId: 1 }).transport));
   const page = yield* browser({
     html,
     wallets: [{ ...wallet, wallet: { ...wallet.wallet, id: "io.test" } }],

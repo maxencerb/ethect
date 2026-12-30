@@ -61,7 +61,6 @@ TestWallet.make({ accounts: [Address.zero], privateKey: "0x01" });
 export const visited = (memory: TestWallet.Memory | null) =>
   TestWallet.make({
     accounts: TestSigner.accounts,
-    permitted: false,
     approve: () => Effect.never,
     memory,
   });

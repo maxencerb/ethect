@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 import { Button, Field, fieldValidationProps, Form, Input } from "effect/ui/kit";
 import { Address, Tx } from "@ethect/core";
 import { WalletButton, WalletUi } from "@ethect/ui";
+import * as Kept from "./kept.ts";
 import { balanceOf, check, dollars, inWords, Payment, settle, sign, Typed } from "./usdc.ts";
 
 /** The payment, as the person types it. */
@@ -26,9 +27,13 @@ export const PayMessage = UiSchema.TaggedEnum({
   UpdatedField: { name: Schema.Literals(["to", "amount"]), value: Schema.String },
   SubmittedForm: {},
   SucceededCheck: { payment: Payment },
-  SucceededSign: { pending: Tx.Pending },
+  SucceededSign: { payment: Payment, pending: Tx.Pending },
   SucceededSettle: {},
   FailedPayment: { reason: Schema.String },
+  /** It may be paid, and only the person can tell. */
+  LostPayment: { reason: Schema.String },
+  LookedInWallet: {},
+  FoundNoPayment: {},
 });
 
 /** The body of a query or a command, with the services its layer is built with. */
@@ -52,12 +57,25 @@ export class GetBalance extends Query.Service<GetBalance>()("pay/GetBalance", {
   );
 }
 
+/** `12.5 USDC to 0x7099…79C8` */
+const inShort = ({ amount, to }: Payment) => {
+  const whole = Address.checksum(to);
+  return `${dollars(amount)} to ${whole.slice(0, 6)}…${whole.slice(-4)}`;
+};
+
 /** The last balance that was read: it stays while the network is away. */
 const held = (balance: Query.Result<typeof GetBalance>) =>
   AsyncResult.getOrElse(balance, () => null);
 
-const failed = (error: Parameters<typeof inWords>[0]) =>
-  PayMessage.FailedPayment({ reason: inWords(error) });
+type Failure = Parameters<typeof inWords>[0];
+const failed = (error: Failure) =>
+  error._tag === "TxLost"
+    ? PayMessage.LostPayment({ reason: inWords(error) })
+    : PayMessage.FailedPayment({ reason: inWords(error) });
+
+/** Once a payment has failed nothing is kept of it, but for one that is lost. */
+const forgetUnlessLost = (kept: Parameters<typeof Kept.forget>[0]) => (error: Failure) =>
+  error._tag === "TxLost" ? Effect.void : Kept.forget(kept);
 
 // A payment is three commands. Each ends with a message, and `update` runs the next one.
 export class CheckPayment extends Command.Service<CheckPayment>()("pay/CheckPayment", {
@@ -80,27 +98,66 @@ export class SignPayment extends Command.Service<SignPayment>()("pay/SignPayment
 }) {
   static readonly layer = this.toLayer(
     using((payment) =>
-      Effect.match(sign(payment), {
-        onSuccess: (pending) => PayMessage.SucceededSign({ pending }),
-        onFailure: failed,
-      }),
+      Kept.keep(payment).pipe(
+        Effect.andThen(sign(payment).pipe(Effect.tapError(forgetUnlessLost({ payment })))),
+        Effect.tap((pending) => Kept.answered({ payment, pending })),
+        Effect.match({
+          onSuccess: (pending) => PayMessage.SucceededSign({ payment, pending }),
+          onFailure: failed,
+        }),
+      ),
     ),
   );
 }
 
 export class SettlePayment extends Command.Service<SettlePayment>()("pay/SettlePayment", {
-  args: { pending: Tx.Pending },
+  args: { payment: Payment, pending: Tx.Pending },
   success: PayMessage,
   // what is left of the USDC, and of the ether that paid for the gas
   invalidates: () => [GetBalance, WalletUi.GetBalance],
 }) {
   static readonly layer = this.toLayer(
-    using(({ pending }) =>
-      Effect.match(settle(pending), {
-        onSuccess: () => PayMessage.SucceededSettle(),
-        onFailure: failed,
+    using((kept) =>
+      settle(kept.pending).pipe(
+        Effect.tap(() => Kept.forget(kept)),
+        Effect.tapError(forgetUnlessLost(kept)),
+        Effect.match({ onSuccess: () => PayMessage.SucceededSettle(), onFailure: failed }),
+      ),
+    ),
+  );
+}
+
+/** Finds the payment that was not over when the page was closed. */
+export class FindPayment extends Command.Service<FindPayment>()("pay/FindPayment", {
+  success: PayMessage,
+}) {
+  static readonly layer = this.toLayer(
+    using(() =>
+      Effect.match(Kept.left, {
+        onSuccess: Option.match({
+          onNone: () => PayMessage.FoundNoPayment(),
+          onSome: ({ payment, pending }) =>
+            pending
+              ? PayMessage.SucceededSign({ payment, pending })
+              : PayMessage.LostPayment({
+                  reason: `Your wallet may have paid ${inShort(payment)}. Look at its activity before you pay again`,
+                }),
+        }),
+        onFailure: () =>
+          PayMessage.LostPayment({
+            reason:
+              "A payment is kept here that this page cannot read. Look at your wallet's activity before you pay again",
+          }),
       }),
     ),
+  );
+}
+
+export class ForgetPayment extends Command.Service<ForgetPayment>()("pay/ForgetPayment", {
+  success: PayMessage,
+}) {
+  static readonly layer = this.toLayer(
+    using(() => Effect.as(Kept.clear, PayMessage.FoundNoPayment())),
   );
 }
 
@@ -122,15 +179,10 @@ type Progress = typeof Progress.Type;
 const isOnItsWay = (progress: Progress | null) =>
   progress !== null && progress.done < STEPS.length && progress.problem === null;
 
-const inShort = (address: Address.Address) => {
-  const whole = Address.checksum(address);
-  return `${whole.slice(0, 6)}…${whole.slice(-4)}`;
-};
-
 const at = (done: number) => (last: Progress | null) => last && { ...last, done };
 
-const says = ({ payment: { amount, to }, done, problem }: Progress) =>
-  problem ?? STEPS[done]?.says ?? `Paid ${dollars(amount)} to ${inShort(to)}`;
+const says = ({ payment, done, problem }: Progress) =>
+  problem ?? STEPS[done]?.says ?? `Paid ${inShort(payment)}`;
 
 /** The colours of `style.css`, for the wallet button and what it opens. */
 const theme = {
@@ -154,6 +206,8 @@ export const PayNoDeps = Html.component({
     form: PaymentForm.State,
     /** The payment on its way, or the last one. */
     progress: Schema.NullOr(Progress),
+    /** What the page says of a payment that nobody can tell the end of. No other one starts. */
+    lost: Schema.NullOr(Schema.String),
   }),
   message: PayMessage,
   queries: {
@@ -164,15 +218,16 @@ export const PayNoDeps = Html.component({
     },
   },
 }).make({
-  init: () => ({ account: null, form: empty, progress: null }),
+  init: ($) =>
+    $.set({ account: null, form: empty, progress: null, lost: null }).run(FindPayment.make()),
 
   update: {
     ChangedAccount: ($, { account }) => $.evolve({ account }),
 
     UpdatedField: ($, { name, value }) => $.evolve({ form: PaymentForm.change(name, value) }),
     SubmittedForm: ($) => {
-      const { account, progress } = $.model;
-      if (account === null || isOnItsWay(progress)) return $.model;
+      const { account, progress, lost } = $.model;
+      if (account === null || isOnItsWay(progress) || lost !== null) return $.model;
       const form = PaymentForm.submit($.model.form);
       const typed = Option.flatMap(PaymentForm.validate(form).value, Schema.decodeOption(Typed));
       if (Option.isNone(typed)) return $.evolve({ form });
@@ -188,14 +243,19 @@ export const PayNoDeps = Html.component({
     },
     SucceededCheck: ($, { payment }) =>
       $.evolve({ progress: at(1) }).run(SignPayment.make(payment)),
-    SucceededSign: ($, { pending }) =>
-      $.evolve({ progress: at(2) }).run(SettlePayment.make({ pending })),
+    SucceededSign: ($, { payment, pending }) =>
+      $.evolve({ progress: { payment, done: 2, problem: null } }).run(
+        SettlePayment.make({ payment, pending }),
+      ),
     SucceededSettle: ($) => $.evolve({ progress: at(3), form: empty }),
     FailedPayment: ($, { reason }) =>
       $.evolve({ progress: (last) => last && { ...last, problem: reason } }),
+    LostPayment: ($, { reason }) => $.evolve({ progress: null, lost: reason }),
+    LookedInWallet: ($) => $.run(ForgetPayment.make()),
+    FoundNoPayment: ($) => $.evolve({ lost: null }),
   },
 
-  view: (h, { account, form, progress }) => {
+  view: (h, { account, form, progress, lost }) => {
     const { fields } = PaymentForm.validate(form);
     const balance = held(h.queries.balance);
     const isBusy = isOnItsWay(progress);
@@ -247,7 +307,11 @@ export const PayNoDeps = Html.component({
                 field("amount", "Amount", { placeholder: "0.00", inputmode: "decimal" }),
                 Button(h, {
                   // It keeps the focus while the payment is on its way.
-                  props: { type: "submit", disabled: isBusy, focusableWhenDisabled: true },
+                  props: {
+                    type: "submit",
+                    disabled: isBusy || lost !== null,
+                    focusableWhenDisabled: true,
+                  },
                 }).children("Pay"),
               ),
           }),
@@ -265,8 +329,13 @@ export const PayNoDeps = Html.component({
       // Both are always there: a screen reader reads what changes in them.
       h.p
         .attr("role", "status")
-        .class(progress?.problem != null && "problem")
-        .children(progress && says(progress)),
+        .class((lost ?? progress?.problem) != null && "problem")
+        .children(lost ?? (progress && says(progress))),
+      lost !== null &&
+        h.button
+          .attr("type", "button")
+          .on("click", PayMessage.LookedInWallet())
+          .children("I have looked"),
       h.p.attr("role", "alert").children(Option.getOrNull(AsyncResult.error(h.queries.balance))),
     );
   },
@@ -275,6 +344,13 @@ export const PayNoDeps = Html.component({
 /** The page. What is left to provide is a chain, a signer, and what the wallet button needs. */
 export const Pay = PayNoDeps.pipe(
   Component.provide(
-    Layer.mergeAll(GetBalance.layer, CheckPayment.layer, SignPayment.layer, SettlePayment.layer),
+    Layer.mergeAll(
+      GetBalance.layer,
+      CheckPayment.layer,
+      SignPayment.layer,
+      SettlePayment.layer,
+      FindPayment.layer,
+      ForgetPayment.layer,
+    ),
   ),
 );

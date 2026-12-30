@@ -184,7 +184,5 @@ const removed = Effect.gen(function* () {
 
 - **Two clocks.** The chain's clock gives blocks their `timestamp`. It starts at the real time
   and these methods move it. `getLastBlockWallTime` reads the real one.
-- **A timestamp is a `bigint`, a number of seconds is a `number`.** The `timestamp` of a block is
-  a `bigint`, so the one you set is too. The wall time, in milliseconds, is a `number`.
 - **Undone by a revert.** [`Anvil.revert`](/rpc/anvil/history/#revert) also brings the
   clock back to where it was when the snapshot was taken.

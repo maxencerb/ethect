@@ -206,6 +206,25 @@ anvil("The account of a key that runs a contract", (it) => {
       }),
   );
 
+  it.effect(
+    "signs typed data for any chain, delegated or not: its signature is that of the key",
+    () =>
+      Effect.gen(function* () {
+        const { token } = yield* chain();
+        const data = {
+          domain: { name: "Exchange", chainId: 1337 },
+          types: { Order: [{ name: "amount", type: "uint256" }] },
+          primaryType: "Order",
+          message: { amount: 1n },
+        } as const;
+        const theirs = yield* Effect.promise(() => alice.viem.signTypedData(data));
+        const signed = Signer.signTypedData(data);
+        assert.strictEqual(yield* Effect.provide(signed, Bundled), theirs);
+        yield* Effect.provide(Tx.send(giving(token, alice.address)), Bundled);
+        assert.strictEqual(yield* Effect.provide(signed, Already), theirs);
+      }),
+  );
+
   it.effect("delegates again when somebody revoked it", () =>
     Effect.gen(function* () {
       const { token, delegate } = yield* chain();

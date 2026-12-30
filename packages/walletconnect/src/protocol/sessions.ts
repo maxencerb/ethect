@@ -97,6 +97,11 @@ export interface Sessions<A> {
   readonly known: () => ReadonlyArray<Session<A>>;
   /** What is kept of a session, or why nothing more can be asked of it. */
   readonly current: (session: Session<A>) => Effect.Effect<A, WalletConnectError>;
+  /**
+   * The same, of a session that can ask the other side. One that was made under another identity at
+   * the relay hears nothing, and fails with `deaf`.
+   */
+  readonly speaking: (session: Session<A>) => Effect.Effect<A, RelayError | WalletConnectError>;
   /** What the store has of a session: another tab may have changed it, or ended it. */
   readonly stored: (session: Session<A>) => Effect.Effect<A | undefined, WalletConnectError>;
   /**
@@ -155,6 +160,13 @@ const disconnected: Why = { code: 6000, message: "User disconnected." };
 const ended = new WalletConnectError({
   reason: { _tag: "Ended" },
   message: "This WalletConnect session is over: connect again",
+});
+
+/** Why nothing can be asked of a session that was made under another identity at the relay. */
+export const deaf = new WalletConnectError({
+  reason: { _tag: "Ended" },
+  message:
+    "This WalletConnect session was made on another relay, or under another identity at the relay, and hears nothing here. The identity is kept in the KeyValueStore given to the relay: give it the one the sessions are in. Then disconnect this session, and connect again",
 });
 
 /** Why nothing can be asked of a session of a layer that is closed. */
@@ -458,16 +470,9 @@ export const make = <A extends Kept>(options: {
       );
     }).pipe(Effect.forkScoped);
 
-    /** The record of a session that can speak: one made under another identity hears nothing. */
     const speaking = Effect.fnUntraced(function* (session: Session<A>) {
       const record = yield* current(session);
-      if ((yield* relay.id) !== record.relay) {
-        return yield* new WalletConnectError({
-          reason: { _tag: "Ended" },
-          message:
-            "This WalletConnect session was made on another relay, or under another identity at the relay, and hears nothing here. The identity is kept in the KeyValueStore given to the relay: give it the one the sessions are in. Then disconnect this session, and connect again",
-        });
-      }
+      return (yield* relay.id) === record.relay ? record : yield* deaf;
     });
 
     return {
@@ -478,6 +483,7 @@ export const make = <A extends Kept>(options: {
       ),
       known: listed,
       current,
+      speaking,
       stored: ({ topic }) => records.get(topic),
       adopt: Effect.fnUntraced(function* (session, kind) {
         const there = yield* Effect.orElseSucceed(records.get(session.topic), () => undefined);

@@ -320,7 +320,7 @@ anvil("guide: render on the server", (it) => {
   it.effect("a cookie anyone wrote: rendered with, never believed", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       // The cookie names an account the wallet of this visitor does not hold.
       const forged = `{"v":1,"wallet":"test.wallet","accounts":["${bob}"],"chainId":1}`;
       const document = browser();

@@ -40,8 +40,6 @@ const add = Wallet.addEthereumChain(base);
 
 - **Only `chainId` is required.** The EIP asks for nothing more, but a wallet that does not
   know the chain rejects it without a name, a currency and RPC URLs.
-- **The chain id is a `number`.** It is encoded as a hex quantity, and `decimals` stays a JSON
-  number.
 - **HTTPS URLs.** By the EIP, a wallet rejects a URL with the `http:` or `file:` scheme.
 - **Not for switching.** [`Wallet.switchEthereumChain`](/rpc/wallet/switch-ethereum-chain/)
   takes the chain id alone, in an object of its own.

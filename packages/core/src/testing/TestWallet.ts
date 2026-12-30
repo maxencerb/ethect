@@ -86,8 +86,8 @@ export interface Options {
   readonly signIn?: boolean;
   /**
    * Whether the page may read the accounts from the start, as one that was connected before.
-   * `false`: a first visit. `eth_accounts` answers none, until the user approves
-   * `eth_requestAccounts`. Default `true`.
+   * Default `false`, a first visit: `eth_accounts` answers none, and a payment or a signature is
+   * refused with 4100, until the user approves `eth_requestAccounts`.
    */
   readonly permitted?: boolean;
   /**
@@ -247,7 +247,7 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
     let accounts = memory?.accounts ?? options.accounts;
     let connected = true;
     /** Whether the page may read the accounts: until it gives that back. */
-    let permitted = memory?.permitted ?? options.permitted ?? true;
+    let permitted = memory?.permitted ?? options.permitted ?? false;
     /** The accounts that agreed to the upgrade a `"ready"` wallet asks for. */
     const upgraded = new Set(memory?.upgraded);
     /** The batches sent, by id. */

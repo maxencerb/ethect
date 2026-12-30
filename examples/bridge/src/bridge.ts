@@ -190,13 +190,18 @@ export const send = (
         account,
         what: `${show(amount, token.decimals)} ${symbolOn(token, from)}`,
       };
-      keep(transfer);
+      yield* Effect.try({
+        try: () => keep(transfer),
+        catch: () =>
+          refuse("Your browser keeps nothing for this page, and a reload would lose the transfer"),
+      });
       const first = yield* Tx.submit(steps.at(-1)!).pipe(
         // Lost: it may be on its way all the same, and the card stays.
         Effect.tapError((error) =>
           Effect.sync(() => error._tag !== "TxLost" && remove(transfer.id)),
         ),
       );
-      keep({ ...transfer, first });
+      // It is sent: with no room for its hash, the card asks for it.
+      yield* Effect.ignore(Effect.try(() => keep({ ...transfer, first })));
     }).pipe(Transport.on(from));
   });

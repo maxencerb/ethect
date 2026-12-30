@@ -90,28 +90,12 @@ order of the block.
 The transactions whose receipts to push. Left out, the receipts of every transaction are
 pushed.
 
-```ts
-import { Stream } from "effect";
-import { type Hash } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const mine = (hashes: ReadonlyArray<Hash.Hash>) =>
-  Eth.subscribe.transactionReceipts({
-    transactionHashes: hashes,
-  });
-```
-
 ## Behavior
 
-- **One item per block.** The receipts of a block arrive together, as one array.
 - **A block with nothing to report pushes nothing.** anvil 1.11 sends no item for an empty
   block, and none for a block that holds none of the transactions named.
-- **Not every node serves this kind.** anvil 1.11 does. When a node refuses the subscription,
-  the stream fails with its `RpcError`.
-- **Unsubscribes when the stream ends.** When the stream ends or is interrupted, the transport
-  sends `eth_unsubscribe`.
-- **Carries on over a reconnection.** The subscription is issued again on the new connection.
-  The receipts of the blocks mined in between are not replayed.
+- **Not every node serves this kind.** anvil 1.11 does.
+- **After a reconnection.** The receipts of the blocks mined in between are not replayed.
 
 ## Errors
 

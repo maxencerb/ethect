@@ -198,6 +198,7 @@ layer(Fork)("deposit", (it) =>
       const [alice] = yield* Eth.accounts();
       const wallet = yield* TestWallet.make({
         accounts: [alice!],
+        permitted: true, // the page was connected before: the user refuses the deposit
         approve: () => Effect.succeed(false),
       });
       const outcome = yield* deposit.pipe(Effect.provide(Signer.wallet(wallet.provider)));
@@ -256,6 +257,7 @@ vp install                            # install dependencies
 vp check                              # format, lint and type check
 vp run --filter './packages/*' test   # the packages' tests: anvil and recorded exchanges, never the network
 vp run test:night                     # the core's again, with all the generated cases that run at night
+vp run api                            # write what each package exports, when a change of the API is wanted
 vp run -r build                       # build every package, then the documentation site
 vp run ready                          # all of the above, then the type checkers and the documentation's gates
 vp run examples                       # the example apps, the wallet button and the live page, in a browser
@@ -264,6 +266,9 @@ vp run dev                            # serve the documentation site
 ```
 
 [`packages/core/test/README.md`](packages/core/test/README.md) says how to add a test, and what answers it: a mock or a node.
+
+`packages/<name>/api.d.ts` lists what a package exports, with its types. When `vp run check:api` fails, the API changed:
+run `vp run api`, read the diff, and commit it. After a conflict in one of these files, run it too.
 
 Three checks are run apart:
 
