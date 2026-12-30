@@ -30,8 +30,9 @@
  *     nobody can say              → TxLost Unanswered
  *   "Unsigned"                    nothing was sent, and whoever wrote it may still be about to. Each
  *                                 signs, and one of them finds it there: the others take what that one sent
- *   "Asked", or what is none of   → TxLost Unanswered. Somebody looks, and calls `forget`. With what was
- *   these                         to leave in it, that is waited for
+ *   "Asked"                       → TxLost Unanswered. Somebody looks, and calls `forget`. With what was
+ *                                 to leave in it, that is waited for
+ *   what cannot be read           → TxLost Unanswered. A later release may have written it: it stays
  *
  * then `onSent` runs              with what was sent, each time it is found there too, and the wait begins
  *                                 when it ends. Not with what a signer was only asked for
@@ -169,16 +170,23 @@ const later = (key: string, write: Effect.Effect<boolean, TxOnceError>): Effect.
       ),
   });
 
-/** Somebody has to look: nothing says whether the signer sent it. */
-const unsure = (key: string) =>
+/** Somebody has to look: nothing says whether it was sent. */
+const unsure = (message: string) =>
   new TxLost({
     reason: { _tag: "Unanswered" },
     receipts: [],
-    cause: new SignerError({
-      reason: { _tag: "Unknown" },
-      message: `The wallet was asked for "${key}" already, and no answer of it is there: its prompt may still be open, or the program stopped before it answered. Once somebody looked and it was not sent, Tx.forget frees that key`,
-    }),
+    cause: new SignerError({ reason: { _tag: "Unknown" }, message }),
   });
+
+const unheard = (key: string) =>
+  unsure(
+    `The wallet was asked for "${key}" already, and no answer of it is there: its prompt may still be open, or the program stopped before it answered. Once somebody looked and it was not sent, Tx.forget frees that key`,
+  );
+
+const unread = (key: string) =>
+  unsure(
+    `What is under "${key}" cannot be read here, so nothing was signed: a newer version of ethect may have written it, or another program. Run the version that wrote it. Tx.forget leaves it there`,
+  );
 
 const otherCalls = (key: string, sent: Pending) =>
   new TxUnsupported({
@@ -195,8 +203,9 @@ const read = (
   text: string,
 ): Effect.Effect<Sent | undefined, TxLost | TxUnsupported> => {
   const kept = Option.getOrUndefined(Kept.fromJson(text));
-  if (kept?._tag === "Unsigned") return Effect.undefined;
-  if (kept?.sent === undefined) return Effect.fail(unsure(key));
+  if (kept === undefined) return Effect.fail(unread(key));
+  if (kept._tag === "Unsigned") return Effect.undefined;
+  if (kept.sent === undefined) return Effect.fail(unheard(key));
   if (kept.calls !== contents) return Effect.fail(otherCalls(key, kept.sent));
   const { _tag, sent: pending } = kept;
   if (_tag === "Reverted") return Effect.succeed({ text, pending, isReverted: true });
