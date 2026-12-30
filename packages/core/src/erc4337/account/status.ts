@@ -259,7 +259,7 @@ const lookUp = Effect.fnUntraced(function* (hash: Hash.Hash, looked: Looked, unk
 export type Unknown = Map<Hash.Hash, Sign>;
 
 /** What is asked of the node about an operation, and from which block on. */
-export interface Looked extends Omit<Given, "hash"> {}
+export interface Looked extends Omit<Given, "hash" | "chainId"> {}
 
 /**
  * What is known of an operation that this signer did not send: whose it is, where it runs and its
@@ -326,7 +326,7 @@ export const statusOf: (
     let found = named && (yield* within(named));
     let unread: Unread | undefined;
     if (found === undefined) {
-      const fate = yield* fateOf({ ...looked, hash });
+      const fate = yield* fateOf({ ...looked, hash, chainId: handle.chainId });
       switch (fate._tag) {
         case "ran":
           found = yield* within(fate.transaction);

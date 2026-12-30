@@ -243,6 +243,7 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/). Only
       <Request to="node" method="eth_getCode">if not, for one that deploys its account: is that there without it?</Request>
       <Request to="node" method="eth_getLogs">if it is: which operation deployed it. This one is `Dropped`, with the transaction of that one</Request>
       <Request to="node" method="eth_getCode">when no log says it: was it there 10 blocks ago? This one is then `Dropped`, and `pending` until then</Request>
+      <Request to="node" method="eth_chainId">before it is said to be `Dropped`, for a wallet that may have moved: the same account on another chain says nothing of this operation, and the look fails</Request>
     </Case>
     <Case when="none, for an operation of a signer that was built before">
       <Request to="node" method="eth_blockNumber">up to which block the logs are read</Request>

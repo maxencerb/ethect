@@ -36,12 +36,21 @@ const node = (log: typeof event, next = 4n) =>
   Layer.succeed(Transport.Transport)({
     request: (method) => {
       if (method === "eth_getLogs") return Effect.succeed([log]);
+      if (method === "eth_chainId") return Effect.succeed("0x1");
       if (method === "eth_getCode") return Effect.succeed("0x60");
       return Effect.succeed(method === "eth_call" ? `0x${word(next)}` : "0x64");
     },
   });
 
-const given = { entryPoint, sender, nonce: 3n, hash: mine, since: 100n, deploys: false };
+const given = {
+  chainId: 1,
+  entryPoint,
+  sender,
+  nonce: 3n,
+  hash: mine,
+  since: 100n,
+  deploys: false,
+};
 
 describe("The fate of an operation", () => {
   it.effect("is over when another operation of its account used the nonce", () =>
@@ -67,7 +76,7 @@ describe("The fate of an operation", () => {
 
   it.effect("is open when its hash alone is known and a log of its account says no nonce", () =>
     Effect.gen(function* () {
-      const fate = yield* fateOf({ entryPoint, sender, hash: mine, since: 100n, deploys: false });
+      const fate = yield* fateOf({ ...given, nonce: undefined });
       assert.strictEqual(fate._tag, "open");
     }).pipe(Effect.provide(node({ ...event, data: "0x" }))),
   );

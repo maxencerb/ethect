@@ -1,6 +1,7 @@
 /**
- * What a bundler and a node answer about another operation than the one they were asked for. It
- * says nothing of this one: neither that it ran, nor that somebody has it.
+ * What a bundler and a node answer about another operation than the one they were asked for, or
+ * from another chain. It says nothing of this one: neither that it ran, nor that it is over, nor
+ * that somebody has it.
  */
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -9,7 +10,7 @@ import { RAN } from "../../src/erc4337/operation/logs.ts";
 import { given, sent } from "../../src/erc4337/operation/send.ts";
 import { hash } from "../../src/erc4337/operation/hash.ts";
 import { Bundler, EntryPoint, type SmartAccount, type UserOperation } from "../../src/erc4337.ts";
-import { type Address, Hash, type Hex, Transport, type Tx } from "../../src/index.ts";
+import { type Address, Hash, type Hex, RpcError, Transport, type Tx } from "../../src/index.ts";
 import * as Bounded from "../../src/internal/bounded.ts";
 import { now } from "../../src/internal/now.ts";
 
@@ -87,12 +88,15 @@ const held = (operation = wire, at: string = entryPoint.address) => ({
   transactionHash: null,
 });
 
+/** What a method answers with. An error is what it fails with. */
 type Answers = Record<string, unknown>;
 
 const answering = (answers: Answers): Transport.Transport["Service"] => ({
   request: (method) =>
     method in answers
-      ? Effect.succeed(answers[method])
+      ? answers[method] instanceof RpcError.RpcError
+        ? Effect.fail(answers[method])
+        : Effect.succeed(answers[method])
       : Effect.die(new Error(`nobody answers ${method}`)),
 });
 
@@ -146,7 +150,30 @@ const look = (unknownFor?: number) =>
 const tagOf = ({ status }: Effect.Success<ReturnType<typeof look>>) =>
   status._tag === "Success" ? status.success._tag : status.failure._tag;
 
+/** A node on which another operation of the account used the nonce. */
+const taken = (chainId: string): Answers => ({
+  eth_chainId: chainId,
+  eth_call: `0x${word(4n)}`,
+  eth_getLogs: receiptOf(theirs).logs,
+});
+
 describe("Where an operation stands", () => {
+  it.effect("is dropped when another operation used its nonce on its chain", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(tagOf(yield* look()), "Dropped");
+    }).pipe(Effect.provide(world({}, taken("0x1")))),
+  );
+
+  it.effect("is not dropped by what the account did on another chain", () =>
+    Effect.gen(function* () {
+      const { status } = yield* look();
+      assert.isTrue(status._tag === "Failure" && status.failure._tag === "SignerError");
+      if (status._tag === "Failure" && status.failure._tag === "SignerError") {
+        assert.strictEqual(status.failure.reason._tag, "ChainMismatch");
+      }
+    }).pipe(Effect.provide(world({}, taken("0x2")))),
+  );
+
   it.effect("is read from the receipt that the bundler names", () =>
     Effect.gen(function* () {
       assert.strictEqual(tagOf(yield* look()), "Included");
@@ -240,6 +267,26 @@ describe("A send", () => {
         assert.deepStrictEqual([hash, doubt], [own, !isTaken]);
         assert.strictEqual(yield* given(entryPoint, operation), isTaken);
       }).pipe(Effect.provide(world({ eth_sendUserOperation: answer }))),
+    );
+  }
+
+  const refused = RpcError.fromWire({ code: -32500, message: "AA25 invalid account nonce" });
+  for (const [what, chainId, doubted] of [
+    ["is refused when another operation used its nonce on its chain", "0x1", undefined],
+    // it may have run: whoever is told of a refusal signs again
+    ["is in doubt when the node that says so is on another chain", "0x2", true],
+  ] as const) {
+    it.effect(what, () =>
+      Effect.gen(function* () {
+        const { doubt } = yield* sent(entryPoint, operation).pipe(
+          Effect.catchTag("UserOperationRefused", () => Effect.succeed({ doubt: undefined })),
+        );
+        assert.strictEqual(doubt, doubted);
+      }).pipe(
+        Effect.provide(
+          world({ eth_sendUserOperation: refused }, { ...taken(chainId), eth_getBalance: "0x0" }),
+        ),
+      ),
     );
   }
 });
