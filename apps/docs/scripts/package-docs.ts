@@ -19,7 +19,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { parts } from "../sidebar.mjs";
 import { SITE_URL } from "../site.mjs";
@@ -126,11 +126,13 @@ const indexOf = (name: string, all: ReadonlyMap<string, Page>, inPackage: Readon
 
 // ── the functions ────────────────────────────────────────────────────────────
 
-/** What a module exports under a name: a value, and where it is declared. */
+/** What a module exports under a name: a value and where it is declared, or a whole module. */
 interface Export {
   readonly name: string;
   readonly file: string;
   readonly says: string;
+  /** `file` is a module, gathered under this name: `export * as Eth from "./Eth.mjs"`. */
+  readonly isModule: boolean;
 }
 
 /** The first sentence of the comment that ends where `at` is. */
@@ -156,9 +158,13 @@ const namesIn = (list: string) =>
     .map(([whole, from = "", to = from]) => ({ whole, from, to }))
     .filter(({ whole }) => !whole.includes('"'));
 
-/** The values that a declaration file exports. Its types are found beside them, in the same file. */
+/**
+ * The values that a declaration file exports, in each of the ways the build writes one. Its types are
+ * found beside them, in the same file.
+ */
 const exportsOf = async (file: string): Promise<ReadonlyArray<Export>> => {
   const source = await readFile(file, "utf8");
+  const fileOf = (path: string) => join(dirname(file), path.replace(/\.mjs$/, ".d.mts"));
   const declared = (name: string): Export | undefined => {
     const at = new RegExp(
       `^(?:export )?declare (?:const|function|class|let) ${name.replaceAll("$", "\\$")}\\b`,
@@ -172,29 +178,44 @@ const exportsOf = async (file: string): Promise<ReadonlyArray<Export>> => {
     );
     const tag = type.exec(source)?.[1];
     const said = sentenceBefore(source, at.index);
-    return { name, file, says: tag === undefined ? said : `${said} Its tag is \`${tag}\`.`.trim() };
+    const says = tag === undefined ? said : `${said} Its tag is \`${tag}\`.`.trim();
+    return { name, file, says, isModule: false };
   };
-  const from = async (path: string, name: string, as: string): Promise<ReadonlyArray<Export>> => {
-    if (!path.startsWith(".")) return [];
-    const target = join(dirname(file), path.replace(/\.mjs$/, ".d.mts"));
-    return (await exportsOf(target))
-      .filter((each) => each.name === name)
-      .map((each) => ({ ...each, name: as }));
-  };
+  const moduleAt = async (path: string, name: string): Promise<Export> => ({
+    name,
+    file: fileOf(path),
+    says: await summaryOf(fileOf(path)),
+    isModule: true,
+  });
+  const from = async (path: string, name: string, as: string): Promise<ReadonlyArray<Export>> =>
+    path.startsWith(".")
+      ? (await exportsOf(fileOf(path)))
+          .filter((each) => each.name === name)
+          .map((each) => ({ ...each, name: as }))
+      : [];
 
   const imported = new Map<string, { path: string; name: string }>();
   const values = (list: string) => namesIn(list.replace(/\btype [^,]+/g, ""));
   for (const [, list, path] of source.matchAll(/^import (?:type )?\{([^}]*)\} from "([^"]+)";/gm))
     for (const { from: name, to } of values(list!)) imported.set(to, { path: path!, name });
+  const modules = new Map<string, string>();
+  for (const [, name, path] of source.matchAll(/^import \* as ([\w$]+) from "(\.[^"]+)";/gm))
+    modules.set(name!, path!);
 
   const found: Array<Export> = [];
   for (const [, name] of source.matchAll(/^export declare (?:const|function|class|let) ([\w$]+)/gm))
     if (!found.some((each) => each.name === name)) found.push(declared(name!)!);
+  for (const [, name, path] of source.matchAll(/^export \*(?: as (\w+))? from "(\.[^"]+)";/gm))
+    found.push(
+      ...(name === undefined ? await exportsOf(fileOf(path!)) : [await moduleAt(path!, name)]),
+    );
   for (const [, list, path] of source.matchAll(/^export \{([^}]*)\}(?: from "([^"]+)")?;/gm)) {
     for (const { from: name, to } of values(list!)) {
       const own = path === undefined ? declared(name) : undefined;
       const other = path === undefined ? imported.get(name) : { path, name };
+      const module = path === undefined ? modules.get(name) : undefined;
       if (own !== undefined) found.push({ ...own, name: to });
+      else if (module !== undefined) found.push(await moduleAt(module, to));
       else if (other !== undefined) found.push(...(await from(other.path, other.name, to)));
     }
   }
@@ -207,46 +228,110 @@ const summaryOf = async (file: string): Promise<string> => {
   return source.startsWith("/**") ? sentenceBefore(source, source.indexOf("*/") + 2) : "";
 };
 
-/** The entry points of a package, with the namespaces that each one gathers. */
+/** Each of these, and what is in the modules among them: `Signer.Estimate.Reverted`. */
+const flat = async (all: ReadonlyArray<Export>, prefix: string): Promise<ReadonlyArray<Export>> =>
+  (
+    await Promise.all(
+      all.map(async (each) => {
+        const named = { ...each, name: `${prefix}${each.name}` };
+        return each.isModule ? flat(await exportsOf(each.file), `${named.name}.`) : [named];
+      }),
+    )
+  ).flat();
+
+/**
+ * The names of the values that a built module has when a program imports it. The ones in quotes are
+ * left out, as in {@link namesIn}.
+ */
+const namesAtRunTime = (module: object, prefix = ""): ReadonlyArray<string> =>
+  Object.entries(module)
+    .filter(([name]) => /^[\w$]+$/.test(name))
+    .flatMap(([name, value]) =>
+      Object.prototype.toString.call(value) === "[object Module]"
+        ? namesAtRunTime(value, `${prefix}${name}.`)
+        : [`${prefix}${name}`],
+    );
+
+/**
+ * The entry points of a package, with what each one exports. It fails when an entry has a value that
+ * gets no line, or a line for what is no value of it: the build may write an export in a way that
+ * {@link exportsOf} does not know.
+ */
 const apiOf = async (root: string, name: string): Promise<string> => {
   const manifest: { exports: Record<string, string | { types: string }> } = JSON.parse(
     await readFile(join(root, "package.json"), "utf8"),
   );
-  const typesOf = (path: string) => join(root, path.replace(/\.mjs$/, ".d.mts"));
+  const entries = Object.entries(manifest.exports).flatMap(([path, target]) =>
+    typeof target === "string" && target.endsWith(".mjs")
+      ? [
+          {
+            from: posix.join(name, path),
+            target,
+            file: join(root, target.replace(/\.mjs$/, ".d.mts")),
+          },
+        ]
+      : [],
+  );
+  const problems: Array<string> = [];
   const sections: Array<string> = [];
   const written = new Set<string>();
-  for (const [path, target] of Object.entries(manifest.exports)) {
-    if (typeof target !== "string" || !target.endsWith(".mjs")) continue;
-    const entry = typesOf(target);
-    const source = await readFile(entry, "utf8");
-    const from = posix.join(name, path);
-    const gathered = [...source.matchAll(/^export (?:\* as (\w+)|\{ (\w+) \}) from "([^"]+)";/gm)];
-    const modules = gathered.map(([, namespace, single, file]) => ({
-      namespace: namespace ?? single!,
-      isNamespace: namespace !== undefined,
-      file: join(dirname(entry), file!.replace(/\.mjs$/, ".d.mts")),
-    }));
-    for (const { namespace, isNamespace, file } of modules) {
-      if (written.has(file)) continue;
-      written.add(file);
-      const relative = posix.relative(root, file);
-      const all = await exportsOf(file);
-      const lines = all
-        .filter((each) => isNamespace || each.name === namespace)
-        .map((each) => {
-          const at = each.file === file ? "" : ` (${posix.relative(root, each.file)})`;
-          const said = each.says === "" ? "" : `: ${each.says}`;
-          return `- \`${isNamespace ? `${namespace}.` : ""}${each.name}\`${at}${said}`;
-        });
-      sections.push(
-        [
-          `## ${namespace}`,
-          `\`import { ${namespace} } from "${from}"\`, declared in \`${relative}\`. ${await summaryOf(file)}`.trim(),
-          ...(lines.length === 0 ? [] : [lines.join("\n")]),
-        ].join("\n\n"),
-      );
+  const named = new Set<string>();
+  /** By the file of a contract, the names that are written as its own: `balanceOf`, of `Erc20`. */
+  const onContract = new Map<string, ReadonlySet<string>>();
+
+  const section = (title: string, first: string, lines: ReadonlyArray<Export>, file?: string) => {
+    const list = lines.map((each) => {
+      named.add(each.name);
+      const at = each.file === file ? "" : ` (${posix.relative(root, each.file)})`;
+      return `- \`${each.name}\`${at}${each.says === "" ? "" : `: ${each.says}`}`;
+    });
+    sections.push([`## ${title}`, first.trim(), list.join("\n")].filter(Boolean).join("\n\n"));
+  };
+
+  for (const { from, target, file: entry } of entries) {
+    const all = await exportsOf(entry);
+    const module: Record<string, object> = await import(pathToFileURL(join(root, target)).href);
+    const read = new Set((await flat(all, "")).map((each) => each.name));
+    const real = new Set(namesAtRunTime(module));
+    const extra = [...read].filter((each) => !real.has(each));
+    if (extra.length > 0) problems.push(`${from}: in its types alone: ${extra.join(", ")}`);
+    if (written.has(entry)) continue;
+
+    const { gathered = [], alone = [] } = Object.groupBy(all, (each) =>
+      each.isModule || entries.some(({ file }) => file === each.file && file !== entry)
+        ? "gathered"
+        : "alone",
+    );
+    for (const each of gathered) {
+      const { name: title, file, isModule } = each;
+      const first = `\`import { ${title} } from "${from}"\`, declared in \`${posix.relative(root, file)}\`. ${await summaryOf(file)}`;
+      const inside = await exportsOf(file);
+      if (isModule) {
+        written.add(file);
+        section(title, first, await flat(inside, `${title}.`), file);
+        continue;
+      }
+      // a contract, as `Erc20`: what its file exports beside it is on it too, but for its errors
+      const on = inside.filter((one) => one.name !== title && one.name in module[title]!);
+      onContract.set(file, new Set([title, ...on.map((one) => one.name)]));
+      section(title, first, [each, ...(await flat(on, `${title}.`))], file);
     }
+
+    const left = alone.filter((each) => !onContract.get(entry)?.has(each.name));
+    if (left.length > 0 || all.length === 0) {
+      const summary = await summaryOf(entry);
+      if (left.length === 0 && summary === "") problems.push(`${from}: nothing to say of it`);
+      const names = left.map((each) => each.name);
+      const few = names.length > 2 ? `${names.slice(0, 2).join(", ")}, …` : names.join(", ");
+      const imports = names.length === 0 ? `import "${from}"` : `import { ${few} } from "${from}"`;
+      section(from, `\`${imports}\`. ${summary}`, left);
+    }
+    const missing = [...real].filter(
+      (each) => !named.has(each) && !onContract.get(entry)?.has(each),
+    );
+    if (missing.length > 0) problems.push(`${from}: no line for ${missing.join(", ")}`);
   }
+  if (problems.length > 0) throw new Error(`docs/api.md would be wrong:\n${problems.join("\n")}`);
   return `${[
     `# The functions of ${name}`,
     `One line each, with the file that declares it when it is not the one of its module. It is long: search a name here, then read that file: its comments are the reference, with the options and the failures. With no network, that is all of it. The site has a page for each at ${SITE_URL}/llms.txt.`,
