@@ -15,8 +15,8 @@
  * The retries of Effect's `HttpClient` do not serve here. A post whose answer was lost may have arrived,
  * and whoever posted it has to know, whatever is answered later: `onLost` is told each time.
  *
- * The API key goes to the service of Safe{Wallet} alone. It is in no failure, and neither is a header or
- * a secret URL. No trace header is added: it would tell the service about the program, and a browser
+ * The API key goes to the service of Safe{Wallet} alone. It is in no failure, and neither is a header, a
+ * secret URL, or a user and a password in a URL: `fetch` refuses those, and they are a header. No trace header is added: it would tell the service about the program, and a browser
  * refuses a request that has one.
  */
 import { DateTime, Duration, Effect, Option, Predicate, Record, Redacted, Schedule } from "effect";
@@ -25,12 +25,14 @@ import { type Ask, requestOf, type Sent } from "../../../internal/client.ts";
 import { plainly } from "../../../internal/quoted.ts";
 import { SafeQueueError } from "../../../internal/safeError.ts";
 import {
+  asked,
   attributesOf,
   named,
   reveal,
   throughout,
   without,
   withoutCarried,
+  wrongWith,
 } from "../../../transport/url.ts";
 import type { AtOptions } from "../../SafeQueue.ts";
 
@@ -79,17 +81,14 @@ const wordsOf = (body: unknown, hide: (text: string) => string): string => {
 };
 
 /**
- * Where a service is. An address with no host means something in a page alone, where it is one of
- * the site.
+ * Where a service is, and the header of a user in its URL. An address with no host means something in
+ * a page alone, where it is one of the site.
  */
-const absolute = (url: string): string | undefined => {
-  if (/^[a-z][a-z\d+.-]*:/i.test(url)) return url;
-  const { location } = globalThis as { readonly location?: { readonly href?: string } };
-  try {
-    return new URL(url, location?.href).href;
-  } catch {
-    return undefined;
-  }
+const placeOf = (given: Service["url"]) => {
+  if (wrongWith(given) !== undefined) return undefined;
+  const { authorization, url } = asked(given);
+  const { href } = new URL(url, globalThis.location?.href);
+  return { base: href.replace(/\/+$/, ""), authorization };
 };
 
 const parsed = Option.liftThrowable((text: string) => JSON.parse(text) as unknown);
@@ -124,17 +123,15 @@ export const asking = (
   spanned: (attributes: Record<string, string | number>) => Ask,
   { headers, hosted, url }: Service,
 ) => {
-  const base = absolute(reveal(url))?.replace(/\/+$/, "") ?? "";
+  const place = placeOf(url);
   const key = hosted?.apiKey;
-  const address = Redacted.isRedacted(url) ? url : base;
-  const ask = spanned(attributesOf(address));
-  // a path is one of the site. Of anything else nobody knows what is in it
-  const where = Redacted.isRedacted(url) || !String(url).startsWith("/") ? named(url) : url;
+  const ask = spanned(attributesOf(url));
   /** What every request is made of: a post has a body, and nothing else has. */
   const requested = ({ at, body }: Requested) =>
     requestOf(
       `${path}${at}`,
       {
+        ...(place?.authorization !== undefined && { authorization: place.authorization }),
         ...(key !== undefined && { authorization: `Bearer ${Redacted.value(key)}` }),
         ...Record.mapEntries(headers ?? {}, (value, name) => [name.toLowerCase(), reveal(value)]),
       },
@@ -146,12 +143,12 @@ export const asking = (
   const hiding = () => {
     const secrets = last?.secrets?.();
     return hosted === undefined
-      ? without(address, { ...headers, ...secrets })
-      : withoutCarried(base, { ...secrets, ...(key !== undefined && { Authorization: key }) });
+      ? without(url, { ...headers, ...secrets })
+      : withoutCarried(url, { ...secrets, ...(key !== undefined && { Authorization: key }) });
   };
   const hidden = (text: string) => hiding()(text);
 
-  const path = `${base}/api/v1/multisig-transactions`;
+  const path = `${place?.base}/api/v1/multisig-transactions`;
 
   const failed = (
     reason: SafeQueueError["reason"],
@@ -248,13 +245,16 @@ export const asking = (
     }
   });
 
-  const asked = (request: Requested, onLost: () => void) =>
-    base === ""
+  // a path is one of the site. Of anything else nobody knows what is in it
+  const where = Redacted.isRedacted(url) || !String(url).startsWith("/") ? named(url) : url;
+  const answered = (request: Requested, onLost: () => void) =>
+    place === undefined
       ? Effect.fail(
-          failed(
-            { _tag: "Refused" },
-            `The address of the queue service is ${where}: outside of a page it has to be absolute, https://…`,
-          ),
+          // it was asked nothing, and there is nothing to hide
+          new SafeQueueError({
+            reason: { _tag: "Refused" },
+            message: `The address of the queue service is ${where}: it has to be https://…, or in a page a path of its site, /…`,
+          }),
         )
       : once(request, onLost).pipe(
           Effect.repeat({ while: takesMoreSoon, times: 3, schedule: onceItTakesMore }),
@@ -264,8 +264,8 @@ export const asking = (
     failed,
     /** What the service answered, without what is secret in any text of it. */
     clean: (body: unknown) => throughout(hiding())(body),
-    get: (at: string) => asked({ at }, () => undefined),
+    get: (at: string) => answered({ at }, () => undefined),
     post: (at: string, body: unknown, onLost: () => void = () => undefined) =>
-      asked({ at, body }, onLost),
+      answered({ at, body }, onLost),
   };
 };

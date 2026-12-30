@@ -93,15 +93,15 @@ const Queue = Layer.unwrap(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
-ethect adds `/api/v1/…` to the URL. In a page, `/safe` is an address of the site. Elsewhere it has to be
-absolute.
+ethect adds `/api/v1/…` to the URL. In a page, `/safe` is an address of the site. Any other has to be
+`https://…`. A user and a password in it are sent as the `Authorization` header.
 
 | Option | Type | Is |
 | --- | --- | --- |
 | `headers` | `Record<string, string \| Redacted<string>>`, optional | what each request has. Keep a token on a server: in a page it is public |
 | `origin` | `SafeQueue.Origin`, optional | your app, as with `hosted` |
 
-- **A header and a secret URL are never written**: in no failure, no log and no span.
+- **A header, a secret URL, a user and a password are never written**: in no failure, no log and no span.
 - **Safe's Transaction Service is another one**, with one address for each chain, and `SafeQueue.at` does
   not speak to it. If it is the only one you run, write [a queue of your own](#a-queue-of-your-own).
 
