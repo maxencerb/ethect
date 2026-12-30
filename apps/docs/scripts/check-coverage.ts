@@ -68,9 +68,10 @@
  *   still says the name;
  * - every link the pages of a module write around the name of one of its exports leads to its
  *   place, in a table or in a sentence. The name is written `Module.name`, or alone to an
- *   anchor of the same page (`[recorded](#recorded)`). With an anchor, the link leads to a
- *   sidebar page with that heading. Without one, to a sidebar page titled with the export or
- *   with a heading of it: a page that holds several exports is no place of one in particular;
+ *   anchor of the same page (`[recorded](#recorded)`). With an anchor, the build of the site
+ *   holds that the heading is there. Without one, the link leads to a sidebar page titled with the
+ *   export or with a heading of it: a page that holds several exports is no place of one in
+ *   particular;
  * - a type an entry point exports on its own (`_`) has a place, written alone, on a page of
  *   that entry point;
  * - a value an entry point exports on its own (`mainnet`, of `@ethect/core/chains`) has one
@@ -201,8 +202,6 @@ interface Page {
   headings: Set<string>;
   /** Every heading from `##` down, in order. */
   outline: Heading[];
-  /** The anchor of each heading, as the site makes it: `### Tx.toJson` is `#txtojson`. */
-  anchors: Set<string>;
   /** The table cells that hold nothing but names. */
   cells: Cell[];
   /**
@@ -236,7 +235,6 @@ async function readPage(slug: string, file: string): Promise<Page> {
       .replace(/^.+ \(([\w.]+)\)$/, "$1") ?? "";
   const headings = new Set<string>();
   const outline: Heading[] = [];
-  const anchors = new Set<string>();
   const cells: Cell[] = [];
   const links: Page["links"] = [];
   let inFence = false;
@@ -253,7 +251,6 @@ async function readPage(slug: string, file: string): Promise<Page> {
       if (marks.length <= 4) headings.add(raw.replaceAll("`", ""));
       const text = raw.replace(LINK, "$1").replaceAll("`", "");
       outline.push({ level: marks.length, text });
-      anchors.add(anchorOf(text, anchors));
     } else if (/^\|.*\|\s*$/.test(line) && !/^\|[\s|:-]+\|\s*$/.test(line)) {
       const row = line.trim().slice(1, -1);
       for (const cell of row.split(/(?<!\\)\|/)) {
@@ -262,27 +259,13 @@ async function readPage(slug: string, file: string): Promise<Page> {
       }
     }
   }
-  return { slug, title, headings, outline, anchors, cells, links, text: source };
+  return { slug, title, headings, outline, cells, links, text: source };
 }
 
 const LINK = /\[([^\]]*)\]\(([^)\s]+)\)/g;
 const CODE = /`([^`]+)`/g;
 /** Names written as code are all there is, `X` standing for each: `X`, `X, X and X`, `X, …`. */
 const NAMES = /^X(?:\s*(?:,|and|or|…)\s*X)*(?:,?\s*…)?$/;
-
-/**
- * The anchor the site gives a heading, as GitHub's slugger makes it: lower case, punctuation
- * dropped, spaces as hyphens, and a number after a second heading of the same text.
- */
-function anchorOf(text: string, taken: ReadonlySet<string>): string {
-  const base = text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "")
-    .replaceAll(" ", "-");
-  let anchor = base;
-  for (let n = 1; taken.has(anchor); n++) anchor = `${base}-${n}`;
-  return anchor;
-}
 
 /**
  * The names a table cell holds, when names written as code are all it holds: one, or a list
@@ -394,7 +377,7 @@ function placeOn(page: Page, module: string, member: string): Place | undefined 
 
 /**
  * Why a link a page writes an export under leads to no place of it, or `undefined` when it
- * does. With an anchor, the page it names must be in the sidebar with that heading:
+ * does. With an anchor, the page it names must be in the sidebar:
  * `` [`Call.recorded(effect)`](/reference/call/dehydrate/#recorded) ``. Without one, that page
  * must give the export a place of its own: a link from the index of a module to a page that
  * holds several does not stand for a heading deleted there.
@@ -404,9 +387,7 @@ function deadEnd(from: Page, link: string, module: string, member: string): stri
   const slug = path === "" ? from.slug : path.replace(/^\/+|\/+$/g, "");
   const target = pages.find((page) => page.slug === slug);
   if (target === undefined) return "which is no page of the sidebar";
-  if (anchor !== "") {
-    return target.anchors.has(anchor) ? undefined : `and ${target.slug} has no such heading`;
-  }
+  if (anchor !== "") return undefined; // the build of the site fails on a heading that is not there
   const place = placeOn(target, module, member);
   return place === "title" || place === "heading"
     ? undefined
