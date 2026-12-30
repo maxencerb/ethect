@@ -100,6 +100,50 @@ Transfer.topic;
 Use them to check a definition against a contract, or against a log that does not decode:
 compare the first topic of the log with `Transfer.topic`.
 
+### An anonymous event
+
+A contract may declare an event `anonymous`. Its logs have no topic for the signature: the first
+topic is its first indexed field, and it can have four of them. Say the word as the contract does.
+
+```ts
+import { Effect } from "effect";
+import { Abi, Ev, type Address } from "@ethect/core";
+
+// event LogNote(bytes4 indexed sig, address indexed usr,
+// bytes32 indexed arg1, bytes32 indexed arg2, bytes data) anonymous
+class LogNote extends Ev.make(
+  "LogNote",
+  {
+    sig: Abi.indexed(Abi.bytes4),
+    usr: Abi.indexed(Abi.address),
+    arg1: Abi.indexed(Abi.bytes32),
+    arg2: Abi.indexed(Abi.bytes32),
+    data: Abi.bytes,
+  },
+  { anonymous: true },
+) {}
+
+const callsOf = (contract: Address.Address, user: Address.Address) =>
+  Effect.gen(function* () {
+    const notes = yield* Ev.logs(LogNote, {
+      address: contract,
+      args: { usr: user },
+      fromBlock: 8_928_152n,
+    });
+    return notes.map((note) => note.sig);
+  });
+```
+
+Nothing in a log names such an event, so read the logs of one contract at a time:
+
+- **[`Ev.decode`](/reference/ev/decode/)** reads a log as this event when the log has as many topics
+  as the event has indexed fields, and decodes. A log whose first topic is that of another event you
+  give is only ever that other one.
+- **A filter needs the `address`.** Without it, `Ev.logs`, `Ev.watch` and `Ev.pages` fail with an
+  [`AbiError`](/reference/abi/error/), and ask nothing.
+- **Beside other events, in an array**, the node is asked for every log of the contract. Those that
+  are none of the events are left out.
+
 ## Returns
 
 `(new (value) => Fields & Ev.Emitted & { readonly _tag: Name }) & { signature, topic, indexed }`
@@ -109,7 +153,7 @@ A class. An instance holds the fields of the event, its `_tag`, and `log`: where
 | On the class | Type | Is |
 | --- | --- | --- |
 | `signature` | `string` | the name of the event and the types of its fields: `Transfer(address,address,uint256)` |
-| `topic` | `Hash.Hash` | the hash of the signature: the first topic of its logs |
+| `topic` | `Hash.Hash` | the hash of the signature: the first topic of its logs. `undefined` for an anonymous event |
 | `indexed` | `{ [field]: Abi.Indexed<T, E> }` | there for its type: the type of each indexed field, which says the value a filter takes for it |
 
 ## Parameters
@@ -127,6 +171,13 @@ The name of the event in the contract.
 The [Solidity types](/reference/abi/types/) of the fields, by name, in the order the contract
 declares them. The names are yours: only the order, the types and which are indexed matter.
 Left out, the event has none: `Ev.make("Ping")`.
+
+### options.anonymous (optional)
+
+- **Type:** `boolean`
+- **Default:** `false`
+
+Whether the contract declares the event `anonymous`: see [above](#an-anonymous-event).
 
 ## The log of an event
 
@@ -160,4 +211,3 @@ event or an array of them, and `Ev.Of<E>` what they decode to.
 - **Name no field `log` or `_tag`.** The event has its own, and a class of such an event does
   not compile. Any other name reads the same logs: only the order and the types of the fields
   are in the signature.
-- **Anonymous events are not supported.** Their logs have no topic for the signature.

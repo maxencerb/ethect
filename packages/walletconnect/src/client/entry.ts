@@ -18,12 +18,13 @@ import {
 } from "effect";
 import type * as Eip1193 from "@ethect/core/Eip1193";
 import type * as Wallets from "@ethect/core/Wallets";
+import { noted } from "../protocol/noted.ts";
 import * as Read from "../protocol/read.ts";
 import type { App } from "./app.ts";
 import { link, requestLink } from "./link.ts";
 import { codes, failure, make as provided, type Rejection, unsent } from "./provider.ts";
 import type { Session, WalletConnect } from "./service.ts";
-import { asked } from "./session.ts";
+import { asked, quantity } from "./session.ts";
 
 /** What the list shows of it while there is no session. */
 export type Face = Pick<Wallets.Wallet, "id" | "name" | "icon" | "kind" | "get">;
@@ -127,7 +128,7 @@ export const make = Effect.fnUntraced(function* (
       if (known === undefined) {
         if (method === "eth_accounts") return [];
         const [first] = service.chains;
-        if (method === "eth_chainId" && first !== undefined) return `0x${first.id.toString(16)}`;
+        if (method === "eth_chainId" && first !== undefined) return quantity(first.id);
         if (method !== "eth_requestAccounts") {
           return yield* Effect.fail({
             code: codes.disconnected,
@@ -206,7 +207,7 @@ export const make = Effect.fnUntraced(function* (
           discard: true,
         }),
       ),
-      Effect.catch((error) => Effect.logWarning(error.message, error)),
+      noted,
     ),
   };
 

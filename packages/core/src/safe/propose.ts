@@ -22,11 +22,10 @@ import type * as Tx from "../tx/Tx.ts";
 import { type Reads, type Standing, standing } from "./account.ts";
 import { confirmed } from "./confirmations.ts";
 import { handleOf } from "./handle.ts";
-import { bytesOf } from "./hash.ts";
 import type * as Safe from "./Safe.ts";
 import { SafeQueue } from "./queue/service.ts";
 import type { Entry, Queued } from "./SafeQueue.ts";
-import { byKey } from "./signatures.ts";
+import { ofOwners } from "./signatures.ts";
 import { checked, ofEntry, sinceOf } from "./transaction.ts";
 
 /** What a queue is given: what the transaction holds, and nothing read from it. */
@@ -53,16 +52,7 @@ export const leave: (
         message: `No owner signed ${safeTxHash}: sign it first, with Safe.sign. A queue takes what an owner signed`,
       });
     }
-    const bytes = yield* Effect.fromResult(bytesOf(transaction));
-    const wrong = confirmations.find(
-      (one) => one.contract !== true && byKey(bytes, one) === undefined,
-    );
-    if (wrong !== undefined) {
-      return yield* new SafeError({
-        reason: { _tag: "Signature" },
-        message: `The signature of ${wrong.owner} is not one of ${safeTxHash}`,
-      });
-    }
+    yield* Effect.fromResult(ofOwners(transaction));
     const left = yield* (yield* SafeQueue).put(entryOf(transaction)).pipe(
       Effect.map((queued) => ({ queued, isSure: true })),
       Effect.catchIf(

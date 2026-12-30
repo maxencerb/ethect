@@ -27,7 +27,7 @@ const base = Chain.make({
 });
 ```
 
-[`@ethect/core/chains`](/reference/chains/) has more than thirty chains ready, Base among them. A chain
+[`@ethect/core/chains`](/reference/chains/) has more than seventy chains ready, Base among them. A chain
 that is not there is written as above.
 
 | Export | Kind | Description |
@@ -59,6 +59,33 @@ const connected = base.pipe(Transport.http("https://base.example"));
 It is still the chain, with every field, so it goes wherever a chain goes:
 [`Transport.layer`](/reference/transport/layer/), [`Transport.chains`](/reference/transport/chains/),
 [`Transport.on`](/reference/transport/chains/#on) and `Connection.switchChain`.
+
+## Change a chain
+
+Spread it, and write the fields that differ:
+
+```ts
+import { Address } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+
+const mine = {
+  ...base,
+  // the node that `Transport.http()` asks
+  rpc: { http: ["https://base.example"] },
+  explorers: [{ name: "Blockscout", url: "https://base.blockscout.com" }],
+  contracts: {
+    ...base.contracts,
+    multicall3: {
+      address: Address.makeUnsafe("0x…"),
+      blockCreated: 1_000_000n,
+    },
+  },
+};
+```
+
+A field that is written replaces the whole of it: `...base.contracts` keeps the other contracts. `mine`
+is a chain as `base` is, with `pipe`, and a [`Chain.OpStack`](#opstack) too. For one that you export,
+`Chain.make({ ...base, … })` gives the short type.
 
 ## A chain and its node
 
@@ -111,7 +138,7 @@ What reads each field:
 | `sourceId`, `opStack` | [`Deposit`, `Withdrawal`](/reference/op-stack/) | where deposits go in, and where withdrawals come out |
 
 The other fields are for your application: nothing in the library reads them. The chains of
-`@ethect/core/chains` have no `icon`: `Chain.make({ ...base, icon })` is Base with yours.
+`@ethect/core/chains` have no `icon`: `{ ...base, icon }` is Base with yours.
 
 ### A local chain
 
@@ -126,7 +153,7 @@ import { Chain } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
 // Hardhat's node: chain 31337 too
-const hardhat = Chain.make({ ...anvil, name: "Hardhat" });
+const hardhat = { ...anvil, name: "Hardhat" };
 
 // a node of your own for development
 const devnet = Chain.make({
@@ -147,7 +174,7 @@ const devnet = Chain.make({
   [`Call.hydrate`](/reference/call/dehydrate/#hydrate) gives them nothing: a key holds the chain
   id, and that id names every node started under it.
 - **To share by chain anyway**, as to try a page that hydrates against anvil, give a chain that
-  is not local: `Chain.make({ ...anvil, local: false })`.
+  is not local: `{ ...anvil, local: false }`.
 
 ## Deployment
 
@@ -180,17 +207,15 @@ takes. `Chain.make` gives one when the fields have both `sourceId` and `opStack`
 import { Address, Chain } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const lisk = Chain.make({
-  id: 1135,
-  name: "Lisk",
+const rollup = Chain.make({
+  id: 99_999,
+  name: "My rollup",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpc: { http: ["https://rpc.api.lisk.com"] },
+  rpc: { http: ["https://rollup.example"] },
   sourceId: mainnet.id,
   opStack: {
-    portal: Address.makeUnsafe("0x26dB93F8b8b4f7016240af62F7730979d353f9A7"),
-    l1StandardBridge: Address.makeUnsafe(
-      "0x2658723Bf70c7667De6B25F99fcce13A16D25d08",
-    ),
+    portal: Address.makeUnsafe("0x…"),
+    l1StandardBridge: Address.makeUnsafe("0x…"),
   },
 });
 ```

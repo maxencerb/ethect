@@ -1,4 +1,4 @@
-// Run as its own process by `anvilNode.test.ts`: starts an anvil, says where it
+// Run as its own process by `anvilNode.anvil.test.ts`: starts an anvil, says where it
 // is, and then does nothing, so that the test can kill it without warning.
 import { NodeServices } from "@effect/platform-node";
 import { Effect, Layer } from "effect";

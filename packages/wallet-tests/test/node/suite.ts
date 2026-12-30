@@ -1,4 +1,6 @@
 /** The suite, on a wallet that runs in Node. */
+// The extensions are downloaded by their tests. These ones ask no other machine.
+import "../../../core/test/harness/offline.ts";
 import { Effect } from "effect";
 import type { TestContext } from "@effect/vitest";
 import { run } from "../../src/node/run.ts";

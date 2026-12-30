@@ -61,6 +61,14 @@ const callback = (lookup: OffchainLookup, response: Hex.Hex): Effect.Effect<Hex.
   );
 
 /**
+ * A reader's requests, asked for a layer that says itself which servers a lookup may ask: a
+ * `Call.ccipRead` below it follows none of them.
+ */
+export const unfollowed = ({ call }: Pick<Reader, "call">): Pick<Reader, "call"> => ({
+  call: (request) => call({ ...request, follow: false }),
+});
+
+/**
  * A reader's requests, with the offchain lookups they revert with followed.
  *
  * ```text
@@ -77,7 +85,8 @@ const callback = (lookup: OffchainLookup, response: Hex.Hex): Effect.Effect<Hex.
  * not a contract that says no. A gateway that refused, with a 4xx but no 429, did
  * answer: the read then fails with the revert of the contract.
  */
-export const following = ({ call }: Pick<Reader, "call">, servers: Servers): Following => {
+export const following = (reader: Pick<Reader, "call">, servers: Servers): Following => {
+  const { call } = unfollowed(reader);
   const read = (http: Http, request: Request, hops: number): Read =>
     Effect.catchTag(call(request), "RevertUnknown", (revert) =>
       reverted(http, request, hops, revert),

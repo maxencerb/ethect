@@ -34,7 +34,7 @@ import type { Needs, Provides, Request, Self, Wrap } from "./Transport.ts";
  *
  * `subscribe` is given the params of a subscription, `next` to open it, and
  * `{ chain, transport, model }`. It gives back the stream of the times the node takes the
- * subscription, each with its `items`: both `subscribe` and `opened` of the transport are made
+ * subscription, each with its `items`: what the `Subscriptions` of the transport give is made
  * of it.
  *
  * `init` makes the model, as the one of `Transport.wrap` does: once for each transport, in the
@@ -71,8 +71,6 @@ export const wrapSubscriptions =
             remaking(
               {
                 opened,
-                // The items of each time the node took the subscription, one after the other.
-                subscribe: (params) => opened(params).pipe(Stream.switchMap(({ items }) => items)),
               },
               // A wrap of requests put around this one: their calls go through it, below this.
               (through) => pushing(remade(subscriptions, through)),

@@ -16,7 +16,7 @@
  * `prove` fail on another one. The calls that `ether`, `erc20`, `prove` and `finalize` give do not
  * know where they are sent: ether withdrawn on the L1 by mistake is sent, and lost.
  */
-import { type DateTime, Duration, Effect, Equal, type Option, type Schema, Stream } from "effect";
+import { type DateTime, Duration, Effect, Equal, Option, type Schema, Stream } from "effect";
 import { bytes32 } from "../abi/types/fixedBytes.ts";
 import { address, bytes } from "../abi/types/hex.ts";
 import { indexed } from "../abi/types/indexed.ts";
@@ -513,6 +513,10 @@ export declare namespace schema {
 
 /**
  * A withdrawal, decoded from JSON data: for a row of a database, or a field of data of your own.
+ *
+ * It knows no chain, so the `portal` is trusted: `prove`, `finalize` and `retry` send to what it
+ * leads to. When somebody else wrote the data, first check that `withdrawal.portal` is
+ * `base.opStack.portal`, as {@link fromJson} does.
  */
 export const schema: schema = stored;
 
@@ -520,7 +524,24 @@ export const schema: schema = stored;
 export const toJson = (withdrawal: Withdrawal): string => text.toJson(withdrawal);
 
 /**
- * The withdrawal a text holds. It never fails: nothing stored, and what is no withdrawal, are none.
+ * The withdrawal of `chain` that a text holds. Nothing stored, `null` or `undefined`, is none. A text
+ * that holds no withdrawal is a failure, `Unsupported` for the reason `Unreadable`: one may be
+ * waiting on the L1. The hash does not cover the portal, which the next steps are sent to: one that
+ * is not the portal of `chain` is refused, for the reason `OtherPortal`.
  */
-export const fromJson = (stored: string | null | undefined): Option.Option<Withdrawal> =>
-  text.fromJson(stored);
+export const fromJson = (
+  chain: Chain.OpStack,
+  stored: string | null | undefined,
+): Effect.Effect<Option.Option<Withdrawal>, WithdrawalUnsupported> => {
+  if (stored === null || stored === undefined) return Effect.succeedNone;
+  const refused = (reason: WithdrawalUnsupported["reason"]) =>
+    Effect.fail(new WithdrawalUnsupported({ reason }));
+  const expected = chain.opStack.portal;
+  return Option.match(text.fromJson(stored), {
+    onNone: () => refused({ _tag: "Unreadable" }),
+    onSome: (withdrawal) =>
+      withdrawal.portal === expected
+        ? Effect.succeedSome(withdrawal)
+        : refused({ _tag: "OtherPortal", portal: withdrawal.portal, expected }),
+  });
+};

@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import type { DateTime, Effect, Option, Stream } from "effect";
+import { DateTime, Effect, Option, Stream } from "effect";
 import { base, mainnet, unichain } from "../../src/chains.ts";
 import {
   type Address,
@@ -128,7 +128,16 @@ describe("withdrawals", () => {
     expectTypeOf(Withdrawal.finalize(withdrawal, { submitter: to })).toEqualTypeOf<
       Call.Write<void, FinalizeError>
     >();
-    expectTypeOf(Withdrawal.fromJson(null)).toEqualTypeOf<Option.Option<Withdrawal.Withdrawal>>();
+    expectTypeOf(Withdrawal.fromJson(base, null)).toEqualTypeOf<
+      Effect.Effect<Option.Option<Withdrawal.Withdrawal>, Withdrawal.Unsupported>
+    >();
+    // a program that goes on with a stored one fails with what it failed with already
+    const resume = Effect.flatMap(Withdrawal.fromJson(base, null), (kept) =>
+      Option.isSome(kept) ? Withdrawal.status(kept.value) : Effect.succeed(undefined),
+    );
+    expectTypeOf<Effect.Error<typeof resume>>().toEqualTypeOf<
+      Effect.Error<ReturnType<typeof Withdrawal.status>>
+    >();
   });
 
   it("are proved with the games of a status that has some", () => {

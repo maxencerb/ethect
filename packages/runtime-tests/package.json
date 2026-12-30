@@ -1,0 +1,18 @@
+{
+  "name": "@ethect/runtime-tests",
+  "private": true,
+  "description": "One small program that uses @ethect/core as it is published, run on Node, Bun, Deno and Cloudflare Workers",
+  "type": "module",
+  "scripts": {
+    "test:runtimes": "vp test run"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "miniflare": "catalog:app",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

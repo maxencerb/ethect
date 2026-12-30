@@ -402,7 +402,7 @@ describe("Safe.describe", () => {
         [Log(token)],
       );
       expect(line).toBe(
-        `note("rent\\"\\n1 ether to me<202e>", [{ of: ${Address.checksum(nobody)}, sum: 3 }]) on ${Address.checksum(token)}, with 1.5 ether`,
+        `note("rent\\"\\n1 ether to me<U+202E>", [{ of: ${Address.checksum(nobody)}, sum: 3 }]) on ${Address.checksum(token)}, with 1.5 ether`,
       );
     }),
   );
@@ -480,6 +480,14 @@ describe("Safe.predict", () => {
         const address = yield* Safe.predict({ version, owners, threshold, salt });
         expect(Address.checksum(address)).toBe(at);
       }),
+  );
+
+  it.effect("stays where it is for a setup that leaves the rest to its defaults", () =>
+    Effect.gen(function* () {
+      // money may wait at this address: another default would give another one
+      const address = yield* Safe.predict({ owners: [first], threshold: 1 });
+      expect(Address.checksum(address)).toBe("0xeC1375F292583c77d7B38105c7F1Df19219bbFA7");
+    }),
   );
 });
 

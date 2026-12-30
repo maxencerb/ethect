@@ -65,7 +65,8 @@ const ofToken = (receipt: Tx.Receipt, token: Address.Address) =>
 - **Type:** `Address.Address`
 - `0xfffffffffffffffffffffffffffffffffffffffe`
 
-It is no token. It answers no call, and ether sent to it is lost.
+It is no token. It answers no call, and ether sent to it is lost. Where a contract takes the address
+of a token and you mean ether, it may be [`Address.ether`](/reference/primitives/address/#ether).
 
 ## Which ether has a log
 

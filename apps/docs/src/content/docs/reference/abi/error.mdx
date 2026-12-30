@@ -16,18 +16,52 @@ import { Abi } from "@ethect/core";
 | Property | Type | Holds |
 | --- | --- | --- |
 | `_tag` | `"AbiError"` | the tag `Effect.catchTag` matches |
+| `reason` | [one of six](#reasons) | why, for a program: its own tag |
 | `message` | `string` | which value or which bytes, and why |
+
+## Reasons
+
+A reason is a tagged object, `{ _tag: "OutOfRange" }`, and `Effect.catchReason` handles one of them.
+A form
+that says when an amount is too large needs nothing else:
+
+```ts
+import { Data, Effect } from "effect";
+import { Abi } from "@ethect/core";
+
+class TooManyShares extends Data.TaggedError("TooManyShares") {}
+
+const encodeShares = (shares: bigint) =>
+  Abi.encode(Abi.uint128, shares).pipe(
+    Effect.catchReason("AbiError", "OutOfRange", () =>
+      Effect.fail(new TooManyShares()),
+    ),
+  );
+```
+
+| `reason._tag` | The failure | An example |
+| --- | --- | --- |
+| `OutOfRange` | a number does not fit in its type | `256` for a `uint8`, `-1n` for a `uint256` |
+| `InvalidValue` | a value is not one of its type for any other reason | a `number` for a `uint256`, 3 bytes for a `bytes4`, a field that is missing |
+| `InvalidData` | bytes are not the encoding of the types | data cut short, a `bool` that is 2, a value read that a type of your own refuses, `0x` given to `Abi.decode` |
+| `NoData` | a call gave no bytes back | no contract at the address, or one of another ABI |
+| `InvalidDefinition` | a type, a signature or an item of a JSON ABI is not one of Solidity | `uint7` |
+| `NotFound` | a name or a selector is none of those given | calldata of another function, a filter on a field that is not indexed |
+
+The reason is the same wherever the value was: in a struct, in the arguments of a call, in an event.
+What a function of [`Abi.mapOrFail`](/reference/abi/#abimaporfail) fails with is its own error, and no
+`AbiError`.
 
 ## As a Schema
 
 `Abi.Error` is a plain class, no Schema: a program that only encodes and decodes ships
 none. [`Err.schema(Abi.Error)`](/reference/err/schema/) is its Schema. Declared in the
-failure of a query or of a command, it is written as its tag and its message, and read back as
-an `Abi.Error`.
+failure of a query or of a command, it is written as its tag, its reason and its message, and read back
+as an `Abi.Error`.
 
 | The error | Written as |
 | --- | --- |
-| `new Abi.Error({ message: "uint8 takes 0 to 255, got 256" })` | `{ "_tag": "AbiError", "message": "uint8 takes 0 to 255, got 256" }` |
+| `new Abi.Error({ reason: { _tag: "NotFound" }, message: "No such field" })` | `{ "_tag": "AbiError", "reason": { "_tag": "NotFound" }, "message": "No such field" }` |
 
 `new` checks nothing: with fields of their types, it never throws.
 

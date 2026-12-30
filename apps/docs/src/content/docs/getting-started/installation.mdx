@@ -39,7 +39,8 @@ with `effect`.
 
 - **`effect`** is version 4, from 4.2.2.
 - **ES modules** only: `npm pkg set type=module` writes it in your `package.json`.
-- **It runs** in browsers, Node, Bun and Deno. Its tests run on Node.
+- **It runs** in browsers, Node, Bun, Deno and Cloudflare Workers. Its tests run on Node, and each night a program that reads, signs,
+  sends and listens runs on the last four.
 
 ## 2. Set TypeScript up
 
@@ -86,7 +87,7 @@ Most programs use the first two.
 | Import from | Holds |
 | --- | --- |
 | `@ethect/core` | contracts, calls, transactions, events, signers, wallets, transports, and [the values they take](/reference/primitives/address/) |
-| `@ethect/core/chains` | [more than thirty chains](/reference/chains/): `mainnet`, `base`, `anvil` |
+| `@ethect/core/chains` | [more than seventy chains](/reference/chains/): `mainnet`, `base`, `anvil` |
 | `@ethect/core/rpc` | [each JSON-RPC method](/rpc/) as a function: `Eth.getBalance` |
 | `@ethect/core/testing` | [a node, a wallet and a signer](/reference/testing/) for tests |
 

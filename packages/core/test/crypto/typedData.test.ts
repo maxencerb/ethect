@@ -605,6 +605,30 @@ describe("TypedData", () => {
       }
     });
 
+    it("a reason for each: the types, the domain or a value", () => {
+      const why = (data: unknown) => ok(Result.flip(TypedData.digest(data as never))).reason._tag;
+      const types = { Box: [{ name: "value", type: "uint7" }] };
+      for (const data of [
+        { ...mail, types: undefined },
+        { ...mail, types },
+        { ...mail, primaryType: 1 },
+        { ...mail, primaryType: "Letter" },
+      ]) {
+        assert.strictEqual(why(data), "InvalidDefinition");
+      }
+      for (const domain of [undefined, { ...mail.domain, chainID: 1 }]) {
+        assert.strictEqual(why({ ...mail, domain }), "InvalidDomain");
+      }
+      for (const data of [
+        undefined,
+        { ...mail, message: undefined },
+        mailWith({ contents: 1 }),
+        { ...mail, domain: { chainId: -1n } },
+      ]) {
+        assert.strictEqual(why(data), "InvalidValue");
+      }
+    });
+
     it("typed data that is none", () => {
       for (const data of [null, undefined, 5, "mail", [], {}, { ...mail, domain: undefined }]) {
         assert.strictEqual(ok(Result.flip(TypedData.digest(data as never)))._tag, "TypedDataError");

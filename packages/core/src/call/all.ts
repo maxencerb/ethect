@@ -1,5 +1,5 @@
 /** Several reads as one: issued together, they leave together. */
-import { Cause, type Context, Effect, Exit, Result } from "effect";
+import { Cause, type Context, Effect, Exit, Result, type Types } from "effect";
 import type * as Internal from "../contract/internal/call.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
@@ -192,7 +192,8 @@ const gather = (entry: unknown, flat: Array<Internal.Any>): Filled | string => {
  * (`Call.raw`), or a state read (`Call.blockNumber`). `undefined` in the place of a call asks
  * nothing and is given back: `user && token.balanceOf(user)`. A `Call.all`, or an effect that is
  * not a call, does not compile in it. Its options are those of a read, as a second argument or
- * piped (`Call.block(n)`); its key wins.
+ * piped (`Call.block(n)`); its key wins. A key it does not know does not compile, in options kept
+ * in a variable too.
  *
  * What is kept is not asked: an answer from the memory of its function, or from the same read
  * already on its way, is taken as it is. The rest leaves together. With the reader that
@@ -220,9 +221,13 @@ const gather = (entry: unknown, flat: Array<Internal.Any>): Filled | string => {
  * Its types are written with public names alone, no helper of `src/internal/`:
  * a program that exports what this gives has to be able to name it.
  */
-export const all: <const C extends Calls, M extends "result" | undefined = undefined>(
+export const all: <
+  const C extends Calls,
+  M extends "result" | undefined = undefined,
+  O extends Types.NoExcessProperties<ReadOptions & { readonly mode?: M }, O> = ReadOptions,
+>(
   calls: C,
-  options?: ReadOptions & {
+  options?: O & {
     /** Gives each call its own outcome: one that reverts fails nothing. */
     readonly mode?: M;
   },
