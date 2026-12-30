@@ -3,7 +3,7 @@
  *
  * What a counter guarantees, whatever the node answers and wherever a send is cut:
  *
- *  1. Two sends never have the same nonce, unless a program chose it for both.
+ *  1. Two sends are never handed the same nonce at once.
  *  2. At one nonce, one send at a time is on its way: what is there is looked at when its turn comes.
  *  3. The next nonce is the lowest one given back, or else the first above all that is known of: the
  *     node's count with what is pending, what was sent and is not over, what a send has, and what a
@@ -14,9 +14,10 @@
  *     forgets it: once it is mined, for 64 nonces more, since a reorg takes blocks back.
  *  7. They are forgotten from the moment the program may sign the payment again: another one is
  *     mined there, it reverted, it is lost, or something is sent in its place.
- *  8. What was cut once it left, and before the node answered, is never sent again: the program has no
- *     pending of it. Its nonce is nobody's until the node says that it has not got it, once it had 3
- *     seconds to arrive. While the node does not say, a send goes only at a nonce its program set.
+ *  8. A send cut before the node answered is never sent again by the counter, except a replacement
+ *     by `Tx.speedUp` or `Tx.cancel`. Those keep their nonce. For any other send that left, the nonce
+ *     is held until the node says it has nothing there after 3 seconds. Without an answer, only a
+ *     send at a nonce its program set can go.
  *  9. Nothing replaces a transaction where something was mined once, where something else was sent
  *     since, or where another send has the nonce.
  * 10. A transaction in which the account authorizes (EIP-7702) has the nonces after its own too: they

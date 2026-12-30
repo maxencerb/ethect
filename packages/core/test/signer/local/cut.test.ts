@@ -460,6 +460,18 @@ describe("a send that is cut", () => {
     }),
   );
 
+  on(true, "a cancellation goes again if the node forgets it, the payment never does", (node) =>
+    Effect.gen(function* () {
+      const first = yield* send(set, 1n);
+      yield* cut(node, Tx.cancel(first, { fees: more }));
+      yield* node.forget(0);
+      yield* TestClock.adjust("11 seconds");
+      yield* send(open, 2n);
+      assert.deepStrictEqual(node.sends.map(valueOf), [1n, 0n, 0n, 2n]);
+      assert.strictEqual(node.sends[1], node.sends[2]);
+    }),
+  );
+
   on(false, "is one of what a wait looks for at the nonce, whatever takes its place", (node) =>
     Effect.gen(function* () {
       const counter = yield* Counter.of(alice.address, ANVIL);
