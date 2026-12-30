@@ -135,7 +135,8 @@ export const latestOf = (
   count: number,
 ): Effect.Effect<ReadonlyArray<Listed>, Call.Error, Call.Reader | Transport> =>
   Effect.map(Factory(factory).findLatestGames(type, start, BigInt(count)), (games) =>
-    games.map(({ index, metadata, timestamp: createdAt }) => ({
+    // each is asked for its claim next: no more of them than were asked for
+    games.slice(0, count).map(({ index, metadata, timestamp: createdAt }) => ({
       index,
       // the last 20 bytes of what is packed
       address: `0x${metadata.slice(-40)}` as Address.Address,

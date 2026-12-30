@@ -104,9 +104,12 @@ const look = Effect.fnUntraced(function* (
   const read = (outcome: Outcome | undefined) => {
     if (!outcome?.success) return tooMuch(outcome?.cause?.message);
     const amounts = unpackAll(outcome.data);
-    return amounts?.length === balances.length + reads.length && amounts[0]!.success
+    const ether = amounts?.[0];
+    return amounts?.length === balances.length + reads.length &&
+      ether?.success &&
+      Hex.size(ether.data) === 32
       ? Effect.succeed({
-          ether: BigInt(amounts[0]!.data),
+          ether: BigInt(ether.data),
           asker: amounts[1]!.data,
           read: amounts.slice(2),
         })
