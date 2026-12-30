@@ -42,7 +42,8 @@ import { getCode } from "../rpc/namespaces/eth/state.ts";
 import { Reverted } from "../signer/Estimate.ts";
 import { ownOf } from "../signer/local/authorizations.ts";
 import * as Counter from "../signer/local/counter.ts";
-import { failed, hashed } from "../signer/local/signs.ts";
+import { unknown } from "../signer/errors.ts";
+import { hashed } from "../signer/local/signs.ts";
 import * as Refusals from "../signer/refusals.ts";
 import { Authorizer, type Digests, Sender, type Signer } from "../signer/service.ts";
 import { delegable } from "../signer/undelegated.ts";
@@ -214,9 +215,7 @@ const through = (
 
   /** The call of the account to itself that runs these calls. */
   const asOne = (calls: ReadonlyArray<Execution>) =>
-    Effect.mapError(encoded(delegate, calls), ({ message }) =>
-      failed({ _tag: "Unknown" }, message),
-    );
+    Effect.mapError(encoded(delegate, calls), ({ message }) => unknown(message));
 
   /**
    * One call of the account to itself, sent as it is. An account that runs another contract is

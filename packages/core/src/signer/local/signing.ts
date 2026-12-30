@@ -22,7 +22,7 @@ import { checked } from "../../tx/onSigned.ts";
 import { Delegating, Options } from "../../tx/options.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { measured } from "../../tx/why.ts";
-import { type SignerRejected, SignerError } from "../errors.ts";
+import { type SignerRejected, SignerError, unknown } from "../errors.ts";
 import { Authorizer, Sender, type Signed, Signer, type TypedData } from "../service.ts";
 import { signedWithin } from "../timeout.ts";
 import { carrying, ownOf, unsigned } from "./authorizations.ts";
@@ -33,8 +33,6 @@ import * as Gas from "./gas.ts";
 import { sender } from "./sender.ts";
 import { explained } from "../unsent.ts";
 import type { Reverted } from "../../tx/Tx.ts";
-
-const unknown = (message: string) => new SignerError({ reason: { _tag: "Unknown" }, message });
 
 /** The bytes to sign. Half a byte is refused here: each wallet would read it its own way. */
 const bytesOf = (
