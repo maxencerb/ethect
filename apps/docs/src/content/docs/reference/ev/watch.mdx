@@ -43,8 +43,8 @@ forces one way or another. The examples below leave the transport out.
 
 ### The past first
 
-With `fromBlock`, the events since that block come first, then the stream goes on with what
-happens. A reorg can still remove an event.
+With `fromBlock`, past events come first. None comes twice when the live stream takes over.
+If a reorg replaces a block, its events come back with `log.removed`, followed by the new ones.
 
 ```ts
 import { Erc4626, Ev, type Address } from "@ethect/core";
@@ -111,8 +111,8 @@ const total = (vault: Address.Address) =>
 
 ### For as long as the program lives
 
-A node that is away for longer than a moment ends the stream. With `retry`, the stream asks again,
-and resumes from the last block it can confirm. See the limits below for deep reorgs and lagging nodes.
+With `retry`, the stream reads the gap after the last block still on the chain. No event is missed or counted
+twice while [node lag plus reorg depth](#several-nodes-behind-one-url) stays within 16 blocks.
 
 ```ts
 import { Schedule } from "effect";

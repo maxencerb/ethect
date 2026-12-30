@@ -5,8 +5,10 @@ description: A double click, a reload, a second tab or a crash can make somebody
 
 import { Files, Trace } from '~/components/docs';
 
-Two clicks can pay twice. Give each order a key and keep it across reloads. Clearing site data removes that record. You need the files of [Connect a wallet](/guides/wallet-selection/). [A
-server](#on-a-server) does the same.
+Two clicks can pay twice. Give each order a key and it is paid once, whatever happens to the page: a double click,
+a reload or a crash. Clearing the data of the site removes that record.
+
+You need the files of [Connect a wallet](/guides/wallet-selection/). [A server](#on-a-server) does the same.
 
 ## 1. Define
 
@@ -27,8 +29,8 @@ export const App = Connection.page({ wallets: Wallets.browser }).pipe(
 
 ## 2. Write the program
 
-`Tx.sendOnce` signs when nothing is under the key. Otherwise it waits for what was sent, and nothing is signed. Use the same key
-on every click for that order.
+Use one key per payment and keep it across clicks. `Tx.sendOnce` signs a new payment or resumes a stored one.
+For separate transactions, give each its own key.
 
 ```ts title="pay.ts"
 import { Effect } from "effect";

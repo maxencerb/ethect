@@ -194,7 +194,7 @@ more now, by the rule of [`Tx.Fees`](/reference/tx/fees/), it is that. A node ta
 - **`fees` of your own are never lowered.** Above a maximum they fail with `Signer.Error` `GasPriceTooHigh` or
   `FeeTooHigh`, and nothing is signed.
 - **There is no maximum unless you give one**, or a [piped one](/reference/tx/options/#maxfee) is around it. Ten raises of an eighth multiply the fees by about 3.25.
-- **A payment under a key keeps its last digits.** They [say which payment it is](/reference/tx/send-once/#two-payments-alike),
+- **An automatic raise keeps the payment’s last digits when the caps allow it.** They [say which payment it is](/reference/tx/send-once/#two-payments-alike),
   and add 0.017 gwei at the most to the cap.
 - **A speed-up keeps the gas limit and the `value`.** A cancellation keeps the gas limit and sends no ether. A limit measured
   before the Glamsterdam fork may be too low after it: cancel, and send the call again.

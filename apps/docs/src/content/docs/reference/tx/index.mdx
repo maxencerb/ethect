@@ -150,7 +150,7 @@ page.
   </Phase>
   <Phase when="`Tx.submit(step)`, with a local key">
     <Request to="node">the fees and the gas that are not set</Request>
-    <Request to="node" method='eth_getTransactionCount(from, "pending")'>beside them: the nonce, and whether an earlier one is missing. with gas and fees set: the first time, unless the nonce is set too</Request>
+    <Request to="node" method='eth_getTransactionCount(from, "pending")'>check for a nonce gap alongside gas and fees. With both set, ask on the first send unless the nonce is set too</Request>
     <Request to="program">the transaction is signed</Request>
     <Request to="node" method="eth_sendRawTransaction" repeat="once per call" />
   </Phase>

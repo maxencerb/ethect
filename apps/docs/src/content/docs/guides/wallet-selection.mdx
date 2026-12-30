@@ -247,7 +247,8 @@ const toList = (wallets: ReadonlyArray<Wallets.Wallet>) => {
 };
 ```
 
-**The wallet forgets the page.** After a disconnect, a wallet that still allows your page may reconnect without a prompt. To take that away too, in the wallets that can:
+**Revoke access on disconnect.** A wallet can reconnect without a prompt if it still allows your page.
+`Wallets.revoking` asks wallets that support revocation to remove that permission.
 
 ```ts
 import { Connection, Wallets } from "@ethect/core";

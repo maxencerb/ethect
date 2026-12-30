@@ -6,7 +6,8 @@ description: Keep one payment under a key and resume it after a double click, re
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 Keep one payment under a key. A second call with that key waits for what was already sent.
-For several calls, use `batch: "atomic"` or give each transaction its own key.
+For several calls, use `batch: "atomic"` or give each transaction its own key. Retrying a list of separate
+transactions under one key can repeat a payment.
 
 The key names the payment, an invoice or an order. [`Tx.Once`](#txonce) says where it is kept. When you give
 no fees, their last digits [come from the key](#two-payments-alike).
@@ -267,7 +268,7 @@ the wallet forgot its batch, or when another one is connected.
 | a batch of an account that [lost its code](/reference/tx/failures/#txreverted) before it was mined: it ran nothing | free |
 | it reverted, from a [Safe that another account pays for](#from-a-safe-that-another-account-pays-for) | stays: the next call asks the Safe first |
 | a receipt | stays: the same call gives the same receipt |
-| a list of calls, where one was made and one reverted | stays |
+| two transactions stored together, one successful and one reverted | stays |
 | refused here, while another server sends the same signed bytes | stays: the next call waits for them |
 | `Tx.Lost`, `Tx.Partial`, interrupted later, or the program crashed | stays |
 
@@ -358,13 +359,12 @@ for them: 0.017 gwei above the base fee, for each unit of gas. With less, the ca
 the `fields` of what `onSent` is given. To try to stop a pending payment from a key, use
 [`Tx.cancel`](/reference/tx/speed-up/#txcancel) with room for at least a tenth more. The original payment can still win.
 
-**Without those digits, two payments alike may be one: both keys give one receipt, and one is never paid.** It is so:
+**Without those digits, two payments can share a receipt even though only one was paid.** This can happen
+when you set your own fees, on a chain without a base fee, or when you sent the other payment with `Tx.send`.
 
-- with fees of your own in `fields`, and on a chain that has a gas price and no base fee;
-- in a [Safe](/reference/safe/signer/): the same calls at the same nonce are one transaction of the Safe;
-- when the other one was sent with no key, by `Tx.send`.
+In a [Safe](/reference/safe/signer/), identical calls at the same nonce are one transaction.
 
-**There, ask first for what was begun, and wait for it, before you send anything new.** What was signed has
+**Wait for earlier payments before starting another.** What was signed has
 `"Sent"` in its text under the key. In a Safe it has `"Asked"`: look in the Safe, then
 [free the key](#txforget) if it is not there.
 
