@@ -128,6 +128,64 @@ const http = Transport.httpConfig(Config.Redacted("RPC_URL"), {
 
 A send has [a limit of its own](/reference/tx/send/#a-time-limit), which says what may have left.
 
+**Ten requests a second, at the most.** Reads that start together are [one request](/guides/contracts/) already. When
+your plan still refuses some, put a rule around the node:
+
+```ts title="paced.ts"
+import { Effect } from "effect";
+import { RateLimiter } from "effect/persistence";
+import { Transport } from "@ethect/core";
+
+/** One request every 110 ms: never more than ten in a second. */
+export const paced = Transport.wrap({
+  init: () =>
+    RateLimiter.make.pipe(Effect.provide(RateLimiter.layerStoreMemory)),
+  request: (request, next, { model: limiter }) =>
+    RateLimiter.sleep(limiter, {
+      key: "requests",
+      limit: 1,
+      window: "110 millis",
+    }).pipe(
+      Effect.orDie, // counted in memory: it cannot fail
+      Effect.andThen(next(request)),
+    ),
+});
+```
+
+It goes after the node: `mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL")), paced)`.
+
+**Which node answered.** The same [`Transport.wrap`](/reference/transport/wrap/), with a log, around each of the two:
+
+```ts title="logged.ts"
+import { Config, Effect, Layer } from "effect";
+import { flow } from "effect/Function";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const logged = Transport.wrap({
+  request: (request, next, { transport }) =>
+    next(request).pipe(
+      Effect.tap(() => Effect.log(`${transport} answered ${request.method}`)),
+    ),
+});
+
+export const Node = Transport.layer(
+  mainnet.pipe(
+    Transport.fallback([
+      flow(Transport.httpConfig(Config.Redacted("RPC_URL")), logged),
+      flow(Transport.httpConfig(Config.Redacted("BACKUP_RPC_URL")), logged),
+    ]),
+  ),
+).pipe(Layer.provide(FetchHttpClient.layer));
+```
+
+A secret URL goes by the name of its variable:
+
+```text
+<redacted:BACKUP_RPC_URL> answered eth_blockNumber
+```
+
 **In a page.** The bundler puts the URL in the code, so everybody can read it: restrict the key to your domain. On a
 machine where it is not set, this asks the public node that the chain names.
 

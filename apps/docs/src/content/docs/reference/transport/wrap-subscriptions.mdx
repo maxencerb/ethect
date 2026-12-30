@@ -232,8 +232,9 @@ type does not compile.
   subscription goes to `b`, then to `a`, then to the node.
 - **The model is of one transport.** As a member of several transports as one, each member
   that pushes has its own.
-- **A secret URL stays secret.** `transport` is `<redacted>`, and the failures `subscribe`
-  sees are already [written without the URL](/reference/transport/http/#url).
+- **A secret URL stays secret.** `transport` is `<redacted>`, with the name of the variable that
+  says the URL, and the failures `subscribe` sees are already
+  [written without the URL](/reference/transport/http/#url).
 - **As a member, it comes with its transport.** `flow(Transport.webSocket(url), watched)` is a
   member. A wrap alone in the list of a merged transport does not compile.
 - **It ships the streams it follows.** Around `Transport.http` it adds 10.6 kB to a minified

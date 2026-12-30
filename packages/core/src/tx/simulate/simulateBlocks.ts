@@ -80,8 +80,8 @@ const untilFailure = (blocks: ReadonlyArray<Made>) => {
 };
 
 /**
- * Runs calls in several blocks to come, each block after the one before it, and each call seeing all
- * the calls before it. Sends nothing. It says what can be taken out a month after a deposit:
+ * Runs calls in several blocks to come, one after the other, each at the time you name: what a deposit
+ * is worth in a month. Each call sees all the calls before it. Sends nothing.
  *
  * ```ts
  * const month = [
