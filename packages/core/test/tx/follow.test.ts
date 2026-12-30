@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Layer, Option, Result } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option, Result, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
   type Address,
@@ -636,6 +636,23 @@ describe("Tx.wait: a receipt of a block that is being built", { concurrent: true
         // the block was made again without it, and the node has not forgotten its receipt
         node.chain.reorg(1);
         assert.deepStrictEqual(yield* Tx.receipt(A), Option.none());
+      }).pipe(node.provide);
+    }),
+  );
+
+  it.effect("only the place of the block is read: a client may write the rest its own way", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      const block = node.chain.wireAt();
+      const odd = { ...block, extraData: null, size: "large", transactions: ["none"] };
+      node.state.tags.set("latest", odd).set(block.number, odd);
+      node.state.receipts.set(A, receipt(A, block));
+      yield* Effect.gen(function* () {
+        const waited = yield* Tx.wait(A);
+        assert.strictEqual(waited.blockHash, block.hash);
+        assert.deepStrictEqual(Option.getOrThrow(yield* Tx.receipt(A)), waited);
+        const head = Option.getOrThrow(yield* Stream.runHead(Block.watch));
+        assert.deepStrictEqual(head, node.chain.at());
       }).pipe(node.provide);
     }),
   );

@@ -17,8 +17,8 @@
  * ```
  */
 import { Effect } from "effect";
+import { givenFor } from "../chain/heads.ts";
 import type * as Hash from "../primitives/Hash.ts";
-import { getBlockByNumber } from "../rpc/namespaces/eth/blocks.ts";
 import { getTransactionReceipt } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../transport/service.ts";
@@ -39,7 +39,7 @@ export const saidOf = (
 
 /** The hash that the chain has at a height. None when it has no block there. */
 export const hashAt = (number: bigint): Effect.Effect<Hash.Hash | undefined, Error, Transport> =>
-  Effect.map(ask(getBlockByNumber(number, false)), (block) => block?.hash ?? undefined);
+  Effect.map(givenFor(number), (block) => block?.hash ?? undefined);
 
 /** The receipt of a transaction, once the chain has its block. None before that. */
 export const receiptOf: (
