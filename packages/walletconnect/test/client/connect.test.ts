@@ -251,8 +251,8 @@ describe("connect", () => {
     }),
   );
 
-  it.effect.each([0, -5, Number.NaN, "0 seconds", "120", "", { seconds: -1 }])(
-    "takes no `timeout` of %j, as a configuration may have: nobody is asked",
+  it.effect.each([0, 0n, -5, Number.NaN, "0 seconds", "120", "", { seconds: -1 }])(
+    "takes no `timeout` of %o, as a configuration may have: nobody is asked",
     (given) =>
       Effect.gen(function* () {
         const { published, relay } = tap(yield* memory);

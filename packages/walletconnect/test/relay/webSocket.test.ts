@@ -389,7 +389,7 @@ describe("a relay over a WebSocket", () => {
     }),
   );
 
-  for (const requestTimeout of ["120", 0, Number.NaN, -1, "0 seconds"] as const) {
+  for (const requestTimeout of ["120", 0, Number.NaN, -1, -2n, "0 seconds"] as const) {
     it.effect(
       `with a \`requestTimeout\` of ${requestTimeout} fails each call, and opens nothing`,
       () =>

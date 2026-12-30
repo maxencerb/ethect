@@ -1,4 +1,4 @@
-import { Duration, Option, Result } from "effect";
+import { Duration, Formatter, Option, Result } from "effect";
 
 /**
  * How long an option lasts, in milliseconds, or what to say of one that is no time, or none above
@@ -14,7 +14,7 @@ export const lasting = (
     onSome: Duration.toMillis,
   });
   if (millis > 0) return Result.succeed(millis);
-  const said = typeof given === "number" ? String(given) : JSON.stringify(given);
+  const said = Formatter.format(given);
   return Result.fail(
     `\`${name}\` is a duration above zero, as "${example}" is, and ${said} is not`,
   );
