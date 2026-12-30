@@ -42,6 +42,7 @@ import type { Strategy } from "./merged.ts";
 import { isForAny, isOfNoChain } from "./methods.ts";
 import { isAway, isMismatch } from "./mismatch.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
+import { asDuration } from "../internal/duration.ts";
 import * as Now from "../internal/now.ts";
 import { unserved } from "../internal/unserved.ts";
 import { isRefusal, isUnknown } from "../signer/refusals.ts";
@@ -69,10 +70,7 @@ export const retrying = (
   first: (ready: ReadonlyArray<Member>) => Effect.Effect<Member>,
 ): Strategy => {
   const cooldown = Duration.toMillis(
-    Option.getOrElse(
-      Duration.fromInput(options?.cooldown ?? defaultCooldown),
-      () => defaultCooldown,
-    ),
+    Option.getOrElse(asDuration(options?.cooldown ?? defaultCooldown), () => defaultCooldown),
   );
   /**
    * Whether the next member is asked. A node on another chain is a mistake in the list, and no
