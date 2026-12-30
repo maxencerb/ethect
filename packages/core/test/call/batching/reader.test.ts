@@ -26,6 +26,7 @@ import {
   TransportError,
 } from "../../../src/index.ts";
 import type { BlockId } from "../../../src/rpc.ts";
+import { settled } from "../../harness/waits.ts";
 import { ARBSYS, callsOf, hex, HISTORY, MULTICALL3 } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
 import { chain, multicall3 } from "../../harness/chains.ts";
@@ -47,9 +48,6 @@ const wire = Address.checksum;
 
 /** As long as a word, and no hex: what a broken node may answer. */
 const noHex: Hex.Hex = `0x${"zz".repeat(32)}`;
-
-/** Lets the fibers that can run do so, without moving the clock. */
-const settle = Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, { discard: true });
 
 describe("the window", () => {
   it.effect("has no length by default: reads issued together leave as one, at no clock", () =>
@@ -120,7 +118,7 @@ describe("the window", () => {
           node.provide,
         ),
       );
-      yield* settle;
+      yield* settled;
       // the calls of a Call.all wait for the window, as any read does, and leave with the others
       assert.lengthOf(node.requests, 0);
       yield* TestClock.adjust("20 millis");
@@ -155,7 +153,7 @@ describe("the window", () => {
           node.provide,
           Effect.forkChild,
         );
-        yield* settle;
+        yield* settled;
         yield* TestClock.adjust("19 millis");
         assert.lengthOf(node.requests, 0);
         yield* TestClock.adjust("1 millis");
@@ -274,7 +272,7 @@ describe("a window of no length", () => {
         return fiber;
       });
       assert.isTrue(Exit.hasInterrupts(yield* Fiber.await(alone)));
-      yield* settle;
+      yield* settled;
       assert.lengthOf(node.requests, 1);
     }),
   );
@@ -387,7 +385,7 @@ describe("a group", () => {
           { concurrency: "unbounded" },
         ).pipe(Effect.provide(Call.batching(options)), node.provide),
       );
-      yield* settle;
+      yield* settled;
       yield* TestClock.adjust("20 millis");
       assert.deepStrictEqual(yield* Fiber.join(reading), upTo(7));
       assert.deepStrictEqual(
@@ -412,7 +410,7 @@ describe("a group", () => {
           node.provide,
         ),
       );
-      yield* settle;
+      yield* settled;
       yield* TestClock.adjust("20 millis");
       assert.deepStrictEqual(yield* Fiber.join(reading), upTo(3));
       assert.deepStrictEqual(
@@ -1813,7 +1811,7 @@ describe("the requests of a group", () => {
             Effect.provideService(Tracer.Tracer, tracer),
             Effect.forkChild,
           );
-          yield* settle;
+          yield* settled;
           yield* TestClock.adjust("5 millis");
           yield* Fiber.join(reading);
         });
@@ -1838,7 +1836,7 @@ describe("the requests of a group", () => {
         Effect.provideService(Tracer.Tracer, tracer),
         Effect.forkChild,
       );
-      yield* settle;
+      yield* settled;
       yield* TestClock.adjust("5 millis");
       yield* Fiber.join(reading);
       assert.deepStrictEqual(calls(), [
@@ -1867,12 +1865,12 @@ describe("a caller that gives up", () => {
       yield* Effect.gen(function* () {
         const one = yield* Effect.forkChild(echo(1n).at(TOKEN));
         const two = yield* Effect.forkChild(echo(2n).at(TOKEN));
-        yield* settle;
+        yield* settled;
         yield* Fiber.interrupt(one);
         assert.deepStrictEqual(slept, []);
         yield* Fiber.interrupt(two);
       }).pipe(Effect.provideService(Clock.Clock, counting), windowed);
-      yield* settle;
+      yield* settled;
       assert.deepStrictEqual(slept, ["stopped"]);
       assert.lengthOf(node.requests, 0);
     }),
@@ -1928,12 +1926,12 @@ describe("a caller that gives up", () => {
       });
       yield* Effect.gen(function* () {
         const [one, two] = yield* Effect.forEach(reads(2), (read) => Effect.forkChild(read));
-        yield* settle;
+        yield* settled;
         assert.lengthOf(node.requests, 1);
         yield* Fiber.interrupt(one!);
         assert.strictEqual(ended, 0);
         yield* Fiber.interrupt(two!);
-        yield* settle;
+        yield* settled;
         assert.strictEqual(ended, 1);
       }).pipe(Effect.provide(Call.batching()), node.provide);
     }),
@@ -1962,7 +1960,7 @@ describe("a caller that gives up", () => {
       const fibers = yield* Effect.forEach(reads(3), (read) =>
         Effect.forkChild(read.pipe(windowed, node.provide)),
       );
-      yield* settle;
+      yield* settled;
       yield* Fiber.interrupt(fibers[0]!);
       yield* TestClock.adjust("5 millis");
       assert.deepStrictEqual(yield* Effect.forEach(fibers.slice(1), Fiber.join), [1n, 2n]);
@@ -1979,13 +1977,13 @@ describe("a caller that gives up", () => {
       const [first, ...others] = yield* Effect.forEach(reads(3), (read) =>
         Effect.forkChild(read.pipe(windowed, node.provide)),
       );
-      yield* settle;
+      yield* settled;
       // the group was opened by the first read: it does not close with it
       yield* Fiber.interrupt(first!);
       yield* TestClock.adjust("5 millis");
       assert.deepStrictEqual(yield* Effect.forEach(others, Fiber.join), [1n, 2n]);
       const alone = yield* Effect.forkChild(echo(9n).at(TOKEN).pipe(windowed, node.provide));
-      yield* settle;
+      yield* settled;
       yield* Fiber.interrupt(alone);
       yield* TestClock.adjust("5 millis");
       assert.lengthOf(node.requests, 1);

@@ -17,6 +17,7 @@ import {
   CAP,
   eventually,
   fees,
+  isDone,
   more,
   quickly,
   scripted,
@@ -28,8 +29,6 @@ import {
 
 /** A wait that runs beside the test. */
 const beside = <A, E, R>(wait: Effect.Effect<A, E, R>) => Effect.forkChild(wait.pipe(quickly));
-
-const isDone = (fiber: Fiber.Fiber<unknown, unknown>) => fiber.pollUnsafe() !== undefined;
 
 /** Starts a wait, lets two minutes go by at once, then as many heads as it takes. */
 const givenUp = <A, E>(wait: Effect.Effect<A, E, Transport.Transport>) =>

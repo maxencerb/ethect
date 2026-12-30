@@ -5,7 +5,8 @@
 export const addToBar = (...nodes: ReadonlyArray<Node>) => {
   let bar = document.querySelector<HTMLElement>("[data-devnet]");
   if (bar === null) {
-    bar = document.createElement("aside");
+    // no element that an app has a style for
+    bar = document.createElement("div");
     bar.dataset["devnet"] = "";
     bar.style.cssText =
       "display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; padding: 1rem; margin-top: 2rem; border-top: 1px dashed #8888; font-size: .875rem";

@@ -63,3 +63,13 @@ export const node = Leased.layer;
 
 /** An anvil, as new. */
 export const Node = node();
+
+/** A wrap of requests that writes down what it is asked, under a name. */
+export const noting = (name: string, seen: Array<string>) =>
+  Transport.wrap({
+    request: (request, next) =>
+      Effect.suspend(() => {
+        seen.push(`${name} ${request.method}`);
+        return next(request);
+      }),
+  });

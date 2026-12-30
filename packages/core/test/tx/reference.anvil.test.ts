@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Effect, Schedule } from "effect";
+import { Effect } from "effect";
 import {
   Abi,
   type Address,
@@ -18,7 +18,7 @@ import { TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { Alice } from "../signer/local/kit.ts";
-import { afterwards, CAP, quickly, setup } from "./kit.ts";
+import { afterwards, CAP, mining, quickly, setup } from "./kit.ts";
 
 // The examples of the pages under `reference/tx/`, run as the pages have them. Only what
 // surrounds them differs: the node is the one of the harness, the key is anvil's first, and
@@ -60,12 +60,6 @@ const addresses = Effect.map(setup, ({ alice, bob, token, vault }) => ({
   shares: (owner: Address.Address) => Erc20(vault).balanceOf(owner),
   balance: (owner: Address.Address) => Erc20(token).balanceOf(owner),
 }));
-
-/** Mines a block every 30 ms beside the test, on a node that mines none by itself. */
-const mining = Effect.gen(function* () {
-  yield* Chain.automine(false);
-  yield* Effect.forkScoped(Effect.repeat(Chain.mine(), Schedule.spaced("30 millis")));
-});
 
 anvil("reference: Tx.send", (it) => {
   it.effect("deposit.ts: an approval and a deposit, one receipt each", () =>

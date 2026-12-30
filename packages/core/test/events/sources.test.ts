@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing";
 import { Block, Ev, RpcError, Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
 import * as MockSocket from "../harness/mockSocket.ts";
+import { settled } from "../harness/waits.ts";
 import { told } from "./kit.ts";
 import * as MockNode from "./mockNode.ts";
 import { it, noting, over, poll, until } from "./unit.ts";
@@ -446,11 +447,6 @@ describe("Ev.polling", () => {
       );
     }),
   );
-});
-
-/** Lets the other fibers run for a while: long enough for anything that is not waiting to be done. */
-const settled = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, {
-  discard: true,
 });
 
 /** The mock node behind a socket: it answers over it, and pushes its logs when a test says so. */

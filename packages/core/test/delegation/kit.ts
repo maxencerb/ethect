@@ -87,3 +87,11 @@ export const oneByOne = Effect.updateService(Transport.Transport, (inner) =>
         : inner.request(method, params),
   }),
 );
+
+type Ask = Transport.Transport["Service"]["request"];
+
+/** Changes what the node answers. */
+export const answering = (change: (ask: Ask) => (method: string, params: any) => any) =>
+  Effect.updateService(Transport.Transport, (inner) =>
+    Transport.Transport.of({ request: change(inner.request) as Ask }),
+  );

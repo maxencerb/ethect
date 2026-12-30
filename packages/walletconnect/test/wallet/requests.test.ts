@@ -866,7 +866,7 @@ describe("a wallet that stops", () => {
         request.answerWith(
           Effect.gen(function* () {
             yield* work;
-            yield* Deferred.succeed(left, yield* copyOf(store));
+            yield* Deferred.succeed(left, yield* App.copyOf(store));
             return yield* Effect.never;
           }),
         ),
@@ -937,14 +937,6 @@ describe("a wallet that stops", () => {
       }),
   );
 });
-
-/** A store with what another one holds now. */
-const copyOf = (store: KeyValueStore.KeyValueStore) =>
-  Effect.gen(function* () {
-    const copy = yield* App.store;
-    for (const key of yield* store.keys) yield* copy.set(key, (yield* store.get(key))!);
-    return copy;
-  }).pipe(Effect.orDie);
 
 describe("a fault of the wallet", () => {
   it.effect("in the work, or the end of who runs it, tells the app that it may be done", () =>

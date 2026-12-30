@@ -22,9 +22,8 @@ import { requested, until as listed } from "../harness/ask.ts";
 import { drowsy } from "../harness/clock.ts";
 import * as Page from "../harness/page.ts";
 import * as LiveRelay from "../harness/liveRelay.ts";
+import { listening, topic } from "../harness/tap.ts";
 import { alice, approving, scan } from "../harness/wallet.ts";
-
-const topic = "0a".repeat(32);
 
 /**
  * Waits for what goes through the channel between the tabs, which is of the platform: its messages
@@ -53,13 +52,6 @@ const tab = (layer: Layer.Layer<Relay.Relay>) =>
     );
     const relay = Context.get(yield* Layer.buildWithScope(Layer.fresh(layer), scope), Relay.Relay);
     return { relay, scope, close: Scope.close(scope, Exit.void) };
-  });
-
-const listening = (relay: Relay.Relay["Service"], name = topic) =>
-  Effect.gen(function* () {
-    const heard: Array<string> = [];
-    yield* relay.subscribe(name, ({ message }) => Effect.sync(() => void heard.push(message)));
-    return heard;
   });
 
 const message = (text: string): Relay.Outgoing => ({ topic, message: text, tag: 1108, ttl: 300 });

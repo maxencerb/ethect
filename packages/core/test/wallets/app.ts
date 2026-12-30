@@ -1,6 +1,8 @@
 import { Cause, Effect, Exit, type Fiber, Layer, Option, Stream, SubscriptionRef } from "effect";
 import { Connection, type Eip1193, Wallets } from "../../src/index.ts";
 
+export { user } from "../harness/user.ts";
+
 /** The layers of an app, without its node: a connection over the wallets given. */
 export const app = (
   options?: Parameters<typeof Connection.layer>[0],
@@ -63,19 +65,6 @@ export const until = (tag: Connection.State["_tag"]) =>
 export const interrupted = (fiber: Fiber.Fiber<unknown, unknown>) => {
   const exit = fiber.pollUnsafe();
   return exit !== undefined && Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause);
-};
-
-/** A user who says no to the requests given, and yes to the rest. Every prompt is kept. */
-export const user = (...refused: ReadonlyArray<string>) => {
-  const prompts: Array<string> = [];
-  return {
-    prompts,
-    approve: ({ method }: { readonly method: string }) =>
-      Effect.sync(() => {
-        prompts.push(method);
-        return !refused.includes(method);
-      }),
-  };
 };
 
 /** The provider events a connection listens to. */

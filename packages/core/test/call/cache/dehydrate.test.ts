@@ -2,42 +2,14 @@ import { assert, describe, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { Abi, type Address, Call, Eip1193, Erc20, Fn, Transport } from "../../../src/index.ts";
-import { Caching, type Memory } from "../../../src/call/cache/configuration.ts";
+import { type Memory } from "../../../src/call/cache/configuration.ts";
 import { TestWallet } from "../../../src/testing.ts";
 import * as FakeNode from "../fakeNode.ts";
-import { machine, me, ran, wire } from "./machines.ts";
+import { echo, machine, me, ran, recording, registryOf, wire } from "./machines.ts";
 
 const AT = "0x00000000000000000000000000000000000000a1" as Address.Address;
 
-/** A function that returns its argument, under the rule given: a definition of its own each time. */
-const echo = (cache?: Fn.Cache<bigint, Fn.Failure<never>>) =>
-  Fn.view<[value: bigint]>()("echo", {
-    inputs: [Abi.uint256],
-    outputs: Abi.uint256,
-    ...(cache !== undefined && { cache }),
-  });
-
 const forever = { timeToLive: "Infinity" } as const;
-
-/** The registry of a `Call.caching` layer. */
-const registryOf = (layer: Layer.Layer<never>) =>
-  Effect.provide(
-    Effect.gen(function* () {
-      return (yield* Caching).registry;
-    }),
-    layer,
-  );
-
-/** A store in memory that says what it was asked and given. */
-const recording = () => {
-  const asked: Array<string> = [];
-  const written: Array<string> = [];
-  const store: Call.Store = {
-    get: (key) => Effect.sync(() => void asked.push(key)),
-    set: (key) => Effect.sync(() => void written.push(key)),
-  };
-  return { asked, written, store };
-};
 
 describe("Call.dehydrate leaves out", () => {
   it.effect("a kept revert, of a function with no outputs, whose answer of none would encode", () =>

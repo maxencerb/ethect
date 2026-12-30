@@ -4,7 +4,7 @@ import { TestClock } from "effect/testing";
 import { Abi, Call, Fn, type Transport, TransportError } from "../../../src/index.ts";
 import { register } from "../../../src/internal/chain.ts";
 import { chain, multicall3 } from "../../harness/chains.ts";
-import { dated } from "../../harness/dated.ts";
+import { dated } from "../../harness/dateSet.ts";
 import { callsOf } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
 import { TOKEN } from "../reads.ts";

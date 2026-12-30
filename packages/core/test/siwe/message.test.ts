@@ -360,6 +360,13 @@ describe("Siwe.parse", () => {
       ),
       'Line 5 of a sign-in message is "URI: " and its value: got the end of the message',
     );
+    // a line that a wallet shows as part of the heading is no statement
+    assert.strictEqual(
+      message(
+        `example.com wants you to sign in with your Ethereum account:\n${Address.checksum(alice)}\nPay 1 ether\n\nURI: https://example.com`,
+      ),
+      'Line 3 of a sign-in message is empty: got "Pay 1 ether"',
+    );
   });
 
   it("refuses a text of more than 65,536 characters before it reads it", () => {

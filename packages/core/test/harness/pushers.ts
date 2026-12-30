@@ -5,11 +5,9 @@ import { Eth } from "../../src/rpc.ts";
 import * as MockSocket from "./mockSocket.ts";
 import { alone } from "./transports.ts";
 
-const hex = (value: number) => `0x${value.toString(16)}`;
+export { until } from "./waits.ts";
 
-/** Lets the other fibers run until `condition` holds. Everything here is in memory. */
-export const until = (condition: () => boolean) =>
-  Effect.repeat(Effect.yieldNow, { until: () => condition() });
+const hex = (value: number) => `0x${value.toString(16)}`;
 
 /** A head as a node pushes it, at a height. */
 export const header = (number: number) => ({

@@ -16,6 +16,7 @@ import * as Factory from "../fixtures/contracts/SmartAccountFactory.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
+import { failsWith } from "../harness/reasonOf.ts";
 import { alice, bob, keyOf } from "../signer/local/kit.ts";
 
 const ANVIL = 31337;
@@ -38,21 +39,13 @@ const signedBy = (owner: typeof alice, address: Address.Address, chainId = ANVIL
     return { message: message.text, signature };
   });
 
-const reasonOf = <
-  A,
-  E extends { readonly _tag: string; readonly reason?: { readonly _tag: string } },
-  R,
->(
-  effect: Effect.Effect<A, E, R>,
-) => Effect.map(Effect.flip(effect), (error) => error.reason?._tag ?? error._tag);
-
 anvil("Siwe.verify on a node", (it) => {
   it.effect("asks a contract account, on the chain the message names", () =>
     Effect.gen(function* () {
       const account = yield* deploy(Account, alice.address);
       const signed = yield* signedBy(alice, account);
       assert.strictEqual((yield* Siwe.verify(signed, expected)).address, account);
-      assert.strictEqual(yield* reasonOf(Siwe.verify(signed, expected)), "Nonce");
+      assert.strictEqual(yield* failsWith(Siwe.verify(signed, expected)), "Nonce");
       const another = yield* signedBy(bob, account);
       const refused = yield* Effect.flip(Siwe.verify(another, expected));
       assert.strictEqual(refused._tag === "SiweRefused" && refused.reason._tag, "Signature");
@@ -62,7 +55,7 @@ anvil("Siwe.verify on a node", (it) => {
       );
       const elsewhere = yield* signedBy(alice, account, 1);
       assert.strictEqual(
-        yield* reasonOf(Siwe.verify(elsewhere, { domain: "app.example.com" })),
+        yield* failsWith(Siwe.verify(elsewhere, { domain: "app.example.com" })),
         "Chain",
       );
     }).pipe(Effect.provide(Siwe.Nonces.memory())),
@@ -79,7 +72,7 @@ anvil("Siwe.verify on a node", (it) => {
       const { message, signature } = yield* signedBy(alice, account);
       const wrapped = serializeErc6492Signature({ address: factory, data, signature });
       assert.strictEqual(
-        yield* reasonOf(Siwe.verify({ message, signature }, expected)),
+        yield* failsWith(Siwe.verify({ message, signature }, expected)),
         "Signature",
       );
       const verified = yield* Siwe.verify({ message, signature: wrapped }, expected);
@@ -105,7 +98,7 @@ anvil("Siwe.verify on a node", (it) => {
         calling(account, "0x", once),
       ]) {
         const verified = Siwe.verify({ message: theirs.message, signature }, expected);
-        assert.strictEqual(yield* reasonOf(verified), "Signature");
+        assert.strictEqual(yield* failsWith(verified), "Signature");
       }
 
       // A wallet can go on saying how to deploy an account that is there.
@@ -142,7 +135,7 @@ anvil("Siwe.verify on a node", (it) => {
         signature: theirs.signature,
       });
       const stranger = Siwe.verify({ message: theirs.message, signature }, expected);
-      assert.strictEqual(yield* reasonOf(stranger.pipe(Call.block(delegated))), "Signature");
+      assert.strictEqual(yield* failsWith(stranger.pipe(Call.block(delegated))), "Signature");
 
       // Alice's account is younger than the block: she signs in with how to deploy it.
       const factory = yield* deploy(Factory);
@@ -181,7 +174,7 @@ anvil("Siwe.verify on a node", (it) => {
       ];
       for (const body of bodies) {
         const verified = Siwe.verify({ message, signature: `0x${body}${end}` }, expected);
-        assert.strictEqual(yield* reasonOf(verified), "Signature", body);
+        assert.strictEqual(yield* failsWith(verified), "Signature", body);
       }
     }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
@@ -206,7 +199,7 @@ anvil("Siwe.verify on a node", (it) => {
         } as const;
         for (const [who, code] of Object.entries(refused)) {
           yield* Anvil.setCode(account, code);
-          assert.strictEqual(yield* reasonOf(Siwe.verify(empty, expected)), "Signature", who);
+          assert.strictEqual(yield* failsWith(Siwe.verify(empty, expected)), "Signature", who);
         }
         // as an account does whose owners approved the message beforehand: it answers 0x1626ba7e
         yield* Anvil.setCode(account, "0x631626ba7e60e01b60005260206000f3");

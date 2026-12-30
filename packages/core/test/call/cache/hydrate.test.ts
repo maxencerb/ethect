@@ -1,30 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  Cache,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  type Layer,
-  MutableHashMap,
-  Option,
-  References,
-} from "effect";
+import { Cache, Deferred, Effect, Exit, Fiber, MutableHashMap, Option, References } from "effect";
 import { TestClock } from "effect/testing";
 import { Abi, type Address, Call, Fn } from "../../../src/index.ts";
 import * as FakeNode from "../fakeNode.ts";
-import { Caching } from "../../../src/call/cache/configuration.ts";
-import { machine, wire } from "./machines.ts";
+import { echo, machine, registryOf, wire } from "./machines.ts";
 
 const AT = "0x00000000000000000000000000000000000000a1" as Address.Address;
-
-/** A function that returns its argument, under the rule given: a definition of its own each time. */
-const echo = (cache?: Fn.Cache<bigint, Fn.Failure<never>>) =>
-  Fn.view<[value: bigint]>()("echo", {
-    inputs: [Abi.uint256],
-    outputs: Abi.uint256,
-    ...(cache !== undefined && { cache }),
-  });
 
 /** Every contract of the browser's node answers 99: what was hydrated answers the argument. */
 const browserOf = (options: Parameters<typeof machine>[0] = {}) =>
@@ -39,15 +20,6 @@ const sentForAnHour = Effect.gen(function* () {
   });
   return wire(yield* server.run(Effect.andThen(minute(7n).at(AT), Call.dehydrate)));
 });
-
-/** The registry of a `Call.caching` layer. */
-const registryOf = (layer: Layer.Layer<never>) =>
-  Effect.provide(
-    Effect.gen(function* () {
-      return (yield* Caching).registry;
-    }),
-    layer,
-  );
 
 /** The key with its chain a browser on chain 10 looks for, for `minute(7n)`. */
 const keyOf = Effect.map(Call.cacheKey(minute(7n).at(AT)), (key) => `10:${key}`);

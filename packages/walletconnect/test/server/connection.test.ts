@@ -7,12 +7,8 @@ import * as Socket from "effect/socket/Socket";
 import * as Connection from "../../src/server/connection.ts";
 import * as Exchange from "../../src/server/exchange.ts";
 import * as Wire from "../../src/server/wire.ts";
+import { settled } from "../harness/clock.ts";
 import { request, topic } from "../harness/ownRelay.ts";
-
-/** Lets everything that waits for no clock happen. */
-const settled = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, {
-  discard: true,
-});
 
 const connect = Effect.gen(function* () {
   const inbox = yield* Queue.unbounded<string>();

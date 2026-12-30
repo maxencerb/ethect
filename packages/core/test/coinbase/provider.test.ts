@@ -3,7 +3,8 @@ import { Effect, Fiber, Layer, Option, Schedule, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Address, Connection, Wallets } from "../../src/index.ts";
 import { CoinbaseWallet } from "../../src/coinbase.ts";
-import { dated } from "../harness/dated.ts";
+import { dated } from "../harness/dateSet.ts";
+import { asked } from "../harness/waits.ts";
 import { alice, bob, HASH, wire } from "../signer/wallet/scripted.ts";
 import { codeOf, page, SIGNATURE, store, until, wallet, watched } from "./app.ts";
 import { connects, scripted } from "./scripted.ts";
@@ -44,13 +45,6 @@ const leaving = Effect.fnUntraced(function* () {
   yield* app.ask("eth_requestAccounts");
   return { app, coinbase, meanwhile, leaves: () => meanwhile(coinbase.close) };
 });
-
-/** Waits until the wallet shows the person a request for `method`. */
-const asked = (coinbase: Effect.Success<ReturnType<typeof wallet>>, method: string) =>
-  coinbase.wallet.requests.pipe(
-    Effect.tap(Effect.sleep(1)),
-    Effect.repeat({ until: (all) => all.some((request) => request.method === method) }),
-  );
 
 /** How many times the wallet was asked for `method`. */
 const times = (coinbase: Effect.Success<ReturnType<typeof wallet>>, method: string) =>
@@ -416,7 +410,7 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
           concurrency: "unbounded",
         }),
       );
-      yield* asked(coinbase, "eth_requestAccounts");
+      yield* asked(coinbase.wallet, "eth_requestAccounts");
       yield* Effect.sleep(5);
       yield* coinbase.wallet.unlock;
       assert.deepStrictEqual(yield* Fiber.join(both), [[wire.alice], [wire.alice]]);
@@ -455,7 +449,7 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
       const coinbase = watched(yield* wallet({ silent: ["eth_requestAccounts"] }));
       const app = yield* page(coinbase, kept.layer);
       const connecting = yield* Effect.forkChild(codeOf(app.ask("eth_requestAccounts")));
-      yield* asked(coinbase, "eth_requestAccounts");
+      yield* asked(coinbase.wallet, "eth_requestAccounts");
       // asked again in the same turn, before the first one knows: it is a request of its own
       const again = yield* Effect.sync(() => {
         Effect.runSync(app.cancel);
@@ -499,7 +493,7 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
         ["eth_signTypedData_v4", [wire.alice, "{}"]],
       ] as const) {
         const signing = yield* Effect.forkChild(codeOf(app.ask(method, params)));
-        yield* asked(coinbase, method);
+        yield* asked(coinbase.wallet, method);
         yield* app.cancel;
         assert.strictEqual(yield* Fiber.join(signing), 4001);
       }
@@ -512,7 +506,7 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
       const paying = yield* Effect.forkChild(
         app.ask("eth_sendTransaction", [{ from: wire.alice, to: wire.bob, value: "0x1" }]),
       );
-      yield* asked(coinbase, "eth_sendTransaction");
+      yield* asked(coinbase.wallet, "eth_sendTransaction");
       yield* app.cancel;
       assert.isFalse(coinbase.windows[3]!.closed);
       // a sign-in that waits beside it is given up, and changes nothing once it is answered
@@ -549,7 +543,7 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
         Effect.provideContext(Connection.connect(listed!), services),
       );
       const popup = yield* connect;
-      yield* asked(coinbase, "eth_requestAccounts");
+      yield* asked(coinbase.wallet, "eth_requestAccounts");
       yield* Fiber.interrupt(popup);
       yield* until(() => coinbase.windows[0]!.closed);
 
@@ -596,7 +590,7 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
       assert.isTrue(coinbase.windows[1]!.closed);
 
       const signing = yield* Effect.forkChild(app.ask("personal_sign", hello));
-      yield* asked(coinbase, "personal_sign");
+      yield* asked(coinbase.wallet, "personal_sign");
       assert.strictEqual(yield* codeOf(unwritten), -32603);
       assert.isFalse(coinbase.windows[2]!.closed);
       yield* coinbase.wallet.unlock;
@@ -818,7 +812,7 @@ describe("CoinbaseWallet: the store", () => {
       const [one, other] = [yield* page(coinbase, kept.layer), yield* page(coinbase, kept.layer)];
       yield* one.ask("eth_requestAccounts");
       const signing = yield* Effect.forkChild(one.ask("personal_sign", hello));
-      yield* asked(coinbase, "personal_sign");
+      yield* asked(coinbase.wallet, "personal_sign");
       yield* other.disconnect;
       yield* coinbase.wallet.unlock;
       // the person signed: it is an answer, and it brings nothing back
@@ -836,7 +830,7 @@ describe("CoinbaseWallet: the store", () => {
       const [one, other] = [yield* page(coinbase, kept.layer), yield* page(coinbase, kept.layer)];
       yield* one.ask("eth_requestAccounts");
       const signing = yield* Effect.forkChild(one.ask("personal_sign", hello));
-      yield* asked(coinbase, "personal_sign");
+      yield* asked(coinbase.wallet, "personal_sign");
       yield* other.disconnect;
       yield* other.ask("eth_requestAccounts");
       const connected = [...kept.values];
@@ -853,7 +847,7 @@ describe("CoinbaseWallet: the store", () => {
       const coinbase = yield* wallet({ silent: ["eth_requestAccounts"] });
       const [one, other] = [yield* page(coinbase, kept.layer), yield* page(coinbase, kept.layer)];
       const connecting = yield* Effect.forkChild(codeOf(one.ask("eth_requestAccounts")));
-      yield* asked(coinbase, "eth_requestAccounts");
+      yield* asked(coinbase.wallet, "eth_requestAccounts");
       yield* other.disconnect;
       yield* coinbase.wallet.unlock;
       assert.strictEqual(yield* Fiber.join(connecting), 4100);

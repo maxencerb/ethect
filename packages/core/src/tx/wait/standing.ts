@@ -155,15 +155,14 @@ export const advance = Effect.fnUntraced(function* (
   if (held === undefined) {
     const { head } = look;
     const { blockHash, blockNumber } = receipt;
-    // Of a block above the head: that block came since, or it is still being built.
-    const there = blockNumber > head.number ? yield* hashAt(blockNumber) : head.hash;
-    // It is no receipt yet, and that block may never be. The next head says.
-    if (there === undefined) {
+    const there = blockNumber === head.number ? head.hash : yield* hashAt(blockNumber);
+    // Of a block above the head, which is still being built: it is no receipt yet, and that block
+    // may never be. The next head says.
+    if (there === undefined && blockNumber > head.number) {
       return { ...mined, receipt: undefined, since: tx.since, absentAt: head.hash };
     }
-    if (blockNumber >= head.number && blockHash !== there) {
-      return yield* misplaced(mined, receipt, look.waited);
-    }
+    // The node that gave it may be on a fork that the chain left, however old its block is.
+    if (blockHash !== there) return yield* misplaced(mined, receipt, look.waited);
   }
   if (!(yield* deep(receipt, look.head))) return mined;
   // Deep enough. A receipt read at an earlier head is asked for once more: a reorg may have taken
