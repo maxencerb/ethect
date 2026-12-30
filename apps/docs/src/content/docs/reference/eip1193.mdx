@@ -93,6 +93,11 @@ the chain the wallet is on now. Those who ask at once share one `eth_chainId`. S
 while its user moves the wallet can be for the chain it left: `Signer.wallet` then asks to
 switch back, and the plan and the send stay on one chain.
 
+[A wait](/reference/tx/wait/#on-the-chain-it-was-submitted-on) stays on the chain of what it asks
+about, and so does [the status of a Safe's transaction](/reference/safe/status/). Once the user has
+moved the wallet, both fail with a `TransportError`, reason `WrongChain`. That says nothing of the
+payment, which can still be mined: ask again once the wallet is back.
+
 To read one chain through the wallet's node, and have the wallet checked against it, pipe
 the chain into [`Transport.eip1193(provider)`](/reference/transport/eip1193/#as-the-transport-of-a-chain).
 What the transport does with each request is on that page.

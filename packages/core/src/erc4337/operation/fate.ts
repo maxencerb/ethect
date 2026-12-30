@@ -18,7 +18,8 @@
  * Of an operation whose hash alone is known, nothing but the last request is asked.
  *
  * An account has one address on many chains, and a nonce on each. Before an operation is said to be
- * over, the node is asked which chain it is on, unless that is known: a wallet may have moved.
+ * over, the node is asked which chain it is on, unless that is known. A wallet given for no chain says it
+ * with each answer: its user may move it.
  *
  * "over" is what lets a program sign its calls again, so it takes a proof that a reorganization does
  * not undo. It names the transaction that is one, for a wait to follow as deep as it is asked, or
@@ -30,6 +31,7 @@ import type { AbiError } from "../../errors/AbiError.ts";
 import { logsIn } from "../../events/criteria.ts";
 import { ask } from "../../internal/ask.ts";
 import { chainId as actualChainId } from "../../internal/chainId.ts";
+import { staying } from "../../internal/onChain.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
@@ -255,7 +257,6 @@ const read: (given: Given) => Effect.Effect<Fate, AbiError | Error, Transport> =
 export const fateOf = (
   given: Given,
 ): Effect.Effect<Fate, SignerError | AbiError | Error, Transport> =>
-  Effect.tap(read(given), ({ _tag }) =>
-    // asked after the rest: a wallet that moved in between is seen too
+  Effect.tap(staying(given.chainId)(read(given)), ({ _tag }) =>
     _tag === "over" ? onItsChain(given) : Effect.void,
   );

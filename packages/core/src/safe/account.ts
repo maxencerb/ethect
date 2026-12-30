@@ -12,11 +12,11 @@ import { Effect } from "effect";
 import * as Call from "../call/Call.ts";
 import { unpiped } from "../call/read.ts";
 import { chainId } from "../internal/chainId.ts";
+import { onChain } from "../internal/onChain.ts";
 import { SafeError } from "../internal/safeError.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Transport from "../transport/service.ts";
-import { TransportUnknownChain } from "../transport/unknownChain.ts";
 import { Contract } from "./contract.ts";
 import type { Of } from "./hash.ts";
 import type * as Safe from "./Safe.ts";
@@ -231,16 +231,5 @@ export const nonceAt = (
   );
 
 /** A transaction is of one chain: the transport in context has to be on it. */
-export const onItsChain = (
-  of: Of,
-): Effect.Effect<void, TransportUnknownChain | Transport.Error, Transport.Transport> =>
-  Effect.flatMap(chainId, (actual) =>
-    actual === of.chainId
-      ? Effect.void
-      : Effect.fail(
-          new TransportUnknownChain({
-            chainId: of.chainId,
-            message: `The Safe ${of.safe} is on chain ${of.chainId}, and the transport in context is on chain ${actual}: run this under Transport.on(${of.chainId}), or with the transport of that chain`,
-          }),
-        ),
-  );
+export const onItsChain = ({ safe, chainId }: Of) =>
+  onChain(chainId, `The Safe ${safe}`, "run this");
