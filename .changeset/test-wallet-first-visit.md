@@ -1,5 +1,5 @@
 ---
-"@ethect/core": patch
+"@ethect/core": minor
 ---
 
 **Breaking:** a `TestWallet` starts as on a first visit: the page has no account until it connects. It had one before, so a page that forgot to connect paid in its test, and failed for each new person.

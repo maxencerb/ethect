@@ -1,5 +1,5 @@
 ---
-"@ethect/core": patch
+"@ethect/core": minor
 ---
 
 `TestEns` of `@ethect/core/testing` gives the ENS names of a test, with no node. See [`TestEns`](https://ethect.dev/reference/testing/test-ens/).

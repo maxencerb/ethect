@@ -1,5 +1,5 @@
 ---
-"@ethect/core": patch
+"@ethect/core": minor
 ---
 
 The `capabilities` of a send are typed for the two that apps use, `paymasterService` and `dataSuffix`. A misspelt key compiled, and the wallet dropped it. Any other name is still open. One that is `undefined` is not asked for.
