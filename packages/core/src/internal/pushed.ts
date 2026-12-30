@@ -10,6 +10,7 @@ import { type Error, Subscriptions, Transport } from "../transport/service.ts";
 import { ask } from "./ask.ts";
 import { pushesNothing } from "./chain.ts";
 import { decodeResult, encodeParams, trimEnd } from "./codec.ts";
+import { growing } from "./growing.ts";
 
 /**
  * What the transport in context pushes with. A layer only adds to what is around it, so one
@@ -59,7 +60,7 @@ export const opened = <Kind extends Subscription.Any>(
 };
 
 /** When what found no connection is done again: after 250 ms, twice as long each time, up to 5 s. */
-const pauses = Schedule.min([Schedule.exponential("250 millis"), Schedule.spaced("5 seconds")]);
+const pauses = growing("250 millis", "5 seconds");
 
 /**
  * What is done on a connection ends with it. A request the connection failed by going is no

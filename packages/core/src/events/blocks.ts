@@ -9,6 +9,7 @@ import { Duration, Effect, Schedule } from "effect";
 import { byNumber, type Head } from "../chain/heads.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { numberOf } from "../internal/blockAt.ts";
+import { growing } from "../internal/growing.ts";
 import { noBlock } from "../internal/noBlock.ts";
 import * as Now from "../internal/now.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -68,10 +69,10 @@ export const bound = (
 export const patience = Duration.seconds(60);
 
 /** When it is asked again meanwhile: after 250 ms, after 500 ms, then each second. */
-export const waiting = Schedule.min([
-  Schedule.exponential("250 millis"),
-  Schedule.spaced("1 second"),
-]).pipe(Schedule.upTo({ duration: patience }), Now.counted);
+export const waiting = growing("250 millis", "1 second").pipe(
+  Schedule.upTo({ duration: patience }),
+  Now.counted,
+);
 
 /**
  * The block at a height. A node that has none there yet is asked again, for {@link patience}. None
