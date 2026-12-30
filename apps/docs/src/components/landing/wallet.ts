@@ -42,5 +42,8 @@ const Page = WalletUi.layer().pipe(
 export const preview = Effect.gen(function* () {
   const button = yield* HtmlServer.renderToHtml(WalletButton, {}, { static: true });
   const list = yield* HtmlServer.renderToHtml(PreviewList, {}, { static: true });
+  // one that fails is drawn empty, with a line in the log: the build would go on
+  const [failure] = [...button.failures, ...list.failures];
+  if (failure !== undefined) return yield* Effect.failCause(failure.cause);
   return { button: button.html, list: list.html };
-}).pipe(Effect.provide(Page));
+}).pipe(Effect.orDie, Effect.provide(Page));
