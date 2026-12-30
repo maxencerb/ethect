@@ -68,8 +68,18 @@ const receipt = Schema.decodeUnknownSync(Receipt.schema)(wire);
 /** An error class, which `Err.schema` gives the Schema of. */
 type Crossing = Err.Schemable & (new (...args: Array<any>) => Error);
 
-/** A class, an instance of it, and the data that instance is written as. */
-const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: string }, unknown]> = [
+/**
+ * A class, an instance of it, and the data that instance is written as. A note tells a case from
+ * another one with the same tag and the same reason.
+ */
+const crossing: ReadonlyArray<
+  readonly [
+    Class: Crossing,
+    error: Error & { readonly _tag: string },
+    encoded: unknown,
+    note?: string,
+  ]
+> = [
   [
     Abi.Error,
     new Abi.Error({ message: "uint8 takes 0 to 255, got 256" }),
@@ -95,6 +105,7 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     Revert.Unknown,
     new Revert.Unknown({ selector: "0x", data: "0x" }),
     { _tag: "RevertUnknown", selector: "0x", data: "0x" },
+    "without data",
   ],
   [
     Signer.Rejected,
@@ -105,6 +116,7 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     Signer.Rejected,
     new Signer.Rejected({ chainId: 10, message: "The user refused to switch to chain 10" }),
     { _tag: "SignerRejected", chainId: 10, message: "The user refused to switch to chain 10" },
+    "of a chain",
   ],
   [
     Delegation.Skipped,
@@ -174,6 +186,7 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
       transaction: hash,
       receipts: [],
     },
+    "with its nonce",
   ],
   [
     Tx.Unexplained,
@@ -257,6 +270,7 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
         cause: { name: "Error", message: "disk full" },
       },
     },
+    "for a cause of no class",
   ],
   [
     Transport.UnknownChain,
@@ -291,6 +305,7 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
       reason: { _tag: "RateLimited" },
       http: { status: 429, retryAfter: 2000 },
     },
+    "over HTTP",
   ],
   [
     TransportError.TransportError,
@@ -357,6 +372,7 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
       message: "execution reverted",
       reason: { _tag: "ExecutionReverted" },
     },
+    "without data",
   ],
   [
     RpcError.RpcError,
@@ -374,6 +390,7 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
       reason: { _tag: "HttpStatus", status: 429, body: "Slow down" },
       message: "The node answered with HTTP status 429",
     },
+    "with a body",
   ],
   [
     TransportError.TransportError,
@@ -436,6 +453,13 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
   ],
 ];
 
+/** Each case with its title first: the tag of the error, that of its reason, and the note. */
+const titled = crossing.map(([Class, error, encoded, note]) => {
+  const reason = "reason" in error ? (error.reason as { readonly _tag: string })._tag : undefined;
+  const title = [error._tag, reason, note && `(${note})`].filter(Boolean).join(" ");
+  return [title, Class, error, encoded] as const;
+});
+
 /** What the Schema of an error class encodes an error to, as plain data to compare. */
 const encodedBy = (Class: Crossing | Err.Schemable, error: unknown): unknown =>
   Schema.encodeUnknownSync(Err.schema(Class as Err.Schemable))(error);
@@ -447,7 +471,7 @@ const across = (schema: Schema.Codec<any, any>, error: unknown): unknown =>
   );
 
 describe("errors and their Schemas", () => {
-  it.each(crossing)("%o is written as its tag and its fields", (error, instance, encoded) => {
+  it.each(titled)("%s is written as its tag and its fields", (_, error, instance, encoded) => {
     assert.deepStrictEqual(encodedBy(error, instance), encoded);
   });
 
@@ -472,7 +496,7 @@ describe("errors and their Schemas", () => {
     Schema.Union([EnforcedPause]);
   });
 
-  it.each(crossing)("%o is read back as itself, its message included", (Class, error) => {
+  it.each(titled)("%s is read back as itself, its message included", (_, Class, error) => {
     const back = across(Err.schema(Class), error) as typeof error;
     assert.instanceOf(back, Class);
     assert.instanceOf(back, Error);
@@ -494,7 +518,7 @@ describe("errors and their Schemas", () => {
     assert.deepInclude(encoded, { receipts: [wire] });
   });
 
-  it.effect.each(crossing)("%o fails a program as it is, and is caught by its tag", ([, error]) =>
+  it.effect.each(titled)("%s fails a program as it is, and is caught by its tag", ([, , error]) =>
     Effect.gen(function* () {
       const yielded = yield* Effect.flip(
         Effect.gen(function* () {
@@ -509,7 +533,7 @@ describe("errors and their Schemas", () => {
     }),
   );
 
-  it.each(crossing)("%o is printed by its tag and its message", (_, error) => {
+  it.each(titled)("%s is printed by its tag and its message", (_, _Class, error) => {
     const [first] = Cause.pretty(Cause.fail(error)).split("\n");
     assert.strictEqual(first, `${error._tag}: ${error.message}`);
   });
@@ -846,6 +870,12 @@ class Blocked extends Err.make("Blocked", {
   accounts: Abi.array(Abi.address),
   rule: Abi.struct({ owner: Abi.address, until: Abi.uint48 }),
 }) {}
+/** An address beside a value of each other kind, in a tuple of no names inside a list. */
+class Refused extends Err.make("Refused", {
+  hops: Abi.array(
+    Abi.tuple([Abi.address, Abi.bool, Abi.int24, Abi.string, Abi.struct({ to: Abi.address })]),
+  ),
+}) {}
 
 const exceeded = new ExceededMaxDeposit({
   receiver: Address.makeUnsafe(BOB),
@@ -859,7 +889,7 @@ const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
 });
 
 describe("errors and their Schemas, through effect's JSON boundaries", () => {
-  it.each(crossing)("%o is written as the plain encoding writes it", (Class, error, encoded) => {
+  it.each(titled)("%s is written as the plain encoding writes it", (_, Class, error, encoded) => {
     assert.deepStrictEqual(writtenJson(Err.schema(Class), error), encoded);
     assert.isTrue(Equal.equals(acrossJson(Err.schema(Class), error), error));
   });
@@ -901,6 +931,24 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
       rule: { owner: TOKEN.toUpperCase().replace("0X", "0x"), until: "1700000000" },
     });
     assert.isTrue(Equal.equals(read, blocked));
+  });
+
+  it("an address is written in EIP-55 in a tuple of no names, beside what is no address", () => {
+    const bob = Address.makeUnsafe(BOB);
+    const token = Address.makeUnsafe(TOKEN);
+    // a text that is an address in lowercase is a text: it stays as it is
+    const refused = new Refused({ hops: [[bob, true, -5, TOKEN.toLowerCase(), { to: token }]] });
+    assert.deepStrictEqual(writtenJson(Err.schema(Refused), refused), {
+      _tag: "Refused",
+      hops: [[BOB, true, "-5", TOKEN.toLowerCase(), { to: TOKEN }]],
+    });
+    const read = Schema.decodeUnknownSync(Schema.toCodecJson(Err.schema(Refused)));
+    const hop = [BOB.toLowerCase(), true, "-5", TOKEN.toLowerCase(), { to: TOKEN }];
+    assert.isTrue(Equal.equals(read({ _tag: "Refused", hops: [hop] }), refused));
+    // one value too few, one too many, and one of another type
+    for (const odd of [hop.slice(1), [...hop, 1], [BOB, "yes", "-5", "", { to: TOKEN }]]) {
+      assert.throws(() => read({ _tag: "Refused", hops: [odd] }));
+    }
   });
 
   it("a field named _tag is dropped: the tag stays the error's name", () => {
