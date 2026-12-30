@@ -1100,20 +1100,24 @@ export const signing = {
       },
       {
         label: "Nonce used elsewhere",
-        summary: "Refresh the count after another transaction takes the nonce.",
+        summary: "Sign once more when a block shows another transaction at the nonce.",
         demo: {
           api: "Signer.Nonces.serial → retry once",
           moves: [
             ["Node", "nonce 7", "Reply", "Too low", true],
-            ["Node", "0x9f…1a", "Reply", "null"],
+            ["Node", "what is at 7?", "Reply", "0x4b…c3"],
             ["Node", "pending count", "Next", "9"],
             ["sign", "nonce 9", "Retry", "0x02…af"],
           ],
         },
-        names: ["Conflict", "Miss", "Refresh", "Retry"],
+        names: ["Conflict", "Look", "Refresh", "Retry"],
         steps: [
           ["Node", "Refuse the transaction because its nonce is too low.", "Nonce too low"],
-          ["Node", "Return `null` for `eth_getTransactionByHash` with our hash.", "Hash not found"],
+          [
+            "Node",
+            "Show a block with another transaction of the account at this nonce.",
+            "Another transaction",
+          ],
           ["Signer", "Read the pending count again and skip the used nonces.", "Refresh count"],
           ["Signer", "Sign at the new nonce and try the send once more.", "Retry once"],
         ],
@@ -1431,8 +1435,8 @@ export const signing = {
           ["Wallet", "Return signed bytes through `eth_signTransaction`.", "eth_signTransaction"],
           [
             "Program",
-            "Read the nonce and check the chain ID if the bytes include one.",
-            "Nonce + chain",
+            "Read the nonce, and check the chain and the call against what was asked.",
+            "Nonce, chain, call",
           ],
           ["Program", "Hash the returned bytes without sending them to a node.", "Hash raw bytes"],
         ],
@@ -3903,7 +3907,7 @@ export const signing = {
           ],
           [
             "Service",
-            "Use `info.rdns` as the ID and replace any entry with the same ID.",
+            "Use `info.rdns` as the ID. The first provider with an ID keeps it.",
             "ID: info.rdns",
           ],
           [

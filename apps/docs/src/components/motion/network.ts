@@ -422,7 +422,7 @@ export const network = {
             "Check the sender against the contract called, then ask its gateway.",
             "Verify sender",
           ],
-          ["Service", "Return the gateway’s answer to the layer’s `fetch`.", "Gateway response"],
+          ["Service", "Answer the request of the layer’s `HttpClient`.", "Gateway response"],
           [
             "Transport",
             "Call the same resolver again with the answer and `extraData`.",

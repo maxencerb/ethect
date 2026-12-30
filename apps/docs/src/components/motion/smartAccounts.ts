@@ -84,7 +84,7 @@ export const smartAccounts = {
         },
         names: ["Calls", "Refused", "Message"],
         steps: [
-          ["Program", "Encode the two calls as before.", "Calls"],
+          ["Program", "Encode the transfer as before.", "Calls"],
           ["Service", "The bundler refuses, with the code of the entry point.", "Estimate the gas"],
           [
             "Program",
