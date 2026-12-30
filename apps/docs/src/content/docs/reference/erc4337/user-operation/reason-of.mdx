@@ -76,7 +76,7 @@ again.
 | `Nonce` | another operation used the nonce | prepare it again. `Tx.send` does it once by itself |
 | `Deployment` | the account cannot be deployed or upgraded, or it runs another contract. Or its first operation is in no block after two minutes | read the message: it says which. For the last one, see [what holds the next sends](/reference/erc4337/smart-account/signer/#behavior) |
 | `Paymaster` | the paymaster does not pay for it, or the service names nobody who does | pay with the account |
-| `Expired` | what was signed is no longer valid, or not yet | prepare it again |
+| `Expired` | what was signed is no longer valid, or not yet: by the time, or by the block from entry point 0.9 | prepare it again |
 | `Fees` | it pays too little per gas for the bundler, or far too much | leave the fees to the [`Bundler`](/reference/erc4337/bundler/#fees) |
 | `Gas` | a gas limit is too low, or too high | leave the gas out |
 | `Validation` | the account reverted while it checked the operation | look at `data` |

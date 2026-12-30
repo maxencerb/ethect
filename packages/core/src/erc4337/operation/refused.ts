@@ -28,9 +28,9 @@ import type { On, Unsigned } from "../UserOperation.ts";
  * - `Deployment`: the account could not be deployed, is there already, or is not there and nothing
  *   deploys it (AA10 to AA20). Or it runs another contract than the one it is taken for (EIP-7702).
  * - `Validation`: the account reverted while it checked the operation (AA23).
- * - `Expired`: the operation, or what its paymaster signed, is no longer valid or not yet (AA22,
- *   AA32).
- * - `Paymaster`: the paymaster does not pay for it (AA30 to AA34, AA50).
+ * - `Expired`: the operation, or what its paymaster signed, is no longer valid or not yet: by the
+ *   time (AA22, AA32), or by the number of the block (AA27, AA37, from entry point 0.9).
+ * - `Paymaster`: the paymaster does not pay for it (AA30 to AA35, AA50).
  * - `Gas`: a gas limit is too low, or too high for the bundler (AA26, AA36, AA40 to AA51, AA95).
  * - `Fees`: it pays less per gas than the bundler takes, or so much more that it is a mistake.
  * - `Rules`: the account or the paymaster does what no bundler lets it do while it checks an
@@ -78,12 +78,15 @@ const byCode: Readonly<Record<string, Reason["_tag"]>> = {
   AA24: "Signature",
   AA25: "Nonce",
   AA26: "Gas",
+  AA27: "Expired",
   AA30: "Paymaster",
   AA31: "Paymaster",
   AA32: "Expired",
   AA33: "Paymaster",
   AA34: "Paymaster",
+  AA35: "Paymaster",
   AA36: "Gas",
+  AA37: "Expired",
   AA40: "Gas",
   AA41: "Gas",
   AA50: "Paymaster",
