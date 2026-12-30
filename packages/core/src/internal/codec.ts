@@ -1,6 +1,8 @@
-import { Effect, Schema, SchemaAST } from "effect";
+import { Context, Effect, Schema, SchemaAST } from "effect";
 import { CodecError } from "../errors/CodecError.ts";
 import * as Hex from "../primitives/Hex.ts";
+import { nodeOf } from "../transport/nodes.ts";
+import { Transport } from "../transport/service.ts";
 import * as Decoder from "./decoder.ts";
 import { placeOf } from "./place.ts";
 
@@ -54,19 +56,31 @@ const isTooDeep = (defect: unknown): boolean =>
  * that way. Schema reads every digit, so an answer it decodes alone is
  * checked in full whatever the reference says.
  *
+ * The failure keeps the answer. One that repeats what the node was asked with, its URL or a header, is
+ * written without it, and read again: what Schema says of an answer holds a part of it.
+ *
  * A trace is a tree, which a node may make deeper than the stack: that is a {@link CodecError} too.
  */
 export const decodeResult = <S extends Codec>(method: string, schema: S) => {
   const decode = Schema.decodeUnknownEffect(schema);
   const readers: { [Check in Hex.Check]?: Decoder.Decoder } = {};
+  const failing = (value: unknown) => (cause: Error) =>
+    new CodecError({ method, on: "result", value, cause });
+  /** The answer, without what the transport in context asked with. */
+  const cleaned = (result: unknown, context: Context.Context<never>) => {
+    const transport = Context.getOrUndefined(context, Transport);
+    return (transport && nodeOf(transport).clean?.(result)) ?? result;
+  };
   return (result: unknown): Effect.Effect<S["Type"], CodecError> =>
     Effect.withFiber((fiber) => {
       const check = fiber.getRef(Hex.Check);
-      const refused = (cause: Error) =>
-        new CodecError({ method, on: "result", value: result, cause });
       const tooDeep = (defect: unknown) =>
         isTooDeep(defect)
-          ? Effect.fail(refused(new Error("It nests deeper than can be read")))
+          ? Effect.fail(
+              failing(cleaned(result, fiber.context))(
+                new Error("It nests deeper than can be read"),
+              ),
+            )
           : Effect.die(defect);
       let value: S["Type"];
       try {
@@ -75,7 +89,18 @@ export const decodeResult = <S extends Codec>(method: string, schema: S) => {
         return tooDeep(defect);
       }
       if (value !== Decoder.invalid) return Effect.succeed(value);
-      return Effect.catchDefect(Effect.mapError(decode(result), refused), tooDeep);
+      return decode(result).pipe(
+        Effect.catch((cause) => {
+          const said = cleaned(result, fiber.context);
+          if (said === result) return Effect.fail(failing(result)(cause));
+          return Effect.matchEffect(decode(said), {
+            onFailure: (cause) => Effect.fail(failing(said)(cause)),
+            onSuccess: () =>
+              Effect.fail(failing(said)(new Error("It repeats what was asked with"))),
+          });
+        }),
+        Effect.catchDefect(tooDeep),
+      );
     });
 };
 

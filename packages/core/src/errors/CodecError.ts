@@ -3,7 +3,8 @@
  * encoded (nothing was sent), or a result the node sent in an unexpected shape.
  *
  * `value` is that value as it was: the params as given, or the result as it
- * was received. It stays out of the message, which it could make large.
+ * was received, without the URL and the secret headers of a transport where it
+ * repeats them. It stays out of the message, which it could make large.
  */
 import { Data } from "effect";
 
@@ -17,7 +18,7 @@ import { Data } from "effect";
 export class CodecError extends Data.TaggedError("CodecError")<{
   readonly method: string;
   readonly on: "params" | "result";
-  /** The params or the result that failed, as they were. */
+  /** The params or the result that failed, as they were, and without what is secret to a transport. */
   readonly value: unknown;
   /**
    * Why the value does not match: a `Schema.SchemaError` where it was made. Read back from

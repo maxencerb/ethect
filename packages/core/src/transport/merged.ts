@@ -17,9 +17,10 @@
 import { Context, Effect, Layer, Option, type Scope } from "effect";
 import type * as Chain from "../chain/Chain.ts";
 import { checked } from "./checked.ts";
-import { type Connected, connect, goingTo, nodeOf } from "./connector.ts";
+import { type Connected, connect } from "./connector.ts";
 import { gated, heldBy } from "./held.ts";
 import { checking, type Here, hereOf } from "./here.ts";
+import { goingTo, nodeOf } from "./nodes.ts";
 import { askEach, OfOne } from "./ofOne.ts";
 import { type Error, Subscriptions, Transport } from "./service.ts";
 import { remade } from "./through.ts";
@@ -139,7 +140,11 @@ export const merged =
           };
         };
         return {
-          node: { name: `${kind}(${nodes.map(({ name }) => name).join(", ")})` },
+          node: {
+            name: `${kind}(${nodes.map(({ name }) => name).join(", ")})`,
+            // whichever of them answered
+            clean: (answer) => nodes.reduce((said, { clean }) => clean?.(said) ?? said, answer),
+          },
           request: members((index) => {
             const send = checks[index]!.through(built[index]!.request);
             return ({ method, params }) => send(method, params);
