@@ -51,7 +51,8 @@ anvil("Tx.send", (it) => {
 
 [`harness/counting.ts`](harness/counting.ts) records what a program asked, [`harness/refusing.ts`](harness/refusing.ts) has a node refuse
 some of it, and [`harness/deploy.ts`](harness/deploy.ts) deploys a contract of `fixtures/contracts/`. [`harness/user.ts`](harness/user.ts)
-is a person at a wallet, who says no to what you name.
+is a person at a wallet, who says no to what you name. [`harness/bundled.ts`](harness/bundled.ts) gives
+what a bundler keeps of a program: `bundle.test.ts` of a folder says what its modules ship, and when.
 
 ## What makes it hold on a slow machine
 
