@@ -119,7 +119,7 @@ anvil("what follows from a batch that ran nothing", (it) => {
 
   it.effect("fails the same after a reload", () =>
     Effect.gen(function* () {
-      const kept = Tx.fromJson(Tx.toJson(yield* lost));
+      const kept = yield* Tx.fromJson(Tx.toJson(yield* lost));
       const failed = yield* Effect.flip(Tx.wait(Option.getOrThrow(kept)));
       assert(failed._tag === "TxReverted");
       assert.include(failed.message, "None of the calls ran");

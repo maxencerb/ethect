@@ -88,7 +88,7 @@ const store = (pending: Tx.Pending) =>
 const pressed = (press: typeof Tx.speedUp) =>
   Effect.gen(function* () {
     const stored = yield* Effect.fromOption(
-      Tx.fromJson(localStorage.getItem("payment")),
+      yield* Tx.fromJson(localStorage.getItem("payment")),
     );
     return yield* Effect.tap(press(stored), store);
   }).pipe(
@@ -175,8 +175,8 @@ After a reorg, the wait follows whichever is mined then.
 
 ## The fees
 
-By default each fee is an eighth higher than it was, plus one wei. When the node suggests more
-now, it is what the node suggests. A node takes a replacement only for enough more:
+By default each fee is an eighth higher than it was, plus one wei. When a new transaction would pay
+more now, by the rule of [`Tx.Fees`](/reference/tx/fees/), it is that. A node takes a replacement only for enough more:
 
 | Client | Asks for |
 | --- | --- |

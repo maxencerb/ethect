@@ -140,12 +140,12 @@ to [`Tx.submit`](/reference/tx/submit/), and its `calls` give them to
 
 ### Tx.Step
 
-One thing to sign. An open union, told apart by `_tag`: today it has one member,
-`Tx.Step.Calls`.
+Calls to sign as one. `plan` gives no other kind of step, so read `calls` with no look at `_tag`. A kind that
+comes later would have to be asked for.
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `_tag` | `"Calls"` | the kind of step |
+| `_tag` | `"Calls"` | always the same |
 | `calls` | `ReadonlyArray<Call.Call<unknown, E>>` | the calls of this signature, as you gave them |
 | `atomic` | `boolean` | whether they succeed or fail as one |
 | `from` | [`Address.Address`](/reference/primitives/address/) | the account that signs |

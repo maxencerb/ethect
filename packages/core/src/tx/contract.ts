@@ -146,8 +146,15 @@ const refusal = Effect.fnUntraced(function* (
   return yield* new TxNoContract({ to, chainId, message });
 });
 
-/** Fails when a call is a function of a contract that is not there. */
-const look = Effect.fnUntraced(function* (call: Function, origin: Origin, isAlone: boolean) {
+/**
+ * Fails when a call is a function of a contract that is not there. `has` says whether the account that
+ * sends has a contract by then, for a call to itself.
+ */
+const look = Effect.fnUntraced(function* <R>(
+  call: Function,
+  origin: Origin,
+  has: Effect.Effect<boolean, never, R>,
+) {
   const { to, value = 0n } = call;
   const { from, chainId } = origin;
   const kept = value > 0n ? " The address would have kept the ether." : "";
@@ -159,7 +166,7 @@ const look = Effect.fnUntraced(function* (call: Function, origin: Origin, isAlon
         `There is no contract at the zero address, so the call was not sent.${kept} Was the address of the contract set?`,
     );
   }
-  if (to.startsWith(OWN) || (to === from && (yield* equipped(origin, isAlone)))) return;
+  if (to.startsWith(OWN) || (to === from && (yield* has))) return;
   const nothing = yield* nothingAt(to, chainId);
   if (nothing === undefined) return;
   const how =
@@ -214,11 +221,24 @@ export const deployed: (
       if (delegate !== undefined) yield* delegable(delegate.address, chainId, "Nothing was sent.");
     }
     if (planned.has(step) || own?.authorizationList !== undefined) return;
-    const isAlone = calls.length === 1;
+    const has = equipped(step, calls.length === 1);
     const [first, ...others] = calls;
-    if (isFunction(first)) yield* look(first, step, isAlone);
+    if (isFunction(first)) yield* look(first, step, has);
     const itself = others.filter(isFunction).find(({ to }) => to === step.from);
     const isLookedAt = isFunction(first) && first.to === step.from;
-    if (itself !== undefined && !isLookedAt) yield* look(itself, step, isAlone);
+    if (itself !== undefined && !isLookedAt) yield* look(itself, step, has);
   },
 );
+
+/**
+ * The same for the first call of what nobody here signs. A call of the account to itself is let
+ * through: whether its signer gives it a contract is not known.
+ */
+export const there = (
+  first: Calls[number] | undefined,
+  origin: Origin,
+  fields?: SendOptions["fields"],
+): Effect.Effect<void, TxNoContract, Transport.Transport> =>
+  isFunction(first) && [fields].flat()[0]?.authorizationList === undefined
+    ? look(first, origin, Effect.succeed(true))
+    : Effect.void;

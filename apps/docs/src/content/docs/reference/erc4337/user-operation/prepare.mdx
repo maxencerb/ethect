@@ -97,7 +97,7 @@ export const confirm = (
 
 // The page opens again: the same operation, which runs once
 export const resume = Effect.gen(function* () {
-  const stored = Tx.fromJson(localStorage.getItem("deposit"));
+  const stored = yield* Tx.fromJson(localStorage.getItem("deposit"));
   if (Option.isNone(stored)) return [];
   // refused: the bundler may have the first one, and the wait says so
   yield* UserOperation.send(stored.value).pipe(
@@ -168,6 +168,10 @@ const again = (lost: Tx.Lost) =>
 - **Type:** `ReadonlyArray<Call>`
 
 What it runs, all or nothing.
+
+A call has `to`, `data` and `value`. One with a `from` or a `gas` [does not compile](/reference/tx/send/#txsendable): the
+account pays, and the gas is of the whole operation. Ether with no `to` does not compile either, and without
+types it is a `Tx.Unsupported`, reason `Creation`.
 
 ### options.nonceKey (optional)
 

@@ -52,7 +52,7 @@ const balance = Eth.getBalance(bob.address, "latest");
 
 /** A pending as an app has it after a reload. */
 const reloaded = (pending: Tx.Transactions) => {
-  const read = Option.getOrThrow(Tx.fromJson(Tx.toJson(pending)));
+  const read = Option.getOrThrow(Effect.runSync(Tx.fromJson(Tx.toJson(pending))));
   assert(read._tag === "Transactions");
   assert.deepStrictEqual(read, pending);
   return read;

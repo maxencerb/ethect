@@ -146,7 +146,7 @@ export interface Raw {
  * { to, data: Weth.deposit(), value }      a payable function: value allowed
  * { to, data: Erc20.transfer(to, n) }      any function: no value
  * { to, data: "0x…", value }               raw bytes
- * { to, value }                            ether alone
+ * { to, value }                            ether alone: it takes a `to`
  * deployVault(token, cap)                  a constructor's data and no `to`: a deployment (`Deploy`)
  * { data: "0x…" }                          raw bytes and no `to`: a deployment
  * ```
@@ -178,8 +178,13 @@ export type Call<A = unknown, E = never, F = never> =
       readonly value?: undefined;
     }
   | {
-      readonly to?: Address.Address | undefined;
+      readonly to: Address.Address;
       readonly data?: Hex.Hex | undefined;
+      readonly value?: bigint | undefined;
+    }
+  | {
+      readonly to?: Address.Address | undefined;
+      readonly data: Hex.Hex;
       readonly value?: bigint | undefined;
     };
 

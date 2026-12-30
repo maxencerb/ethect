@@ -98,6 +98,7 @@ export const txLost = once<typeof TxLost>(() =>
         replacedBy: absent(Hash.schema),
         sameCalls: absent(Schema.Literal(false)),
       }),
+      Schema.TaggedStruct("Unreadable", { begins: Schema.String }),
       bare<TxLost["reason"]["_tag"]>(["Unanswered", "UnknownBatch", "TimedOut"]),
     ]),
     pending: Schema.optionalKey(pendingSchema),

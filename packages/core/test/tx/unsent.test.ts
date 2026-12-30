@@ -74,6 +74,7 @@ const lost: Reasons<Tx.Lost> = {
   NonceTaken: false,
   UnknownBatch: false,
   TimedOut: false,
+  Unreadable: false,
 };
 
 const dropped: Reasons<Tx.Dropped> = { Replaced: false, Cancelled: false };

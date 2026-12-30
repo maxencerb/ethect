@@ -12,8 +12,8 @@ one receipt per transaction, in order.
   [`Tx.Partial`](/reference/tx/failures/#txpartial). `batch: "atomic"` is all or nothing.
 - **A batch the wallet refuses becomes one prompt per call.** `batch: "atomic"` fails instead.
 - **With a key, a call that reverts is not sent.** With a wallet, nothing checks: [ask first](#with-a-wallet-check-first).
-- **A key pays up to twice the base fee, and the tip.** Its gas limit is the estimate
-  and [a fifth more](/reference/tx/gas-margin/). [`fields`](#optionsfields-optional) sets both.
+- **A key pays up to [twice the base fee, and the tip](/reference/tx/fees/).** Its gas limit is the
+  estimate and [a fifth more](/reference/tx/gas-margin/). [`fields`](#optionsfields-optional) sets both.
 - **A key sends one transaction at a time**, also with `concurrency: 20`. See
   [`Signer.Nonces`](/reference/signer/nonces/).
 
@@ -327,7 +327,8 @@ It is `Receipt.Receipt` of `@ethect/core/rpc`: [its fields](/rpc/types/receipt/#
 One [call](/reference/call/), or several. The call of a contract at an address,
 `Erc20(usdc).transfer(to, n)`, or of a function at one, `transfer(to, n).at(usdc)`. Written
 out: [raw bytes](/reference/call/raw/#bytes-to-send), `{ to, data }`, ether alone,
-`{ to, value }`, or a [deployment](/reference/deploy/), with no `to`. A value goes with a payable function
+`{ to, value }`, or a [deployment](/reference/deploy/), with no `to`. With no `to` and nothing to deploy, the
+ether would be lost: it does not compile, and [no call of the list is sent](/reference/tx/failures/#txunsupported). A value goes with a payable function
 ([`Tx.value`](/reference/tx/options/#value)), beside raw bytes, or alone.
 
 #### Tx.Sendable
@@ -351,6 +352,34 @@ const balance = (usdc: Address.Address, me: Address.Address) =>
   // run it with yield*, or give it to Tx.simulate
   Tx.send(Erc20(usdc).balanceOf(me));
 ```
+
+How a call is sent goes in the options, never on the call. `from`, `chainId` or a field of the transaction beside
+`to` does not compile, and the message says where it goes:
+
+| On a call | Write |
+| --- | --- |
+| `from`, `account` | `Tx.send(call, { from })` |
+| `gas`, `nonce`, `maxFeePerGas` and the other [fields](/reference/tx/submit/#txfields) | `Tx.send(call, { fields: { gas } })` |
+| `limit`, `timeout`, `batch` and the other options | `Tx.send(call, { limit })` |
+| `key`, `onSent` | [`Tx.sendOnce(call, { key })`](/reference/tx/send-once/) |
+| `chain`, `chainId` | [`Transport.on(chain)`](/reference/transport/chains/#on), around the send |
+| `amount`, `address` | `{ to, value }` |
+
+```ts
+import { type Address, Tx } from "@ethect/core";
+
+const pay = (from: Address.Address, to: Address.Address, value: bigint) =>
+  Tx.send({ to, value }, { from });
+
+const wrong = (from: Address.Address, to: Address.Address, value: bigint) =>
+  // @ts-expect-error Give it in the second argument: { from }
+  Tx.send({ from, to, value });
+```
+
+These names are `Tx.Misplaced`. [`Safe.prepare`](/reference/safe/prepare/),
+[`UserOperation.prepare`](/reference/erc4337/user-operation/prepare/) and
+[`Signer.signTransaction`](/reference/signer/sign-transaction/) refuse them too. Any other name on a call is let through, and is not read: a row of your own, with its
+`id` or its `name`, can be sent as it is.
 
 ### options.batch (optional)
 
@@ -401,7 +430,7 @@ How long the node may hold its answer, to give the receipt with it. Piped:
 
 ### options.capabilities (optional)
 
-- **Type:** [`WalletCapabilities.Request`](/rpc/types/wallet-capabilities/)
+- **Type:** [`WalletCapabilities.Asked`](/rpc/types/wallet-capabilities/#shapes)
 
 EIP-5792 capabilities to ask of the wallet, by name. See
 [`Tx.submit`](/reference/tx/submit/#optionscapabilities-optional). Piped:

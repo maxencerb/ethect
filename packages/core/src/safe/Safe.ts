@@ -184,7 +184,7 @@ export interface Transaction {
 }
 
 /** Calls as a transaction of a Safe. It signs nothing, and stores nothing. */
-export const prepare: <const Calls extends ReadonlyArray<Call.Call<any, any, any>>>(
+export const prepare: <const Calls extends ReadonlyArray<Call.Call<any, any, any> & Tx.Misplaced>>(
   safe: Address.Address,
   calls: Calls,
   options?: {

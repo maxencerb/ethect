@@ -20,7 +20,7 @@ import { SignerError } from "../signer/errors.ts";
 import { Reverted } from "../signer/Estimate.ts";
 import { irreplaceable } from "../signer/irreplaceable.ts";
 import { feesOf } from "../signer/local/drafts.ts";
-import { market } from "../signer/local/fees.ts";
+import { market, twice } from "../signer/local/fees.ts";
 import { type Both, both, type Sender, type Signer } from "../signer/service.ts";
 import { isRefusal } from "../signer/refusals.ts";
 import { unanswered } from "../signer/unanswered.ts";
@@ -123,12 +123,12 @@ const gasOf = (
       );
 
 /**
- * The fields of each transaction, with the fees a signer with a key picks under this limit, or its
- * `FeeTooHigh`. Without a limit the node picks them.
+ * The fields of each transaction, with the fees a signer with a key picks under this limit and by
+ * `Tx.Fees`, or its `FeeTooHigh`. With neither the node picks them.
  */
 const priced = Effect.fnUntraced(function* (fields: ReadonlyArray<Tx.Fields>, limit?: bigint) {
-  if (limit === undefined) return fields;
   const suggested = yield* market;
+  if (limit === undefined && suggested.rule === twice) return fields;
   const mark = yield* Marking;
   return yield* Effect.forEach(fields, (one) =>
     Effect.map(feesOf(one, suggested, limit, mark), (fees) => ({ ...one, ...fees })),

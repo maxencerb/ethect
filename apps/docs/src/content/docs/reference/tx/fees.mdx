@@ -1,0 +1,131 @@
+---
+title: Tx.Fees
+description: The rule for the fees of every transaction of a program. Twice the base fee and the tip by default, and one function changes it.
+---
+
+import { Case, Request, Requests, Trace } from '~/components/docs';
+
+The rule for the fees of every transaction of a program. Twice the base fee and the tip by
+default, and one function changes it.
+
+The default holds while the base fee rises for five full blocks in a row. What is above the base fee and the
+tip is never paid, but the account has to hold it.
+
+## Usage
+
+```ts
+import { Effect } from "effect";
+import { type Signer, type Transport, Tx } from "@ethect/core";
+
+const cheaper = <A, E>(
+  program: Effect.Effect<A, E, Signer.Sender | Transport.Transport>,
+) =>
+  program.pipe(
+    // a fifth above the base fee, and not twice as much
+    Effect.provideService(Tx.Fees, ({ base, tip }) => ({
+      maxFeePerGas: (base * 12n) / 10n + tip,
+      maxPriorityFeePerGas: tip,
+    })),
+  );
+```
+
+`Tx.Fees` is a reference: it has a default, so a program needs to provide nothing.
+
+### A tip of your own
+
+Some chains take no tip below a floor, and a node there may suggest less.
+
+```ts
+import { Amount, Tx } from "@ethect/core";
+import { BigInt } from "effect";
+
+export const withFloor: Tx.Fees = ({ base, tip }) => {
+  const paid = BigInt.max(tip, 30n * Amount.gwei);
+  return { maxFeePerGas: 2n * base + paid, maxPriorityFeePerGas: paid };
+};
+```
+
+### What others paid
+
+The rule is a plain function. What it takes from the chain is read before it, once for each piece of
+work: here the 90th percentile of the tips in the last ten blocks.
+
+```ts
+import { BigInt, Effect } from "effect";
+import { type Signer, type Transport, Tx } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const first = <A, E>(
+  work: Effect.Effect<A, E, Signer.Sender | Transport.Transport>,
+) =>
+  Effect.gen(function* () {
+    const { reward } = yield* Eth.feeHistory(10, "latest", [90]);
+    const tips = (reward ?? []).map(([tip]) => tip ?? 0n);
+    const highest = tips.reduce(BigInt.max, 0n);
+    return yield* work.pipe(
+      Effect.provideService(Tx.Fees, ({ base }) => ({
+        maxFeePerGas: 2n * base + highest,
+        maxPriorityFeePerGas: highest,
+      })),
+    );
+  });
+```
+
+### For one transaction
+
+Set its [`fields`](/reference/tx/submit/#txfields): what is set is used as it is.
+
+## The rule
+
+- **Type:** `Context.Reference<Tx.Fees>`
+- **Default:** `({ base, tip }) => ({ maxFeePerGas: 2n * base + tip, maxPriorityFeePerGas: tip })`
+
+`Tx.Fees` is the type of the function too. Every number is a `bigint`, in wei.
+
+| It is given | |
+| --- | --- |
+| `base` | the base fee of the latest block |
+| `tip` | what the node suggests, or the `maxPriorityFeePerGas` that a send sets |
+
+| It gives | |
+| --- | --- |
+| `maxFeePerGas` | the most to pay for a unit of gas, tip included |
+| `maxPriorityFeePerGas` | the tip |
+
+## Who uses it
+
+| What | The fees |
+| --- | --- |
+| `Tx.send`, `Tx.submit`, `Tx.sendOnce`, a deployment, `Signer.signTransaction`, from a key | those of the rule |
+| [`Tx.estimate`](/reference/tx/estimate/) | the same |
+| [`Tx.speedUp`, `Tx.cancel`](/reference/tx/speed-up/#the-fees) | those of the rule, or an eighth more than before when that is more |
+| a send that sets `maxPriorityFeePerGas` | the cap of the rule for that tip, and that tip |
+| a send that sets `maxFeePerGas` | that cap, and the tip of the rule, never above it |
+| a send that sets both, or a `gasPrice` | those: the rule is not asked |
+| a send with a [`limit`](/reference/tx/options/#limit) | those of the rule, held under the limit |
+| a chain with no base fee | the `eth_gasPrice` of the node: the rule is not asked |
+| a wallet in a browser | its own |
+| a [smart account](/reference/erc4337/bundler/#fees) | what its bundler takes. The `fees` of `Bundler.layer` is the rule there |
+
+## Errors
+
+Nothing is signed when no node would take what the rule gives.
+
+| Error | Reason | When |
+| --- | --- | --- |
+| [`Signer.Error`](/reference/signer/#failures) | `FeeTooLow` | the `maxFeePerGas` is below the base fee of the latest block |
+| `Signer.Error` | `Unknown` | the tip is above the `maxFeePerGas`, or below zero |
+
+To wait for a lower base fee, use [`Tx.limit`](/reference/tx/options/#limit): it fails with the fee of now.
+
+## Under the hood
+
+<Trace />
+
+The rule asks nothing, and adds no request. What it is given is asked once for all the calls of a send:
+
+<Requests>
+  <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee, and the gas limit of a block</Request>
+  <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
+  <Case when="a node without that method">`eth_gasPrice` less the base fee, and never less than zero</Case>
+</Requests>

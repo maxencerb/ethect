@@ -33,21 +33,28 @@ const names = Effect.gen(function* () {
 
 ## Shapes
 
-The three types are records. Only their envelope is typed: what a capability holds is left
-open, because each one is defined by an ERC of its own.
+What a wallet says is typed by its envelope alone: what a capability holds is left open, because each one is
+defined by an ERC of its own. What a program asks for with a send, `Asked`, types the two that apps use.
 
 | Type | Shape | Notes |
 | --- | --- | --- |
 | `WalletCapabilities.WalletCapabilities` | `{ [name: string]: { [key: string]: unknown } }` | one object per capability |
 | `WalletCapabilities.Request` | `{ [name: string]: { optional?: boolean, [key: string]: unknown } }` | the same, with the `optional` flag |
+| `WalletCapabilities.Asked` | `{ paymasterService?, dataSuffix?, [name: string]: { optional?: boolean, [key: string]: unknown } }` | what [`Tx.send`](/reference/tx/send/) takes. The two are below |
 | `WalletCapabilities.ByChain` | `{ [chainId: number]: WalletCapabilities }` | chain `0` holds on every chain |
 
-Ask for a capability by adding it to a batch.
+Ask for a capability in the options of a send. A misspelt key of the first two does not compile, where a
+wallet would drop it:
+
+| Capability | Holds |
+| --- | --- |
+| `paymasterService` (ERC-7677) | `url`, the [paymaster](/reference/erc4337/paymaster/). `context`, what it asks to know, such as the id of a policy. `optional` |
+| `dataSuffix` (ERC-8021) | `value`, the bytes of [`Call.attribution`](/reference/call/suffix/). `optional` |
 
 ```ts
 import type { WalletCapabilities } from "@ethect/core/rpc";
 
-const capabilities: WalletCapabilities.Request = {
+const capabilities: WalletCapabilities.Asked = {
   // the wallet may ignore it: a wallet without it still sends the batch
   paymasterService: { url: "https://paymaster.example", optional: true },
 };

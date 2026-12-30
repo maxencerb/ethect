@@ -195,7 +195,9 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
     Effect.gen(function* () {
       const { send, asked, store } = page(() => Effect.die("It signs"));
       store.held.set(key, "{}");
-      assert.strictEqual((yield* Effect.flip(send()))._tag, "TxLost");
+      const error = yield* Effect.flip(send());
+      assert(error._tag === "TxLost");
+      assert.deepStrictEqual(error.reason, { _tag: "Unreadable", begins: "{}" });
       assert.strictEqual(asked(), 0);
       assert.strictEqual(store.held.get(key), "{}");
     }),

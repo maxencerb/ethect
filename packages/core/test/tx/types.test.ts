@@ -12,14 +12,16 @@ import {
   type Hex,
   type Revert,
   type RpcError,
-  type Signer,
+  Signer,
+  type Transaction,
   type Transport,
   type TransportError,
   Tx,
 } from "../../src/index.ts";
-import type { UserOperation } from "../../src/erc4337.ts";
+import { type SmartAccount, UserOperation } from "../../src/erc4337.ts";
 import type { Fee } from "../../src/op-stack.ts";
 import type { Receipt } from "../../src/rpc.ts";
+import { Safe } from "../../src/safe.ts";
 import {
   type ExceededMaxDeposit,
   type ExceededMaxWithdraw,
@@ -37,6 +39,7 @@ import {
 const TOKEN = `0x${"70".repeat(20)}` as Address.Address;
 const VAULT = `0x${"7a".repeat(20)}` as Address.Address;
 const me = `0x${"a1".repeat(20)}` as Address.Address;
+const account = {} as SmartAccount.SmartAccount;
 const hash: Hash.Hash = `0x${"11".repeat(32)}`;
 const transactions: Tx.Transactions = { _tag: "Transactions", hashes: [], from: me, chainId: 1 };
 const handle: Tx.Handle = { _tag: "Handle", kind: "eip5792", id: "0x01", from: me, chainId: 1 };
@@ -201,6 +204,59 @@ describe("types of Tx.send", () => {
     >();
   });
 
+  it("takes on a call no word that says how it is sent", () => {
+    type Options = keyof Tx.SendOnceOptions | keyof Tx.OnSigned<never, never>;
+    // each option and each field, those that come later too
+    expectTypeOf<Exclude<Options | keyof Tx.Fields, keyof Tx.Misplaced>>().toEqualTypeOf<never>();
+    // and none that a call has
+    expectTypeOf<"to" | "data" | "value">().not.toExtend<keyof Tx.Misplaced>();
+    const wrong = { from: me, to: me, value: 1n };
+    // @ts-expect-error Give it in the second argument: { from }
+    void Tx.send({ from: me, to: me, value: 1n });
+    // @ts-expect-error in a variable too
+    void Tx.send(wrong);
+    // @ts-expect-error in a list too
+    void Tx.send([pay, { from: me, to: me, value: 1n }]);
+    // @ts-expect-error a variable in a list. Beside a wider one, TypeScript forgets its other names
+    void Tx.send([wrong]);
+    // @ts-expect-error Give it in the second argument: { fields: { gas } }
+    void Tx.send({ to: me, value: 1n, gas: 21_000n });
+    // @ts-expect-error The field is `value`, in wei
+    void Tx.send({ to: me, data: "0x", amount: 1n });
+    // @ts-expect-error beside the bytes of a function
+    void Tx.send({ ...deposit, from: me });
+    // @ts-expect-error nor to submit
+    void Tx.submit(wrong);
+    // @ts-expect-error nor to plan
+    void Tx.plan(wrong);
+    // @ts-expect-error nor to prepare
+    void Tx.prepare(wrong);
+    // @ts-expect-error nor to estimate
+    void Tx.estimate(wrong);
+    // @ts-expect-error nor to simulate
+    void Tx.simulate(wrong);
+    // @ts-expect-error nor to preview
+    void Tx.preview(wrong);
+    // @ts-expect-error nor once
+    void Tx.sendOnce(wrong, { key: "salary" });
+    // @ts-expect-error nor what `Tx.prepare` gave: its nonce and its fees would be read again
+    void Effect.flatMap(Tx.prepare(pay), (prepared) => Tx.send(prepared));
+    // @ts-expect-error nor to a Safe
+    void Safe.prepare(me, [wrong]);
+    // @ts-expect-error nor to the operation of a smart account
+    void UserOperation.prepare(account, [wrong]);
+    // @ts-expect-error nor to one that somebody else pays for
+    void UserOperation.prepareSponsored(account, [wrong]);
+    // @ts-expect-error nor to a signature
+    void Signer.signTransaction(wrong);
+    // @ts-expect-error a Safe pays nobody either
+    void Safe.prepare(me, [{ value: 1n }]);
+    // @ts-expect-error nor does a smart account
+    void UserOperation.prepare(account, [{ value: 1n }]);
+    // what else a value of yours has does no harm
+    void Tx.send({ id: 7, name: "Ada", to: me, value: 1n } as const);
+  });
+
   it("takes no call that only reads: it is an effect, and is run", () => {
     const read = Token(TOKEN).balanceOf(me);
     const write = Token(TOKEN).transfer(me, 1n);
@@ -248,6 +304,39 @@ describe("types of Tx.send", () => {
     void Tx.send(deposit, { batch: "always" });
     // @ts-expect-error a hash is not a call
     void Tx.send(hash);
+  });
+});
+
+describe("types of Tx.prepare", () => {
+  type Whole<E, A, R = Env> = Effect.Effect<
+    A,
+    Tx.Reverted<E> | Tx.Unsupported | Tx.NoContract | Signer.Error | Abi.Error | Node,
+    R
+  >;
+
+  it("gives one transaction for a call, and one for each of a list", () => {
+    expectTypeOf(Tx.prepare(deposit)).toEqualTypeOf<Whole<OfVault, Tx.Prepared>>();
+    expectTypeOf(Tx.prepare(deposit, { from: me })).toEqualTypeOf<
+      Whole<OfVault, Tx.Prepared, Transport.Transport>
+    >();
+    expectTypeOf(Tx.prepare([approve, raw], { from: me })).toEqualTypeOf<
+      Whole<OfToken, ReadonlyArray<Tx.Prepared>, Transport.Transport>
+    >();
+    expectTypeOf(Token(TOKEN).transfer(me, 1n).pipe(Tx.prepare)).toEqualTypeOf<
+      Whole<OfToken, Tx.Prepared>
+    >();
+  });
+
+  it("gives what serialises, with the nonce, the chain and the gas always there", () => {
+    expectTypeOf<Tx.Prepared>().toExtend<Transaction.Unsigned>();
+    expectTypeOf<Pick<Tx.Prepared, "nonce" | "chainId" | "gas">>().toEqualTypeOf<{
+      readonly nonce: number;
+      readonly chainId: number;
+      readonly gas: bigint;
+    }>();
+    const read = Token(TOKEN).balanceOf(me);
+    // @ts-expect-error a call that only reads is not sent
+    void Tx.prepare(read, { from: me });
   });
 });
 
@@ -521,10 +610,10 @@ describe("types of several sends in one Effect.all", () => {
 });
 
 describe("types of what is pending", () => {
-  it("is written as text, and read back as a pending or none", () => {
+  it("is written as text, and read back as a pending, as none, or as a failure", () => {
     expectTypeOf(Tx.toJson).toEqualTypeOf<(pending: Tx.Pending) => string>();
     expectTypeOf(Tx.fromJson).toEqualTypeOf<
-      (text: string | null | undefined) => Option.Option<Tx.Pending>
+      (text: string | null | undefined) => Effect.Effect<Option.Option<Tx.Pending>, Tx.Lost>
     >();
     // what local storage gives, and what a cookie gives
     expectTypeOf(Tx.fromJson).toBeCallableWith(null);

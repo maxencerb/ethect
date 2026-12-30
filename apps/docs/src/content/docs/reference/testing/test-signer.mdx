@@ -234,7 +234,7 @@ The layer of `TestSigner` does not use them: its node signs.
   as they are. With one set of fields and several calls sent as one, the set is for that
   transaction. With a list, each call has its own.
 - **It keeps a [`limit`](/reference/tx/options/#limit)**, with the fees a key picks: while gas costs more, nothing is
-  sent. Without a limit the node picks the fees.
+  sent. So it does with a rule of yours in [`Tx.Fees`](/reference/tx/fees/). Without both the node picks the fees.
 - **Several calls as one really are one transaction.** The signer puts a small contract at the
   account's own address, has the account send itself one transaction that carries the calls,
   and puts the account's own code back: on the first `status` that finds the transaction mined

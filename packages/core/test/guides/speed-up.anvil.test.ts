@@ -58,7 +58,7 @@ const buttons = (localStorage: Pick<Storage, "getItem" | "setItem">) => {
   /** Runs one of the two on what is stored, and stores what it gives. One press at a time. */
   const pressed = (press: typeof Tx.speedUp) =>
     Effect.gen(function* () {
-      const stored = yield* Effect.fromOption(Tx.fromJson(localStorage.getItem("payment")));
+      const stored = yield* Effect.fromOption(yield* Tx.fromJson(localStorage.getItem("payment")));
       return yield* Effect.tap(press(stored), store);
     }).pipe(
       // of a list, one was refused: `sent` has those that were replaced
