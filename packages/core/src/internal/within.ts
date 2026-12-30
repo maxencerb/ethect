@@ -2,7 +2,7 @@
  * An answer that is read up to a size, and no further. A server may never end one, and an answer
  * that is not read is not kept.
  */
-import { Effect, Option, Stream } from "effect";
+import { Channel, Effect, Option } from "effect";
 import { DecodeError, HttpClientError } from "effect/http/HttpClientError";
 import { type HttpClientResponse, toWeb } from "effect/http/HttpClientResponse";
 
@@ -14,22 +14,17 @@ export interface Allowance {
 /** The pieces of a body as one text, which is `undefined` once they are more than what is left. */
 const joining = (allowance: Allowance) => {
   const decoder = new TextDecoder();
-  let text = "";
-  let fits = true;
+  let text: string | undefined = "";
   return {
-    /** Whether there is room for this piece, which is then kept. */
+    /** Whether there is room for this piece, which is then kept. No other is given after one that has none. */
     takes: (piece: Uint8Array): boolean => {
       allowance.left -= piece.length;
-      fits = allowance.left >= 0;
-      if (fits) text += decoder.decode(piece, { stream: true });
-      return fits;
+      text = allowance.left < 0 ? undefined : text + decoder.decode(piece, { stream: true });
+      return text !== undefined;
     },
-    text: () => (fits ? text + decoder.decode() : undefined),
+    text: () => (text === undefined ? undefined : text + decoder.decode()),
   };
 };
-
-/** Lets go of a body: its request is aborted. */
-const cancel = (reader: ReadableStreamDefaultReader) => void reader.cancel().catch(() => {});
 
 /**
  * What `fetch` answered is read as it is. Read as a stream of Effect, a balance over HTTP takes 1.8
@@ -41,13 +36,15 @@ const ofWeb = async (
   signal: AbortSignal,
 ) => {
   const reader = body.getReader();
-  signal.addEventListener("abort", () => cancel(reader));
+  // lets go of the body: its request is aborted
+  const cancel = () => void reader.cancel().catch(() => {});
+  signal.addEventListener("abort", cancel);
   const joined = joining(allowance);
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
     if (joined.takes(value)) continue;
-    cancel(reader);
+    cancel();
     break;
   }
   return joined.text();
@@ -62,16 +59,16 @@ export const textWithin = (
   response: HttpClientResponse,
   allowance: Allowance,
 ): Effect.Effect<string | undefined, HttpClientError> => {
-  if (allowance.left === Infinity) return response.text;
   const web = Option.getOrUndefined(toWeb(response));
   if (web === undefined) {
+    // A client that is not `fetch`, such as the one of Node. Its stream is read by the channel it
+    // is made of: the module `Stream` would ship with every program that names a node over HTTP.
     return Effect.suspend(() => {
       const joined = joining(allowance);
-      return response.stream.pipe(
-        Stream.takeWhile(joined.takes),
-        Stream.runDrain,
-        Effect.map(joined.text),
+      const read = Channel.runForEachWhile(response.stream.channel, (pieces) =>
+        Effect.sync(() => pieces.every(joined.takes)),
       );
+      return Effect.map(read, joined.text);
     });
   }
   const { body } = web;
