@@ -71,6 +71,28 @@ const recorded = Effect.fnUntraced(function* (losesAnswers = false) {
   return { raws, network };
 });
 
+/**
+ * A node that has the state of the last block alone, as a full node has after an hour. It cannot say
+ * which transaction used a nonce back then: the notes have to.
+ */
+const forgetful = Effect.map(AnvilNode.AnvilNode, ({ httpUrl }) =>
+  Transport.layer(
+    anvil.pipe(
+      Transport.http(httpUrl),
+      Transport.wrap({
+        request: (request, next) => {
+          const [, block] = request.params as ReadonlyArray<unknown>;
+          const isOld =
+            request.method === "eth_getTransactionCount" && String(block).startsWith("0x");
+          return isOld || request.method === "eth_getTransactionBySenderAndNonce"
+            ? Effect.fail(RpcError.fromWire({ code: -32000, message: "missing trie node" }))
+            : next(request);
+        },
+      }),
+    ),
+  ).pipe(Layer.provide(FetchHttpClient.layer)),
+);
+
 layer(local(), { buildPerTest: true, excludeTestServices: true })("the money", (it) => {
   it.effect("does not spend again after a restart what is on its way", () =>
     Effect.gen(function* () {
@@ -207,7 +229,9 @@ describe.runIf(process.env["NIGHT"])("at night", () => {
         yield* Anvil.mine().pipe(
           Effect.andThen(saved(world)),
           eventually(({ notes }) => notes.length === 0),
-          Effect.provide(keeping(world, { alerts: alerts.layer })),
+          Effect.provide(
+            keeping(world, { alerts: alerts.layer }).pipe(Layer.provide(yield* forgetful)),
+          ),
         );
         assert.isAbove(Number((yield* saved(world)).spent), Number(spent));
         assert.deepStrictEqual(yield* alerts.sent, []);
