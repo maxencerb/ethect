@@ -2,7 +2,7 @@
  * Revert data that is no custom error: the two reverts Solidity raises itself, and data nothing
  * reads.
  */
-import { Result } from "effect";
+import { Exit, Option, Result } from "effect";
 import { bytesOf } from "../../abi/codec/hex.ts";
 import { decodeParameters } from "../../abi/codec/parameters.ts";
 import { string } from "../../abi/types/elementary.ts";
@@ -24,6 +24,12 @@ export const selectorOf = (bytes: Uint8Array): Hex.Hex | undefined =>
 export const unknown = (data: Hex.Hex): Revert.Unknown => {
   const selector = Result.getOrUndefined(Result.map(bytesOf(data), selectorOf));
   return new Revert.Unknown({ selector: selector ?? "0x", data });
+};
+
+/** The revert a read ended with, as the node gave it. None for an answer and for any other failure. */
+export const revertIn = (exit: Exit.Exit<unknown, unknown>): Revert.Unknown | undefined => {
+  const error = Option.getOrUndefined(Exit.findErrorOption(exit)) as Revert.Unknown | undefined;
+  return error?._tag === "RevertUnknown" ? error : undefined;
 };
 
 /** A `require` or a `revert` with a message, or a panic with its code, when the data is one. */

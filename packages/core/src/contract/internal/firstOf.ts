@@ -4,7 +4,7 @@
  * Compound market, `UNDERLYING_ASSET_ADDRESS()` under an Aave token. Shipped only by a program
  * that imports `Fn.firstOf`.
  */
-import { Cache, Cause, Context, Effect, Exit, Option, Result } from "effect";
+import { Cache, Context, Effect, Exit, Option, Result } from "effect";
 import { bytesOf } from "../../abi/codec/hex.ts";
 import { decodeParameters, unwrap } from "../../abi/codec/parameters.ts";
 import type { Request } from "../../call/Call.ts";
@@ -22,6 +22,7 @@ import {
   type Remembering,
   TypeId,
 } from "./function.ts";
+import { revertIn } from "./revert.ts";
 
 /** One function asked: the bytes it answered, or why it gave none. */
 type Outcome = Exit.Exit<Hex.Hex, unknown>;
@@ -34,9 +35,7 @@ type Found = readonly [index: number, outcome: Outcome, answered: boolean];
  * though it is none of the node, which `ofNode` of `call/cache/memory.ts` tells apart.
  */
 const isFatal = (outcome: Outcome): boolean =>
-  Exit.isFailure(outcome) &&
-  (outcome.cause.reasons.find(Cause.isFailReason)?.error as { readonly _tag?: unknown } | undefined)
-    ?._tag !== "RevertUnknown";
+  Exit.isFailure(outcome) && revertIn(outcome) === undefined;
 
 /**
  * Makes a function of functions: its name, selector and arguments are the first's. Its read
