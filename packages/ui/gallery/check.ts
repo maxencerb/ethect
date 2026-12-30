@@ -54,6 +54,8 @@ const see = async (
     return route.fulfill({ body: readFileSync(file), contentType });
   });
   await page.goto(`${host}frames.html?${query}`);
+  // the pages in it are all there once it is drawn itself
+  await page.waitForSelector("html[data-ready]");
   for (const frame of page.frames()) await frame.waitForSelector("html[data-ready]");
   for (const what of await run(page)) fault(what);
   await context.close();
