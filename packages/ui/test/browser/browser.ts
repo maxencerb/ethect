@@ -20,6 +20,7 @@ import {
 import { expect as baseExpect } from "playwright/test";
 import { build as viteBuild } from "vite-plus";
 import { test as base } from "vite-plus/test";
+import { asRead, older } from "./older.ts";
 import type { Hand } from "./pages/app.ts";
 
 /** Playwright's own `expect`: it waits, and longer on the slow machines of CI. */
@@ -155,6 +156,8 @@ export type Open = (
     readonly headers?: Record<string, string>;
     /** Default: `"development"`. */
     readonly mode?: Mode;
+    /** Whether the browser is one of the summer of 2023. */
+    readonly isOld?: boolean;
   },
 ) => Promise<Visit>;
 
@@ -205,8 +208,8 @@ export const test = base
       await Promise.all(contexts.map((context) => context.close()));
       baseExpect(wrong, "errors that nothing caught").toEqual([]);
     });
-    return async (html = {}, { headers = {}, mode = "development", ...options } = computer) => {
-      const built = await (files[mode] ??= build(mode));
+    return async (html = {}, { headers = {}, isOld, mode, ...options } = computer) => {
+      const built = await (files[mode ?? "development"] ??= build(mode ?? "development"));
       // A person's browser blocks a window that no press opened. Playwright's does not, and Chromium
       // alone can be told to.
       browser ??= engines[ENGINE].launch(
@@ -218,6 +221,7 @@ export const test = base
         await browser
       ).newContext(ENGINE === "firefox" ? narrow : { ...narrow, isMobile: isMobile === true });
       contexts.push(context);
+      if (isOld === true) await context.addInitScript(older);
       context.setDefaultTimeout(patience);
       context.on("weberror", (one) => {
         const { message, stack } = one.error();
@@ -239,7 +243,8 @@ export const test = base
         if (pathname.startsWith("/node/")) return node(route, Number(pathname.split("/").at(-1)));
         const file = built.get(pathname);
         if (file !== undefined) {
-          return route.fulfill({ contentType: TYPES[pathname.split(".").at(-1)!]!, body: file });
+          const body = isOld === true ? asRead(file) : file;
+          return route.fulfill({ contentType: TYPES[pathname.split(".").at(-1)!]!, body });
         }
         if (pathname !== "/") return route.fulfill({ status: 404 });
         const cookies = (await context.cookies(ORIGIN)).map(

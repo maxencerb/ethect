@@ -33,7 +33,7 @@ export const who = ({ name, url }: Wallet.Metadata) => {
 };
 
 /** The host of an address, in letters nobody can mistake: `xn--…` for one in another alphabet. */
-const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host : undefined);
+const hostOf = (url: string) => Result.getOrUndefined(Result.try(() => new URL(url).host));
 
 /** An app that wants to connect, and what it would get. It gets nothing when the two share no chain. */
 export const connecting = (

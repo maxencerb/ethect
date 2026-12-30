@@ -114,6 +114,10 @@ light.
 Say it when your own CSS has `light-dark()`, on a light page too: `:root { color-scheme: light; }`. Vite 8 rewrites
 `light-dark()` for older browsers, and what it writes has no colour without it.
 
+Safari has `light-dark()` since 17.5, of May 2024. The button is light in an older one, on a dark page too. When you set a
+variable with `light-dark()`, do it in `@supports (color: light-dark(white, black)) { … }`: an older browser has the
+colour of the button then.
+
 A value of [`theme`](/ui/wallet-button/#theme), in the options, wins over the variable of its name.
 
 ## In React
