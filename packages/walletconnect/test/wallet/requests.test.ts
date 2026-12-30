@@ -391,6 +391,16 @@ describe("a request that is out of bounds", () => {
       // one that a relay kept, and gives again
       const old = yield* send(idAt(today - 2 * day), {});
       assert.strictEqual((yield* Effect.flip(old)).code, 8000);
+      // also under an id that is a text, and with a time that is further than any may be
+      yield* send(String(idAt(today - 60)) as never, {});
+      assert.strictEqual(yield* until, day - 60);
+      const text = yield* send(String(idAt(today - 2 * day)) as never, {});
+      assert.strictEqual((yield* Effect.flip(text)).code, 8000);
+      const far = { expiryTimestamp: today + 365 * day };
+      yield* send(idAt(today - day), far);
+      assert.strictEqual(yield* until, 6 * day);
+      const late = yield* send(idAt(today - 8 * day), far);
+      assert.strictEqual((yield* Effect.flip(late)).code, 8000);
     }),
   );
 
