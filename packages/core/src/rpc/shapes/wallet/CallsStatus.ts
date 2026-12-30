@@ -21,7 +21,7 @@ import * as Log from "../chain/Log.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 import * as TransactionReceipt from "../chain/Receipt.ts";
 import { attached } from "../../../internal/attached.ts";
-import { bigCount, emptyIfAbsent, unread } from "../../../internal/schema.ts";
+import { bigCount, emptyIfAbsent, ifValid } from "../../../internal/schema.ts";
 
 const receiptFields = {
   logs: Schema.Array(
@@ -63,12 +63,12 @@ const statusSchema = Schema.Union([Schema.Number, Schema.Literals(["PENDING", "C
 );
 
 const fields = {
-  version: unread(Schema.String),
+  version: ifValid(Schema.String),
   // Ambire's is an object
-  id: unread(Schema.String),
-  chainId: unread(Quantity.numberSchema),
+  id: ifValid(Schema.String),
+  chainId: ifValid(Quantity.numberSchema),
   status: statusSchema,
-  atomic: unread(Schema.Boolean),
+  atomic: ifValid(Schema.Boolean),
   receipts: emptyIfAbsent(receiptSchema),
   capabilities: attached,
 };

@@ -34,6 +34,24 @@ export const over = (node: MockNode.MockNode) =>
     ),
   );
 
+/** {@link over} a mock node, whose answers to one method the test rewrites. */
+export const answering = (
+  node: MockNode.MockNode,
+  asked: string,
+  rewrite: (logs: ReadonlyArray<object>, params: ReadonlyArray<any>) => ReadonlyArray<object>,
+) =>
+  over({
+    ...node,
+    transport: Transport.Transport.of({
+      request: (method, params) =>
+        Effect.map(node.transport.request(method, params), (answer) =>
+          method === asked
+            ? rewrite(answer as ReadonlyArray<object>, params as ReadonlyArray<any>)
+            : answer,
+        ),
+    }),
+  });
+
 /**
  * The time of one poll: the node is asked for its latest block, and the fibers run until what
  * follows from it is done.

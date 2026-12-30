@@ -191,6 +191,28 @@ describe("Eip1193.layer", () => {
     }),
   );
 
+  it.effect("a rejection that no text can be made of is an answer that cannot be read", () =>
+    Effect.gen(function* () {
+      const boom = () => {
+        throw new Error("boom");
+      };
+      for (const rejection of [
+        { toJSON: boom, toString: boom },
+        Object.create(null, { toJSON: { value: boom } }),
+      ]) {
+        const provider: Eip1193.Provider = {
+          request: () => Promise.reject(rejection),
+          on: () => {},
+          removeListener: () => {},
+        };
+        const error = yield* Effect.flip(Eth.blockNumber()).pipe(
+          Effect.provide(Eip1193.layer(provider)),
+        );
+        assert.isTrue(error._tag === "TransportError" && error.reason._tag === "MalformedResponse");
+      }
+    }),
+  );
+
   it.effect("a rejection that throws while it is read is an internal error, and no defect", () =>
     Effect.gen(function* () {
       const boom = () => {
