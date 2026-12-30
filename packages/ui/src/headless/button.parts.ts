@@ -136,9 +136,7 @@ export const walletButtonParts = (p: P, model: typeof WalletButtonModel.Type) =>
         ),
         /** What a screen reader is told, once it happened: "Connected with MetaMask". */
         status: p.part(["span", "div", "p"], (b) => b.attr("role", "status").children(status)),
-        portal: View.wrapPart(portal, <B extends View.PartTarget<"div">>(element: B) =>
-          portal(still(element)),
-        ),
+        portal: ((element) => portal(still(element))) as typeof portal,
         backdrop,
         viewport,
         /** The dialog. It is called as its panel is, until it is given another name. */
