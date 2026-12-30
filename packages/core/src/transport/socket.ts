@@ -1,5 +1,4 @@
 import {
-  Clock,
   Context,
   Deferred,
   Duration,
@@ -14,6 +13,7 @@ import { identity } from "effect/Function";
 import * as Socket from "effect/socket/Socket";
 import { TransportError } from "../errors/TransportError.ts";
 import { growing } from "../internal/growing.ts";
+import * as Now from "../internal/now.ts";
 import { closed } from "./closed.ts";
 import type { Framing } from "./framing.ts";
 import * as JsonRpc from "./jsonRpc.ts";
@@ -239,7 +239,7 @@ export const layer = (
           // A socket can also die: its constructor throws on a URL it cannot use.
           Effect.catchDefect((defect) => Effect.fail(unreached(defect))),
         );
-        const since = yield* Clock.currentTimeMillis;
+        const since = yield* Now.now;
         yield* SubscriptionRef.set(state, { _tag: "Connected", connection: ++connections, since });
         if (outage !== undefined) yield* Effect.forkScoped(lasted(since));
         const split = framing.splitter();
@@ -269,7 +269,7 @@ export const layer = (
       const attempt = Effect.catch(connection, (error) =>
         Effect.gen(function* () {
           const ended = SubscriptionRef.getUnsafe(state);
-          const now = yield* Clock.currentTimeMillis;
+          const now = yield* Now.now;
           const settled = ended._tag === "Connected" && now - ended.since >= settledAfter;
           // What the calls in flight are told is why the connection ended;
           // those made until the next one opens, that there is none.

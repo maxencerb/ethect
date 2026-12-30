@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing";
 import { Socket } from "effect/socket";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
+import { dateSet, ways } from "../harness/dateSet.ts";
 import * as MockSocket from "../harness/mockSocket.ts";
 import { header, until } from "../harness/pushers.ts";
 import { alone } from "../harness/transports.ts";
@@ -200,6 +201,38 @@ describe("socket reconnection", () => {
       }).pipe(over(socket));
     }),
   );
+
+  for (const [name, millis] of ways) {
+    it.effect(`tells how long a connection lasted, when the date is set ${name}`, () =>
+      Effect.gen(function* () {
+        const date = yield* dateSet;
+        const socket = node({ silent: ["eth_gasPrice"] });
+        /** Drops the connection with the date moved, and waits until the transport knows. */
+        const dropped = (skew: number) =>
+          Effect.gen(function* () {
+            const inFlight = yield* Effect.forkChild(reason(Eth.gasPrice()), {
+              startImmediately: true,
+            });
+            yield* date.by(skew);
+            socket.drop();
+            assert.strictEqual(yield* Fiber.join(inFlight), "ConnectionLost");
+          });
+        yield* Effect.gen(function* () {
+          yield* Eth.blockNumber();
+          // it did not last: the next one waits for the schedule
+          yield* dropped(millis);
+          assert.strictEqual(yield* reason(Eth.blockNumber()), "Unreachable");
+          yield* TestClock.adjust("1 second");
+          yield* Eth.blockNumber();
+          // this one did, and another is made at once
+          yield* TestClock.adjust("5 seconds");
+          yield* dropped(2 * millis);
+          yield* Eth.blockNumber();
+          assert.strictEqual(socket.connections(), 3);
+        }).pipe(over(socket), date.provide);
+      }),
+    );
+  }
 
   it.effect("paces reconnection to a node that closes every connection it accepts", () =>
     Effect.gen(function* () {
