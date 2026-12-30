@@ -38,7 +38,7 @@ const BATCHES = "01000000000078210002".padEnd(64, "0");
  */
 export const SUPPORTS = { function: EXECUTE, data: `0xd03c7914${TOGETHER}` } as const;
 /** `true`, as a contract answers it. */
-export const YES = `0x${"1".padStart(64, "0")}`;
+export const YES = `0x${word(1)}`;
 /**
  * `execute(((address to, uint256 value, bytes data)[] calls, bool revertOnFailure))`, of Calibur.
  */
