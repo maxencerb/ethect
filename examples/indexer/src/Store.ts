@@ -1,9 +1,9 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { SqliteClient, SqliteMigrator } from "@effect/sql-sqlite-node";
-import { Array, Context, Data, Effect, Layer } from "effect";
+import { Array, Context, Data, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import type { Address, Ev, Hash } from "@ethect/core";
+import { type Address, Hash } from "@ethect/core";
 import type { Page, Source } from "./source.ts";
 
 /** SQLite takes 32,766 values in one statement: a row of this file has at most 10. */
@@ -16,13 +16,9 @@ const MOST_TRANSFERS = 20_000;
 export class TooMany extends Data.TaggedError("TooMany")<{ readonly message: string }> {}
 
 /** `Ev.Page.ends` as text, and back: JSON has no `bigint`. */
-const textOf = (ends: ReadonlyArray<Ev.Cursor>) =>
-  JSON.stringify(ends.map(({ toBlock, hash }) => [String(toBlock), hash]));
-const endsOf = (text: string): ReadonlyArray<Ev.Cursor> =>
-  (JSON.parse(text) as ReadonlyArray<[string, Hash.Hash]>).map(([toBlock, hash]) => ({
-    toBlock: BigInt(toBlock),
-    hash,
-  }));
+const Ends = Schema.fromJsonString(
+  Schema.Array(Schema.Tuple([Schema.BigIntFromString, Hash.schema])),
+);
 
 export interface TokenInfo {
   readonly symbol: string | null;
@@ -101,6 +97,24 @@ const migrations = SqliteMigrator.fromRecord({
       PRIMARY KEY (chainId, contract)
     )`;
   }),
+  // One for each way to narrow a list, in the order of its rows: a question that has a few answers
+  // reads a few rows, however long the table is.
+  "0002_indexes": Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`DROP INDEX transfers_sender`;
+    yield* sql`DROP INDEX transfers_recipient`;
+    yield* sql`DROP INDEX vaultEvents_owner`;
+    for (const [table, column] of [
+      ["transfers", "sender"],
+      ["transfers", "recipient"],
+      ["transfers", "token"],
+      ["vaultEvents", "owner"],
+      ["vaultEvents", "vault"],
+    ] as const) {
+      yield* sql`CREATE INDEX ${sql(`${table}_${column}`)}
+        ON ${sql(table)} (${sql(column)}, chainId, block, logIndex)`;
+    }
+  }),
 });
 
 const make = Effect.gen(function* () {
@@ -160,17 +174,19 @@ const make = Effect.gen(function* () {
       chainId,
       contract: address,
       savedBlock: Number(page.toBlock),
-      ends: textOf(page.ends),
+      ends: yield* Schema.encodeEffect(Ends)(page.ends.map(({ toBlock, hash }) => [toBlock, hash])),
     })}`;
   }, sql.withTransaction);
 
   /** Where a source goes on from: nothing before its first page. */
-  const ends = (source: Source) =>
-    sql<{ ends: string }>`
+  const ends = Effect.fn("Store.ends")(function* (source: Source) {
+    const [row] = yield* sql<{ ends: string }>`
       SELECT ends FROM progress
-      WHERE chainId = ${source.chainId} AND contract = ${source.address}`.pipe(
-      Effect.map((rows) => rows.flatMap((row) => endsOf(row.ends))),
-    );
+      WHERE chainId = ${source.chainId} AND contract = ${source.address}`;
+    if (row === undefined) return [];
+    const saved = yield* Schema.decodeEffect(Ends)(row.ends);
+    return saved.map(([toBlock, hash]) => ({ toBlock, hash }));
+  });
 
   const saveToken = (source: Source, { symbol, decimals }: TokenInfo) =>
     sql`INSERT OR REPLACE INTO tokens ${sql.insert({
@@ -180,32 +196,39 @@ const make = Effect.gen(function* () {
       decimals,
     })}`;
 
-  const older = ({ chainId, before }: Pick<Filter, "chainId" | "before">) => [
-    sql`chainId = ${chainId}`,
-    ...(before === undefined
-      ? []
-      : [sql`(block, logIndex) < (${before.block}, ${before.logIndex})`]),
-  ];
-
-  const transfers = ({ contract, account, limit, ...filter }: Filter) =>
-    sql<TransferRow>`
-      SELECT * FROM transfers
+  /** The latest rows whose columns have these values, found by the index of the first one given. */
+  const latest = <Row extends object>(
+    table: string,
+    { chainId, before, limit }: Filter,
+    columns: Record<string, Address.Address | undefined>,
+  ) => {
+    const given = Object.entries(columns).filter(([, value]) => value !== undefined);
+    return sql<Row>`
+      SELECT * FROM ${sql(table)}
+      ${given[0] ? sql`INDEXED BY ${sql(`${table}_${given[0][0]}`)}` : sql``}
       WHERE ${sql.and([
-        ...older(filter),
-        ...(contract === undefined ? [] : [sql`token = ${contract}`]),
-        ...(account === undefined ? [] : [sql`(sender = ${account} OR recipient = ${account})`]),
+        sql`chainId = ${chainId}`,
+        ...given.map(([column, value]) => sql`${sql(column)} = ${value}`),
+        ...(before ? [sql`(block, logIndex) < (${before.block}, ${before.logIndex})`] : []),
       ])}
       ORDER BY block DESC, logIndex DESC LIMIT ${limit}`;
+  };
 
-  const vaultEvents = ({ contract, account, limit, ...filter }: Filter) =>
-    sql<VaultEventRow>`
-      SELECT * FROM vaultEvents
-      WHERE ${sql.and([
-        ...older(filter),
-        ...(contract === undefined ? [] : [sql`vault = ${contract}`]),
-        ...(account === undefined ? [] : [sql`owner = ${account}`]),
-      ])}
+  const transfers = (filter: Filter) => {
+    const { account, contract: token, limit } = filter;
+    if (account === undefined) return latest<TransferRow>("transfers", filter, { token });
+    // Each side by its own index. UNION keeps one of what an account sent to itself.
+    return sql<TransferRow>`
+      SELECT * FROM (${latest("transfers", filter, { sender: account, token })})
+      UNION SELECT * FROM (${latest("transfers", filter, { recipient: account, token })})
       ORDER BY block DESC, logIndex DESC LIMIT ${limit}`;
+  };
+
+  const vaultEvents = (filter: Filter) =>
+    latest<VaultEventRow>("vaultEvents", filter, {
+      owner: filter.account,
+      vault: filter.contract,
+    });
 
   /** What an account holds of each contract that is followed: what it received less what it sent. */
   const balances = (account: Address.Address) =>
