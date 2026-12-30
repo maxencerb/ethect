@@ -16,8 +16,8 @@
  * read what it is sent is let go, and so is one that never says that it did, when room is needed.
  */
 import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { Clock, Deferred, Effect, Exit, Option, Queue, Schema, type Scope } from "effect";
+import * as Hex from "effect/encoding/Hex";
 import * as Socket from "effect/socket/Socket";
 import * as Read from "../protocol/read.ts";
 import { BATCH, FRAME, LONGEST, LONGEST_OTHER } from "../relay/bounds.ts";
@@ -133,7 +133,8 @@ const namesOf = (topics: ReadonlyArray<string>): ReadonlyArray<string> | Problem
 };
 
 /** The id of what a client follows: the same each time it asks for one topic. */
-const followed = (client: string, topic: string) => bytesToHex(sha256(utf8ToBytes(topic + client)));
+const followed = (client: string, topic: string) =>
+  Hex.encode(sha256(new TextEncoder().encode(topic + client)));
 
 export const serve = ({
   client,

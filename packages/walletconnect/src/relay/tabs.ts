@@ -293,10 +293,8 @@ export const make = (
       Effect.map(relay.publish(message), () => {
         const { topic, message: sealed, tag } = message;
         // The relay does not say to a client what the client said: the other tabs would not know.
-        say({
-          _tag: "Message",
-          message: { topic, message: sealed, tag, publishedAt: Math.floor(Date.now() / 1000) },
-        });
+        const publishedAt = Math.floor(clock.currentTimeMillisUnsafe() / 1000);
+        say({ _tag: "Message", message: { topic, message: sealed, tag, publishedAt } });
       });
 
     const refresh = (topic: string) =>

@@ -5,8 +5,8 @@
  * and no more, the app's and the wallet's. A client that comes back with another one gets no
  * error, and no message either.
  */
-import { bytesToHex, randomBytes } from "@noble/hashes/utils.js";
 import { Effect, Exit, Redacted } from "effect";
+import { randomHexUnsafe } from "effect/crypto/SecureRandom";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { bytes32 } from "../protocol/hex.ts";
 import { nameIn, shown } from "../protocol/store.ts";
@@ -55,7 +55,7 @@ export const make = (
       // another tab may have drawn it while this one waited
       const other = yield* kept;
       if (other !== undefined) return other;
-      yield* store.set(name, bytesToHex(randomBytes(32)));
+      yield* store.set(name, randomHexUnsafe(32));
       // read back: under an identity that is not kept, no session would hear anything later
       const bytes = yield* kept;
       return bytes ?? (yield* failed("The store did not give back what was written to it"));

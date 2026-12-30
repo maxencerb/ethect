@@ -194,7 +194,8 @@ export const make = ({
           schedule: pauses,
         }),
         Effect.timeoutOption(Messages.PROPOSAL_TTL * 1000),
-        Effect.catch((error) => Effect.logWarning(error.message, error)),
+        Effect.asVoid,
+        noted,
       );
       yield* Effect.timeoutOption(Fiber.await(yield* Effect.forkIn(sending, scope)), "5 seconds");
     });

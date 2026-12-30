@@ -33,7 +33,6 @@
  * What comes for a topic that nobody listens to any more is not answered: the relay keeps it, for
  * who listens to it later.
  */
-import { bytesToHex, randomBytes } from "@noble/hashes/utils.js";
 import {
   Clock,
   DateTime,
@@ -48,10 +47,12 @@ import {
   Schema,
   type Scope,
 } from "effect";
+import { randomHexUnsafe } from "effect/crypto/SecureRandom";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import { WebSocketConstructor, type WebSocketLike } from "effect/socket/Socket";
 import * as Ids from "../protocol/ids.ts";
 import { lasting } from "../protocol/lasting.ts";
+import { seconds } from "../protocol/seconds.ts";
 import * as Read from "../protocol/read.ts";
 import { audienceOf, dialed, nameOf, type Url, withoutSecrets } from "./address.ts";
 import { BATCH, endOf, FRAME, LONGEST, UNWANTED } from "./bounds.ts";
@@ -168,7 +169,7 @@ export const make = (
     const identity = yield* Identity.make(options.keptAs);
     const nextId = yield* Ids.make;
     const clock = yield* Clock.clockWith(Effect.succeed);
-    const subject = bytesToHex(randomBytes(32));
+    const subject = randomHexUnsafe(32);
     const name = nameOf(options.url);
     const failures = Failures.make(name, withoutSecrets(options.url, options.projectId));
     const { unconfirmed, unreachable } = failures;
@@ -474,7 +475,7 @@ export const make = (
       const { seed } = yield* identity;
       const audience = audienceOf(options.url);
       if (audience === undefined) return yield* unreachable("this is not a URL");
-      const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+      const now = yield* seconds;
       const auth = Token.sign(seed, { audience, subject, now });
       return dialed(options.url, { auth, projectId: options.projectId });
     });

@@ -23,8 +23,8 @@
  *                         600   some of it succeeded
  * ```
  */
-import { bytesToHex, randomBytes } from "@noble/hashes/utils.js";
 import { Effect } from "effect";
+import { randomHexUnsafe } from "effect/crypto/SecureRandom";
 import * as Address from "@ethect/core/Address";
 import { Sender } from "@ethect/core/Signer";
 import type * as Tx from "@ethect/core/Tx";
@@ -68,13 +68,7 @@ const toldOf = ({ id, pending, whole }: Batch) => ({
 export const send = Effect.fnUntraced(function* (request: Request, ask: Calls) {
   const { batches } = yield* Wallet;
   const sender = yield* Sender;
-  const {
-    atomicRequired,
-    calls,
-    capabilities,
-    from,
-    id = `0x${bytesToHex(randomBytes(32))}`,
-  } = ask;
+  const { atomicRequired, calls, capabilities, from, id = `0x${randomHexUnsafe(32)}` } = ask;
   const { chainId, session } = request;
   const limit = yield* limitOf(from);
   const able = yield* Effect.catch(sender.capabilities(from, chainId), refusing);
