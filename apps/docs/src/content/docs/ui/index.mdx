@@ -30,7 +30,7 @@ const App = WalletUi.element().pipe(
 const runtime = ManagedRuntime.make(App);
 
 const hello = Effect.gen(function* () {
-  yield* WalletUi.connect; // asks the host or opens the list when nobody is connected
+  yield* WalletUi.connect; // asks the host or opens the list if needed
   return yield* Signer.signMessage("Hello");
 });
 const signature = await runtime.runPromise(hello);

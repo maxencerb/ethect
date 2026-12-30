@@ -120,7 +120,7 @@ const onRequest = Effect.fnUntraced(function* (asked: Wallet.Request) {
   const { ask } = request;
   const held =
     ask._tag === "Transaction" &&
-    (ask.fields.maxFeePerGas !== undefined || ask.fields.gasPrice !== undefined);
+    (ask.fields.maxFeePerGas ?? ask.fields.gasPrice) !== undefined;
   const fee =
     maxFee === undefined
       ? "not known"
@@ -179,8 +179,8 @@ gives `null`.
 - **Once.** ethect writes down that the work begins, then does it. A wallet that closes in the middle does not
   start it again. Until the work is done it keeps no hash: [keep a list](#keep-a-list-of-what-was-done)
   for the user to look at.
-- **First answer wins.** A second answer here gives `false` at once. Another tab with Web Locks waits for the lock
-  or for the request to end. Without Web Locks the tabs can check the same store at the same time.
+- **First answer wins.** A second answer here gives `false` at once. With Web Locks and a shared store, another tab waits
+  for the lock or for the request to end. Without them both tabs may do the work.
 - **While the app waits.** Once the request is over, or the session no longer allows it, nothing is done.
 - **Delivery.** After 5 seconds the caller can continue while the wallet keeps trying to reach the relay.
 
