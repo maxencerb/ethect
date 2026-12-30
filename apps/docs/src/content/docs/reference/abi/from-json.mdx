@@ -233,7 +233,8 @@ its kind and its signature instead, `function then(uint256)`, and nothing is und
 | an input with `indexed: true` | [`Abi.indexed`](/reference/abi/indexed/): as its hash for a `string`, `bytes`, an array or a tuple |
 | `type: "error"` | [`Err.make`](/reference/err/make/), under its name, and a failure of every function |
 | a field of an event or of an error without a name | named by its place: `arg0`, `arg1` |
-| `constructor`, `fallback`, `receive`, an event with `anonymous: true` | nothing |
+| an event with `anonymous: true` | the same, [without a `topic`](/reference/ev/make/#an-anonymous-event) |
+| `constructor`, `fallback`, `receive` | nothing |
 
 ## Returns
 
@@ -293,7 +294,6 @@ The ABI, as the compiler writes it: the `abi` of an artifact, not the artifact.
 - **An item that is there twice declares one definition.** Two events of one signature are one
   too, as the `Transfer` of ERC-20 and of ERC-721: Solidity declares no such pair in a
   contract. Build a contract from each ABI.
-- **An anonymous event is left out.** No topic says which event its logs are.
 
 ## Errors
 

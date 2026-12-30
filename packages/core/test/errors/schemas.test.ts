@@ -82,8 +82,12 @@ const crossing: ReadonlyArray<
 > = [
   [
     Abi.Error,
-    new Abi.Error({ message: "uint8 takes 0 to 255, got 256" }),
-    { _tag: "AbiError", message: "uint8 takes 0 to 255, got 256" },
+    new Abi.Error({ reason: { _tag: "OutOfRange" }, message: "uint8 takes 0 to 255, got 256" }),
+    {
+      _tag: "AbiError",
+      reason: { _tag: "OutOfRange" },
+      message: "uint8 takes 0 to 255, got 256",
+    },
   ],
   [
     Ev.Replaced,
@@ -544,7 +548,10 @@ describe("errors and their Schemas", () => {
       Equal.equals(new Revert.Panic({ code: 0x11 }), new Revert.Panic({ code: 0x12 })),
     );
     assert.isFalse(
-      Equal.equals(new Signer.Rejected({ message: "No" }), new Abi.Error({ message: "No" })),
+      Equal.equals(
+        new Signer.Rejected({ message: "No" }),
+        new Abi.Error({ reason: { _tag: "InvalidValue" }, message: "No" }),
+      ),
     );
   });
 
@@ -805,7 +812,7 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
   it("Transport.Error and Call.Error read each of their errors as its class, and no other", () => {
     const [revert, abi, rpc, transport] = [
       new Revert.Panic({ code: 0x11 }),
-      new Abi.Error({ message: "uint8 takes 0 to 255, got 256" }),
+      new Abi.Error({ reason: { _tag: "OutOfRange" }, message: "uint8 takes 0 to 255, got 256" }),
       RpcError.fromWire({ code: -32005, message: "Too many requests" }),
       new TransportError.TransportError({ reason: { _tag: "ConnectionLost" }, message: "Lost" }),
     ];
@@ -1212,7 +1219,7 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
       new Signer.Rejected({ message: "No" }),
       new Tx.Unsupported({ reason: { _tag: "Gas" }, message: "No estimate" }),
       new Tx.Reverted({ reason: new Revert.Reason({ message: "no" }), receipts: [] }),
-      new Abi.Error({ message: "No number" }),
+      new Abi.Error({ reason: { _tag: "InvalidValue" }, message: "No number" }),
     ].map((cause) => new Tx.Partial({ sent, receipts: [], failedAt: 1, cause }));
     for (const failure of [...lost, ...partial]) {
       const Class = failure.constructor as typeof Tx.Lost | typeof Tx.Partial;

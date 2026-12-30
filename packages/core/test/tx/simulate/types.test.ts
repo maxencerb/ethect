@@ -273,3 +273,53 @@ describe("types of Tx.preview", () => {
     void Tx.preview([Token.approve]);
   });
 });
+
+describe("types of Tx.simulateBlocks", () => {
+  it("gives a tuple of blocks, each with the tuple of what its calls return", () => {
+    const blocks = Tx.simulateBlocks(
+      [
+        { calls: [approve, deposit] },
+        { blockOverride: { time: 1n }, calls: [{ to: USDC, data: Token.balanceOf(user) }] },
+      ],
+      { from: user },
+    );
+    type Blocks = Effect.Success<typeof blocks>;
+    expectTypeOf<Blocks[0]["results"]>().toEqualTypeOf<readonly [boolean, bigint]>();
+    expectTypeOf<Blocks[1]["results"]>().toEqualTypeOf<readonly [bigint]>();
+    expectTypeOf<Blocks["length"]>().toEqualTypeOf<2>();
+    // the errors of the calls of every block, and no signer with a `from`
+    expectTypeOf<Effect.Error<typeof blocks>>().toEqualTypeOf<Tx.Reverted<VaultError> | Failure>();
+    expectTypeOf<Effect.Services<typeof blocks>>().toEqualTypeOf<Transport.Transport>();
+  });
+
+  it("needs a signer when no `from` is given", () => {
+    const blocks = Tx.simulateBlocks([{ calls: [approve] }]);
+    expectTypeOf<Effect.Services<typeof blocks>>().toEqualTypeOf<
+      Transport.Transport | Signer.Sender
+    >();
+    expectTypeOf<Effect.Error<typeof blocks>>().toEqualTypeOf<
+      Tx.Reverted<TokenError> | Signer.Error | Failure
+    >();
+  });
+
+  it("gives a list for blocks whose number is not known", () => {
+    const blocks = Tx.simulateBlocks(
+      [1n, 2n].map((time) => ({
+        blockOverride: { time },
+        calls: [deposit],
+      })),
+    );
+    expectTypeOf<Effect.Success<typeof blocks>[number]["results"]>().toEqualTypeOf<
+      ReadonlyArray<bigint>
+    >();
+  });
+
+  it("refuses what a block and the options do not have", () => {
+    // @ts-expect-error it is `blockOverride`, as in the options of a simulation
+    void Tx.simulateBlocks([{ calls: [approve], blockOverrides: { time: 1n } }]);
+    // @ts-expect-error a method has no choice here
+    void Tx.simulateBlocks([{ calls: [approve] }], { method: "override" });
+    // @ts-expect-error what a block pretends is said in the block
+    void Tx.simulateBlocks([{ calls: [approve] }], { blockOverride: { time: 1n } });
+  });
+});

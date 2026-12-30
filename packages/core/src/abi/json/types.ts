@@ -166,7 +166,7 @@ type EventOf<Item> = Item extends {
   readonly inputs: infer Inputs;
 }
   ? Topics<Inputs> extends infer F extends Written
-    ? ReturnType<typeof Ev.make<Name, F>>
+    ? ReturnType<typeof Ev.make<Name, F, Item extends { readonly anonymous: true } ? true : false>>
     : never
   : never;
 
@@ -228,9 +228,7 @@ type Named<Items, Kind extends string> = {
       readonly type: Kind;
       readonly name: infer Name extends string;
     }
-      ? Item extends { readonly type: "event"; readonly anonymous: true }
-        ? never
-        : Name
+      ? Name
       : never
   ]: Item;
 };

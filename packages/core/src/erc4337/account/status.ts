@@ -49,6 +49,7 @@ import type { CodecError } from "../../errors/CodecError.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask as answered } from "../../internal/ask.ts";
 import * as Bounded from "../../internal/bounded.ts";
+import { receiptOf } from "../../internal/inChain.ts";
 import { now } from "../../internal/now.ts";
 import { Resends } from "../../internal/resends.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -64,7 +65,6 @@ import { isUnknownMethod } from "../../signer/refusals.ts";
 import { OfOne } from "../../transport/ofOne.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import type * as Tx from "../../tx/Tx.ts";
-import { of as receiptOf } from "../../tx/wait/receipts.ts";
 import { FORGOTTEN, isSure, seen, type Sign } from "../../tx/wait/signs.ts";
 import { ask, type Bundler } from "../bundler/service.ts";
 import type { EntryPoint } from "../EntryPoint.ts";
@@ -126,7 +126,8 @@ interface Found {
 }
 
 /**
- * What the operation did in a transaction. `undefined` when it is not in it, or it is in no block.
+ * What the operation did in a transaction. `undefined` when it is not in it, or it is in no block of
+ * the chain: a block that is still being built may be made again, with another outcome.
  */
 const inside = Effect.fnUntraced(function* (
   account: SmartAccount,

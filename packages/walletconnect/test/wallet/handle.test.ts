@@ -196,7 +196,7 @@ describe("a signer that gives a handle", () => {
           status: () => Effect.succeed({ _tag, hashes: [hash("7")] }),
           node: (method, [asked]) => {
             if (method === "eth_getTransactionReceipt") return receipt(asked, status);
-            // the block of one that failed is looked at before that is said
+            // its block is looked at before anything is said
             return method === "eth_getBlockByNumber" ? block : null;
           },
         });
@@ -210,7 +210,10 @@ describe("a signer that gives a handle", () => {
       const { ask } = yield* answering({
         submit: () => Effect.succeed(handle),
         status: () => Effect.succeed({ _tag: "Reverted", hashes: [hash("7")] }),
-        node: (method, [asked]) => (method === "eth_getTransactionReceipt" ? receipt(asked) : null),
+        node: (method, [asked]) => {
+          if (method === "eth_getTransactionReceipt") return receipt(asked);
+          return method === "eth_getBlockByNumber" ? block : null;
+        },
       });
       const { code, message } = yield* Effect.flip(ask("eth_sendTransaction", [{ to: bob }]));
       assert.strictEqual(code, -32603);
@@ -483,6 +486,7 @@ describe("several calls", () => {
     (mined: Record<string, string>) =>
     (method: string, [asked]: readonly [string]): unknown => {
       const status = mined[asked];
+      if (method === "eth_getBlockByNumber") return block;
       return method === "eth_getTransactionReceipt" && status !== undefined
         ? receipt(asked, status)
         : null;
@@ -568,6 +572,31 @@ describe("several calls", () => {
     return { mined, chain, status };
   });
 
+  it.effect("are pending while the node builds the block of their receipt", () =>
+    Effect.gen(function* () {
+      let there: unknown = null;
+      const mined = node({ [hash("7")]: "0x1" });
+      const { ask } = yield* answering({
+        atomic: "ready",
+        submit: () => Effect.succeed(handle),
+        status: () => Effect.succeed({ _tag: "Included", hashes: [hash("7")] }),
+        node: (method, params) =>
+          method === "eth_getBlockByNumber" ? there : mined(method, params),
+      });
+      yield* ask("wallet_sendCalls", [{ id: "mine", atomicRequired: true, calls }]);
+      const status = Effect.map(
+        ask("wallet_getCallsStatus", ["mine"]),
+        (answer: any) => [answer.status, answer.receipts.length] as const,
+      );
+      assert.deepStrictEqual(yield* status, [100, 0]);
+      // that block was made again, by another sequencer
+      there = { ...block, hash: hash("c") };
+      assert.deepStrictEqual(yield* status, [100, 0]);
+      there = block;
+      assert.deepStrictEqual(yield* status, [200, 1]);
+    }),
+  );
+
   it.effect("are over once what took their place is 10 blocks deep: a reorg may undo it", () =>
     Effect.gen(function* () {
       const { mined, chain, status } = yield* replaced();
@@ -582,6 +611,30 @@ describe("several calls", () => {
       // the receipt is of a block that the chain does not have any more
       chain.hash = hash("c");
       assert.deepStrictEqual(yield* status, [100, []]);
+    }),
+  );
+
+  it.effect("are pending while the node answers with the receipt of another transaction", () =>
+    Effect.gen(function* () {
+      const mined = node({ [hash("8")]: "0x1" });
+      const answers = (state: Tx.Handle.Status) =>
+        Effect.gen(function* () {
+          const { ask } = yield* answering({
+            atomic: "ready",
+            submit: () => Effect.succeed(handle),
+            status: () => Effect.succeed(state),
+            node: (method, params) =>
+              method === "eth_getBlockByNumber" && params[0] === "latest"
+                ? { ...block, number: "0x40", timestamp: "0xffff" }
+                : mined(method, method === "eth_getTransactionReceipt" ? [hash("8")] : params),
+          });
+          yield* ask("wallet_sendCalls", [{ id: "mine", atomicRequired: true, calls }]);
+          return ((yield* ask("wallet_getCallsStatus", ["mine"])) as any).status;
+        });
+      assert.strictEqual(yield* answers({ _tag: "Included", hashes: [hash("7")] }), 100);
+      // the same deep receipt is good for its own transaction
+      assert.strictEqual(yield* answers({ _tag: "Dropped", replacedBy: hash("8") }), 400);
+      assert.strictEqual(yield* answers({ _tag: "Dropped", replacedBy: hash("9") }), 100);
     }),
   );
 

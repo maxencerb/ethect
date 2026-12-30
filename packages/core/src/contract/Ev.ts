@@ -202,18 +202,34 @@ export const Source: Context.Reference<Source> = source;
  * says what a node knows the event by: its `signature` and its `topic`. Its
  * `indexed` holds the types of the fields stored in topics, which a filter
  * encodes its values with.
+ *
+ * An event that the contract declares `anonymous` says so. It has no `topic`: no log names it, so a
+ * log is one when it has as many topics as the event has indexed fields, and decodes. Read those of
+ * one contract at a time. A filter of it needs the `address`.
+ *
+ * ```ts
+ * class LogNote extends Ev.make("LogNote", fields, { anonymous: true }) {}
+ * ```
  */
-export const make = <const Name extends string, const F extends Abi.Fields = {}>(
+export const make = <
+  const Name extends string,
+  const F extends Abi.Fields = {},
+  const Anonymous extends boolean = false,
+>(
   name: Name,
   fields?: F & Solidity<F>,
+  options?: {
+    /** Whether the contract declares the event `anonymous`. Default: `false`. */
+    readonly anonymous?: Anonymous;
+  },
 ): (new (value: FieldsOf<F> & Emitted) => FieldsOf<F> & Emitted & { readonly _tag: Name }) & {
   /** `Transfer(address,address,uint256)` */
   readonly signature: string;
-  /** The hash of the signature: the first topic of its logs. */
-  readonly topic: Hash.Hash;
+  /** The hash of the signature: the first topic of its logs. An anonymous event has none. */
+  readonly topic: Anonymous extends true ? undefined : Hash.Hash;
   readonly indexed: IndexedOf<F>;
 } => {
-  const definition = Internal.define(name, fields ?? {});
+  const definition = Internal.define(name, fields ?? {}, options?.anonymous === true);
   return class extends Data.TaggedClass(name)<{ readonly [field: string]: unknown }> {
     static readonly [Internal.TypeId] = definition;
     static readonly signature = definition.signature;

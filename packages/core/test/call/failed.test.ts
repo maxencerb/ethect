@@ -268,7 +268,7 @@ describe("Call.callOf", () => {
 
   it.effect("also when it is an AbiError: it takes the name of no read", () =>
     Effect.gen(function* () {
-      const mine = new Abi.Error({ message: "not listed" });
+      const mine = new Abi.Error({ reason: { _tag: "InvalidValue" }, message: "not listed" });
       const { stack } = mine;
       const Listed = Abi.address.pipe(
         Abi.mapOrFail({
@@ -362,7 +362,12 @@ describe("what the read adds to a failure", () => {
         Effect.flip(silent.provide(Erc20(TOKEN).symbol())),
       );
       assert.isTrue(Equal.equals(answers[0], answers[1]));
-      assert.isTrue(Equal.equals(answers[0], new Abi.Error({ message: answers[0]!.message })));
+      assert.isTrue(
+        Equal.equals(
+          answers[0],
+          new Abi.Error({ reason: { _tag: "NoData" }, message: answers[0]!.message }),
+        ),
+      );
     }),
   );
 

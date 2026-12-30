@@ -164,12 +164,12 @@ const Broken = Abi.parse([
 
 ## The grammar
 
-It is the one of abitype's human-readable ABI.
+It is the one of abitype's human-readable ABI, and `anonymous` for an event.
 
 | Signature | Declares |
 | --- | --- |
 | `function name(type [location] [name], …) [visibility] [mutability] [returns (type [name], …)]` | a function |
-| `event Name(type [indexed] [name], …)` | an event |
+| `event Name(type [indexed] [name], …) [anonymous]` | an event |
 | `error Name(type [name], …)` | an error |
 | `struct Name { type name; … }` | a struct, for the other signatures to use by name |
 | `constructor(…)`, `fallback()`, `receive()` | nothing: they are read and ignored |
@@ -187,6 +187,7 @@ It is the one of abitype's human-readable ABI.
 | --- | --- | --- |
 | `calldata`, `memory`, `storage` | after the type of a parameter of a function that is a `string`, `bytes`, an array or a struct | where the value is kept. It is read and not kept |
 | `indexed` | after the type of a field of an event | that the field is stored in a topic: see [`Abi.indexed`](/reference/abi/indexed/) |
+| `anonymous` | after the parameters of an event | that no topic of its logs names it: see [`Ev.make`](/reference/ev/make/#an-anonymous-event) |
 | `external`, `public` | after the parameters of a function | its visibility. It is read and not kept |
 | `pure`, `view`, `nonpayable`, `payable` | after the visibility | what the function does to the chain. Without one, it is `nonpayable` |
 

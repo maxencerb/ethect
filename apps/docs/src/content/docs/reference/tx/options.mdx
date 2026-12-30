@@ -92,7 +92,7 @@ const early = Erc20(USDC)
 ## confirmations
 
 `Tx.confirmations(depth)`, the key `confirmations`. How deep each transaction must be before its
-receipt is given: a number, `"safe"` or `"finalized"`. Default `1`: in a block. Also a key of
+receipt is given: a number, `"safe"` or `"finalized"`. Default `1`: in a block of the chain. Also a key of
 [`Tx.wait`](/reference/tx/wait/#optionsconfirmations-optional).
 
 ## batch
@@ -167,7 +167,7 @@ A send with a limit asks for the latest block, also when `fields` has every fee 
 
 ## sync
 
-`Tx.sync(within?)`, the key `sync`. The node answers a send with its receipt, in one request. It has
+`Tx.sync(within?)`, the key `sync`. The node answers a send with its receipt. It has
 [its page](/reference/tx/sync/).
 
 ## capabilities

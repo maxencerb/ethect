@@ -6,6 +6,7 @@
  * layout says: nothing is checked here. The size is counted first, and the
  * bytes are written once.
  */
+import { digitAt } from "../../internal/digits.ts";
 import type { Component, Layout, Value } from "../Type.ts";
 
 const encoder = new TextEncoder();
@@ -13,24 +14,6 @@ const WORD = 32;
 
 /** The bytes a length takes once padded to whole words. */
 const padded = (length: number) => Math.ceil(length / WORD) * WORD;
-
-/** How many bytes a string is in UTF-8, without encoding it. */
-const utf8Length = (text: string): number => {
-  let length = text.length;
-  for (let index = 0; index < text.length; index++) {
-    const unit = text.charCodeAt(index);
-    if (unit < 0x80) continue;
-    if (unit < 0x800) length += 1;
-    else if (unit < 0xd800 || unit > 0xdbff) length += 2;
-    else {
-      // The first half of a pair: four bytes for the two, or three alone, as U+FFFD is.
-      const next = text.charCodeAt(index + 1);
-      length += 2;
-      if (next >= 0xdc00 && next <= 0xdfff) index++;
-    }
-  }
-  return length;
-};
 
 /** What a value holds for a component: by position, or by name when it is a struct's field. */
 const componentOf = (value: Value, component: Component, index: number): Value =>
@@ -56,7 +39,7 @@ const tailSize = (layout: Layout, value: Value): number => {
     case "bytes":
       return WORD + padded(((value as string).length - 2) / 2);
     case "string":
-      return WORD + padded(utf8Length(value as string));
+      return WORD + padded(encoder.encode(value as string).length);
     case "array": {
       let size = layout.length === undefined ? WORD : 0;
       for (const item of value as ReadonlyArray<Value>) {
@@ -93,8 +76,6 @@ const writeInteger = (out: Output, position: number, value: bigint) => {
   }
 };
 
-const digit = (code: number) => (code <= 57 ? code - 48 : (code | 32) - 87);
-
 /** Engines from 2025 on read hex themselves: from 20 bytes, the call costs less than the loop. */
 type Native = Uint8Array & { readonly setFromHex?: (digits: string) => unknown };
 
@@ -107,8 +88,8 @@ const writeHex = (out: Output, position: number, hex: string): number => {
     return length;
   }
   for (let index = 0; index < length; index++) {
-    const high = digit(hex.charCodeAt(2 + index * 2));
-    bytes[position + index] = (high << 4) | digit(hex.charCodeAt(3 + index * 2));
+    const high = digitAt(hex, 2 + index * 2);
+    bytes[position + index] = (high << 4) | digitAt(hex, 3 + index * 2);
   }
   return length;
 };
