@@ -58,7 +58,7 @@ const reading =
   <A, E extends { readonly _tag: string }, R>(read: Effect.Effect<A, E, R>) =>
     Effect.mapError(read, (error): SafeError | Transport.Error =>
       error._tag === "RpcError" || error._tag === "TransportError"
-        ? (error as never)
+        ? (error as never) // `Transport.Error` is the one failure of a read with these two tags
         : notASafe(safe, "it does not answer as one. It may not be deployed on this chain"),
     );
 
@@ -73,15 +73,15 @@ const basics = (safe: Address.Address) => {
   };
 };
 
-/** The version as numbers: `1.4.1` is `[1, 4]`. A fork adds to it: `1.3.0+L2`. */
-const minorOf = (version: string): readonly [number, number] => {
+/** The two first numbers of a version: `1.4.1` is `[1, 4]`. A fork adds to it: `1.3.0+L2`. */
+const numbersOf = (version: string): readonly [number, number] => {
   const [major = 0, minor = 0] = version.split(".").map((part) => Number.parseInt(part, 10));
   return [major, minor];
 };
 
 /** Whether a Safe asks a contract that owns it with bytes and not with a hash: before 1.5.0. */
 export const isLegacy = (version: string): boolean => {
-  const [major, minor] = minorOf(version);
+  const [major, minor] = numbersOf(version);
   return major === 1 && minor < 5;
 };
 
@@ -101,7 +101,7 @@ const standingOf = (
     readonly block: bigint;
   },
 ): Effect.Effect<Standing, SafeError> => {
-  const [major, minor] = minorOf(version);
+  const [major, minor] = numbersOf(version);
   if (major < 1 || (major === 1 && minor < 3)) {
     return Effect.fail(
       notASafe(safe, `its version is ${version}, and 1.3.0 is the first one read`),
