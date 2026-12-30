@@ -111,8 +111,9 @@ it, with `Stream.take`, `Stream.runHead` or by interrupting its fiber.
   night does not read every block of that night.
 - **A reorg is shown.** The new blocks are given from the common ancestor, so a number can come
   twice. See [What a reorg looks like](#what-a-reorg-looks-like).
-- **Blocks are buffered without limit.** A watcher slower than the chain lets its buffer grow. To act
-  on the newest block only, use [`Block.refresh`](#refresh).
+- **4,096 blocks wait for a slow watcher.** That is 17 minutes of a chain that makes four a second.
+  Further behind, the oldest go, and the stream [starts over](#what-a-reorg-looks-like) from the
+  next. To act on the newest block only, use [`Block.refresh`](#refresh).
 
 When the node or the connection is not what one hopes for:
 
@@ -416,8 +417,8 @@ block is: look at its `parentHash`.
 | no block that was given | starts the stream over | read again what you derived from the blocks seen |
 
 The stream starts over when it cannot say what happened in between: after a reorg deeper
-than 256 blocks, or with a head more than 256 blocks ahead of the last block given, as when a
-process slept. The first block a watcher gets is of that kind too: nothing was given before
+than 256 blocks, with a head more than 256 blocks ahead of the last block given, as when a
+process slept, or when the watcher is more than 4,096 blocks behind. The first block a watcher gets is of that kind too: nothing was given before
 it.
 
 ```ts
