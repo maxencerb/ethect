@@ -192,8 +192,9 @@ Somebody who reloads while a payment is on its way may click again. Give each pa
 
 - **Keep each public key on your server**, beside the user. Without it, a person cannot
   [come back in another browser](/reference/erc4337/passkey/#pick).
-- **Give the account [a second owner](/reference/erc4337/smart-account/coinbase/#several-owners).** With one passkey, a
-  passkey that is deleted is an account that is lost.
+- **Give the account a second owner.** With one passkey, a passkey that is deleted is an account that is lost.
+  [`addPasskey`](/reference/erc4337/smart-account/coinbase/#an-owner-added-later) adds one of another device, and says
+  how it opens the same account.
 
 ## When it fails
 
