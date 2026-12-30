@@ -2,7 +2,14 @@
 import { Address, type Call, Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
-import { WalletAccount, WalletButton, WalletList, WalletNetworks, WalletUi } from "@ethect/ui";
+import {
+  Headless,
+  WalletAccount,
+  WalletButton,
+  WalletList,
+  WalletNetworks,
+  WalletUi,
+} from "@ethect/ui";
 import * as Entry from "@ethect/ui";
 import { en, type Language } from "@ethect/ui/locales";
 import { Context, Effect, Layer, ManagedRuntime, Schema, type Stream } from "effect";
@@ -18,6 +25,7 @@ expectType<
   Same<
     keyof typeof Entry,
     | "AddressAvatar"
+    | "Headless"
     | "WalletAccount"
     | "WalletAccountEvents"
     | "WalletAccountProps"
@@ -51,12 +59,19 @@ const App = Tag.pipe(
 export const runtime = ManagedRuntime.make(App);
 
 // What it is made over, by name, in the error of an app that forgot one. What the tags read is there
-// for a program too, with the cache that they share.
+// for a program too, with the cache that they share, and so is what the parts do.
 expectType<
   Same<
     typeof Tag,
     Layer.Layer<
-      WalletUi.WalletUi | WalletUi.GetBalance | WalletUi.GetCapabilities | Query.Cache,
+      | WalletUi.WalletUi
+      | WalletUi.GetBalance
+      | WalletUi.GetCapabilities
+      | WalletUi.CopyCode
+      | WalletUi.Move
+      | WalletUi.Pick
+      | WalletUi.Tell
+      | Query.Cache,
       never,
       Connection.Connection | Wallets.Wallets | Transport.Chains | Call.Reader
     >
@@ -152,6 +167,10 @@ WalletUi.GetBalance.get({ address: "alice", chainId: base.id });
 export const mine: Language = { ...en, "button.connect": "Sign in" };
 // @ts-expect-error a text that is not there
 export const typo: Language = { ...en, "button.conect": "Sign in" };
+// a text that is missing is said in English, so one that a later version adds breaks no translation
+export const short: Language = { locale: "nl", "button.connect": "Verbinden" };
+// @ts-expect-error who wants to be told of each asks for it
+export const whole: Required<Language> = short;
 
 // --- in an app made with effect/ui ----------------------------------------------
 
@@ -246,3 +265,127 @@ export const paying = BrowserHost.mount(Payment, { payer: Address.zero }, docume
   Layer.provide(Chains),
   Layer.provide(FetchHttpClient.layer),
 );
+
+// --- your own markup -------------------------------------------------------------
+
+// A component made over the parts goes in any view, with the messages of that view.
+const MyWallets = <M>(h: Html.H<M>) =>
+  Headless.WalletList(h, {
+    onEmit: () => undefined,
+    view: ({ screen, ...parts }) => {
+      expectType<Same<typeof screen, Headless.Screen>>();
+      return parts
+        .root(h.section)
+        .children(
+          parts.title(h.h2),
+          ...screen.wallets.map((wallet) =>
+            parts
+              .wallet(h.button.key(wallet.id), wallet)
+              .children(parts.icon(h.img, wallet), h.bdi(wallet.name)),
+          ),
+          parts.action(h.button),
+          parts.back(h.button),
+        );
+    },
+  });
+const MyButton = Html.component({
+  name: "MyButton",
+  model: Schema.Struct({ chainId: Schema.NullOr(Schema.Number) }),
+  message: UiSchema.TaggedEnum({ Moved: { chainId: Schema.Number }, Left: {} }),
+}).make({
+  init: () => ({ chainId: null }),
+  update: {
+    Moved: ($, { chainId }) => $.evolve({ chainId }),
+    Left: ($) => $.evolve({ chainId: null }),
+  },
+  view: (h) =>
+    Headless.WalletButton(h, {
+      props: { balance: true },
+      onEmit: {
+        Connected: ({ chainId }) => ({ _tag: "Moved", chainId }) as const,
+        SwitchedNetwork: ({ chainId }) => ({ _tag: "Moved", chainId }) as const,
+        Disconnected: () => ({ _tag: "Left" }) as const,
+      },
+      view: (parts) =>
+        parts.root(h.div).children(
+          parts.button(h.button),
+          parts.portal(h.div)?.children(
+            parts.popup(h.div).children(
+              // a panel of yours beside one that is drawn
+              parts.panels(h, {
+                wallets: MyWallets,
+                account: (h) => WalletAccount(h, {}),
+                networks: (h) => WalletNetworks(h, {}),
+              }),
+            ),
+          ),
+        ),
+    }),
+});
+// The layer that draws nothing gives all that they need, over what the tag is made over.
+const Bare = Headless.layer();
+expectType<Same<Layer.Services<typeof Bare>, WalletUi.Needs>>();
+expectType<
+  Same<Exclude<Component.Requirements<typeof MyButton>, Layer.Success<typeof Bare>>, never>
+>();
+export const mountedMine = BrowserHost.mount(MyButton, {}, document.body).pipe(
+  Layer.provide(Bare),
+  Layer.provide(Wallet),
+  Layer.provide(Chains),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+// --- your own markup, without effect/ui --------------------------------------------
+
+declare const state: WalletUi.State;
+const screen = Headless.screenOf(state, "injected", { language: short, system: "ios" });
+const network = Headless.networkScreenOf(state, base.id);
+const request = Headless.requestOf(state);
+expectType<Same<typeof screen, Headless.Screen>>();
+expectType<Same<typeof network, Headless.NetworkScreen>>();
+expectType<Same<typeof request, Headless.RequestScreen | undefined>>();
+expectType<Same<ReturnType<typeof Headless.accountOf>, Headless.Account | undefined>>();
+expectType<Same<ReturnType<typeof Headless.walletsOf>, ReadonlyArray<Headless.Wallet>>>();
+expectType<Same<ReturnType<typeof Headless.networksOf>, ReadonlyArray<Headless.Network>>>();
+// a program picks and moves with the service, on the runtime of the page
+runtime.runPromise(WalletUi.WalletUi.use((ui) => ui.pick("injected")));
+if (screen.action?.isReady) runtime.runPromise(screen.action.run);
+
+// Each kind of screen is drawn by the same function: they have one base.
+const drawn = ({ title, text, hint, action }: Headless.Screen | Headless.NetworkScreen) => [
+  title,
+  text,
+  hint,
+  action?.text,
+];
+drawn(screen);
+drawn(network);
+// A later version may have another screen: a `switch` has a `default`, and one that says that it has
+// seen them all does not compile, today and not with that version.
+export const drawnEach = (): ReadonlyArray<string | undefined> => {
+  switch (screen._tag) {
+    case "Wallets":
+      return screen.wallets.map(({ name }) => name);
+    default:
+      return drawn(screen);
+  }
+};
+export const drawnAll = (): string => {
+  switch (screen._tag) {
+    case "Wallets":
+    case "AllWallets":
+    case "NoWallet":
+    case "Confirm":
+    case "Blocked":
+    case "Scan":
+    case "App":
+    case "Failed":
+      return screen.title;
+    default:
+      // @ts-expect-error there may be another one
+      return screen._tag satisfies never;
+  }
+};
+// Why a wallet did not go to a network is an object, as every reason is.
+type Moving = NonNullable<WalletUi.State["moving"]>;
+expectType<Same<Moving["failure"], NonNullable<Headless.NetworkScreen["failure"]> | null>>();

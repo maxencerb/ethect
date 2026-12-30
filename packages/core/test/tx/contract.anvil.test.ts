@@ -25,7 +25,9 @@ const NOWHERE = `0x${"9b".repeat(20)}` as Address.Address;
 const alice = account.address;
 const Key = Signer.privateKey(keyOf(account));
 const Wallet = Layer.unwrap(
-  Effect.map(TestWallet.make({ accounts: [alice] }), (wallet) => Signer.wallet(wallet.provider)),
+  Effect.map(TestWallet.make({ accounts: [alice], permitted: true }), (wallet) =>
+    Signer.wallet(wallet.provider),
+  ),
 );
 
 anvil("a payment where there is no contract", (it) => {

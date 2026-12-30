@@ -99,8 +99,8 @@ const gasPrices = Stream.fromEffectSchedule(
 pushed meanwhile is lost, and the stream does not say so.
 [The gap](/reference/transport/reconnecting/#the-gap) shows how to read what you missed.
 
-**More than you can handle.** Up to 10,000 items wait in memory. Past that, the stream
-[misses some](/rpc/subscription/#opening-a-subscription). Filter first, then do the slow work.
+**More than you can handle.** Up to 10,000 items wait in memory. Further behind than that, the stream gives those, then
+subscribes again: [the gap](/reference/transport/reconnecting/#the-gap) again. Filter first, then do the slow work.
 
 ## When it fails
 

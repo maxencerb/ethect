@@ -223,7 +223,7 @@ describe("MockProvider.node", () => {
       Effect.gen(function* () {
         const send = Effect.flip(Tx.send({ to: bob, value: 1n }));
         const fromWallet = Effect.gen(function* () {
-          const wallet = yield* TestWallet.make({ accounts: [alice] });
+          const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
           return yield* send.pipe(Effect.provide(Signer.wallet(wallet.provider)));
         });
         const throwing = () => {
@@ -362,7 +362,7 @@ describe("MockProvider.node", () => {
 
   it.live("connects a wallet, which sends through it", () =>
     Effect.gen(function* () {
-      const wallet = yield* TestWallet.make({ accounts: [bob] });
+      const wallet = yield* TestWallet.make({ accounts: [bob], permitted: true });
       const program = Effect.gen(function* () {
         const receipt = yield* Tx.send({ to: carol, value: 1n });
         assert.strictEqual(receipt.from, bob);
@@ -383,7 +383,7 @@ describe("MockProvider.node", () => {
         asked.push(method);
         return true;
       };
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true, approve });
       const failure = yield* Effect.flip(
         Tx.send(calls).pipe(Effect.provide(Signer.wallet(wallet.provider))),
       );

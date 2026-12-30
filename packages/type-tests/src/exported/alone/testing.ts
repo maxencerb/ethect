@@ -28,7 +28,7 @@ export const locked = (options: TestWallet.Options) =>
   });
 // in the list of a page, and what is kept over its reload
 export const announced = (announcement: TestWallet.Announcement) =>
-  Effect.flatMap(TestWallet.make({ accounts: TestSigner.accounts, permitted: false }), (made) =>
+  Effect.flatMap(TestWallet.make({ accounts: TestSigner.accounts }), (made) =>
     Effect.as(TestWallet.announce(made, announcement), made.memory),
   );
 export const kept = (memory: TestWallet.Memory) =>

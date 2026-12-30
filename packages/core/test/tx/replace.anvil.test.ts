@@ -461,7 +461,7 @@ anvil("Tx.speedUp and Tx.cancel of what a wallet sent", (it) => {
   it.effect("a hash, or a batch: only the wallet can", () =>
     Effect.gen(function* () {
       yield* Chain.automine(false);
-      const wallet = yield* TestWallet.make({ accounts: [alice.address] });
+      const wallet = yield* TestWallet.make({ accounts: [alice.address], permitted: true });
       const layer = Signer.wallet(wallet.provider);
       const hash = yield* Tx.submit({ to: bob.address, value: 1n }).pipe(Effect.provide(layer));
       const batch: Tx.Handle = {
@@ -487,7 +487,7 @@ anvil("Tx.speedUp and Tx.cancel of what a wallet sent", (it) => {
   it.effect("what a key sent, with a wallet in context: a wallet may take another nonce", () =>
     Effect.gen(function* () {
       const pending = yield* pays(1n).pipe(Effect.provide(Alice));
-      const wallet = yield* TestWallet.make({ accounts: [alice.address] });
+      const wallet = yield* TestWallet.make({ accounts: [alice.address], permitted: true });
       const layer = Signer.wallet(wallet.provider);
       refused(
         yield* Effect.flip(Tx.speedUp(pending).pipe(Effect.provide(layer))),

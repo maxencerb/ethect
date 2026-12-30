@@ -1,6 +1,17 @@
 /** What the tests share: wallets whose person answers when the test says, and a page over them. */
 import { vi } from "@effect/vitest";
-import { Context, Effect, Layer, Option, Stream, SubscriptionRef } from "effect";
+import {
+  Cause,
+  Context,
+  Effect,
+  Exit,
+  type Fiber,
+  Layer,
+  Option,
+  Stream,
+  SubscriptionRef,
+} from "effect";
+import { TestClock } from "effect/testing";
 import {
   type Address,
   Call,
@@ -202,10 +213,13 @@ export const showing = Effect.fnUntraced(function* (id: string, options: Options
 // --- the page ---------------------------------------------------------------------------
 
 /** The nodes of the app: what each account has, and how many times they were asked. */
-export const nodes = (has: Effect.Effect<bigint, unknown> = Effect.succeed(1n)) => {
+export const nodes = (
+  has: Effect.Effect<bigint, unknown> = Effect.succeed(1n),
+  all: Transport.Chains["Service"]["all"] = [mainnet, base, optimism],
+) => {
   const asked: Array<number> = [];
   const layer = Layer.succeed(Transport.Chains)({
-    all: [mainnet, base, optimism],
+    all,
     get: (chainId) =>
       Effect.succeed(
         Context.make(Transport.Transport, {
@@ -267,6 +281,26 @@ export const state = Effect.andThen(
   turn,
   WalletUi.WalletUi.use((ui) => ui.get),
 );
+
+/** Time passes, and the page does what is due. */
+export const after = (time: Parameters<typeof TestClock.adjust>[0]) =>
+  Effect.andThen(TestClock.adjust(time), turn);
+
+/** A program that waits for the connection. */
+export const waiting = Effect.gen(function* () {
+  const fiber = yield* Effect.forkScoped(WalletUi.connect);
+  yield* turn;
+  return fiber;
+});
+
+/** What a program that waited was told: nothing yet, a wallet, or a refusal. */
+export const told = (fiber: Fiber.Fiber<Connection.Connected, Signer.Rejected>): string => {
+  const exit = fiber.pollUnsafe();
+  if (exit === undefined) return "waits";
+  if (Exit.isSuccess(exit)) return exit.value.wallet;
+  if (Cause.hasInterruptsOnly(exit.cause)) return "interrupted";
+  return (Cause.squash(exit.cause) as Signer.Rejected)._tag;
+};
 
 /** A place of the page that does what it is told as the components do. */
 export const place = Effect.fnUntraced(function* (

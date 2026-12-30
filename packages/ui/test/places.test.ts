@@ -2,21 +2,17 @@
 /** What is open, and what has to be pressed, is where the person can see it and press it. */
 import { afterEach, assert, describe, it, vi } from "@effect/vitest";
 import { Effect, Exit, Fiber, Scope } from "effect";
-import { TestClock } from "effect/testing";
 import { Connection, Signer } from "@ethect/core";
 import { WalletButton, type WalletButtonProps } from "../src/WalletButton.ts";
 import { WalletRequest } from "../src/WalletRequest.ts";
 import * as WalletUi from "../src/WalletUi.ts";
-import { page, place, showing, state, turn, wallet } from "./app.ts";
+import { after, page, place, showing, state, turn, wallet } from "./app.ts";
 import { draw } from "./drawn.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
   document.body.replaceChildren();
 });
-
-const after = (time: Parameters<typeof TestClock.adjust>[0]) =>
-  Effect.andThen(TestClock.adjust(time), turn);
 
 /** A part of the page, which its app hides and shows. */
 const section = () => {
@@ -206,7 +202,7 @@ describe("what has to be pressed", () => {
         assert.deepStrictEqual(one.did, []);
         yield* app.press("0xf39F");
         assert.include(app.text(), "Open one");
-        assert.isNull(app.model().panel);
+        assert.isNull(app.panel());
       }),
     ),
   );
@@ -262,6 +258,39 @@ describe("what says that the wallet waits", () => {
       yield* turn;
       assert.deepStrictEqual([...leads(), third.leads], [false, false, true]);
     }).pipe(page({ wallets: [] })),
+  );
+});
+
+describe("the place that says it", () => {
+  it.effect("is another one, once it goes from the page", () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const first = yield* Scope.provide(place("Request"), scope);
+      const second = yield* place("Request");
+      assert.deepStrictEqual([first.leads, second.leads], [true, false]);
+      yield* Scope.close(scope, Exit.void);
+      yield* turn;
+      assert.isTrue(second.leads);
+    }).pipe(page({ wallets: [] })),
+  );
+
+  it.effect("is none that nobody sees, for what has to be pressed", () =>
+    withWindow((one) =>
+      Effect.gen(function* () {
+        const [header, menu] = [section(), section()];
+        yield* place("Request", header.element);
+        yield* menu.hide;
+        const hidden = yield* place("Request", menu.element);
+        yield* WalletUi.WalletUi.use((ui) => ui.pick("one"));
+        yield* turn;
+        yield* one.yes;
+        yield* signing;
+        yield* header.hide;
+        yield* one.window;
+        // a dialog that opens in there would hold the page, and show nothing
+        assert.deepStrictEqual(hidden.told, []);
+      }),
+    ),
   );
 });
 
@@ -369,7 +398,7 @@ describe("what the page is quiet about", () => {
         yield* one.yes;
         const signed = yield* Effect.forkScoped(Signer.signMessage("Hello"));
         yield* turn;
-        yield* one.app("https://one.app/wc?requestId=1");
+        yield* one.app("https://one.example/wc?requestId=1");
         yield* dismiss;
         yield* turn;
         assert.deepStrictEqual(one.did, []);
@@ -437,7 +466,7 @@ describe("the list of a button in a menu", () => {
       menu.element.addEventListener("click", () => void (menu.element.style.display = "none"));
       yield* app.press("Connect wallet");
       yield* after("200 millis");
-      assert.isNull(app.model().panel);
+      assert.isNull(app.panel());
       assert.include(textOf(added()), "oneInstalled");
       yield* press(added(), "one");
       yield* person.yes;
@@ -513,7 +542,7 @@ describe("a press on Escape", () => {
       const app = yield* draw(WalletButton, {});
       yield* app.press("Connect wallet");
       yield* escape(app.find('[role="dialog"]')!);
-      assert.isNull(app.model().panel);
+      assert.isNull(app.panel());
       assert.deepStrictEqual(heard, []);
       // with nothing open it is for the page
       yield* escape(app.find("button")!);

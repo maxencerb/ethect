@@ -147,9 +147,11 @@ live(
     const { urls, before, after, alice, bob } = yield* setup;
     const Nodes = Chains(urls);
     // The wallet knows both chains, and is on mainnet. It sends to the anvil of the chain it is on.
-    const wallet = yield* TestWallet.onChains({ accounts: [alice], chains: [1, 8453] }).pipe(
-      Effect.provide(yield* Layer.build(Nodes)),
-    );
+    const wallet = yield* TestWallet.onChains({
+      accounts: [alice],
+      permitted: true,
+      chains: [1, 8453],
+    }).pipe(Effect.provide(yield* Layer.build(Nodes)));
     const held = yield* Effect.all(
       { ethereum: balance("ethereum", alice), base: balance("base", alice) },
       { concurrency: "unbounded" },
@@ -181,9 +183,11 @@ live(
     const { payOnBase } = yield* guide;
     const { urls, before, after, alice, bob } = yield* setup;
     const Nodes = Chains(urls);
-    const wallet = yield* TestWallet.onChains({ accounts: [alice], chains: [1, 8453] }).pipe(
-      Effect.provide(yield* Layer.build(Nodes)),
-    );
+    const wallet = yield* TestWallet.onChains({
+      accounts: [alice],
+      permitted: true,
+      chains: [1, 8453],
+    }).pipe(Effect.provide(yield* Layer.build(Nodes)));
     const paying = payOnBase(wallet.provider, bob).pipe(Effect.provide(Nodes));
     assert.strictEqual(yield* paying, "Switch your wallet to Base");
     const requests = (yield* wallet.requests).map((request) => request.method);

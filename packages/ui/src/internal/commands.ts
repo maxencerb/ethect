@@ -6,7 +6,6 @@ import { Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
 import { Command } from "effect/ui";
 import { HtmlCommand } from "effect/ui/html";
 import { title } from "./look/head.ts";
-import type { Placed } from "./props.ts";
 import { WalletUi } from "./service.ts";
 
 /** Asks a wallet to connect. */
@@ -29,7 +28,7 @@ export class Tell extends Command.Service<Tell>()("@ethect/ui/Tell", {
       "leave",
       "loadMore",
       "openApp",
-      "openWindow",
+      "openWallet",
       "remind",
       "settle",
     ]),
@@ -74,7 +73,10 @@ export class CopyCode extends Command.Service<CopyCode>()("@ethect/ui/CopyCode",
   success: Schema.Boolean,
 }) {}
 
-/** Layer: what the Commands of the components need. */
+/**
+ * Layer: the Commands of the components, over a `WalletUi`. The other layers have it: this one is for a
+ * test that gives a `WalletUi` of its own to a headless component.
+ */
 export const commands = Layer.mergeAll(
   Pick.toLayer(
     WalletUi.useSync(
@@ -113,6 +115,3 @@ export const commands = Layer.mergeAll(
  * does it for its own title.
  */
 export const focusTitle = Command.asNoop(HtmlCommand.Focus.make({ ref: title }));
-
-/** The same as a panel comes in a dialog, which may have been open with another one. */
-export const focusIn = ({ titleId }: Placed) => (titleId === undefined ? [] : [focusTitle]);

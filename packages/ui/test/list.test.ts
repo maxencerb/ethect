@@ -6,9 +6,9 @@ import { HtmlCommand } from "effect/ui/html";
 import { Story } from "effect/ui/testing";
 import { CopyCode, Pick, Tell } from "../src/internal/commands.ts";
 import type { State } from "../src/internal/data.ts";
-import { Step, WalletListMessage as Message } from "../src/internal/list/def.ts";
+import { Step, WalletListMessage as Message } from "../src/headless/list.def.ts";
 import { nameOf } from "../src/internal/look/wallets.ts";
-import { WalletList, WalletListEvents as Events } from "../src/WalletList.ts";
+import { WalletList, WalletListEvents as Events } from "../src/headless/WalletList.ts";
 import { alice } from "./app.ts";
 import {
   aPhone,
@@ -45,8 +45,8 @@ const inPage = (state: Partial<State> = {}) =>
   Effect.map(Story.make(WalletList, {}), (s) => s.send(says(state)));
 /** The list in a dialog, which takes the focus as it comes. */
 const inDialog = (state: Partial<State> = {}) =>
-  Effect.map(Story.make(WalletList, { titleId: "title" }), (s) =>
-    s.resolve(Focus, focused).send(says(state)),
+  Effect.map(Story.make(WalletList, { inDialog: true }), (s) =>
+    s.send(says(state)).resolve(Focus, focused),
   );
 
 describe("as the list opens", () => {
@@ -86,6 +86,13 @@ it("a wallet that says no name is called by its id", () => {
   assert.strictEqual(nameOf({ id: "com.example", name: "" }), "com.example");
   assert.strictEqual(nameOf({ id: "com.example", name: " \n" }), "com.example");
   assert.strictEqual(nameOf({ id: "com.example", name: "Example" }), "Example");
+});
+
+it("a name of any length leaves the screen of its wallet its button", () => {
+  const long = nameOf({ id: "io.long", name: "🦊".repeat(100_000) });
+  assert.strictEqual(long, `${"🦊".repeat(63)}…`);
+  assert.strictEqual(nameOf({ id: "io.long".repeat(100), name: " " }).length, 64);
+  assert.strictEqual(nameOf({ id: "io.long", name: "a".repeat(64) }), "a".repeat(64));
 });
 
 describe("a press on a wallet", () => {
@@ -258,8 +265,8 @@ describe("the screen of a wallet", () => {
     Effect.gen(function* () {
       const s = yield* onScreen("key");
       s.send(says(asked("key", { shows: refusedWindow }))).expectNone();
-      s.send(Message.ClickedOpenWindow())
-        .expectExact(Tell.make({ what: "openWindow" }), Focus)
+      s.send(Message.ClickedOpenWallet())
+        .expectExact(Tell.make({ what: "openWallet" }), Focus)
         .resolve(Tell, done)
         .resolve(Focus, focused);
     }),
