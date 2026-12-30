@@ -92,14 +92,18 @@ const has = (reported: unknown): boolean =>
 /**
  * The capabilities to ask of the signer. One asked as `optional` that the
  * signer does not have is left out: a signer does what it is asked or refuses.
- * The signer is asked what it has only when something is optional.
+ * The signer is asked what it has only when something is optional. One that is `undefined` is not asked.
  */
 const offered = Effect.fnUntraced(function* (
-  asked: WalletCapabilities.Request = {},
+  asked: WalletCapabilities.Asked = {},
   capabilities: () => Effect.Effect<Capabilities, SignerError>,
 ) {
-  const entries = Object.entries(asked);
-  if (!entries.some(([, capability]) => capability.optional === true)) return asked;
+  const entries = Object.entries(asked).flatMap(([name, capability]) =>
+    capability === undefined ? [] : [[name, capability] as const],
+  );
+  if (!entries.some(([, capability]) => capability.optional === true)) {
+    return Object.fromEntries(entries);
+  }
   const { all } = yield* capabilities();
   return Object.fromEntries(
     entries.filter(([name, capability]) => capability.optional !== true || has(all[name])),

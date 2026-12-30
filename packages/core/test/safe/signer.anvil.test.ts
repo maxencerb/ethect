@@ -714,7 +714,11 @@ anvil("Safe.signer", (it) => {
         const nonces = yield* refused(two.pipe(Tx.fields(fields)));
         expect(nonces).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: "Atomic" } });
       }
-      expect(yield* refused(one.pipe(Tx.capabilities({ paymasterService: {} })))).toMatchObject({
+      expect(
+        yield* refused(
+          one.pipe(Tx.capabilities({ paymasterService: { url: "https://example.com" } })),
+        ),
+      ).toMatchObject({
         _tag: "TxUnsupported",
         reason: { _tag: "Capability" },
       });

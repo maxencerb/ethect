@@ -97,7 +97,7 @@ export const from = (account: Address.Address) => said({ from: account });
  * Option: the EIP-5792 capabilities asked of the wallet inside: the key `capabilities` of `Tx.send`
  * and `Tx.submit`.
  */
-export const capabilities = (asked: WalletCapabilities.Request) => said({ capabilities: asked });
+export const capabilities = (asked: WalletCapabilities.Asked) => said({ capabilities: asked });
 
 /**
  * Option: the transaction fields for what is sent inside, nonce, gas and fees: what is set is not

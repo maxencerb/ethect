@@ -231,7 +231,7 @@ export interface SubmitOptions {
   /** The id given to a wallet batch. Chosen here, it can be asked about after a reload. */
   readonly id?: string;
   /** EIP-5792 capabilities to ask of the wallet. */
-  readonly capabilities?: WalletCapabilities.Request;
+  readonly capabilities?: WalletCapabilities.Asked;
   /**
    * Fields for every transaction, or a list with one set per call. What is set is not estimated.
    * A list of another length than the calls is a {@link Unsupported} `Signing`.

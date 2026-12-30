@@ -390,6 +390,25 @@ export const lost = (maybe: Address.Address | undefined) => [
   Tx.send({ to: maybe, data: "0x6000" }),
 ];
 
+/** The two capabilities that have a standard are typed. Any other is open. */
+export const asked = [
+  Tx.send(deposit, {
+    capabilities: {
+      paymasterService: { url: "https://paymaster.example", context: { policyId: "7" } },
+      dataSuffix: { value: "0x07", optional: true },
+      flowControl: { optional: true, onFailure: ["halt"] },
+    },
+  }),
+  // @ts-expect-error `url`, and not `uri`: a wallet drops it
+  Tx.send(deposit, { capabilities: { paymasterService: { uri: "https://paymaster.example" } } }),
+  // @ts-expect-error a misspelt key beside the right one
+  Tx.capabilities({ paymasterService: { url: "https://a.example", option: true } }),
+  // @ts-expect-error bytes, and no text
+  Tx.capabilities({ dataSuffix: { value: "bc_b7k3p9da" } }),
+  // @ts-expect-error `optional` is a boolean, whatever the name
+  Tx.capabilities({ flowControl: { optional: "yes" } }),
+];
+
 /** How a call is sent goes beside it, never on it. */
 export const misplaced = [
   // @ts-expect-error Give it in the second argument: { from }
