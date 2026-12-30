@@ -1,4 +1,5 @@
-import { Clock, Duration, Effect, Exit, Layer, Redacted } from "effect";
+import { Clock, Effect, Exit, Layer, Redacted, Result } from "effect";
+import * as Headers from "effect/http/Headers";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type { HttpClientResponse } from "effect/http/HttpClientResponse";
@@ -39,24 +40,15 @@ import {
 // Declared in the file of its module, `Transport`.
 export type { HttpOptions as Options } from "./Transport.ts";
 
-/** A date as HTTP writes one: `Sun, 06 Nov 1994 08:49:37 GMT`. */
-const httpDate = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
-
-/**
- * The wait a `Retry-After` header asks for: a number of seconds, in digits, or the date it ends.
- * Nothing when there is none, or when it is anything else.
- */
-const retryAfter = (header: string | undefined): Effect.Effect<Pick<Http, "retryAfter">> => {
-  if (header === undefined) return Effect.succeed({});
-  if (/^\d{1,10}$/.test(header)) {
-    return Effect.succeed({ retryAfter: Duration.seconds(Number(header)) });
-  }
-  const date = httpDate.test(header) ? Date.parse(header) : NaN;
-  if (Number.isNaN(date)) return Effect.succeed({});
-  return Effect.map(Clock.currentTimeMillis, (now) => ({
-    retryAfter: Duration.millis(Math.max(0, date - now)),
-  }));
-};
+/** The wait a `Retry-After` header asks for. Nothing when there is none, or when it is not one. */
+const retryAfter = (header: string | undefined): Effect.Effect<Pick<Http, "retryAfter">> =>
+  Result.match(Headers.parseRetryAfter(header ?? ""), {
+    onFailure: () => Effect.succeed({}),
+    onSuccess: (asked) =>
+      Effect.map(Clock.currentTimeMillis, (now) => ({
+        retryAfter: Headers.retryAfterDelay(asked, now),
+      })),
+  });
 
 /** `fetch` follows no redirect, unless the `RequestInit` of the program says so. */
 const told: Told = (given) => ({ redirect: "manual", ...given });

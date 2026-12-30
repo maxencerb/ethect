@@ -3,9 +3,12 @@ import { Effect, Redacted } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Hash, Hex, Keystore } from "../../src/index.ts";
 
-/** The key of anvil's first account, and its address. */
-export const KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
-export const ADDRESS = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266";
+/**
+ * A key that no other test has, and its address. The test files of a worker share its memory: what one
+ * of them left there of a key they share would look like a leak of the keystore.
+ */
+export const KEY = "0x5a88b33df61f5717cb640e562fb4901ccce80c8eb74b33d850fa7389dfd115b1";
+export const ADDRESS = "0x4cc769443d6648d43ff4282910fe74722b3aa7d3";
 
 export const PASSWORD = "correct horse battery staple";
 
