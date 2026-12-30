@@ -38,6 +38,13 @@ export const encodeParams = <S extends Codec>(
 };
 
 /**
+ * Whether what was thrown says that the stack is full. V8 and JavaScriptCore throw a `RangeError`
+ * for it, which is thrown for other reasons as well, and SpiderMonkey an `InternalError`.
+ */
+const isTooDeep = (defect: unknown): boolean =>
+  defect instanceof Error && /call stack|too much recursion/i.test(defect.message);
+
+/**
  * Decodes what the node sent for `method`, failing with a {@link CodecError}.
  *
  * The decoder read off the schema takes what it can, and is built on the first
@@ -51,6 +58,8 @@ export const encodeParams = <S extends Codec>(
  *
  * The failure keeps the answer. One that repeats what the node was asked with, its URL or a header, is
  * written without it, and read again: what Schema says of an answer holds a part of it.
+ *
+ * A trace is a tree, which a node may make deeper than the stack: that is a {@link CodecError} too.
  */
 export const decodeResult = <S extends Codec>(method: string, schema: S) => {
   const decode = Schema.decodeUnknownEffect(schema);
@@ -65,16 +74,33 @@ export const decodeResult = <S extends Codec>(method: string, schema: S) => {
   return (result: unknown): Effect.Effect<S["Type"], CodecError> =>
     Effect.withFiber((fiber) => {
       const check = fiber.getRef(Hex.Check);
-      const value = (readers[check] ??= Decoder.read(schema.ast, check))(result);
+      const tooDeep = (defect: unknown) =>
+        isTooDeep(defect)
+          ? Effect.fail(
+              failing(cleaned(result, fiber.context))(
+                new Error("It nests deeper than can be read"),
+              ),
+            )
+          : Effect.die(defect);
+      let value: S["Type"];
+      try {
+        value = (readers[check] ??= Decoder.read(schema.ast, check))(result);
+      } catch (defect) {
+        return tooDeep(defect);
+      }
       if (value !== Decoder.invalid) return Effect.succeed(value);
-      return Effect.catch(decode(result), (cause) => {
-        const said = cleaned(result, fiber.context);
-        if (said === result) return Effect.fail(failing(result)(cause));
-        return Effect.matchEffect(decode(said), {
-          onFailure: (cause) => Effect.fail(failing(said)(cause)),
-          onSuccess: () => Effect.fail(failing(said)(new Error("It repeats what was asked with"))),
-        });
-      });
+      return decode(result).pipe(
+        Effect.catch((cause) => {
+          const said = cleaned(result, fiber.context);
+          if (said === result) return Effect.fail(failing(result)(cause));
+          return Effect.matchEffect(decode(said), {
+            onFailure: (cause) => Effect.fail(failing(said)(cause)),
+            onSuccess: () =>
+              Effect.fail(failing(said)(new Error("It repeats what was asked with"))),
+          });
+        }),
+        Effect.catchDefect(tooDeep),
+      );
     });
 };
 

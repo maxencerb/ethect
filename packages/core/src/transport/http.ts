@@ -1,6 +1,7 @@
 import { Clock, Duration, Effect, Exit, Layer, Redacted } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import type { HttpClientResponse } from "effect/http/HttpClientResponse";
 import * as HttpTraceContext from "effect/http/HttpTraceContext";
 import type { Http } from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
@@ -13,6 +14,7 @@ import {
   type Sent,
   type Told,
 } from "../internal/client.ts";
+import { textWithin } from "../internal/within.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import { type Batching, batched } from "./batched.ts";
 import { type Connector, located } from "./connector.ts";
@@ -54,6 +56,13 @@ const retryAfter = (header: string | undefined): Effect.Effect<Pick<Http, "retry
     retryAfter: Duration.millis(Math.max(0, date - now)),
   }));
 };
+
+/**
+ * How many bytes of an answer are read when nothing is said: 256 MiB. Reth sends 160 MiB at most, and
+ * the gateways that say a limit no more: it is for a trace of a whole block. A text has 512 MiB at most
+ * in V8.
+ */
+const MOST = 2 ** 28;
 
 /** `fetch` follows no redirect, unless the `RequestInit` of the program says so. */
 const told: Told = (given) => ({ redirect: "manual", ...given });
@@ -126,6 +135,16 @@ export const over = (
       /** The last one that was sent. */
       let last: Sent | undefined;
       const node = { name, clean: (answer: unknown) => cleaning(url, secretOf(last))(answer) };
+      const most = options.maxAnswerBytes ?? MOST;
+      const read = (response: HttpClientResponse) =>
+        Effect.flatMap(textWithin(response, most), (text) =>
+          text === undefined
+            ? new TransportError({
+                reason: { _tag: "MalformedResponse", body: undefined },
+                message: `${name} answered with more than ${most} bytes, the most that is read: maxAnswerBytes says how many`,
+              })
+            : Effect.succeed(text),
+        );
       // the key of a secret URL may be in the host it leads to
       let nextId = 0;
 
@@ -137,7 +156,8 @@ export const over = (
         answered: Answered,
         sent: Sent,
       ): Effect.fn.Return<Answer, Error> {
-        const answer = yield* Effect.mapError(ask(request, undefined, sent), (cause) => {
+        const answer = yield* Effect.mapError(ask(request, read, sent), (cause) => {
+          if (cause instanceof TransportError) return cause;
           const why = whyOf(cause);
           return sealed(sent)(
             new TransportError({

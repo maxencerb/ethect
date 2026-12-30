@@ -162,13 +162,13 @@ export const layer = (
           for (const call of calls) Deferred.doneUnsafe(call, Exit.fail(error));
         });
 
-      const complete = (id: unknown, outcome: JsonRpc.Outcome) =>
+      const complete = (id: unknown, outcome: () => JsonRpc.Outcome) =>
         Effect.suspend(() => {
           const key = JsonRpc.keyOf(id);
           const call = pending.get(key);
           if (call === undefined) return Effect.void;
           pending.delete(key);
-          return Deferred.done(call, outcome);
+          return Deferred.done(call, outcome());
         });
 
       const dispatch = (raw: unknown) => {
@@ -177,14 +177,14 @@ export const layer = (
           case "Notification":
             return PubSub.publish(items, message);
           case "Unreadable":
-            return complete(message.id, Exit.fail(JsonRpc.malformed(raw)));
+            return complete(message.id, () => Exit.fail(JsonRpc.malformed(raw)));
           case "Answer": {
             // The error for a request the node could not read names no
             // request: with one call waiting, that call is the one.
             const unnamed = Exit.isFailure(message.outcome) && pending.size === 1;
             return complete(
               message.id ?? (unnamed ? pending.keys().next().value : undefined),
-              message.outcome,
+              () => message.outcome,
             );
           }
         }

@@ -54,6 +54,14 @@ describe("what a transaction does, as one hash", () => {
     assert.strictEqual(new Set(all).size, all.length);
   });
 
+  it("an authorization whose signature has no digit has a hash of its own", () => {
+    const zero = { ...authorization, r: "0x0" } as const;
+    const none = { ...authorization, r: "0x" } as const;
+    const of = (one: typeof zero | typeof none) => contentOf({ ...call, authorizationList: [one] });
+    assert.notStrictEqual(of(none), of(zero));
+    assert.strictEqual(of({ ...authorization, r: "0x00" } as never), of(zero));
+  });
+
   it("hex is read in either case, and with its leading zeros or without", () => {
     assert.strictEqual(contentOf({ ...call, data: "0xABCD" }), contentOf(call));
     const short = { ...authorization, r: "0xA", s: "0xB" } as const;

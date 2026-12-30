@@ -790,6 +790,25 @@ describe("a group too large, or that fails", () => {
   const toMulticall3 = (method: string, params: ReadonlyArray<unknown>) =>
     method === "eth_call" && (params[0] as { to: string }).to.toLowerCase() === MULTICALL3;
 
+  it.effect(
+    "two refusals are compared in the time it takes to read them, however long they are",
+    () =>
+      Effect.gen(function* () {
+        // not a digit in them, and not a space
+        const refusal = RpcError.fromWire({ code: -32000, message: "x".repeat(60_000) });
+        const node = FakeNode.make({
+          before: (method) => (method === "eth_call" ? Effect.fail(refusal) : Effect.void),
+        });
+        const started = performance.now();
+        const outcomes = yield* Effect.forEach(reads(4), (read) => Effect.exit(read), {
+          concurrency: "unbounded",
+        }).pipe(node.provide);
+        assert.isTrue(outcomes.every(Exit.isFailure));
+        // a few milliseconds, where trying each character anew takes many seconds
+        assert.isBelow(performance.now() - started, 2000);
+      }),
+  );
+
   it.effect("is halved for a key that may read the contracts and not Multicall3", () =>
     Effect.gen(function* () {
       const error = { code: -32002, message: "rejected due to project ID settings" };
@@ -1173,6 +1192,30 @@ describe("the state of the chain, in a group", () => {
       // none, so the chain is not ArbOS, and the second group is its eth_call alone
       assert.deepStrictEqual(methodsOf(node), ["eth_call", "eth_getCode", "eth_call"]);
       assert.deepStrictEqual(node.requests[1]?.params, [wire(ARBSYS), "latest"]);
+    }),
+  );
+
+  it.effect("a chain whose code there answers with what is no number is not ArbOS", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({ arbos: "other" });
+      const { request } = node.transport;
+      const transport = Transport.Transport.of({
+        request: (method, params) =>
+          method === "eth_call" && (params as readonly [{ readonly to?: string }])[0].to === ARBSYS
+            ? Effect.succeed(`0x${"zz".repeat(32)}`)
+            : request(method, params),
+      });
+      const both = Call.all([Call.blockNumber, height]);
+      const read = yield* both.pipe(
+        Effect.zip(both),
+        Effect.provide(
+          Call.batching().pipe(Layer.provideMerge(Layer.succeed(Transport.Transport)(transport))),
+        ),
+      );
+      assert.deepStrictEqual(read, [
+        [9n, 9n],
+        [9n, 9n],
+      ]);
     }),
   );
 

@@ -167,6 +167,21 @@ describe("socket transport", () => {
     }),
   );
 
+  it.effect("starts over on a new connection after a bracket that closes nothing", () =>
+    Effect.gen(function* () {
+      const socket = node({ silent: ["eth_gasPrice"] });
+      yield* Effect.gen(function* () {
+        yield* TestClock.adjust("5 seconds");
+        const inFlight = yield* Effect.forkChild(reason(Eth.gasPrice()));
+        yield* sent(socket, "eth_gasPrice");
+        socket.pushText("}");
+        assert.strictEqual(yield* Fiber.join(inFlight), "MalformedResponse");
+        assert.isAtLeast(Number(yield* Eth.blockNumber()), 1);
+        assert.strictEqual(socket.connections(), 2);
+      }).pipe(over(socket));
+    }),
+  );
+
   it.effect("starts over on a new connection after text that is not JSON", () =>
     Effect.gen(function* () {
       const socket = node({ silent: ["eth_gasPrice"] });
