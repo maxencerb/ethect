@@ -7,7 +7,8 @@
  *   pending  = Tx.submit(step, options), which looks at the first call of the later steps
  *   receipts = Tx.wait(pending, { confirmations, calls: step.calls })
  *              without its check of the chain: the step was submitted on this transport
- *              nobody answers → TxLost Unanswered, with the pending
+ *              nobody answers → TxLost Unanswered, with the pending. With steps after it, TxPartial:
+ *              who waits for that pending would take it for the whole list
  *   a failure that says nothing was sent, after other steps were mined → TxPartial
  * with a `timeout`, all of it within that: limited.ts
  *
@@ -165,7 +166,7 @@ const handing = <A, E, R>(sending: Effect.Effect<A, E, R>, { sync }: SendOptions
 const sign = Effect.fnUntraced(function* (
   { confirmations, fields: set, onSigned, maxFee, ...options }: Asked,
   step: Step<unknown, unknown>,
-  first: number,
+  { first, of }: Place,
   at: At,
 ): Effect.fn.Return<ReadonlyArray<Receipt.Receipt>, Failure<unknown>, Needs> {
   // an empty one of the signature before that came later would take what this one has
@@ -193,11 +194,14 @@ const sign = Effect.fnUntraced(function* (
   // on the transport it was just submitted on: the chain is not compared again
   const receipts = yield* settled(pending, { calls: step.calls }, depth).pipe(
     // it was sent, and nobody answers any more: not a failure that says nothing was
-    Effect.mapError((error) =>
-      error._tag === "RpcError" || error._tag === "TransportError" || error._tag === "SignerError"
-        ? new TxLost({ reason: { _tag: "Unanswered" }, pending, receipts: [], cause: error })
-        : error,
-    ),
+    Effect.mapError((error) => {
+      const { _tag } = error;
+      if (_tag !== "RpcError" && _tag !== "TransportError" && _tag !== "SignerError") return error;
+      const failedAt = step.calls.length;
+      return first + failedAt < of && pending._tag === "Transactions"
+        ? new TxPartial({ sent: pending, receipts: [], failedAt, cause: error })
+        : new TxLost({ reason: { _tag: "Unanswered" }, pending, receipts: [], cause: error });
+    }),
   );
   if (maxFee !== undefined) at.paid += paidFor(pending, receipts);
   return receipts;
@@ -252,7 +256,7 @@ const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
     at.step = step;
     // The one rule: calls that cannot go together go one by one.
     const splits = (options.batch ?? "auto") === "auto" && step.calls.length > 1;
-    const signed = yield* sign(options, step, first, at).pipe(
+    const signed = yield* sign(options, step, { first, of }, at).pipe(
       Effect.catchIf(
         (error) => splits && error._tag === "TxUnsupported" && APART.has(error.reason._tag),
         (error) => Effect.succeed(error as TxUnsupported),
@@ -351,7 +355,8 @@ export const send: <
     const of = isCalls(input) ? input.length : 1;
     // the last one was mined as the time was over
     if (step !== undefined && first >= of) return Effect.succeed(receipts);
-    const failure = timedOut(reached, step, first > 0);
+    const before = step !== undefined && first + step.calls.length < of;
+    const failure = timedOut(reached, step, { after: first > 0, before });
     return Effect.fail(step ? placed(step, { first, of }, receipts)(failure) : failure);
   });
   const receipts = yield* raised(sending);

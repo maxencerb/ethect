@@ -622,6 +622,37 @@ describe("Tx.timeout, with a wallet", () => {
     ),
   );
 
+  it.effect("a list, one by one: what is out, and the first call that was never asked for", () =>
+    walleted("eth_sendTransaction", (prompts, node) =>
+      Effect.gen(function* () {
+        const calls = [call, call, call];
+        const one = yield* Effect.forkChild(Effect.flip(Tx.send(calls, { timeout })));
+        yield* TestClock.adjust("1 second");
+        yield* Deferred.succeed(prompts[0]!, HASH);
+        yield* TestClock.adjust("1 minute");
+        const first = yield* Fiber.join(one);
+        assert.instanceOf(first, Tx.Partial);
+        assert.deepStrictEqual([first.sent.hashes, first.receipts], [[HASH], []]);
+        assert.strictEqual(first.failedAt, 1);
+        stopped(first, "1 call may have gone out, and the second did not");
+
+        const later = `0x${"cd".repeat(32)}` as const;
+        const two = yield* Effect.forkChild(Effect.flip(Tx.send(calls, { timeout })));
+        yield* TestClock.adjust("1 second");
+        node.include(HASH);
+        yield* Deferred.succeed(prompts[1]!, HASH);
+        yield* TestClock.adjust("1 second");
+        yield* Deferred.succeed(prompts[2]!, later);
+        yield* TestClock.adjust("1 minute");
+        const second = yield* Fiber.join(two);
+        assert.instanceOf(second, Tx.Partial);
+        assert.deepStrictEqual([second.sent.hashes, second.failedAt], [[HASH, later], 2]);
+        assert.strictEqual(second.receipts.length, 1);
+        stopped(second, "1 call went out, the second may have, and the third did not");
+      }),
+    ),
+  );
+
   it.effect("a batch has its handle: the id was chosen before the wallet was asked", () =>
     walleted("wallet_sendCalls", () =>
       Effect.gen(function* () {

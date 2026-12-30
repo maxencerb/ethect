@@ -524,7 +524,8 @@ const patiently = (call: Call.Call<unknown, unknown>) =>
 ```
 
 [`settled`](#txisoutcome) asks again for as long as nobody answers: a node that is down for a minute
-says nothing of the payment. For a list, some calls may not have left: [What is left of a list](#what-is-left-of-a-list).
+says nothing of the payment. For a list from a Safe or a smart account, some calls may not have left:
+[What is left of a list](#what-is-left-of-a-list).
 
 | Field | Type | Holds |
 | --- | --- | --- |
@@ -645,8 +646,9 @@ Which calls are checked, and when, is in [`Tx.submit`](/reference/tx/submit/#is-
 ## Tx.Partial
 
 A list was stopped half way: some of it was sent, and one was not. The user said no to the second
-signature, or the node refused the third transaction of a key. From `Tx.submit` and `Tx.send`, the
-calls before `failedAt` went out.
+signature, or the node refused the third transaction of a key. Or the time limit was over, or nobody
+answered, while `Tx.send` waited for the first call to sign the second. From `Tx.submit` and
+`Tx.send`, the calls before `failedAt` went out.
 
 | Field | Type | Holds |
 | --- | --- | --- |
