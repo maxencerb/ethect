@@ -31,6 +31,7 @@ import type * as Tx from "@ethect/core/Tx";
 import * as Eth from "@ethect/core/rpc/Eth";
 import type * as Receipt from "@ethect/core/rpc/Receipt";
 import * as Namespaces from "../protocol/namespaces.ts";
+import { quantity } from "../protocol/quantity.ts";
 import { codes, internal, refusal } from "./codes.ts";
 import { limitOf } from "./limit.ts";
 import { refusing } from "./refusals.ts";
@@ -38,8 +39,6 @@ import { type Ask, type Batch, type Request, Wallet } from "./service.ts";
 import { inTurn } from "./turns.ts";
 
 type Calls = Extract<Ask, { readonly _tag: "Calls" }>;
-
-export const quantity = (value: number | bigint): string => `0x${value.toString(16)}`;
 
 /** A batch that was sent for this session, if there is one under this id. */
 const batchOf = Effect.fnUntraced(function* ({ session }: Request, id: string) {

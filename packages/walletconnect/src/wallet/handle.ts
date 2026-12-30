@@ -23,6 +23,7 @@ import * as Transport from "@ethect/core/Transport";
 import * as Tx from "@ethect/core/Tx";
 import type { Refusal } from "../protocol/messages.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
+import { quantity } from "../protocol/quantity.ts";
 import * as Read from "../protocol/read.ts";
 import * as Calls from "./calls.ts";
 import { codes, internal, refusal } from "./codes.ts";
@@ -113,8 +114,7 @@ const capabilities = Effect.fnUntraced(function* ({ params, session }: Request) 
     (chainId) =>
       Effect.map(
         Effect.catch(sender.capabilities(account, chainId), refusing),
-        ({ all, atomic }) =>
-          [Calls.quantity(chainId), { ...all, atomic: { status: atomic } }] as const,
+        ({ all, atomic }) => [quantity(chainId), { ...all, atomic: { status: atomic } }] as const,
       ),
   );
   return Object.fromEntries(said);
@@ -130,7 +130,7 @@ const read = Effect.fnUntraced(function* (request: Request) {
       );
     }
     case "eth_chainId":
-      return Calls.quantity(request.chainId);
+      return quantity(request.chainId);
     case "wallet_getCallsStatus":
       return yield* Calls.status(request, Read.text(Read.items(request.params)[0]));
     default:
