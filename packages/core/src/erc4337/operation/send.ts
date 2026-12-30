@@ -161,6 +161,7 @@ export const sent = (
     const unlessItRan = (refusal: UserOperationRefused | RpcError) =>
       Effect.flatMap(since, (since) =>
         fateOf({
+          chainId,
           entryPoint,
           sender,
           nonce,
@@ -259,7 +260,8 @@ export const given = (
  * RPC       to the bundler: eth_sendUserOperation
  *           to the node, when it is refused: eth_blockNumber, eth_call for the nonce, and
  *           eth_getLogs when it is used, since that may be by this very operation: in the last 64
- *           blocks, then 1,000, then 10,000. eth_getCode for one that deploys its account
+ *           blocks, then 1,000, then 10,000. eth_getCode for one that deploys its account.
+ *           eth_chainId before another one is said to have it, when the chain is not known
  * ```
  */
 export const send = (
