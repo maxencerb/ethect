@@ -91,6 +91,13 @@ const bundled = async (
 };
 
 // A bundler runs in each test: it is given time, since the whole suite runs beside it.
+/** What a program uses of the streams of Effect. */
+const streamsIn = (code: string) =>
+  [...new Set(code.match(/(?<=\bStream\.)\w+/g))].sort((a, b) => a.localeCompare(b));
+
+/** Of these, what reads the body of an answer up to a size, where `fetch` did not give it. */
+const ofABody = ["runDrain", "takeWhile"];
+
 describe("bundle", { timeout: 60_000, concurrent: true }, () => {
   it("an application that imports nothing ships zero bytes", async () => {
     const forEffects = entries.map((from) => `import ${from};`).join("\n");
@@ -146,7 +153,15 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.deepStrictEqual(await over("Transport.eip1193(globalThis.ethereum)"), []);
     assert.deepStrictEqual(await over(`Transport.webSocket("wss://node.example")`), []);
     // and of it what asks: nothing of its servers, and nothing that reads a body as a Schema says
-    const asks = ["FetchHttpClient", "HttpClient", "HttpClientRequest", "HttpTraceContext"];
+    const asks = [
+      "FetchHttpClient",
+      "HttpClient",
+      "HttpClientRequest",
+      "HttpTraceContext",
+      // a body is read up to a size: `HttpClient` has both already
+      "HttpClientError",
+      "HttpClientResponse",
+    ];
     assert.sameMembers(await over(`Transport.http("https://node.example")`), asks);
     assert.sameMembers(await over("Transport.http()"), asks);
   });
@@ -463,8 +478,8 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     const measured = await over(`${http}, Transport.measured`);
     assert.deepStrictEqual(holds(measured), ofRequests);
     assert.include(measured, "Metric.counter");
-    // it is of the requests: over HTTP it ships nothing of streams
-    assert.notInclude(measured, "Stream.");
+    // it is of the requests: over HTTP it ships nothing of streams, but what reads a body
+    assert.deepStrictEqual(streamsIn(measured), ofABody);
     // what a transport pushes is measured by a wrap of its own, with its two counters
     const pushed = await over(`${http}, Transport.measuredSubscriptions`);
     assert.deepStrictEqual(holds(pushed), ofSubscriptions);
@@ -496,12 +511,12 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     // what a wrap is made with, and what makes the items of a wrapped subscription
     const wrap = "started(";
     const streams = "Stream.switchMap";
-    // a wrap of requests around HTTP: nothing of streams, and it measures nothing
+    // a wrap of requests around HTTP: no stream but what reads a body, and it measures nothing
     const requests = await over(
       `${http}, Transport.wrap({ request: (request, next) => next(request) })`,
     );
     assert.include(requests, wrap);
-    assert.notInclude(requests, "Stream.");
+    assert.deepStrictEqual(streamsIn(requests), ofABody);
     assert.notInclude(requests, "Metric");
     // a wrap of subscriptions ships them, whatever its transport
     const subscriptions = await over(
@@ -513,7 +528,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     // and a transport alone ships neither
     const alone = await over(http);
     assert.notInclude(alone, wrap);
-    assert.notInclude(alone, "Stream.");
+    assert.deepStrictEqual(streamsIn(alone), ofABody);
   });
 
   it("a program ships the chains it names, and no other", async () => {
