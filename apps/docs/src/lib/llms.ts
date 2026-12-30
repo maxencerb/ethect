@@ -17,7 +17,7 @@ const DETAILS = [
   `${SITE_TITLE} has one entry point per part of the library. A wallet button for any page is a package of its own, \`@ethect/ui\`. There are no React hooks.`,
   [
     `- \`${PACKAGE_NAME}\`: the main APIs, below`,
-    `- \`${PACKAGE_NAME}/chains\`: more than seventy chains as plain data, with testnets and anvil: mainnet, base, optimism, unichain, arbitrum, polygon, bsc, avalanche, gnosis, linea, scroll, celo, monad and others`,
+    `- \`${PACKAGE_NAME}/chains\`: more than seventy chains as plain data, with testnets and anvil: mainnet, base, optimism, unichain, arbitrum, polygon, bsc, avalanche, gnosis, linea, celo, monad and others`,
     `- \`${PACKAGE_NAME}/coinbase\`: Coinbase Wallet with a passkey, in a popup`,
     `- \`${PACKAGE_NAME}/ens\`: ENS names`,
     `- \`${PACKAGE_NAME}/erc4337\`: smart accounts. SmartAccount.signer makes one the signer of a program, Bundler and Paymaster are layers given a URL as a node is, and Passkey owns an account in a browser`,

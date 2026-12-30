@@ -628,7 +628,11 @@ describe("the chains of @ethect/core/chains", () => {
     (name) => {
       const source = readFileSync(new URL(`../src/chains/${name}.ts`, import.meta.url), "utf8");
       const { host } = new URL(chains[name].rpc.http[0]!);
-      assert.include(source, `\`Transport.http()\` asks \`${host}\`, a public node.\n */`);
+      const asks = `\`Transport.http()\` asks \`${host}\`, a public node.\n`;
+      // the last words, but for a chain that ends, which says when
+      assert.isTrue(
+        [`${asks} */`, `${asks} *\n * @deprecated `].some((words) => source.includes(words)),
+      );
     },
   );
 
