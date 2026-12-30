@@ -65,14 +65,18 @@ export const attributesOf = (url: Url | URL): Record<string, string | number> =>
   };
 };
 
-/** A text of a URL without its percent signs, where they are well written. */
-const decoded = (text: string): string => {
+/** Writes a text in another way, where it can be written so. */
+const attempted = (write: (text: string) => string) => (text: string) => {
   try {
-    return decodeURIComponent(text);
+    return write(text);
   } catch {
     return text;
   }
 };
+
+/** A text of a URL without its percent signs, and a text with those of a URL. */
+const decoded = attempted(decodeURIComponent);
+const encoded = attempted(encodeURIComponent);
 
 /** A URL as a request is made to it. */
 export interface Asked {
@@ -119,9 +123,9 @@ const longEnoughForAKey = 8;
 /**
  * Every way a secret URL may be written in a text: as it was given, as a URL parser writes it,
  * and each part of it that can hold a key. A key is in the path with most providers, and in the
- * host or the query with others. A server may repeat the key alone: a long piece of the path
- * or of the query is one more spelling, as it is in the URL and decoded. Its user and its password
- * are looked for in `carriedBy`.
+ * host or the query with others. A server may repeat the key alone: a long piece of the host, of the
+ * path or of the query is three more spellings, as it is in the URL, decoded and encoded. Its user
+ * and its password are looked for in `carriedBy`.
  */
 const spellings = (url: string): ReadonlyArray<string> =>
   [
@@ -134,21 +138,28 @@ const spellings = (url: string): ReadonlyArray<string> =>
       parts.pathname,
       parts.search,
       ...[
-        ...parts.pathname.split("/").flatMap((piece) => [piece, decoded(piece)]),
+        ...parts.hostname.split("."),
+        ...parts.pathname.split("/"),
         ...parts.searchParams.values(),
-      ].filter((piece) => piece.length >= longEnoughForAKey),
+        // a value as it is in the URL, and a name that has none
+        ...parts.search
+          .slice(1)
+          .split("&")
+          .map((pair) => pair.slice(pair.indexOf("=") + 1)),
+      ]
+        .flatMap((piece) => [piece, decoded(piece), encoded(piece)])
+        .filter((piece) => piece.length >= longEnoughForAKey),
     ]),
   ]
     // "/" and "" are parts of every URL, and say nothing of this one
     .filter((spelling) => spelling.length > 1)
     .toSorted((a, b) => b.length - a.length);
 
-const literally = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A slash. A text in JSON may write it `\/`, and `\\\/` when it is in a text of that JSON. */
+const slash = String.raw`\\{0,3}/`;
 
-/** A slash. A text in JSON may write it `\/`. */
-const slash = String.raw`\\?/`;
-
-const withSlashes = (path: string) => path.split("/").map(literally).join(slash);
+const literally = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll("/", () => slash);
 
 /**
  * How a URL that is no secret is found in a text: by its path, whole or alone, and with
@@ -178,7 +189,7 @@ const found = (url: string): RegExp | undefined => {
     path === ""
       ? // with no path, its host tells it
         String.raw`${scheme}(?:[^\s/?#@"'<>\\]*@)?${itsHost}${end}|(?:${itsHost}|${start})${slash}${query}`
-      : String.raw`(?:${scheme}[^\s/?#"'<>\\]*|${itsHost}|${start})(?:${[path, decoded(path)].map(withSlashes).join("|")})(?![\w%-])${end}`,
+      : String.raw`(?:${scheme}[^\s/?#"'<>\\]*|${itsHost}|${start})(?:${[path, decoded(path)].map(literally).join("|")})(?![\w%-])${end}`,
     "gi",
   );
 };
@@ -237,7 +248,11 @@ const carriedBy = (url: Url | URL, headers: Headers): ReadonlyMap<string, string
     }
   }
   carried.delete("");
-  return carried;
+  // a server may write it as a part of a URL
+  return new Map([
+    ...Array.from(carried, ([said, name]) => [encoded(said), name] as const),
+    ...carried,
+  ]);
 };
 
 /**
@@ -256,7 +271,7 @@ export const withoutCarried =
     return text.replace(new RegExp(spelled, "g"), (said, at: number) =>
       said.length < longEnoughToStandOut && /\w/.test(text.charAt(at - 1))
         ? said
-        : `<redacted:${carried.get(said)}>`,
+        : `<redacted:${carried.get(said) ?? carried.get(said.replace(/\\+\//g, "/"))}>`,
     );
   };
 
