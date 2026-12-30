@@ -1,6 +1,6 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
-import { Effect, Fiber, Layer } from "effect";
+import { Effect, Fiber, Layer, type Scope } from "effect";
 import {
   type Address,
   Block,
@@ -42,6 +42,31 @@ interface Guide {
 }
 
 layer(Node, { buildPerTest: true, excludeTestServices: true })("guides/testing", (it) => {
+  it.effect("the wallet can refuse a payment once the page has its account", () =>
+    Effect.gen(function* () {
+      const { refused } = yield* programs<{
+        readonly refused: Effect.Effect<string, unknown, Transport.Transport | Scope.Scope>;
+      }>("reference/testing/index", ["refuse.ts"]);
+      assert.strictEqual(yield* refused, "refused");
+    }),
+  );
+
+  it.effect("the wallet sends a batch from the account it gave the page", () =>
+    Effect.gen(function* () {
+      const { batch } = yield* programs<{
+        readonly batch: (
+          calls: ReadonlyArray<{ to: Address.Address; data: "0x" }>,
+        ) => Effect.Effect<{ status: number }, unknown, Transport.Transport | Scope.Scope>;
+      }>("reference/testing/test-wallet", ["batch.ts"]);
+      const [, bob, carol] = TestSigner.accounts;
+      const result = yield* batch([
+        { to: bob, data: "0x" },
+        { to: carol, data: "0x" },
+      ]);
+      assert.strictEqual(result.status, 200);
+    }),
+  );
+
   it.effect("script.ts: a wallet in a script, with no test runner", () =>
     Effect.gen(function* () {
       const lines = yield* printed("guides/testing", ["app.ts", "script.ts"]);

@@ -8,19 +8,23 @@ local node per test, and `MockProvider` is a provider that answers from typed ha
 `TestWallet`, `TestSafe` and `TestSigner` stand for the user: a wallet whose answers the test
 decides, a Safe whose owners it plays, and a signer that needs no key.
 
-```ts
+```ts title="refuse.ts"
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 import { TestSigner, TestWallet } from "@ethect/core/testing";
 
 // Run it over a node: `AnvilNode` gives one per test.
-const refused = Effect.gen(function* () {
+export const refused = Effect.gen(function* () {
   const [alice, bob] = TestSigner.accounts;
   // a user who says no to every transaction
   const approve = ({ method }: TestWallet.Request) =>
     Effect.succeed(method !== "eth_sendTransaction");
-  const wallet = yield* TestWallet.make({ accounts: [alice], approve });
+  const wallet = yield* TestWallet.make({
+    accounts: [alice],
+    permitted: true,
+    approve,
+  });
   return yield* Wallet.sendTransaction({ to: bob, value: 1n }).pipe(
     Effect.as("sent"),
     Effect.catchReason("RpcError", "UserRejectedRequest", () =>
@@ -35,7 +39,7 @@ const refused = Effect.gen(function* () {
 | --- | --- | --- |
 | [`AnvilNode`](/reference/testing/anvil-node/) | module | A scoped anvil process with its own port, IPC socket and chain. |
 | [`AnvilNode.reorg(depth)`](/reference/testing/reorg/) | function | Replaces the last blocks of the chain by empty ones. |
-| [`AnvilNode.placeMulticall3(at?)`](/reference/testing/place-multicall3/) | function | Puts Multicall3 where every chain has it. |
+| [`AnvilNode.placeMulticall3(at?)`](/reference/testing/place-multicall3/) | function | Puts Multicall3 at its usual address or one you give. |
 | [`AnvilNode.placeDelegate(delegate)`](/reference/testing/place-delegate/) | function | Puts the contract a key batches through where public chains have it. |
 | [`AnvilNode.placeSafe(read, options?)`](/reference/testing/place-safe/) | function | Publishes the contracts a Safe is made of where public chains have them. |
 | [`MockProvider`](/reference/testing/mock-provider/) | module | An EIP-1193 provider that answers from handlers. |
@@ -91,8 +95,7 @@ and nonces, and runs no contract: test a contract on `AnvilNode`.
 | `TestPaymaster` | a `Transport` to anvil, with an entry point. |
 | `TestPasskey` | nothing. |
 
-The entry point is separate from `@ethect/core` so that an application bundle never contains
-it.
+Importing `@ethect/core` alone brings in none of the testing code.
 
 ## The shortest test
 
@@ -187,4 +190,4 @@ layer(Node, { buildPerTest: true, excludeTestServices: true })(
 ```
 
 The [Testing guide](/guides/testing/) builds a test file with `AnvilNode` and `TestWallet`: a
-send the user approves, then refuses, a contract of your own, and a reorg.
+send the user approves, one they refuse and a contract of your own.
