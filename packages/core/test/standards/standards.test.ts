@@ -8,6 +8,7 @@ import {
   erc1155Abi,
   erc20Abi,
   erc4626Abi,
+  erc6909Abi,
   erc721Abi,
   parseAbi,
   toEventSelector,
@@ -23,14 +24,17 @@ import {
   Erc1155,
   Erc20,
   Erc4626,
+  Erc6909,
   Erc721,
   Err,
   Ev,
   Fn,
+  Hex,
   Revert,
 } from "../../src/index.ts";
 import { definitionOf as eventOf } from "../../src/contract/internal/event.ts";
 import { isOverloaded } from "../../src/contract/internal/overload.ts";
+import * as FakeNode from "../call/fakeNode.ts";
 import * as FakeReader from "../call/fakeReader.ts";
 import { emitted, fieldsOf } from "../contract/logs.ts";
 import * as Erc20Module from "../../src/standards/Erc20.ts";
@@ -47,6 +51,7 @@ const standards: ReadonlyArray<
   ["Erc20", Erc20, erc20Abi, Signatures.erc20],
   ["Erc721", Erc721, erc721Abi, Signatures.erc721],
   ["Erc1155", Erc1155, erc1155Abi, Signatures.erc1155],
+  ["Erc6909", Erc6909, erc6909Abi, Signatures.erc6909],
   ["Erc4626", Erc4626, erc4626Abi, Signatures.erc4626],
 ];
 
@@ -269,6 +274,12 @@ describe("where the EIPs and viem's ABIs differ", () => {
     assert.deepStrictEqual(Object.values(Erc1155).filter(Err.isErr), []);
   });
 
+  it("ERC-6909 is viem's, item for item", () => {
+    assert.deepStrictEqual(mutabilities(Erc6909, erc6909Abi), []);
+    assert.deepStrictEqual(names(Erc6909, erc6909Abi), []);
+    assert.lengthOf(only(erc6909Abi as ViemAbi, "error"), 0);
+  });
+
   it("ERC-4626: `Deposit` names the owner of the shares", () => {
     assert.deepStrictEqual(mutabilities(Erc4626, erc4626Abi), []);
     // event Deposit(address indexed sender, address indexed owner, uint256 assets, uint256 shares)
@@ -446,6 +457,46 @@ describe("Erc1155", () => {
       );
       assert.strictEqual(yield* reader.provide(Erc1155(TOKEN).balanceOf(alice, 1n)), 3n);
     }),
+  );
+});
+
+describe("Erc6909", () => {
+  it("has the interface id of the EIP, made of its seven functions", () => {
+    const { balanceOf, allowance, isOperator, transfer, transferFrom, approve, setOperator } =
+      Erc6909;
+    const id = [balanceOf, allowance, isOperator, transfer, transferFrom, approve, setOperator]
+      .map((fn) => BigInt(fn.selector))
+      .reduce((one, other) => one ^ other);
+    assert.strictEqual(id, 0x0f632fb3n);
+  });
+
+  it.effect.prop(
+    "encodes any transfer as viem does, the id before the amount",
+    [Hex.sized(20), Hex.sized(32), Hex.sized(32)],
+    ([account, id, amount]) =>
+      Effect.gen(function* () {
+        const to = account as Address.Address;
+        assert.strictEqual(
+          yield* Fn.encodeCall(Erc6909.transferFrom(alice, to, BigInt(id), BigInt(amount))),
+          encodeFunctionData({
+            abi: erc6909Abi,
+            functionName: "transferFrom",
+            args: [alice, to, BigInt(id), BigInt(amount)],
+          }),
+        );
+      }),
+  );
+
+  it.effect("asks for the decimals of an id each time: they can be told later", () =>
+    Effect.gen(function* () {
+      let places = 0n;
+      const reader = FakeReader.make(() => FakeNode.word(places));
+      const read = Erc6909(TOKEN).decimals(7n);
+      assert.strictEqual(yield* reader.provide(read), 0);
+      places = 6n;
+      assert.strictEqual(yield* reader.provide(read), 6);
+      assert.lengthOf(reader.requests, 2);
+    }).pipe(Effect.provide(Call.caching({}))),
   );
 });
 
