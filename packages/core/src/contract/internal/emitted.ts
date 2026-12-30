@@ -15,7 +15,7 @@ import * as Fields from "./fields.ts";
  * say.
  */
 export interface Emitted {
-  /** The hash of the signature, then one word for each indexed field. */
+  /** The hash of the signature, unless the event is anonymous, then one word for each indexed field. */
   readonly topics: ReadonlyArray<Hex.Hex>;
   /** The other fields, encoded together. */
   readonly data: Hex.Hex;
@@ -44,7 +44,10 @@ export const encode = (event: unknown, values: unknown): Result.Result<Emitted, 
         indexed.types.map((type, index) => encodeParameters([type], [given[index]])),
       );
       const body = yield* Fields.encode({ ...data, refused }, values);
-      return { topics: [topic, ...words.map(Hex.fromBytes)], data: Hex.fromBytes(body) };
+      return {
+        topics: [...(topic === undefined ? [] : [topic]), ...words.map(Hex.fromBytes)],
+        data: Hex.fromBytes(body),
+      };
     }),
     (failure) =>
       Fields.refusedBy(

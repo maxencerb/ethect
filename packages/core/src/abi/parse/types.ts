@@ -243,7 +243,14 @@ type FieldsItem<
     : Listed<Inputs, Structs, never> extends [infer In, infer After]
       ? Trim<After> extends ""
         ? { readonly type: Kind; readonly name: Trim<Name>; readonly inputs: In }
-        : `${Trim<After> & string} is not expected after the parameters of an ${Kind}`
+        : [Kind, Trim<After>] extends ["event", "anonymous"]
+          ? {
+              readonly type: Kind;
+              readonly name: Trim<Name>;
+              readonly inputs: In;
+              readonly anonymous: true;
+            }
+          : `${Trim<After> & string} is not expected after the parameters of an ${Kind}`
       : Listed<Inputs, Structs, never>
   : `An ${Kind} has a name, then its parameters in parentheses`;
 

@@ -26,12 +26,9 @@ const CONTRACT = "0x5fbdb2315678afecb367f032d93f642f64180aa3" as Address.Address
 
 type Declared = ReturnType<typeof Abi.fromJson<ReadonlyArray<unknown>>>;
 
-/** The items of one kind that declare something. An anonymous event has no topic to be known by. */
+/** The items of one kind. */
 const items = <Kind extends "function" | "event" | "error">(abi: ViemAbi, kind: Kind) =>
-  abi.filter(
-    (item): item is Extract<ViemAbi[number], { type: Kind }> =>
-      item.type === kind && !(item.type === "event" && item.anonymous === true),
-  );
+  abi.filter((item): item is Extract<ViemAbi[number], { type: Kind }> => item.type === kind);
 
 const kinds = ["function", "event", "error"] as const;
 
