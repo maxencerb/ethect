@@ -423,6 +423,25 @@ describe("a relay over a WebSocket", () => {
     );
   }
 
+  it.effect("goes on after a frame it cannot read, of an answer or of a message", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      const heard = yield* listening(relay);
+      const [socket] = live.sockets;
+      const nested = JSON.parse(`${"[".repeat(5_000)}${"]".repeat(5_000)}`) as unknown;
+      for (const id of [{ toString: 1 }, nested]) {
+        socket!.say({ id, jsonrpc: "2.0", result: true });
+        socket!.say({ id, jsonrpc: "2.0", method: "irn_subscription", params: {} });
+        yield* settled;
+      }
+      yield* (yield* client(live)).publish(message("one"));
+      yield* until(() => heard.length === 1);
+      yield* relay.publish(message("two"));
+      assert.strictEqual(live.dialed.length, 2);
+    }),
+  );
+
   it.effect("goes on after a reader that died", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;

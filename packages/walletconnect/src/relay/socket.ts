@@ -557,7 +557,11 @@ export const make = (
           const frames = yield* Effect.mapError(socket.pull, ending);
           heard = yield* Clock.currentTimeMillis;
           for (const frame of frames) {
-            yield* dispatch(open, frame);
+            // One it cannot read ends nothing: with this loop, no message would ever come again.
+            yield* Effect.catchDefect(
+              Effect.suspend(() => dispatch(open, frame)),
+              () => Effect.logDebug(`Ignored what is no frame of a relay, from ${name}`),
+            );
           }
         }
       });
