@@ -19,7 +19,7 @@ import { draw } from "./drawn.ts";
 
 const KEY = "8f01097ec8237e49eafcbcde26d8060922ca85c7f04bbba0b9f470a8bdb4d790";
 const uri = `wc:1743646e@2?symKey=${KEY}`;
-const link = `https://phone.app/wc?uri=${encodeURIComponent(uri)}`;
+const link = `https://phone.example/wc?uri=${encodeURIComponent(uri)}`;
 
 /** All that is said, by the logger of Effect or on the console. */
 const said: Array<unknown> = [];

@@ -398,7 +398,7 @@ describe("what the page is quiet about", () => {
         yield* one.yes;
         const signed = yield* Effect.forkScoped(Signer.signMessage("Hello"));
         yield* turn;
-        yield* one.app("https://one.app/wc?requestId=1");
+        yield* one.app("https://one.example/wc?requestId=1");
         yield* dismiss;
         yield* turn;
         assert.deepStrictEqual(one.did, []);

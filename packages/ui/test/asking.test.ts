@@ -247,7 +247,7 @@ describe("a list that is closed", () => {
       yield* Effect.gen(function* () {
         const seen = yield* watched;
         yield* pick("phone");
-        yield* phone.code("https://phone.app/wc?uri=1");
+        yield* phone.code("https://phone.example/wc?uri=1");
         assert.deepStrictEqual(seen.at(-1)!.waiting?.shows, { _tag: "Code", hasLink: true });
         yield* leave;
         assert.deepStrictEqual(phone.did, ["cancel"]);
@@ -276,7 +276,7 @@ describe("a list that is closed", () => {
       yield* Effect.gen(function* () {
         yield* watched;
         yield* pick("phone");
-        yield* phone.code("https://phone.app/wc?uri=1");
+        yield* phone.code("https://phone.example/wc?uri=1");
         yield* WalletUi.WalletUi.use((ui) => ui.handOver);
         yield* pick("any");
         yield* leave;
@@ -292,7 +292,7 @@ describe("a list that is closed", () => {
       yield* Effect.gen(function* () {
         const seen = yield* watched;
         yield* pick("phone");
-        yield* phone.code("https://phone.app/wc?uri=1");
+        yield* phone.code("https://phone.example/wc?uri=1");
         yield* WalletUi.WalletUi.use((ui) => ui.handOver);
         yield* leave;
         assert.deepStrictEqual(phone.did, []);
@@ -588,11 +588,11 @@ describe("what waits in the wallet", () => {
 
 describe("the list of wallets", () => {
   it.effect("is told as data, which a component can keep in its Model", () => {
-    const one = wallet("one", { get: { site: "https://one.app" } });
+    const one = wallet("one", { get: { site: "https://one.example" } });
     return Effect.gen(function* () {
       const now = yield* state;
       assert.deepStrictEqual(now.wallets, [
-        { id: "one", name: "one", kind: "extension", get: { site: "https://one.app" } },
+        { id: "one", name: "one", kind: "extension", get: { site: "https://one.example" } },
       ]);
       assert.deepStrictEqual(
         now.networks.map(({ id, isTest, symbol }) => [id, symbol, isTest]),
