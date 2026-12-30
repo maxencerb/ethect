@@ -24,7 +24,17 @@ import { type Error, Transport } from "./service.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
 import { limited } from "./timeout.ts";
 import { Apart } from "./apart.ts";
-import { asked, attributesOf, headersOf, named, sealing, type Url, whyOf } from "./url.ts";
+import { goingTo } from "./nodes.ts";
+import {
+  asked,
+  attributesOf,
+  cleaning,
+  headersOf,
+  named,
+  sealing,
+  type Url,
+  whyOf,
+} from "./url.ts";
 
 // Declared in the file of its module, `Transport`.
 export type { HttpOptions as Options } from "./Transport.ts";
@@ -110,8 +120,15 @@ export const over = (
   Layer.effect(Transport)(
     Effect.gen(function* () {
       const ask = yield* asking(told);
-      const seal = sealing(url, options.headers);
       const name = named(url);
+      const seal = sealing(url, options.headers);
+      /** Every header of a request that is secret: the client of the program may add some of its own. */
+      const secretOf = (sent: Sent | undefined) => ({ ...options.headers, ...sent?.secrets?.() });
+      /** Makes safe to write what came of a request that was sent. */
+      const sealed = (sent: Sent) => (error: Error) => sealing(url, secretOf(sent))(error);
+      /** The last one that was sent. */
+      let last: Sent | undefined;
+      const node = { name, clean: (answer: unknown) => cleaning(url, secretOf(last))(answer) };
       const most = options.maxAnswerBytes ?? MOST;
       const read = (response: HttpClientResponse) =>
         Effect.flatMap(textWithin(response, most), (text) =>
@@ -131,7 +148,7 @@ export const over = (
         const answer = yield* Effect.mapError(ask(request, read, sent), (cause) => {
           if (cause instanceof TransportError) return cause;
           const why = whyOf(cause);
-          return seal(
+          return sealed(sent)(
             new TransportError({
               reason: { _tag: "Unreachable" },
               message: `The HTTP request to ${name} failed${why === "" ? "" : `: ${why}`}`,
@@ -148,7 +165,7 @@ export const over = (
         let failure: Error | undefined;
         const unanswered = (): Error =>
           (failure ??= saying(
-            seal(
+            sealed(sent)(
               http === undefined
                 ? JsonRpc.malformed(text)
                 : new TransportError({
@@ -167,6 +184,7 @@ export const over = (
       const attributes = attributesOf(url);
       const exchange = (body: string, sent: Sent): Effect.Effect<Answer, Error> =>
         Effect.suspend(() => {
+          last = sent;
           // read at each request: what is secret is unwrapped here, and is not kept
           const at = asked(url);
           const request = requestOf(String(at.url), headersOf(at, options.headers), body);
@@ -197,7 +215,9 @@ export const over = (
             // The error for a request the node could not read names none: it is about this one.
             // Ids are compared as text: a node may echo a number as a string.
             const names = message.id ?? (Exit.isFailure(message.outcome) ? id : undefined);
-            if (names === id || names === String(id)) return Effect.mapError(message.outcome, seal);
+            if (names === id || names === String(id)) {
+              return Effect.mapError(message.outcome, sealed(sent));
+            }
             const failure = unanswered();
             return Effect.fail(
               failure._tag === "TransportError" && failure.reason._tag === "MalformedResponse"
@@ -210,20 +230,18 @@ export const over = (
       };
       const within = limited({ name, timeout: options.timeout });
       if (options.batch === undefined || batching === undefined) {
-        return Transport.of({ request: within(single) });
+        return goingTo({ request: within(single) }, node);
       }
       const together = batching(options.batch, {
         nextId: () => nextId++,
         write,
         exchange,
         failing: (method, sent, failure) => repeated(method, sent, name, failure),
-        seal,
+        sealed,
       });
-      return Transport.of({
-        request: within((method, params) =>
-          Effect.flatMap(Apart, (isApart) => (isApart ? single : together)(method, params)),
-        ),
-      });
+      const request: typeof single = (method, params) =>
+        Effect.flatMap(Apart, (isApart) => (isApart ? single : together)(method, params));
+      return goingTo({ request: within(request) }, node);
     }),
   );
 

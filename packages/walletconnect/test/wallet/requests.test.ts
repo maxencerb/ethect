@@ -391,6 +391,16 @@ describe("a request that is out of bounds", () => {
       // one that a relay kept, and gives again
       const old = yield* send(idAt(today - 2 * day), {});
       assert.strictEqual((yield* Effect.flip(old)).code, 8000);
+      // also under an id that is a text, and with a time that is further than any may be
+      yield* send(String(idAt(today - 60)) as never, {});
+      assert.strictEqual(yield* until, day - 60);
+      const text = yield* send(String(idAt(today - 2 * day)) as never, {});
+      assert.strictEqual((yield* Effect.flip(text)).code, 8000);
+      const far = { expiryTimestamp: today + 365 * day };
+      yield* send(idAt(today - day), far);
+      assert.strictEqual(yield* until, 6 * day);
+      const late = yield* send(idAt(today - 8 * day), far);
+      assert.strictEqual((yield* Effect.flip(late)).code, 8000);
     }),
   );
 
@@ -519,6 +529,30 @@ describe("a wallet of an earlier version, next to a newer one", () => {
       assert.isUndefined(asked.pollUnsafe());
       assert.strictEqual(yield* store.get(name!), newer);
       assert.strictEqual(yield* store.get(`walletconnect/wallet/code/${"0a".repeat(32)}`), newer);
+    }),
+  );
+
+  it.effect("keeps what was asked and paid in a session of the other one", () =>
+    Effect.gen(function* () {
+      const { app, close, relay, session, store, wallet } = yield* Phone.reached();
+      yield* Effect.forkChild(yield* app.ask("eth_sendTransaction", [{ to: bob }]));
+      const request = yield* Phone.next(wallet.requests);
+      assert.isTrue(yield* request.answerWith(Effect.succeed("0x01")));
+      yield* wallet.batches.set(session, { id: "1", chainId: 1, atomic: true, whole: true });
+      yield* close;
+      const name = `walletconnect/wallet/session/${session.topic}`;
+      const newer = JSON.stringify({ ...JSON.parse((yield* store.get(name))!), v: 2 });
+      yield* store.set(name, newer);
+      const before = yield* store.keys;
+      assert.lengthOf(
+        before.filter((key) => /\/(?:request|batch)\//.test(key)),
+        2,
+      );
+      const again = yield* Phone.open(relay, store);
+      assert.deepStrictEqual(yield* again.sessions, []);
+      yield* settled;
+      assert.deepStrictEqual(yield* store.keys, before);
+      assert.strictEqual(yield* store.get(name), newer);
     }),
   );
 });

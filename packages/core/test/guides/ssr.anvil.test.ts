@@ -138,13 +138,12 @@ anvil("guide: render on the server", (it) => {
       const [a, b] = [alice, bob].map(Address.checksum);
       const connected = `{"v":1,"wallet":"test.wallet","accounts":["${a}"],"chainId":${ANVIL}}`;
 
-      // Nothing was stored: the visit starts disconnected, and the cookie says so.
-      yield* eventually(() => document.cookie.includes("connection="));
-      assert.strictEqual(cookieOf(document), '{"v":1}');
+      // Nothing was stored: the visit starts disconnected, and there is no cookie before a wallet.
       assert.deepStrictEqual(yield* asked(wallet), []);
+      assert.strictEqual(document.cookie, "theme=dark");
 
       yield* app.click(Connection.connect(wallet.wallet));
-      yield* eventually(() => cookieOf(document) !== '{"v":1}');
+      yield* eventually(() => document.cookie.includes("chainId"));
       assert.strictEqual(cookieOf(document), connected);
       // The value is encoded for a cookie, and the other cookies are left alone.
       assert.notInclude(document.cookie, '"');

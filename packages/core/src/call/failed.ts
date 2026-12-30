@@ -1,6 +1,6 @@
 /** The call a failure is of, and the failures a contract gives. */
 import { Option } from "effect";
-import * as Internal from "../contract/internal/asked.ts";
+import * as Internal from "../contract/internal/failedCall.ts";
 import type * as Address from "../primitives/Address.ts";
 
 /** A call that failed: where it went, and the function with its arguments. */

@@ -26,10 +26,11 @@ import { plainly } from "../../../internal/quoted.ts";
 import { SafeQueueError } from "../../../internal/safeError.ts";
 import {
   attributesOf,
+  named,
   reveal,
   throughout,
+  without,
   withoutCarried,
-  withoutUrl,
 } from "../../../transport/url.ts";
 import type { AtOptions } from "../../SafeQueue.ts";
 
@@ -125,7 +126,10 @@ export const asking = (
 ) => {
   const base = absolute(reveal(url))?.replace(/\/+$/, "") ?? "";
   const key = hosted?.apiKey;
-  const ask = spanned(attributesOf(Redacted.isRedacted(url) ? url : base));
+  const address = Redacted.isRedacted(url) ? url : base;
+  const ask = spanned(attributesOf(address));
+  // a path is one of the site. Of anything else nobody knows what is in it
+  const where = Redacted.isRedacted(url) || !String(url).startsWith("/") ? named(url) : url;
   /** What every request is made of: a post has a body, and nothing else has. */
   const requested = ({ at, body }: Requested) =>
     requestOf(
@@ -136,14 +140,16 @@ export const asking = (
       },
       body === undefined ? undefined : JSON.stringify(body),
     );
-  const secrets: ReadonlyArray<(text: string) => string> = [
-    ...(key === undefined
-      ? []
-      : [(text: string) => text.replaceAll(Redacted.value(key) || "\0", "<redacted>")]),
-    withoutCarried(base, headers),
-    ...(Redacted.isRedacted(url) ? [withoutUrl(url)] : []),
-  ];
-  const hidden = (text: string) => secrets.reduce((said, hide) => hide(said), text);
+  /** The last request: the client of the program may add secrets of its own to each. */
+  let last: Sent | undefined;
+  // the URL of the service of Safe{Wallet} is everybody's
+  const hiding = () => {
+    const secrets = last?.secrets?.();
+    return hosted === undefined
+      ? without(address, { ...headers, ...secrets })
+      : withoutCarried(base, { ...secrets, ...(key !== undefined && { Authorization: key }) });
+  };
+  const hidden = (text: string) => hiding()(text);
 
   const path = `${base}/api/v1/multisig-transactions`;
 
@@ -160,6 +166,7 @@ export const asking = (
   const once = (request: Requested, onLost: () => void) =>
     Effect.suspend(() => {
       const sent: Sent = { times: 0 };
+      last = sent;
       return Effect.map(
         ask(requested(request), undefined, sent),
         ({ elsewhere, headers, status, text }): Answer => {
@@ -246,7 +253,7 @@ export const asking = (
       ? Effect.fail(
           failed(
             { _tag: "Refused" },
-            `The address of the queue service is ${reveal(url)}: outside of a page it has to be absolute, https://…`,
+            `The address of the queue service is ${where}: outside of a page it has to be absolute, https://…`,
           ),
         )
       : once(request, onLost).pipe(
@@ -256,7 +263,7 @@ export const asking = (
   return {
     failed,
     /** What the service answered, without what is secret in any text of it. */
-    clean: throughout(hidden),
+    clean: (body: unknown) => throughout(hiding())(body),
     get: (at: string) => asked({ at }, () => undefined),
     post: (at: string, body: unknown, onLost: () => void = () => undefined) =>
       asked({ at, body }, onLost),

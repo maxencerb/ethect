@@ -60,6 +60,10 @@ const placed = (key: string, one: Definition): ReadonlyArray<readonly [string, D
   return [[`error ${errorOf(one)?.signature}`, one]];
 };
 
+/** A definition with each of its functions changed. An event or an error has none: it is as it is. */
+const changed = (one: Definition, change: (fn: Fn.Any) => Fn.Any): Definition =>
+  isOverloaded(one) ? (one[Shared as never] as Again)(change) : isFunction(one) ? change(one) : one;
+
 /**
  * The record with each function failing with `errors`, and no longer with those of `gone`. A
  * function is made once: a name that several share holds the same functions as their
@@ -76,24 +80,12 @@ const failing = (
     made.set(fn, next);
     return next;
   };
-  const record: Record<string, Definition> = {};
-  for (const [key, one] of Object.entries(definitions)) {
-    for (const [at, definition] of placed(key, one)) {
-      const value = isOverloaded(definition)
-        ? (definition[Shared as never] as Again)(fail)
-        : isFunction(definition)
-          ? fail(definition)
-          : definition;
-      // a definition named `__proto__` is a key of its own, and not the prototype
-      Object.defineProperty(record, at, {
-        value,
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      });
-    }
-  }
-  return record;
+  // it makes a definition named `__proto__` a key of the record, and not its prototype
+  return Object.fromEntries(
+    Object.entries(definitions)
+      .flatMap(([key, one]) => placed(key, one))
+      .map(([key, one]) => [key, changed(one, fail)]),
+  );
 };
 
 /** Where a contract put at an address holds that address: no name of a function can be it. */
@@ -256,21 +248,12 @@ export const rules = (
     const one = change(fn);
     return one.mutability === fn.mutability ? one : fn;
   };
-  const record: Record<string, Definition> = {};
-  for (const [key, one] of Object.entries(made)) {
-    const value = isOverloaded(one)
-      ? variantsOf(one).some((fn) => ruled.has(fn))
-        ? (one[Shared as never] as Again)(shared)
-        : one
-      : isFunction(one)
-        ? change(one)
-        : one;
-    Object.defineProperty(record, key, {
-      value,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
-  }
-  return callable(record);
+  return callable(
+    Object.fromEntries(
+      Object.entries(made).map(([key, one]) => [
+        key,
+        changed(one, isOverloaded(one) ? shared : change),
+      ]),
+    ),
+  );
 };

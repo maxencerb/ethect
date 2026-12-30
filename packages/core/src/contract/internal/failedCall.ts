@@ -126,9 +126,9 @@ export const hint = (error: object): string => {
   const count = callsBeside(error);
   if (count === undefined) {
     if (!isNamed) return "";
-    // An old token refuses a transfer with a bare `require`. Asked here, and not of `bound.ts`:
-    // a program that only reads the chain ships none of it.
-    const isWrite = typeof call.data === "object" && call.data.fn.mutability.endsWith("payable");
+    // an old token refuses a transfer with a bare `require`
+    const mutability = typeof call.data === "object" ? call.data.fn.mutability : undefined;
+    const isWrite = mutability === "nonpayable" || mutability === "payable";
     return `: there may be no such function there${isWrite ? ", or it refuses without saying why" : ""}`;
   }
   const gas = "run out of gas beside the others (read it alone with `Call.unbatched`)";
