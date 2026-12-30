@@ -166,9 +166,10 @@ const proofOf = async (url: string, given: Deployment): Promise<Answer<string | 
 
 /**
  * The transactions that created Multicall3 where no public node has the block any more, nor the
- * receipt. The first is the one that is signed beforehand, and is the same on most chains.
+ * receipt. The one that starts with `0x0747` was signed beforehand: it is the same on most chains.
  */
 const CREATED_BY: Readonly<Record<number, string>> = {
+  [chains.sei.id]: "0xc989b6643630ba660e383bf6dbab43a2dd0aedd3e75fed0d7ba563f4aba4821d",
   [chains.stableTestnet.id]: "0x07471adfe8f4ec553c1199f495be97fc8be8e0626ae307281c22534460184ed1",
 };
 

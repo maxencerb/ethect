@@ -58,6 +58,16 @@ const names = [
   "arcTestnet",
   "stable",
   "stableTestnet",
+  "xLayer",
+  "flare",
+  "cronos",
+  "rootstock",
+  "rise",
+  "morph",
+  "sei",
+  "fraxtal",
+  "megaeth",
+  "ronin",
   "anvil",
 ] as const;
 
@@ -116,7 +126,9 @@ const ported = (chain: viem.Chain) => {
  * the explorers are those of the documentation of each chain, or of `ethereum-lists/chains`.
  * `local` says what the library does with the answers read on the chain.
  */
-const beside: Partial<Record<(typeof names)[number], Partial<Chain.Fields>>> = {
+const beside: Partial<
+  Record<(typeof names)[number], { [Name in keyof Chain.Fields]?: Chain.Fields[Name] | undefined }>
+> = {
   // viem gives neither testnet a block time. Their slots are those of Ethereum.
   sepolia: { blockTime: Duration.seconds(12) },
   hoodi: { blockTime: Duration.seconds(12) },
@@ -353,6 +365,73 @@ const beside: Partial<Record<(typeof names)[number], Partial<Chain.Fields>>> = {
     blockTime: Duration.millis(4500),
     contracts: { multicall3: { address: MULTICALL3, blockCreated: 12_810n } },
   },
+  xLayer: {
+    rpc: {
+      http: ["https://rpc.xlayer.tech", "https://xlayerrpc.okx.com"],
+      webSocket: ["wss://ws.xlayer.tech", "wss://xlayerws.okx.com"],
+    },
+    explorers: [{ name: "OKX Explorer", url: "https://web3.okx.com/explorer/xlayer" }],
+    sourceId: 1,
+  },
+  flare: {
+    rpc: {
+      http: ["https://flare-api.flare.network/ext/C/rpc"],
+      webSocket: ["wss://flare-api.flare.network/ext/C/ws"],
+    },
+    blockTime: Duration.millis(1100),
+  },
+  cronos: {
+    // Cronos moved to cronos.com
+    rpc: {
+      http: ["https://evm.cronos.com"],
+      webSocket: ["wss://cronos-evm-rpc.publicnode.com"],
+    },
+    explorers: [{ name: "Cronos Explorer", url: "https://explorer.cronos.com" }],
+    blockTime: Duration.millis(500),
+  },
+  rootstock: {
+    explorers: [{ name: "Rootstock Explorer", url: "https://explorer.rootstock.io" }],
+    blockTime: Duration.seconds(30),
+  },
+  rise: {
+    blockTime: Duration.seconds(1),
+    // viem names no block, and no parent chain
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 0n } },
+    sourceId: 1,
+    // read on the chain: its bridge and its messenger name them
+    opStack: {
+      portal: "0xad92fa18eb74e46db844240623124bf46589db4c" as Address.Address,
+      l1StandardBridge: "0x553257678dd11a6668a92934aab005e420c6535a" as Address.Address,
+    },
+  },
+  morph: {
+    rpc: { http: ["https://rpc.morph.network"], webSocket: ["wss://rpc.morph.network"] },
+    explorers: [{ name: "Morph Explorer", url: "https://explorer.morph.network" }],
+    blockTime: Duration.millis(1700),
+    sourceId: 1,
+  },
+  sei: {
+    rpc: {
+      http: ["https://evm-rpc.sei-apis.com"],
+      webSocket: ["wss://evm-ws.sei-apis.com"],
+    },
+    blockTime: Duration.millis(470),
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 79_351_444n } },
+  },
+  fraxtal: {
+    rpc: { http: ["https://rpc.frax.com"], webSocket: ["wss://fraxtal-rpc.publicnode.com"] },
+    explorers: [{ name: "Fraxscan", url: "https://fraxscan.com" }],
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 0n } },
+    // viem has its portal. Gas is paid in FRAX there, and `Deposit` is for ether
+    opStack: undefined,
+  },
+  megaeth: {
+    // the WebSocket viem names refuses `eth_blockNumber`
+    rpc: { http: ["https://mainnet.megaeth.com/rpc"] },
+    // the one viem names closes on 31 December 2026
+    explorers: [{ name: "Blockscout", url: "https://megaeth.blockscout.com" }],
+  },
+  ronin: { blockTime: Duration.seconds(2), sourceId: 1 },
   // every anvil is chain 31337, and starts from nothing: its answers are kept per transport
   anvil: { local: true },
 };
@@ -376,6 +455,9 @@ const fromTheStart: ReadonlyArray<Chain.Chain> = [
   chains.worldchainSepolia,
   chains.soneiumMinato,
   chains.plasmaTestnet,
+  chains.rise,
+  chains.fraxtal,
+  chains.megaeth,
 ];
 
 describe("the chains of @ethect/core/chains", () => {
@@ -385,7 +467,10 @@ describe("the chains of @ethect/core/chains", () => {
 
   it.each(names)("%s says what viem says of it", (name) => {
     const chain = chains[name];
-    assert.deepStrictEqual<Chain.Fields>({ ...chain }, { ...ported(viem[name]), ...beside[name] });
+    const said = Object.entries({ ...ported(viem[name]), ...beside[name] });
+    // a field that is `undefined` beside is one that viem has and this package has not
+    const fields = Object.fromEntries(said.filter(([, value]) => value !== undefined));
+    assert.deepStrictEqual<unknown>({ ...chain }, fields);
   });
 
   it.each(names)("%s is plain data that pipes", (name) => {
@@ -450,7 +535,7 @@ describe("the chains of @ethect/core/chains", () => {
   it("have explorers whose URL a path can follow", () => {
     for (const chain of Object.values(chains)) {
       if (chain === chains.anvil) continue;
-      assert.match(chain.explorers?.[0]?.url ?? "", /^https:\/\/[^/]+$/, chain.name);
+      assert.match(chain.explorers?.[0]?.url ?? "", /^https:\/\/[^?#]*[^?#/]$/, chain.name);
     }
   });
 
