@@ -165,8 +165,6 @@ const accounts = Effect.all([
 - **An unused address is an empty account on anvil.** anvil 1.11 answers a nonce of `0`, a
   balance of `0n`, and the hashes of empty storage and empty code. The result type also allows
   `null`: handle it.
-- **The same values as a proof.** `nonce`, `balance` and `codeHash` are the ones
-  [`Eth.getProof`](/rpc/eth/get-proof/) returns, without the trie nodes.
 - **No code, no storage.** The account holds two hashes. Read the code with
   [`Eth.getCode`](/rpc/eth/get-code/) and a slot with
   [`Eth.getStorageAt`](/rpc/eth/get-storage-at/).

@@ -81,7 +81,7 @@ const firstSent = Effect.gen(function* () {
 ```
 
 - **JSON-RPC:** `eth_getTransactionBySenderAndNonce`
-- **Parameters:** `address` ([`Address.Address`](/reference/primitives/address/)), then `nonce`
+- **Parameters:** `sender` ([`Address.Address`](/reference/primitives/address/)), then `nonce`
   (`number`).
 - **Returns:** [`Transaction.Transaction`](/rpc/types/transaction/), or `null` when the
   account sent nothing with that nonce. anvil finds a transaction that is still pending too.
@@ -174,7 +174,6 @@ const waiting = Eth.pendingTransactions().pipe(
   give the object [`Eth.getTransactionByHash`](/rpc/eth/get-transaction-by-hash/) gives.
 - **Positions and nonces are `number`.** An `index` and a `nonce` are not `bigint`. See
   [values on the wire](/rpc/guides/values/).
-- **The raw form is not decoded.** The hex is returned as the node sent it, and nothing public
-  in ethect parses a signed transaction.
+- **The raw form is not decoded.** [`Transaction.parse`](/reference/transaction/parse/) reads it.
 - **A development node mines at once.** On anvil the pool is empty unless automine is off:
   see [`Anvil.setAutomine`](/rpc/anvil/mining/#setautomine).

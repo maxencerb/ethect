@@ -139,11 +139,8 @@ Several transactions can name the same block. An empty array gives empty blocks.
 
 ## Behavior
 
-- **Same numbers, same timestamps.** A new block has the number and the `timestamp` of the
-  block it replaces. Its hash differs when its transactions do.
-- **Empty for empty changes nothing.** Replacing blocks that held no transaction with empty
-  ones gives the same blocks, hashes included. Give a transaction, or replace a block that had
-  one, to get a different chain.
+- **Same numbers, same timestamps, new hashes.** A new block has the number and the
+  `timestamp` of the block it replaces, and another hash, even when both are empty.
 - **The old transactions are gone.** The transactions of the replaced blocks are not put in the
   new ones and do not return to the pool.
   [`Eth.getTransactionByHash`](/rpc/eth/get-transaction-by-hash/) returns `null` for

@@ -52,7 +52,8 @@ const signature = await program.pipe(
 The typed data is passed as its JSON text: `JSON.stringify` the object. The signature above is
 one string, split here to fit.
 
-ethect does not sign, and it does not hash typed data either: the node or wallet does both.
+The node or wallet hashes and signs. To sign with a key your program holds, use
+[`Signer.signTypedData`](/reference/signer/sign-typed-data/).
 
 The examples below leave the transport out.
 
