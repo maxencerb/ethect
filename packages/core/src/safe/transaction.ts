@@ -1,5 +1,6 @@
 /**
- * A transaction of a Safe: made of calls, checked against its hash, written as text.
+ * A transaction of a Safe: made of calls, or of what a queue has of it, and checked against its
+ * hash. `json.ts` writes it as text.
  */
 import { Effect, Result } from "effect";
 import * as Call from "../call/Call.ts";
