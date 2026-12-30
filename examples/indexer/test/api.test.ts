@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { assert, layer } from "@effect/vitest";
 import { Effect } from "effect";
 import { HttpRouter } from "effect/http";
-import { Transport } from "@ethect/core";
+import { Address, Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { deployToken, eventually } from "@ethect/examples-devnet";
 import { Api } from "../src/api.ts";
@@ -19,7 +19,7 @@ import {
   TwoChains,
 } from "./support.ts";
 
-const CAROL = "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc";
+const CAROL = Address.makeUnsafe("0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc");
 
 layer(TwoChains, { excludeTestServices: true })("the API", (it) => {
   it.effect("answers from the database, and says what is wrong with a question", () =>
@@ -59,6 +59,11 @@ layer(TwoChains, { excludeTestServices: true })("the API", (it) => {
         );
         assert.isNull(rest.next);
 
+        const { body: ofBoth } = yield* get(
+          `/transfers?chain=${first.id}&account=${BOB}&contract=${weth.address}`,
+        );
+        assert.lengthOf(ofBoth.rows, 1);
+
         const unknown = yield* get(`/transfers?chain=${first.id}&contract=${BOB}`);
         assert.deepStrictEqual(unknown, {
           status: 404,
@@ -86,7 +91,15 @@ layer(TwoChains, { excludeTestServices: true })("the API", (it) => {
         sqlite.exec(`INSERT INTO transfers
           WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20001)
           SELECT 1, i, 0, '0x', '0x', '${ALICE}', '${CAROL}', '1' FROM n`);
+        sqlite.exec(`INSERT INTO transfers VALUES
+          (1, 30000, 0, '0x', '0x', '${CAROL}', '${CAROL}', '7')`);
         sqlite.close();
+        const store = yield* Store;
+        const hers = yield* store.transfers({ chainId: 1, account: CAROL, limit: 2 });
+        assert.deepStrictEqual(
+          hers.map(({ block }) => block),
+          [30_000, 20_001],
+        );
         const { status, body } = yield* get(`/balances/${CAROL}`);
         assert.strictEqual(status, 422);
         assert.include(body.error, "more than 20000 transfers");

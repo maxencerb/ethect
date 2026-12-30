@@ -6,6 +6,7 @@ import { RpcError, Transport, TransportError } from "@ethect/core";
 import { AnvilNode } from "@ethect/core/testing";
 import { eventually, Local } from "@ethect/examples-devnet";
 import { Indexer } from "../src/Indexer.ts";
+import type { Source } from "../src/source.ts";
 import { Store } from "../src/Store.ts";
 import {
   ALICE,
@@ -40,9 +41,9 @@ const through = (wrap: Transport.Wrap) =>
 layer(Local.chain(first), { buildPerTest: true, excludeTestServices: true })(
   "a node in trouble",
   (it) => {
-    it.effect("never shows the URL of a node that is down", () =>
+    it.effect("says that a node is down, in words of its own", () =>
       Effect.gen(function* () {
-        const url = Redacted.make("http://127.0.0.1:1/v2/marker-of-a-secret");
+        const url = Redacted.make("http://127.0.0.1:1/v2/a-secret");
         const Down = Transport.chains([first.pipe(Transport.http(url))]).pipe(
           Layer.provide(FetchHttpClient.layer),
         );
@@ -50,10 +51,34 @@ layer(Local.chain(first), { buildPerTest: true, excludeTestServices: true })(
         yield* Effect.gen(function* () {
           const { status } = yield* Indexer;
           const sources = yield* status.pipe(eventually(([source]) => source?.error !== undefined));
-          assert.isString(sources[0]?.error);
-          assert.notInclude(String(sources[0]?.error), "marker");
+          assert.strictEqual(sources[0]?.error, "The node is away or busy");
         }).pipe(
           Effect.provide(indexing([usdc], yield* temporaryDatabase).pipe(Layer.provide(Down))),
+        );
+      }),
+    );
+
+    it.effect("says that a source stopped by a bug is stuck, and goes on with the others", () =>
+      Effect.gen(function* () {
+        const usdc = yield* token;
+        const broken = { chainId: first.id, address: ALICE, fromBlock: 0n };
+        yield* mint(usdc, ALICE, 1n);
+        const Buggy = Layer.effect(Store)(
+          Effect.map(Store, (store) => ({
+            ...store,
+            ends: (source: Source) =>
+              source === broken ? Effect.die("a bug") : store.ends(source),
+          })),
+        ).pipe(Layer.provide(Store.layer(yield* temporaryDatabase)));
+        yield* Effect.gen(function* () {
+          const { status } = yield* Indexer;
+          const [stuck] = yield* status.pipe(eventually(([source]) => source?.error !== undefined));
+          assert.strictEqual(stuck?.error, "Something fails on our side");
+          yield* mint(usdc, ALICE, 2n);
+          yield* amountsBecome(1, 2);
+        }).pipe(
+          Effect.provide(Indexer.layer([broken, usdc]).pipe(Layer.provideMerge(Buggy))),
+          Transport.on(first),
         );
       }),
     );
@@ -114,7 +139,7 @@ describe.runIf(process.env["NIGHT"])("at night", () => {
             const [stuck] = yield* status.pipe(
               eventually(([source]) => source?.error !== undefined),
             );
-            assert.include(stuck?.error, "429");
+            assert.strictEqual(stuck?.error, "The node is away or busy");
             yield* Ref.set(busy, false);
             yield* amountsBecome(1);
             const [fine] = yield* status;
@@ -146,7 +171,7 @@ describe.runIf(process.env["NIGHT"])("at night", () => {
             const [stuck] = yield* status.pipe(
               eventually(([source]) => source?.error !== undefined),
             );
-            assert.include(stuck?.error, "disk is full");
+            assert.strictEqual(stuck?.error, "The database fails");
             full = false;
             yield* amountsBecome(1);
           }).pipe(

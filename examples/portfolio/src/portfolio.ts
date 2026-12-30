@@ -1,4 +1,4 @@
-import { Effect, Option, Result, Schema } from "effect";
+import { Array, Effect, Option, Result, Schema } from "effect";
 import { Address, Call, Erc20, Fn, Transport } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";
 import { type ChainSettings, known, type Settings } from "./settings.ts";
@@ -156,7 +156,11 @@ const readChain = (
 /** What these accounts hold, on every chain. It never fails: what is missing is said in it. */
 export const portfolio = (settings: Settings, typed: ReadonlyArray<string>) =>
   Effect.gen(function* () {
-    const accounts = yield* Effect.forEach(typed, findAccount, together);
+    // One account can be typed as a name and as its address: it is shown once.
+    const accounts = Array.dedupeWith(
+      yield* Effect.forEach(typed, findAccount, together),
+      (a, b) => a.address !== undefined && a.address === b.address && a.name === b.name,
+    );
     const owners = [...new Set(accounts.flatMap(({ address }) => address ?? []))];
     const chains =
       owners.length === 0
