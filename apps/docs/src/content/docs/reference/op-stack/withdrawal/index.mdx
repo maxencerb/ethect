@@ -55,7 +55,7 @@ The guide [Bridge to an L2](/guides/bridge/#withdraw) has the program of the thr
 | [`Withdrawal.Status`](/reference/op-stack/withdrawal/status/#status) | type | Where a withdrawal stands. |
 | [`Withdrawal.Game`](/reference/op-stack/withdrawal/status/#game), [`Withdrawal.Proof`](/reference/op-stack/withdrawal/status/#proof) | type | A claim it can be proved with, and a proof. |
 | [`Withdrawal.Undelivered`](/reference/op-stack/withdrawal/status/#undelivered), [`Withdrawal.Retry`](#retry) | type | A message that failed, and what runs it again. |
-| [`Withdrawal.NoGame`](#errors), [`Withdrawal.Undone`](#errors), [`Withdrawal.Unsupported`](#errors) | error | What `prove` and `status` fail with. |
+| [`Withdrawal.NoGame`](#errors), [`Withdrawal.Undone`](#errors), [`Withdrawal.Unsupported`](#errors) | error | What `prove`, `status` and `fromJson` fail with. |
 | [`Withdrawal.ProofInvalid`](#errors) | error | [`Proof.Invalid`](/rpc/types/proof/#verify), which `prove` fails with too. |
 
 ## ether
@@ -358,10 +358,26 @@ A withdrawal as text, for a database or local storage. It cannot fail.
 
 ### Withdrawal.fromJson
 
-- **Type:** `(text: string | null | undefined) => Option<Withdrawal.Withdrawal>`
+- **Type:** `(text: string | null | undefined) => Effect<Option<Withdrawal.Withdrawal>, Withdrawal.Unsupported>`
 
-The withdrawal a text holds. Nothing stored, and text that holds no withdrawal, give none. So does
-one whose call was edited: `hash` is computed again, and has to be the same.
+The withdrawal a text holds. Nothing stored, `null` or `undefined`, is none.
+
+```ts
+import { Effect, Option } from "effect";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Withdrawal } from "@ethect/core/op-stack";
+
+const resume = Effect.gen(function* () {
+  const kept = yield* Withdrawal.fromJson(localStorage.getItem("withdrawal"));
+  return Option.isSome(kept) ? yield* Withdrawal.status(kept.value) : undefined;
+}).pipe(Transport.on(mainnet));
+```
+
+A text that holds no withdrawal fails with `Withdrawal.Unsupported`, which `status` fails with too. Its
+`reason` is `Unreadable`. Keep the text: a withdrawal may be waiting on Ethereum, and [`of`](#of) finds
+it again from its first transaction. One whose call was edited fails as well: `hash` is computed again,
+and has to be the same.
 
 The `portal`, the two chains, the block and its time are not in the hash. Read a text that you wrote. In
 one that a stranger gave, compare `portal` with the one of your chain, `base.opStack.portal`, before you
@@ -426,7 +442,7 @@ it to another block, the visit has the new one.
 | `WithdrawalNoGame` (`Withdrawal.NoGame`) | `prove` | each claim is of another state than the one the node of the L2 has, or of one it has not reached. It has `withdrawal`, the hash, and `games` |
 | `WithdrawalUndone` (`Withdrawal.Undone`) | `prove` | [the L2 took the withdrawal back](/reference/op-stack/withdrawal/prove/#when-the-l2-took-it-back). Start it again |
 | [`ProofInvalid`](/rpc/types/proof/#verify) (`Withdrawal.ProofInvalid`) | `prove` | the proof the node of the L2 gave does not hold in the state it is of. Ask another node |
-| `WithdrawalUnsupported` (`Withdrawal.Unsupported`) | `delays`, `status`, `changes` | the portal is older than version 4. It has `portal` |
+| `WithdrawalUnsupported` (`Withdrawal.Unsupported`) | `delays`, `status`, `changes`, `fromJson` | `reason` says why. `OldPortal`: the portal is older than version 4, and it has `portal`. `Unreadable`, of `fromJson` alone: the text is no withdrawal |
 | `TransportUnknownChain` | `delays`, `of`, `status`, `changes`, `prove` | the program is on another chain. Nothing was asked |
 | `TxReverted` | `Tx.send` | the portal refused. `reason` is one of [its errors](/reference/op-stack/optimism-portal/#errors) |
 | [`Call.Error`](/reference/call/#what-a-read-fails-with) | `delays`, `status`, `changes` | the node of Ethereum did not answer, or answered an error |

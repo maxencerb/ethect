@@ -3,15 +3,22 @@ import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type { Game } from "../Withdrawal.ts";
 
-/**
- * The portal is older than the dispute games this module reads: it has no AnchorStateRegistry,
- * which came with version 4.
- */
+/** A withdrawal this version of the library does not read. `reason` says what is in the way. */
 export class WithdrawalUnsupported extends Data.TaggedError("WithdrawalUnsupported")<{
-  readonly portal: Address.Address;
+  /**
+   * - `OldPortal`: the portal is older than the dispute games this module reads: it has no
+   *   AnchorStateRegistry, which came with version 4
+   * - `Unreadable`: a text was stored, and it is no withdrawal: it was cut or edited, or is of
+   *   something else
+   */
+  readonly reason:
+    | { readonly _tag: "OldPortal"; readonly portal: Address.Address }
+    | { readonly _tag: "Unreadable" };
 }> {
   override get message(): string {
-    return `The portal at ${this.portal} has no AnchorStateRegistry: it is older than version 4, and its withdrawals are not read here`;
+    return this.reason._tag === "OldPortal"
+      ? `The portal at ${this.reason.portal} has no AnchorStateRegistry: it is older than version 4, and its withdrawals are not read here`
+      : "The text that was stored is no withdrawal: it was cut or edited, or is of something else. Keep it. Withdrawal.of finds the withdrawal again, from the receipt of the transaction that started it";
   }
 }
 
