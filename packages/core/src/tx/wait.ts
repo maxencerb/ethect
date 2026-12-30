@@ -50,7 +50,7 @@ import { Synced } from "../internal/synced.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
-import { SignerError } from "../signer/errors.ts";
+import { type SignerError, unknown } from "../signer/errors.ts";
 import { Sender } from "../signer/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Transport from "../transport/service.ts";
@@ -202,16 +202,14 @@ interface Heard {
 }
 
 const notNamed = ({ id }: Handle) =>
-  new SignerError({
-    reason: { _tag: "Unknown" },
-    message: `The signer says the calls of ${idIn(id)} are in a block, and names no transaction: there is no receipt to read`,
-  });
+  unknown(
+    `The signer says the calls of ${idIn(id)} are in a block, and names no transaction: there is no receipt to read`,
+  );
 
 const notThere = ({ id }: Handle, by: Hash.Hash) =>
-  new SignerError({
-    reason: { _tag: "Unknown" },
-    message: `The signer says that the transaction ${by} took the place of the calls of ${idIn(id)}, and the node has no receipt of it`,
-  });
+  unknown(
+    `The signer says that the transaction ${by} took the place of the calls of ${idIn(id)}, and the node has no receipt of it`,
+  );
 
 /**
  * One answer of a signer, and the status a wait acts on when it is one. A wallet may list the
@@ -350,7 +348,7 @@ const unrun = (places: Ended["receipts"], from: Address.Address): TxLost | undef
   const found = receipts.find((receipt) => isUnrun(receipt, from));
   if (found === undefined) return undefined;
   const message = `the transaction ${found.transactionHash} of its bundler reverted before it ran any call, and another one may have run them`;
-  const cause = new SignerError({ reason: { _tag: "Unknown" }, message });
+  const cause = unknown(message);
   return new TxLost({ reason: { _tag: "UnknownBatch" }, receipts, cause });
 };
 
@@ -362,7 +360,7 @@ const contradicted = (receipts: ReadonlyArray<Receipt.Receipt>) => {
       ? `the transaction ${first} it names is a success`
       : `the transactions ${[first, ...others].join(", ")} it names are successes`;
   const message = `it says that the calls reverted, and ${named}`;
-  const cause = new SignerError({ reason: { _tag: "Unknown" }, message });
+  const cause = unknown(message);
   return new TxLost({ reason: { _tag: "UnknownBatch" }, receipts, cause });
 };
 
