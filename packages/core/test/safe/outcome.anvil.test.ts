@@ -211,6 +211,35 @@ anvil("What became of a transaction of a Safe", (it) => {
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
 
+  it.effect("is not what the receipt of another transaction says", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      yield* Effect.gen(function* () {
+        const [first] = yield* Tx.wait(yield* Tx.submit([pay(1n)]));
+        yield* Anvil.setAutomine(false);
+        const pending = yield* Tx.submit([pay(2n)]);
+        // a cache in front of the node, that gives the last receipt it has
+        const cached = Effect.updateService(Transport.Transport, (inner) =>
+          Transport.Transport.of({
+            request: (method, params) =>
+              inner.request(
+                method,
+                method === "eth_getTransactionReceipt" ? [first!.transactionHash] : params,
+              ),
+          }),
+        );
+        expect((yield* Safe.status(pending).pipe(cached))._tag).toBe("Confirmed");
+        yield* Anvil.mine();
+        yield* Anvil.setAutomine(true);
+        const [second] = yield* Tx.wait(pending);
+        expect(yield* Safe.status(pending)).toMatchObject({
+          _tag: "Executed",
+          hash: second!.transactionHash,
+        });
+      }).pipe(Effect.provide(safeOf(safe, alice)));
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
   it.effect("is not replaced for a sender whose handle the node does not know", () =>
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ owners: ABC });

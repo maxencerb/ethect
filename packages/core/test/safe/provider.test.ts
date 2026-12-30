@@ -576,17 +576,20 @@ describe("the provider of a Safe", () => {
       }),
     );
 
-    it.effect("as pending while its node has no receipt", () =>
+    it.effect("as pending while its node has no receipt, or gives that of another one", () =>
       Effect.gen(function* () {
-        const { request } = yield* opened({
-          rpcCall: node({ eth_getTransactionReceipt: null }),
-          getTxBySafeTxHash: () => details("SUCCESS", HASH),
-        });
-        assert.deepStrictEqual(yield* request("wallet_getCallsStatus", ID), {
-          ...known,
-          status: 100,
-          receipts: [],
-        });
+        const another = { ...receipt, transactionHash: Hash.keccak256Utf8("another transaction") };
+        for (const given of [null, another]) {
+          const { request } = yield* opened({
+            rpcCall: node({ eth_getTransactionReceipt: given }),
+            getTxBySafeTxHash: () => details("SUCCESS", HASH),
+          });
+          assert.deepStrictEqual(yield* request("wallet_getCallsStatus", ID), {
+            ...known,
+            status: 100,
+            receipts: [],
+          });
+        }
       }),
     );
 
