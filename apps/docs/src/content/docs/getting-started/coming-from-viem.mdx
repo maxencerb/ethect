@@ -163,7 +163,7 @@ A receipt here is always a success: a transaction that reverts is a failure.
 | `recoverTransactionAddress` | [`Transaction.sender(raw)`](/reference/transaction/sender/) |
 | `hashMessage`, `hashTypedData` | [`Signature.hashMessage`](/reference/signature/hash-message/), [`Signature.hashTypedData`](/reference/signature/hash-message/#hashtypeddata)<br />Only for a digest you pass on: `verify*` and `recover*` hash what they are given |
 | `hashStruct`, `domainSeparator`, `hashDomain` | [`Order.hash(message)`](/reference/signer/typed-data/#hash) on a struct of `TypedData.make`, [`TypedData.separator(domain)`](/reference/signer/typed-data/#separator)<br />`Order.typeHash` and `Order.encodedType` are there too. A value that cannot be hashed is a failure, not a throw |
-| `dataSuffix` | [`Call.suffix(bytes)`](/reference/call/suffix/) on a call<br />No client holds it. [A few lines](/reference/call/suffix/#for-all-an-app-sends) say it for all an app sends. `ox`'s `Attribution.toDataSuffix` is [`Call.attribution(codes)`](/reference/call/suffix/#attribution) |
+| `dataSuffix` | [`Call.suffix(bytes)`](/reference/call/suffix/) on a call<br />No client holds it. [A few lines](/reference/call/suffix/#for-all-an-app-sends) say it for all an app sends, from [a smart account](/reference/erc4337/smart-account/signer/#the-code-of-your-app) too. `ox`'s `Attribution.toDataSuffix` is [`Call.attribution(codes)`](/reference/call/suffix/#attribution) |
 | `sendCalls`, `waitForCallsStatus` | `Tx.send([a, b])`<br />The same line with a key, a wallet that batches, and one that does not |
 | `execute` of `viem/experimental/erc7821` | `Tx.send([a, b])`, on a signer with [`Delegation.batching`](/reference/delegation/batching/)<br />The calls are encoded for you, and the first batch delegates. See [Batch calls](/guides/batch-from-a-key/) |
 | `encodeExecuteData` with `opData`, `encodeExecuteBatchesData` | [`Delegation.erc7821(address).encode(calls, { opData })`](/reference/delegation/batching/#opdata), [`encodeBatches`](/reference/delegation/batching/#encodebatches)<br />The data alone, for a batch that somebody else sends |
@@ -244,7 +244,8 @@ is in [`@ethect/core/erc4337`](/reference/erc4337/).
 | `toCoinbaseSmartAccount` | [`SmartAccount.coinbase()`](/reference/erc4337/smart-account/coinbase/), [`SmartAccount.coinbasePasskey(credential)`](/reference/erc4337/smart-account/coinbase/#coinbasepasskey) |
 | `toSimple7702SmartAccount` | [`SmartAccount.simple7702()`](/reference/erc4337/smart-account/simple7702/), which signs its authorization itself |
 | `toSmartAccount` | a [`SmartAccount`](/reference/erc4337/smart-account/custom/) you write |
-| `createWebAuthnCredential`, `toWebAuthnAccount` | [`Passkey.create`](/reference/erc4337/passkey/#create), with [`Passkey.browser`](/reference/erc4337/passkey/#browser) |
+| `signMessage`, `signTypedData` of `viem/experimental/erc7739` | [`SmartAccount.nested(signer, domain)`](/reference/erc4337/smart-account/nested/)<br />`hashMessage` and `hashTypedData` are `SmartAccount.hashNestedMessage` and `hashNestedTypedData`. The salt of the account is in the domain of a message, when it has one |
+| `createWebAuthnCredential`, `toWebAuthnAccount` | [`Passkey.create`](/reference/erc4337/passkey/#create), with [`Passkey.browser`](/reference/erc4337/passkey/#browser)<br />`excludeCredentialIds` is `exclude`: the passkeys, or their ids |
 | `sendUserOperation`, `waitForUserOperationReceipt` | `Tx.send`, or [`Tx.submit`](/reference/tx/submit/) and [`Tx.wait`](/reference/tx/wait/) |
 | `prepareUserOperation` | [`UserOperation.prepare`](/reference/erc4337/user-operation/prepare/) |
 | `getUserOperationHash`, `getUserOperationTypedData`, `toPackedUserOperation` | [`UserOperation.hash`](/reference/erc4337/user-operation/hash/), [`UserOperation.typedData`](/reference/erc4337/user-operation/hash/#typeddata), [`UserOperation.pack`](/reference/erc4337/user-operation/hash/#pack) |
@@ -454,7 +455,7 @@ What to do in the meantime is beside each.
 | ZKsync extensions, and the interop actions of `viem/op-stack` | none |
 | `defineToken`, and the tokens viem ships | none: a token is [`Erc20(address)`](/reference/standards/erc20/#at-an-address) |
 | `ripemd160` | none |
-| `serializeErc6492Signature`, and ERC-7739 | none. [`Signature.verify`](/reference/signature/verify/) reads an ERC-6492 signature, and [`Signature.unwrap`](/reference/signature/unwrap/) takes it apart |
+| `serializeErc6492Signature` | none. [`Signature.verify`](/reference/signature/verify/) reads an ERC-6492 signature, and [`Signature.unwrap`](/reference/signature/unwrap/) takes it apart |
 | `isErc8010Signature`, `parseErc8010Signature`, `serializeErc8010Signature` | none. [`Signature.verify`](/reference/signature/verify/) reads an ERC-8010 signature |
 | wagmi's hooks, and its connectors for the SDK of a wallet | none: [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 

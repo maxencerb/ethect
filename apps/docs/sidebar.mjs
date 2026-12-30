@@ -512,6 +512,7 @@ export const parts = [
               { label: "coinbase", slug: "reference/erc4337/smart-account/coinbase" },
               { label: "simple7702", slug: "reference/erc4337/smart-account/simple7702" },
               { label: "An account of your own", slug: "reference/erc4337/smart-account/custom" },
+              { label: "nested", slug: "reference/erc4337/smart-account/nested" },
             ],
           },
           { label: "Bundlers", badge: "Bundler", slug: "reference/erc4337/bundler" },

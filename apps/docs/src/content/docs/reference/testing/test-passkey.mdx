@@ -59,7 +59,8 @@ another.
 What the person answers to each dialog. `credential` is the passkey that is picked or that
 signs, absent when one is made. A `false` is a `Signer.Rejected`.
 
-Of several, the person picks the last one that was made for the domain.
+Of several, the person picks the last one that was made for the domain. With one of them in
+`exclude`, `Passkey.create` fails with `Passkey.Exists`, once the person said yes.
 
 ### options.origin (optional)
 

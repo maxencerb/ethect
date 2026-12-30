@@ -102,6 +102,9 @@ The type `SmartAccount.SmartAccount`. What each member is, and when it is used:
 | `minimumGas`, `missedGas` (optional) | what an estimate misses: the least of each limit, and what is added before that | after each estimate |
 | `revert(data)` (optional) | which call reverted and with what, when the account wraps it | a call that reverts |
 
+**Does the account check nested signatures (ERC-7739)?** One made with Solady does.
+[`SmartAccount.nested`](/reference/erc4337/smart-account/nested/) writes `signMessage` and `signTypedData` for it.
+
 **The stub has to fail in the right way.** The account must read it to its end and answer that
 it is wrong. A stub that makes the contract revert leaves no estimate.
 

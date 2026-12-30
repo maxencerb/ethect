@@ -26,6 +26,10 @@ export const signer = SmartAccount.signer(SmartAccount.coinbase());
 export const sponsored = SmartAccount.sponsored(SmartAccount.simple7702());
 export const signerOf = <E, R>(account: Parameters<typeof SmartAccount.signer<E, R>>[0]) =>
   SmartAccount.signer(account);
+type Nested = Parameters<typeof SmartAccount.nested>;
+export const nestedOf = (signer: Nested[0], domain: Nested[1]) =>
+  SmartAccount.nested(signer, domain);
+export const nestedHash = SmartAccount.hashNestedMessage({}, "0x");
 
 export const bundlerOf = <R>(chain: Chain<R>) => Bundler.layer(chain);
 export const cheap = <R>(chain: Chain<R>) => Bundler.layer(chain, { fees: Bundler.nodeFees });

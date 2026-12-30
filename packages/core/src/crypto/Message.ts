@@ -10,16 +10,19 @@ import * as Bytes from "./bytes.ts";
 
 const encoder = new TextEncoder();
 
-/** The digest of a message: text as its UTF-8 bytes, `raw` as those bytes. */
-export const digest = (
+/** A message after its prefix: text as its UTF-8 bytes, `raw` as those bytes. */
+export const prefixed = (
   message: string | { readonly raw: Hex.Hex },
-): Result.Result<Hash.Hash, Hex.Error> =>
+): Result.Result<Uint8Array, Hex.Error> =>
   Result.map(
     typeof message === "string"
       ? Result.succeed(encoder.encode(message))
       : Bytes.wholeResult(message.raw),
     (bytes) =>
-      Hash.keccak256(
-        Bytes.concat([encoder.encode(`\x19Ethereum Signed Message:\n${bytes.length}`), bytes]),
-      ),
+      Bytes.concat([encoder.encode(`\x19Ethereum Signed Message:\n${bytes.length}`), bytes]),
   );
+
+/** The digest of a message, given as {@link prefixed} takes it. */
+export const digest = (
+  message: string | { readonly raw: Hex.Hex },
+): Result.Result<Hash.Hash, Hex.Error> => Result.map(prefixed(message), Hash.keccak256);
