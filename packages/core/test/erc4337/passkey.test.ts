@@ -122,7 +122,8 @@ describe("Passkey.browser", () => {
       const phone = { id: "AQID", publicKey, rpId: "example.com" };
       const { address } = accounts[0]!;
       const owners: ReadonlyArray<SmartAccount.CoinbaseOwner> = [phone, address];
-      const error = yield* Effect.flip(Passkey.create({ name: "Jane", exclude: owners }));
+      const second = { name: "Jane", exclude: owners, rpId: "example.com" };
+      const error = yield* Effect.flip(Passkey.create(second));
       assert.strictEqual(error._tag, "PasskeyExists");
       isHere = false;
       yield* Passkey.create({ name: "Jane", exclude: ["AQID", "-_-_"] });
@@ -133,6 +134,17 @@ describe("Passkey.browser", () => {
       // an id nobody can read would leave its device out of the list: nobody is asked
       const unread = yield* failure(Passkey.create({ name: "Jane", exclude: ["AQID", "a b"] }));
       assert.deepStrictEqual([unread[0], asked.length], ["SignerError", 2]);
+      // a browser looks for the passkeys of one domain: it would not find the phone, and make another
+      const other = yield* failure(Passkey.create({ name: "Jane", exclude: owners }));
+      assert.deepStrictEqual(other, [
+        "SignerError",
+        'The passkey AQID to exclude is for example.com, and this one would be for app.example.com: the browser would not find it, and the device would have two. Give create rpId: "example.com"',
+      ]);
+      assert.strictEqual(asked.length, 2);
+      // the domain of the page is one to choose, and a passkey of another site is not looked for
+      yield* Passkey.create({ name: "Jane", exclude: owners, rpId: "app.example.com" });
+      yield* Passkey.create({ name: "Jane", exclude: [{ ...phone, rpId: "ample.com" }] });
+      assert.strictEqual(asked.length, 4);
     }).pipe(Effect.provide(Passkey.browser)),
   );
 
@@ -346,7 +358,12 @@ describe("Passkey", () => {
       );
       assert.strictEqual(taken.id, mine.id);
       yield* create(["AQID"]);
-      yield* create([mine], "above.org");
+      const above = yield* create([mine], "above.org");
+      // the page forgot which domain the passkeys of the account are for
+      const forgot = yield* failure(create([above]));
+      assert.strictEqual(forgot[0], "SignerError");
+      assert.include(forgot[1], 'Give create rpId: "above.org"');
+      assert.strictEqual((yield* failure(create([above], "above.org")))[0], "PasskeyExists");
     }).pipe(Effect.provide(TestPasskey.layer({ origin: "https://app.above.org" }))),
   );
 
