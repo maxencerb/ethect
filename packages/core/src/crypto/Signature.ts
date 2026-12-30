@@ -105,7 +105,10 @@ export type Unwrapped =
   | {
       /** What gives the account its code (ERC-8010), for the `authorizationList` of a transaction. */
       readonly authorization: Authorization.Authorization;
-      /** The call that makes the account ready once it has that code: with no `data`, it needs none. */
+      /**
+       * The call that makes the account ready once it has that code: with no `data`, it needs none.
+       * With `data`, the zero address stands for the account itself.
+       */
       readonly to: Address.Address;
       readonly data: Hex.Hex;
       readonly factory?: undefined;
