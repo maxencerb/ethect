@@ -1735,6 +1735,47 @@ export const operations = {
       },
     ],
   },
+  "reference/tx/simulate-blocks": {
+    question: "What does a call give in a month?",
+    paths: [
+      {
+        label: "Two blocks",
+        summary: "One request runs a call now, and another one a month later.",
+        demo: {
+          api: "Tx.simulateBlocks([today, later], { from: user })",
+          moves: [
+            ["pack", ["deposit", "maxWithdraw"], "Blocks", "2"],
+            ["Node", "simulate × 2", "Reply", "2 blocks"],
+            ["decode", "2 blocks", "Results", "[90n], [101n]"],
+          ],
+        },
+        names: ["Encode", "Simulate", "Results"],
+        steps: [
+          ["Program", "Encode the calls of both blocks, with the time of the second.", "2 blocks"],
+          ["Node", "Run the second block on the state that the first one left.", "eth_simulateV1"],
+          ["Program", "Decode the results of each block. Nothing was sent.", "Results"],
+        ],
+      },
+      {
+        label: "One reverts",
+        summary: "The failure says which call it was, and why.",
+        demo: {
+          api: "Tx.simulateBlocks([today, later], { from: user })",
+          moves: [
+            ["pack", ["deposit", "redeem"], "Blocks", "2"],
+            ["Node", "simulate × 2", "Reply", "0x08c3…"],
+            ["decode", "0x08c3…", "Failure", "call 1"],
+          ],
+        },
+        names: ["Encode", "Simulate", "Failure"],
+        steps: [
+          ["Program", "Encode the calls of both blocks.", "2 blocks"],
+          ["Node", "Run them. The call of the second block reverts.", "eth_simulateV1"],
+          ["Program", "Fail with its place among the calls of all the blocks.", "Tx.Reverted"],
+        ],
+      },
+    ],
+  },
   "reference/tx/preview": {
     question: "What do the calls give and take?",
     paths: [

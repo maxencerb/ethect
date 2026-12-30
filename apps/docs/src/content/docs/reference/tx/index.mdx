@@ -54,6 +54,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.delegate(delegate)`](/reference/tx/options/#delegate) | function | The account that sends takes the code of a contract in the same transaction (EIP-7702). It needs a key. |
 | [`Tx.value(wei)`](/reference/tx/options/#value) | function | The call of a payable function, with ether. Piped before the verb. |
 | [`Tx.simulate(calls, options?)`](/reference/tx/simulate/) | function | Runs the calls in order, each seeing the ones before it, from the account that would send them. Sends nothing. |
+| [`Tx.simulateBlocks(blocks, options?)`](/reference/tx/simulate-blocks/) | function | Runs calls in several blocks to come, each block after the one before it, at a time you name. Sends nothing. |
 | [`Tx.estimate(calls, options?)`](/reference/tx/estimate/) | function | What the calls cost to send. It works even when the account cannot pay. Sends nothing. |
 | [`Tx.preview(calls, options?)`](/reference/tx/preview/) | function | What the calls give an account and take from it, and what others may take afterwards. Sends nothing. |
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | reference | How the bytes a local signer signed reach the network. |
@@ -91,6 +92,8 @@ const atOnce = Tx.send(calls);
 | [`Tx.SendOnceOptions`](/reference/tx/send-once/#parameters) | type | The same without `sync`, and with a `key` and `onSent`, for `sendOnce`. |
 | [`Tx.SimulateOptions`](/reference/tx/simulate/#parameters) | type | `from`, `block`, `stateOverride`, `blockOverride`, `authorizationList` and `method`. |
 | [`Tx.Simulation`](/reference/tx/simulate/#returns) | type | What simulated calls did: `results`, and `gas` when the node gave it. |
+| [`Tx.SimulatedBlock`](/reference/tx/simulate-blocks/#blocks) | type | A block to simulate: its `calls`, `blockOverride` and `stateOverride`. |
+| [`Tx.SimulateBlocksOptions`](/reference/tx/simulate-blocks/#parameters) | type | `from`, `block` and `authorizationList`. |
 | [`Tx.EstimateOptions`](/reference/tx/estimate/#parameters) | type | `from` and `fields`. |
 | [`Tx.Given`](/reference/tx/estimate/#optionsfrom-optional) | type | Options as they were given to `Tx.simulate`, `Tx.estimate` or `Tx.preview`: whether `from` is there says whether a signer is needed. |
 | [`Tx.Cost`](/reference/tx/estimate/#returns) | type | What calls cost: `fee` now, `maxFee` at most, and the `fields` that hold a send to it. |

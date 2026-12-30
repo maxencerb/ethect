@@ -292,6 +292,7 @@ export const parts = [
               { label: "Broadcast", slug: "reference/tx/broadcast" },
               { label: "GasMargin", slug: "reference/tx/gas-margin" },
               { label: "simulate", slug: "reference/tx/simulate" },
+              { label: "simulateBlocks", slug: "reference/tx/simulate-blocks" },
               { label: "estimate", slug: "reference/tx/estimate" },
               { label: "preview", slug: "reference/tx/preview" },
             ],

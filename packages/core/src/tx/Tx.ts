@@ -83,6 +83,7 @@ export { Once } from "./once/service.ts";
 export { send } from "./send.ts";
 export { fromSigned } from "./signed.ts";
 export { simulate } from "./simulate/simulate.ts";
+export { simulateBlocks } from "./simulate/simulateBlocks.ts";
 export { submit } from "./submit.ts";
 export { isUnsent } from "./unsent.ts";
 export { wait } from "./wait.ts";
@@ -788,6 +789,21 @@ export interface Simulation<C extends ReadonlyArray<unknown>, Unmeasured = undef
   /** A gas limit for each call as its own transaction, in order. Only from `eth_simulateV1`. */
   readonly gas: { readonly [I in keyof C]: bigint } | Unmeasured;
 }
+
+/** A block to simulate: its calls, each in a transaction of its own, and what is pretended of it. */
+export interface SimulatedBlock {
+  readonly calls: ReadonlyArray<Simulatable>;
+  /** Fields of the block to pretend: `{ time }`, in seconds, `{ number }`. */
+  readonly blockOverride?: BlockOverride.BlockOverride;
+  /** State to pretend before its calls run. The blocks after it have it too. */
+  readonly stateOverride?: StateOverride.StateOverride;
+}
+
+/** How blocks of calls are simulated. The `block` is the one of the chain that they come after. */
+export interface SimulateBlocksOptions extends Pick<
+  SimulateOptions,
+  "from" | "block" | "authorizationList"
+> {}
 
 /** How calls are previewed. */
 export interface PreviewOptions extends Omit<SimulateOptions, "method"> {

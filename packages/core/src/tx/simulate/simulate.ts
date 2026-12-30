@@ -29,7 +29,7 @@ import { delegatedIn } from "../../delegation/code.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { ask } from "../../internal/ask.ts";
 import { lone } from "../../internal/beside.ts";
-import type { Input } from "../../internal/calls.ts";
+import type { Constructors, Input } from "../../internal/calls.ts";
 import { uncreatable } from "../../internal/fields.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
@@ -38,6 +38,7 @@ import type { SignerError } from "../../signer/errors.ts";
 import { unsigned } from "../../signer/local/authorizations.ts";
 import type { Sender } from "../../signer/service.ts";
 import * as Transport from "../../transport/service.ts";
+import type { Known } from "../declared.ts";
 import { TxReverted, TxUnsupported } from "../errors.ts";
 import { Delegating, Options as Sending } from "../options.ts";
 import type {
@@ -63,7 +64,7 @@ type Method = NonNullable<SimulateOptions["method"]>;
 
 const ways = { override: Executor.run, simulateV1: SimulateV1.run };
 
-const unsupported = (...reasons: ReadonlyArray<NotServed>) =>
+export const unsupported = (...reasons: ReadonlyArray<NotServed>) =>
   new TxUnsupported({
     reason: { _tag: "Simulation" },
     message: `The calls cannot be simulated: ${reasons.map(({ why }) => why).join(", and ")}`,
@@ -258,38 +259,48 @@ export const withoutCode = Effect.fnUntraced(function* (
 });
 
 /**
- * What each call returned, or the failure of the first that did not succeed.
- * Its revert is read with the errors of that call first, then with those of
- * the others: a call often reverts with an error of a contract it calls, such
- * as the token a vault pulls from.
+ * What one of the calls returned, or its failure: an `AbiError`, or what a type of your own fails with,
+ * which the signatures say. A revert is read with the errors of that call first, then with those of
+ * the others: a call often reverts with an error of a contract it calls, such as the token a vault
+ * pulls from. `missing` is what {@link withoutCode} found, and `whyOf` reads why it reverted.
  */
-export const settle = <E>(
-  calls: ReadonlyArray<Call<unknown, E, unknown>>,
+export const settled = (
+  calls: ReadonlyArray<Call<unknown, unknown, unknown>>,
+  index: number,
+  { success, data, cause }: Outcome,
+  missing: ReadonlyMap<Address.Address, string>,
+  whyOf: (errors: Constructors, known: Pick<Known, "data" | "cause">) => ReturnType<typeof why>,
+): Effect.Effect<unknown, unknown, Transport.Transport> => {
+  const call = calls[index]!;
+  if (success) {
+    const fn = silent(call, data);
+    if (fn === undefined) return fromCodec(resultOf(call, data));
+    const absent = missing.get(call.to!);
+    return absent === undefined
+      ? Effect.succeed(fn[TypeId].outputs.empty)
+      : Effect.fail(noData(fn, absent));
+  }
+  return Effect.flatMap(
+    whyOf(Err.of([call, ...calls]), { data, ...(cause && { cause }) }),
+    (found) => {
+      const fields = { call: index, receipts: [], ...found };
+      const failure = lone(new TxReverted(fields), calls.length === 1);
+      return Effect.fail(about(failure, call));
+    },
+  );
+};
+
+/** What each call returned, or the failure of the first that did not succeed. */
+export const settle = (
+  calls: ReadonlyArray<Call<unknown, unknown, unknown>>,
   outcomes: ReadonlyArray<Outcome>,
   { calls: encoded, ...on }: Simulated,
   missing: ReadonlyMap<Address.Address, string>,
 ) =>
-  Effect.forEach(
-    outcomes,
-    // an `AbiError`, or what a type of your own fails with: the signatures say which
-    ({ success, data, cause }, index): Effect.Effect<unknown, unknown, Transport.Transport> => {
-      const call = calls[index]!;
-      if (success) {
-        const fn = silent(call, data);
-        if (fn === undefined) return fromCodec(resultOf(call, data));
-        const absent = missing.get(call.to!);
-        return absent === undefined
-          ? Effect.succeed(fn[TypeId].outputs.empty)
-          : Effect.fail(noData(fn, absent));
-      }
-      const hidden = { ...on, call: encoded[index]!, before: encoded.slice(0, index) };
-      const known = { data, ...(cause && { cause }) };
-      return Effect.flatMap(why(Err.of([call, ...calls]), known, hidden), (found) => {
-        const fields = { call: index, receipts: [], ...found };
-        const failure = lone(new TxReverted(fields), calls.length === 1);
-        return Effect.fail(about(failure, call));
-      });
-    },
+  Effect.forEach(outcomes, (outcome, index) =>
+    settled(calls, index, outcome, missing, (errors, known) =>
+      why(errors, known, { ...on, call: encoded[index]!, before: encoded.slice(0, index) }),
+    ),
   );
 
 // Its types are written with public names alone, helpers of `src/internal/` left out: a program
