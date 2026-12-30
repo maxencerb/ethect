@@ -524,9 +524,9 @@ const patiently = (call: Call.Call<unknown, unknown>) =>
 ```
 
 [`settled`](#txisoutcome) asks again for as long as nobody answers: a node that is down for a minute
-says nothing of the payment. A list that a Safe or a smart account sends one call at a time can end here
-too. Its `failedAt` is the first call that was never signed:
-[What is left of a list](#what-is-left-of-a-list).
+says nothing of the payment. A list that goes in several parts can end here too, when the part that was
+waited for is of a wallet's batch, a Safe or a smart account. Its `failedAt` is the first call that was
+never signed: [What is left of a list](#what-is-left-of-a-list).
 
 | Field | Type | Holds |
 | --- | --- | --- |

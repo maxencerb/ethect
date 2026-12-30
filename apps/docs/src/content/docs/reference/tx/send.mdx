@@ -505,7 +505,7 @@ export const send = (
 
 - **Once something was sent, no failure hides it.** When nobody answers the wait, the send fails
   with `TxLost`, whose `pending` can be waited for again. With calls left to sign, it is
-  `TxPartial`, or a `TxLost` with a `failedAt` from a Safe or a smart account.
+  `TxPartial`, or a `TxLost` with a `failedAt` after a wallet's batch, a Safe or a smart account.
 - **A refusal after earlier calls went out gives `TxPartial`.** `sent` holds those transactions.
   A revert, replacement or uncertain outcome keeps its own error and the earlier `receipts`.
 - **Failures speak of the calls you gave.** The `call` of a `TxReverted` counts from your first
