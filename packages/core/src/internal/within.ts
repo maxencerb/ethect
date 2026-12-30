@@ -25,18 +25,20 @@ export const textWithin = (
 ): Effect.Effect<string | undefined, HttpClientError> =>
   Effect.suspend(() => {
     let hasCome = false;
-    const read = response.stream.pipe(
+    return response.stream.pipe(
       Stream.takeWhile(({ length }) => {
         hasCome = true;
         return (allowance.left -= length) >= 0;
       }),
       Stream.decodeText(),
       Stream.mkString,
-      Effect.map((text) => (allowance.left < 0 ? undefined : text)),
       Effect.catchReason("HttpClientError", "EmptyBodyError", () => Effect.succeed("")),
       // a body that is locked is a defect of its stream
       Effect.catchDefect((defect) => (hasCome ? Effect.die(defect) : Effect.succeed(""))),
+      Effect.flatMap((text) =>
+        hasCome
+          ? Effect.succeed(allowance.left < 0 ? undefined : text)
+          : Effect.orElseSucceed(response.text, () => ""),
+      ),
     );
-    const before = Effect.orElseSucceed(response.text, () => "");
-    return Effect.flatMap(read, (text) => (hasCome ? Effect.succeed(text) : before));
   });
