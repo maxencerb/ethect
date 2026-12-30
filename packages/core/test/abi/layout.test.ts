@@ -117,6 +117,13 @@ describe("the Schema of a type", () => {
     assert.deepInclude(documentOf(Abi.bytes), { pattern: "^0x(?:[0-9a-fA-F]{2})*$" });
   });
 
+  it("a JSON Schema has the bounds of a number", () => {
+    const documentOf = (type: Abi.Type<number>) =>
+      JSON.stringify(Schema.toJsonSchemaDocument(Schema.toType(Abi.schema(type))).schema);
+    assert.include(documentOf(Abi.uint8), '"minimum":0,"maximum":255');
+    assert.include(documentOf(Abi.int16), '"minimum":-32768,"maximum":32767');
+  });
+
   it("is the same Schema each time it is asked for", () => {
     assert.strictEqual(Abi.schema(Abi.uint8), Abi.schema(Abi.uint8));
   });

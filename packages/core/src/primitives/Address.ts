@@ -20,7 +20,7 @@ import * as Bytes from "../crypto/bytes.ts";
 import * as Rlp from "../crypto/Rlp.ts";
 import * as Bounded from "../internal/bounded.ts";
 import * as Plain from "../internal/plain.ts";
-import { LONGEST, quoted, textOf, typed } from "../internal/quoted.ts";
+import { LONGEST, numberOf, quoted, textOf, typed } from "../internal/quoted.ts";
 import type { Hash } from "./Hash.ts";
 import * as Hex from "./Hex.ts";
 
@@ -113,10 +113,8 @@ const UNSEEN = /[\p{C}\p{Z}\p{M}]/u;
  */
 const named = (character: string): string => {
   if (character === " ") return "a space";
-  const code = character.codePointAt(0)!;
-  const number = `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
-  if (UNSEEN.test(character)) return number;
-  return code < 128 ? `“${character}”` : `“${character}” (${number})`;
+  if (UNSEEN.test(character)) return numberOf(character);
+  return character < "\x80" ? `“${character}”` : `“${character}” (${numberOf(character)})`;
 };
 
 /**
@@ -316,7 +314,7 @@ export const fromCreate2 = ({
 
 const isValid = Schema.makeFilter<string>(
   (value) => read(value) !== undefined || refusal(value).message,
-  { expected: "an address" },
+  { expected: "an address", toJsonSchema: () => ({ pattern: "^0x[0-9a-fA-F]{40}$" }) },
 );
 
 const AnyCase = Schema.String.check(isValid).pipe(

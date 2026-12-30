@@ -50,7 +50,10 @@ const messageOf = (error: unknown): string =>
 const reasonOf = (stop: Refusal | Failure<unknown>): string =>
   isFailure(stop) ? messageOf(stop.error) : stop.message;
 
-/** A whole number within bounds, which Schema's arbitraries read. */
+/**
+ * A whole number within bounds, which Schema's arbitraries read, and the JSON Schema of a `number`:
+ * JSON has none for a `bigint`, which is written as text.
+ */
 const fits = <N extends bigint | number>(
   name: string,
   order: Order.Order<N>,
@@ -59,7 +62,13 @@ const fits = <N extends bigint | number>(
 ) =>
   Schema.makeFilter<N>(
     (value) => (value >= minimum && value <= maximum) || `${value} does not fit in ${name}`,
-    { expected: name, arbitraryConstraint: { order, minimum, maximum } },
+    {
+      expected: name,
+      arbitraryConstraint: { order, minimum, maximum },
+      ...(typeof minimum === "number" && {
+        toJsonSchema: () => ({ minimum, maximum: Number(maximum) }),
+      }),
+    },
   );
 
 /**

@@ -4,8 +4,11 @@ const HIDDEN = /\p{C}/gu;
 /** What a terminal obeys, or turns a text around: not what ends a line, and not a tab. */
 const OBEYED = /[^\P{Cc}\n\t]|[\p{Zl}\p{Zp}\p{Bidi_Control}]/gu;
 
-const codeOf = (hidden: string): string =>
-  `<U+${hidden.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`;
+/** A character by its number, as Unicode writes it: `U+00A0`. */
+export const numberOf = (character: string): string =>
+  `U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`;
+
+const codeOf = (hidden: string): string => `<${numberOf(hidden)}>`;
 
 /** A value as text: one that cannot be, such as an object with no prototype, by its type. */
 export const textOf = (given: unknown): string => {
