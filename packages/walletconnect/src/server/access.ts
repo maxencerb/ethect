@@ -5,7 +5,8 @@
  * A token is only good for the relay it names. Another relay a client was on could use it here
  * otherwise, and take its messages. So a relay has to know its own address: the one a request says
  * it asked for proves nothing, since whoever connects writes it. Without an address, a relay is one
- * of this machine, and takes the tokens that say so.
+ * of this machine, and takes the tokens that say so. That keeps out a token made for another relay,
+ * and not a client from elsewhere, which can write one: the address it is served on does.
  */
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { Result } from "effect";

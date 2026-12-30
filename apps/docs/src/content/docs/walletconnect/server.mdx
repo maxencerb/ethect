@@ -57,7 +57,8 @@ A route of the `HttpRouter` in context. Your other routes can be beside it.
 | `limits` | `RelayServer.Limits` | [below](#limits) | What one client can take. |
 
 **Without `url`, it is a relay for your machine.** It takes the clients whose token is for `localhost`, `127.0.0.1` or
-`[::1]`, on any port. A client far away can write such a token too: `host: "127.0.0.1"` is what keeps it out.
+`[::1]`, on any port. A client far away can write such a token too: `host: "127.0.0.1"` is what keeps it out. A page that
+is open in your browser is on your machine, whatever its site is. `allow` is given its `origin`, if you want to choose.
 
 It never fails. It logs why a client was refused at the level `Debug`. The first client that comes for another address
 when there is no `url` is a warning, and an `allow` that fails is an error.
