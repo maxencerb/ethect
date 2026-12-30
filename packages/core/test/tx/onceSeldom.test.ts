@@ -78,6 +78,40 @@ describe("Tx.sendOnce, what seldom happens", () => {
     }),
   );
 
+  it.effect("a wallet takes over from a key that stopped before signing, and does not answer", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* keptOf(pending);
+      const { rows, asked, ended } = program({
+        submit: () => Effect.fail(new Tx.Lost({ reason: { _tag: "Unanswered" }, receipts: [] })),
+      });
+      rows.set(key, JSON.stringify({ _tag: "Unsigned", id: other, calls }));
+      assert.strictEqual((yield* Effect.flip(ended))._tag, "TxLost");
+      assert.strictEqual((yield* Effect.flip(ended))._tag, "TxLost");
+      assert.lengthOf(asked.submits, 1);
+      assert.strictEqual(JSON.parse(rows.get(key)!)._tag, "Asked");
+    }),
+  );
+
+  it.effect("the account that said it signs here is the one asked to sign", () =>
+    Effect.gen(function* () {
+      let first = true;
+      const { asked, ended } = program({
+        accounts: Effect.sync(() => [first ? from : bob.address]),
+        signsHere: (account) =>
+          Effect.sync(() => {
+            first = false;
+            return account === from;
+          }),
+        submit: () => Effect.fail(new Signer.Rejected({ message: "No" })),
+      });
+      yield* Effect.exit(ended);
+      assert.deepStrictEqual(
+        asked.submits.map(({ from }) => from),
+        [from],
+      );
+    }),
+  );
+
   it.effect("a signer that cannot say whether it signs here is asked as a wallet is", () =>
     Effect.gen(function* () {
       const seen: Array<string | undefined> = [];

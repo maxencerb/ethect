@@ -76,7 +76,7 @@ export interface SmartAccount {
   readonly encodeCalls: (calls: ReadonlyArray<Execution>) => Effect.Effect<Hex.Hex, AbiError>;
   /**
    * A signature of the length of a real one, that the account reads to the end and refuses
-   * without a revert. The gas is estimated with it, before anybody is asked to sign.
+   * without a revert. The gas is estimated with it, before the account is asked to sign.
    */
   readonly stubSignature: Hex.Hex;
   readonly signUserOperation: (

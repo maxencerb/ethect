@@ -79,7 +79,7 @@ export const fromEntropy = (entropy: Uint8Array, wordlist: Wordlist): string => 
 
 /**
  * A phrase as its list writes it, or why it is none. Capitals and spaces are put right first.
- * What it fails with says where a word is, and never what it is.
+ * An unknown word is named by its place alone. A wrong checksum says nothing of which word.
  */
 export const checked = (
   phrase: string,

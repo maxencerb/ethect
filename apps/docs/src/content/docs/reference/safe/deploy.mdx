@@ -1,12 +1,12 @@
 ---
 title: Safe.predict
-description: The address of a new Safe, before it is there. It is the same on every chain where Safe published its factory. Safe.deploy is the call that puts it there.
+description: The address of a new Safe, before it is there. It is the same on chains with Safe's factory and Ethereum's CREATE2. Safe.deploy is the call that puts it there.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
-The address of a new Safe, before it is there. It is the same on every chain where Safe published its
-factory. [`Safe.deploy`](#deploy) is the call that puts the Safe there.
+The address of a new Safe, before it is there. It is the same on chains with Safe's factory and
+Ethereum's CREATE2. [`Safe.deploy`](#deploy) is the call that puts the Safe there.
 
 **Send nothing to it before you know that the factory is on that chain**: without it, nobody can move
 the funds. zkSync Era and its family compute addresses in another way: do not use this address there.

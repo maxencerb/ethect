@@ -4,7 +4,7 @@ import { TestClock } from "effect/testing";
 import { parseTransaction } from "viem";
 import * as Mark from "../../src/internal/mark.ts";
 import { type Hex, Signer, Tx } from "../../src/index.ts";
-import { TestSigner } from "../../src/testing.ts";
+import { MockProvider, TestSigner } from "../../src/testing.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
 import * as Ledger from "../signer/local/ledger.ts";
 import { Alice, alice, bob, carol, keyOf, pay } from "../signer/local/kit.ts";
@@ -236,6 +236,80 @@ describe("a signer that does not pick its fees", { concurrent: true }, () => {
       assert.strictEqual(rows.size, 0);
     }).pipe(Tx.maxGasPrice(15n * gwei), wallet.provide, Effect.provide(Table), node.provide);
   });
+
+  it.effect("a wallet is not even asked for its accounts to sign under a maximum", () => {
+    const wallet = MockProvider.make([]);
+    return Effect.gen(function* () {
+      for (const limit of [Tx.maxGasPrice(gwei), Tx.maxFee(gwei)]) {
+        const error = yield* Effect.flip(Signer.signTransaction(payment).pipe(limit));
+        assert.deepStrictEqual(wallet.requests, []);
+        assert(error._tag === "TxUnsupported");
+        assert.strictEqual(error.reason._tag, "Signing");
+      }
+    }).pipe(Effect.provide(Signer.wallet(wallet)), market().provide);
+  });
+
+  it.effect("a program cannot say it checked the signer itself", () => {
+    const wallet = scripted({});
+    const options = { maxFee: gwei, isChecked: true };
+    return Effect.gen(function* () {
+      const result = yield* Effect.exit(Tx.submit(payment, options));
+      assert.deepStrictEqual(wallet.asked.submits, []);
+      assert.strictEqual(result._tag, "Failure");
+    }).pipe(wallet.provide, market().provide);
+  });
+
+  it.effect("the account that held the maximum is the one asked to send", () => {
+    const { Table } = table();
+    const refused = new Signer.Rejected({ message: "No" });
+    return Effect.gen(function* () {
+      for (const send of [
+        Effect.asVoid(Tx.submit(payment)),
+        Effect.asVoid(Tx.send(payment)),
+        Effect.asVoid(Tx.sendOnce(payment, { key: "one" })),
+      ]) {
+        let first = true;
+        const signer = scripted({
+          accounts: Effect.sync(() => [first ? alice.address : bob.address]),
+          capsFees: (account) =>
+            Effect.sync(() => {
+              first = false;
+              return account === alice.address;
+            }),
+          submit: () => Effect.fail(refused),
+        });
+        yield* Effect.exit(send.pipe(Tx.maxFee(gwei), signer.provide));
+        assert.deepStrictEqual(
+          signer.asked.submits.map(({ from }) => from),
+          [alice.address],
+        );
+      }
+    }).pipe(Effect.provide(Table), market().provide);
+  });
+
+  it.effect("a wallet that gained the account of a key cannot pass over its maximum", () =>
+    Effect.gen(function* () {
+      let reads = 0;
+      const wallet = MockProvider.make([
+        {
+          method: "eth_accounts",
+          respond: () => Effect.sync(() => (++reads === 1 ? [] : [alice.address])),
+        },
+        { method: "eth_chainId", respond: () => Effect.succeed("0x7a69") },
+        { method: "eth_sendTransaction", respond: () => Effect.succeed(`0x${"10".repeat(32)}`) },
+      ]);
+      const result = yield* Tx.submit(payment, { from: alice.address, maxFee: gwei }).pipe(
+        Effect.provide(Signer.all([Signer.wallet(wallet), Alice])),
+        Effect.result,
+      );
+      assert.notInclude(
+        wallet.requests.map(({ method }) => method),
+        "eth_sendTransaction",
+      );
+      assert(result._tag === "Failure" && result.failure._tag === "TxUnsupported");
+      assert.strictEqual(result.failure.reason._tag, "Signing");
+    }).pipe(market().provide),
+  );
 
   it.effect("beside one that does: each account is asked for itself", () => {
     const node = market();

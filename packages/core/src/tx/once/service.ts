@@ -11,7 +11,7 @@
  *
  * page      localStorage, and a lock of navigator.locks, which the tabs of a site share. The browser
  *           frees it when a tab closes
- * stored    a KeyValueStore, and a semaphore for each key: they are of one process
+ * stored    a KeyValueStore, and a semaphore for each key, shared by users of this service
  * make      the two steps of a program, over a table that its servers share. Nobody waits
  * ```
  */
@@ -64,17 +64,21 @@ const failed = (cause: unknown) =>
 const lockOfPage = (key: string): Effect.Effect<void, TxOnceError, Scope.Scope> =>
   Effect.acquireRelease(
     Effect.callback<() => void, TxOnceError>((resume, signal) => {
-      const { locks } = globalThis.navigator ?? {};
-      if (locks === undefined) {
-        const message =
-          "There is no navigator.locks here, so two tabs could pay twice. A browser gives it to a page served over HTTPS, or from localhost";
-        return resume(Effect.fail(new TxOnceError({ message, cause: undefined })));
+      try {
+        const { locks } = globalThis.navigator ?? {};
+        if (locks === undefined) {
+          const message =
+            "There is no navigator.locks here, so two tabs could pay twice. A browser gives it to a page served over HTTPS, or from localhost";
+          return resume(Effect.fail(new TxOnceError({ message, cause: undefined })));
+        }
+        // the browser holds the lock for as long as this promise is open
+        const holding = () => new Promise<void>((free) => resume(Effect.succeed(free)));
+        locks
+          .request(`@ethect/core/Tx/Once/${key}`, { signal }, holding)
+          .catch((cause) => resume(Effect.fail(failed(cause))));
+      } catch (cause) {
+        resume(Effect.fail(failed(cause)));
       }
-      // the browser holds the lock for as long as this promise is open
-      const holding = () => new Promise<void>((free) => resume(Effect.succeed(free)));
-      locks
-        .request(`@ethect/core/Tx/Once/${key}`, { signal }, holding)
-        .catch((cause) => resume(Effect.fail(failed(cause))));
     }),
     (free) => Effect.sync(free),
     { interruptible: true },
@@ -123,7 +127,7 @@ const lockEach = Effect.map(
 
 const over = Effect.fnUntraced(function* (store: KeyValueStore.KeyValueStore) {
   const claims = yield* lockEach;
-  // a store reads and writes in two steps: they are one for this process
+  // a store reads and writes in two steps: they are one for this service
   const steps = yield* lockEach;
   const step = <A, E>(key: string, use: Effect.Effect<A, E>) =>
     Effect.scoped(Effect.andThen(steps(key), Effect.mapError(use, failed)));
@@ -165,8 +169,8 @@ export class Once extends Context.Service<Once, Service>()("@ethect/core/Tx/Once
   static readonly page: Layer.Layer<Once> = Layer.succeed(Once)(page);
 
   /**
-   * One process, over a `KeyValueStore`: a folder, a table. Two processes over one store could both
-   * send: {@link Once.make} is for them.
+   * One shared service over a `KeyValueStore`, such as a folder or a table. Build the layer once.
+   * Two builds over one store could both send, even in one process. Use {@link Once.make} then.
    */
   static readonly stored: Layer.Layer<Once, never, KeyValueStore.KeyValueStore> = Layer.effect(
     Once,

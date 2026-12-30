@@ -408,6 +408,12 @@ oneAnvil("blobs are not sent, and the node is asked for its chain only,", (it) =
       (sidecar) => Tx.submit(pay, { fields: { sidecar, gasPrice: 1n } }),
     ],
     [
+      "when a name of a blob is missing",
+      "Signing",
+      "blobVersionedHashes are not those of the sidecar",
+      (sidecar) => Tx.submit(pay, { fields: { sidecar, blobVersionedHashes: [null as never] } }),
+    ],
+    [
       "when a commitment has another size",
       "Signing",
       "commitments[0] is not 48 bytes of hex",

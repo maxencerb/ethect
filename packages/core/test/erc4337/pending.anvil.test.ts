@@ -6,7 +6,7 @@ import { assert } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import { anvil as anvilChain } from "../../src/chains.ts";
 import { EntryPoint, SmartAccount, UserOperation } from "../../src/erc4337.ts";
-import { type Address, type Hash, Signer, Tx } from "../../src/index.ts";
+import { type Address, type Hash, RpcError, Signer, Tx } from "../../src/index.ts";
 import { Evm } from "../../src/rpc.ts";
 import { TestBundler } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
@@ -15,6 +15,7 @@ import { building } from "../harness/building.ts";
 import { onceReplaced } from "../tx/kit.ts";
 import {
   arrived,
+  between,
   bob,
   bundled,
   funded,
@@ -71,6 +72,29 @@ anvil("An operation that was stored", (it) => {
       assert.strictEqual(new Set(receipts).size, 1);
       assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
     }).pipe(Effect.provide(TestBundler.layer())),
+  );
+
+  it.effect("a refusal after a reload leaves the first send on its way", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const pending = yield* Tx.submit(giving(token, yield* funded));
+      const refused = yield* Effect.flip(
+        UserOperation.send(reloaded(pending)).pipe(
+          between(
+            (request) => (method, params) =>
+              method === "eth_sendUserOperation"
+                ? Effect.fail(
+                    RpcError.fromWire({ code: -32500, message: "AA21 didn't pay prefund" }),
+                  )
+                : request(method, params),
+          ),
+        ),
+      );
+      assert.strictEqual(refused._tag, "UserOperationRefused");
+      yield* bundled;
+      yield* Tx.wait(pending);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+    }).pipe(Effect.provide(Mine()), Effect.provide(Manual)),
   );
 
   it.effect("and that the bundler lost: what Tx.submit gave is sent again", () =>

@@ -4,8 +4,8 @@ import { Transport } from "../../transport/service.ts";
 import type { Fees } from "../Bundler.ts";
 
 /**
- * What takes the operations of smart accounts and puts them in blocks (ERC-4337). It is a server
- * of its own, never the node a program reads: a read asked of it could be refused.
+ * What takes the operations of smart accounts and puts them in blocks (ERC-4337). It has a
+ * transport of its own, even when one server answers both a bundler's requests and a node's.
  */
 export class Bundler extends Context.Service<
   Bundler,

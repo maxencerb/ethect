@@ -11,8 +11,8 @@ one receipt per transaction, in order.
 - **A list may be several transactions.** The first can succeed and the next fail. `batch: "atomic"` is all or nothing.
 - **If the wallet cannot batch, it gets one prompt per call.** `batch: "atomic"` fails instead.
 - **A key stops if the gas estimate finds a revert.** With a wallet or `gas` set, [ask first](#with-a-wallet-check-first).
-- **A key pays up to [twice the base fee, and the tip](/reference/tx/fees/).** Its gas limit is the
-  estimate and [a fifth more](/reference/tx/gas-margin/). [`fields`](#optionsfields-optional) sets both.
+- **A key pays up to [twice the base fee, and the tip](/reference/tx/fees/).** It adds a
+  [gas margin](/reference/tx/gas-margin/) of a fifth by default. [`fields`](#optionsfields-optional) sets both.
 - **A key sends one transaction at a time**, also with `concurrency: 20`. See
   [`Signer.Nonces`](/reference/signer/nonces/).
 
@@ -142,7 +142,7 @@ const payAll = (payments: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 
 ### With a wallet, check first
 
-The gas of a key is estimated, and a call that reverts is refused there. A wallet is asked at once,
+Unless you set `gas`, a key estimates it and stops on a revert. A wallet is asked at once,
 and few of them say that the call will fail. [`Tx.simulate`](/reference/tx/simulate/) says it before
 the prompt, from the same account.
 

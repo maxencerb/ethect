@@ -149,8 +149,9 @@ const delegating = Effect.fnUntraced(function* (
  * one, and only one of them can be mined. Give the second one `fields: { nonce: first.nonce + 1 }`.
  * Most browser wallets cannot sign without sending.
  *
- * It looks before it signs, as a send does: with no contract where the call goes it fails with
- * `Tx.NoContract`, and with `Tx.Reverted` for a call that would revert, unless `gas` is set.
+ * It looks before it signs, as a send does. It fails with `Tx.NoContract` if the node reports
+ * no contract where the function is called, and with `Tx.Reverted` if estimating gas finds
+ * a revert. Setting `gas` skips the estimate.
  *
  * What is piped around it holds, and its argument wins: `Tx.from`, `Tx.fields`, where a list has
  * one set, `Tx.maxFee`, `Tx.maxGasPrice` and `Tx.delegate`. A capability asked with
@@ -200,8 +201,8 @@ export const signTransaction: <const C extends Tx.Sendable>(
     });
   }
   const signer = yield* Sender;
-  const from = yield* sender(signer, options.from);
-  yield* checked(signer, options, Effect.succeed(from), "signed");
+  const account = sender(signer, options.from);
+  const from = (yield* checked(signer, options, account, "signed")) ?? (yield* account);
   const { fields: set, maxGasPrice, maxFee } = options;
   const maxima: Tx.Maxima = {
     ...(maxGasPrice !== undefined && { maxGasPrice }),
@@ -237,10 +238,11 @@ export const signTransaction: <const C extends Tx.Sendable>(
  * another nonce.
  *
  * Whoever holds it can send it, until the account uses that nonce. The contract can then move all
- * the account holds, and stays until the account signs for another.
+ * the account holds, and stays until replaced or revoked on chain.
  *
- * Nothing is signed for an address with no contract: the account would lose the contract it runs.
- * It is looked for as for `Tx.delegate`: no answer is no refusal.
+ * A node that reports no contract stops the signature, as the account would lose its code.
+ * If the node does not answer, signing goes on. The zero address, `deployedLater` and
+ * `everyChain` skip the check.
  *
  * ```text
  * service   Authorizer, Transport

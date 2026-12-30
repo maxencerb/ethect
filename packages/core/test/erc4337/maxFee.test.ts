@@ -52,17 +52,21 @@ const world = ({ entryPoint = EntryPoint.v07, gas: measured = gas, stub, data }:
   const transport = Transport.Transport.of({
     request: (method) =>
       Effect.succeed(
-        method === "eth_chainId"
-          ? "0x1"
-          : method === "eth_call"
-            ? hex(0n).padEnd(66, "0")
-            : method === "eth_getBlockByNumber"
-              ? block
-              : method === "eth_estimateUserOperationGas"
-                ? Object.fromEntries(Object.entries(measured).map(([key, gas]) => [key, hex(gas)]))
-                : method === "eth_sendUserOperation"
-                  ? `0x${"0f".repeat(32)}`
-                  : "0x1",
+        method === "eth_getCode"
+          ? "0x"
+          : method === "eth_chainId"
+            ? "0x1"
+            : method === "eth_call"
+              ? hex(0n).padEnd(66, "0")
+              : method === "eth_getBlockByNumber"
+                ? block
+                : method === "eth_estimateUserOperationGas"
+                  ? Object.fromEntries(
+                      Object.entries(measured).map(([key, gas]) => [key, hex(gas)]),
+                    )
+                  : method === "eth_sendUserOperation"
+                    ? `0x${"0f".repeat(32)}`
+                    : "0x1",
       ),
   });
   const layer = Layer.mergeAll(
@@ -255,6 +259,79 @@ describe("An operation that somebody else pays for, under a `maxFee`", { concurr
 });
 
 describe("UserOperation.prepare, under the maxima", { concurrent: true }, () => {
+  it.effect("gas taken from another operation carries neither its calls nor its fees", () => {
+    const { account, layer } = world();
+    return Effect.gen(function* () {
+      const earlier = {
+        ...gas,
+        callData: "0xdead",
+        maxFeePerGas: 90n * gwei,
+        nonce: 31n,
+        signature: "0x1234",
+      };
+      const next = yield* UserOperation.prepare(account, [call], { gas: earlier }).pipe(
+        Tx.maxGasPrice(12n * gwei),
+      );
+      assert.notProperty(next, "signature");
+      assert.strictEqual(next.maxFeePerGas, 12n * gwei);
+      assert.strictEqual(next.callData, "0x");
+      assert.strictEqual(next.nonce, 0n);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("minimum gas taken from another operation cannot raise its price", () => {
+    const { account, layer } = world();
+    return Effect.gen(function* () {
+      const minimumGas = { ...gas, maxFeePerGas: 90n * gwei };
+      const next = yield* UserOperation.prepare({ ...account, minimumGas }, [call], {
+        maxGasPrice: 12n * gwei,
+      });
+      assert.strictEqual(next.maxFeePerGas, 12n * gwei);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("a paymaster of the program can give only its own fields", () => {
+    const extra = { callData: "0xdead", maxFeePerGas: 90n * gwei, nonce: 31n, paymaster: sponsor };
+    const { account, asked, layer } = world({ stub: extra, data: extra });
+    return Effect.gen(function* () {
+      const next = yield* UserOperation.prepareSponsored(account, [call], {
+        maxGasPrice: 12n * gwei,
+      });
+      for (const operation of [asked.data[0]!, next]) {
+        assert.strictEqual(operation.maxFeePerGas, 12n * gwei);
+        assert.strictEqual(operation.callData, "0x");
+        assert.strictEqual(operation.nonce, 0n);
+      }
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("an unused paymaster limit cannot make the fees of 0.6 look smaller", () => {
+    const { account, layer } = world({ entryPoint: EntryPoint.v06 });
+    return Effect.gen(function* () {
+      const prepared = yield* UserOperation.prepareSponsored(account, [call], {
+        gas: { ...gas, paymasterPostOpGasLimit: -200_000n },
+        maxFee: 400_000n * 15n * gwei,
+      });
+      assert.strictEqual(prepared.maxFeePerGas, 15n * gwei);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("what deploys an account sets neither its calls nor its nonce", () => {
+    const { account, layer } = world();
+    return Effect.gen(function* () {
+      const deployment = {
+        factory: sponsor,
+        factoryData: "0x" as const,
+        nonce: 31n,
+        callData: "0xdead",
+      };
+      const next = yield* UserOperation.prepare({ ...account, deployment }, [call]);
+      assert.strictEqual(next.factory, sponsor);
+      assert.strictEqual(next.nonce, 0n);
+      assert.strictEqual(next.callData, "0x");
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("holds what is in its options and what is piped around it", () => {
     const { account, layer } = world({
       stub: { paymasterVerificationGasLimit: 60_000n, paymasterPostOpGasLimit: 40_000n },

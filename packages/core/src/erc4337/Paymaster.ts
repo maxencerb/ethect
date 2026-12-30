@@ -2,7 +2,7 @@
  * Who pays for the gas of an operation, when it is not the account: a service that sponsors it
  * (ERC-7677), or a contract of your own.
  *
- * `SmartAccount.sponsored` asks it for each operation, twice:
+ * `SmartAccount.sponsored` asks it for each operation, twice unless the stub is final:
  *
  * ```text
  * stub   before the gas is estimated     fields of the length of the real ones
@@ -60,7 +60,8 @@ export class Paymaster extends Context.Service<
       request: Request,
     ) => Effect.Effect<Stub, UserOperationRefused | AbiError | Transport.Error>;
     /**
-     * Once the gas is known. The operation has the fields of the stub, and does not change after.
+     * Once the gas is known. The operation has the fields of the stub. Only the fields of
+     * the sponsorship in the answer replace them.
      */
     readonly data: (
       request: Request,

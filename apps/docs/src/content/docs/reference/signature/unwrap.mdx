@@ -85,8 +85,7 @@ const settle = (order: Parameters<typeof Order.hash>[0], signed: Hex.Hex) =>
 
 - **Type:** [`Hex.Hex`](/reference/primitives/hex/)
 
-Any signature. One of an account that is there, or of a key, is given back as it is, without a
-`factory`.
+Any signature. One without an ERC-6492 wrapper is given back as it is, without a `factory`.
 
 ## Behavior
 

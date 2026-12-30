@@ -214,7 +214,7 @@ const isThere = (
 - **`deployment`**: what [`deterministic`](#deterministic) gives.
 - **Returns:** `Effect<Address.Address, Deploy.NotDeployed | AbiError | Transport.Error, Transport>`.
 
-On a chain without the factory, `Tx.send` fails with
+When the node reports no code at the factory, `Tx.send` fails with
 [`TxNoContract`](/reference/tx/failures/#txnocontract), and nothing is sent. Only the first call of a
 list is looked at: such a chain takes a deployment further down as a call to an empty address, and
 nothing is deployed. [`Tx.simulate`](/reference/tx/simulate/) fails there, before anything is sent,
@@ -267,9 +267,10 @@ one Foundry uses, and the one [EIP-7997](https://eips.ethereum.org/EIPS/eip-7997
 chain to have.
 
 Every chain of [`@ethect/core/chains`](/reference/chains/) has it, with the code the EIP gives.
-So does anvil when it starts. On any other chain, `Tx.send` fails with
-[`TxNoContract`](/reference/tx/failures/#txnocontract). `new Savings{salt: salt}(…)` in a script of
-Foundry goes through it too, and gives the same address.
+So does anvil when it starts. Where the node reports no factory, `Tx.send` of the deployment
+alone fails with [`TxNoContract`](/reference/tx/failures/#txnocontract).
+`new Savings{salt: salt}(…)` in a script of Foundry goes through it too, and gives the same
+address on chains with Ethereum's CREATE2.
 
 ## Deploy
 

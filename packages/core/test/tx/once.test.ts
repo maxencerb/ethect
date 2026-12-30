@@ -446,6 +446,21 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
       };
     };
 
+    it.effect("the signer never says where it signs: the key may hold a payment already", () =>
+      Effect.gen(function* () {
+        const store = storing();
+        const signer = scripted({ signsHere: () => Effect.never });
+        const send = Tx.sendOnce(pay, { key, timeout }).pipe(
+          signer.provide,
+          store.provide,
+          MockPool.make().provide,
+        );
+        assert.isUndefined(isLost(yield* after(yield* Effect.forkChild(send))).pending);
+        assert.deepStrictEqual(store.wrote, []);
+        assert.deepStrictEqual(signer.asked.submits, []);
+      }),
+    );
+
     it.effect("nothing was asked yet: nothing was sent, and the key is free", () =>
       Effect.gen(function* () {
         const { store, provide } = planless();

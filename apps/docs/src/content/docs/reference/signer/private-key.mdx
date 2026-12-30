@@ -186,11 +186,11 @@ A key that has to be written down is a [seed phrase](/guides/keys/):
   anything is asked of the signer.
 - **What `fields` sets is used as it is.** The rest is asked of the node: the fees once
   for all the calls, then the gas. See [Under the hood](#under-the-hood).
-- **It asks for a fifth more gas than the estimate.** The block that mines a call may ask more
+- **Its default gas margin is a fifth.** The block that mines a call may ask more
   of it than the last one did. What is not used is not paid, and the account has to hold it:
   [`Tx.GasMargin`](/reference/tx/gas-margin/) says how much, and changes it.
-- **Nothing is signed for a call that would revert.** The estimate finds it, and `submit`
-  fails with `Signer.Estimate.Reverted`, which holds the revert data.
+- **A revert found while estimating stops the signature.** `submit` fails with
+  `Signer.Estimate.Reverted`, which holds the revert data. Setting `gas` skips the estimate.
 - **Several calls are several transactions**, with nonces in a row. They are not atomic: a
   call after the first can be refused, and `Tx.Partial` then says what went out. Pipe
   [`Delegation.batching`](/reference/delegation/batching/) on the signer to make them one.

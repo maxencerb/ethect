@@ -100,7 +100,7 @@ it is.
 | `InvalidPath` | `signer`, and what takes a path or an index | not a path of BIP-32, such as `m/44'/60'/0'/0/0`, or no index of an address |
 | `InvalidExtendedKey` | what takes an `xpub` or an `xprv` | not an extended key of that kind, or one with a character that was changed |
 | `Hardened` | `xpubAt` | a hardened index under a public key: only a private key has it |
-| `InvalidSeed` | `privateKey`, `xprv` | not the 16 to 64 bytes BIP-32 derives from, or all of them zero, as in a seed that was wiped |
+| `InvalidSeed` | `privateKey`, `xprv` | fewer than 16 or more than 64 bytes, all zero, or no master key |
 
 ## Under the hood
 

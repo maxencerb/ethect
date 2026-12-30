@@ -273,6 +273,28 @@ describe("Tx.Once.page, where the browser refuses", () => {
     }),
   );
 
+  it.effect("access to its locks: the wallet is not asked", () =>
+    Effect.gen(function* () {
+      const denied = new DOMException("The operation is insecure", "SecurityError");
+      vi.stubGlobal("navigator", {
+        get locks() {
+          throw denied;
+        },
+      });
+      const signer = scripted({ account: alice, submit: () => Effect.die("It signs") });
+      const error = yield* Tx.sendOnce(pay, { key: "locked" }).pipe(
+        signer.provide,
+        MockPool.make().provide,
+        Effect.provide(Tx.Once.page),
+        Effect.flip,
+        Effect.ensuring(Effect.sync(() => vi.stubGlobal("navigator", site.navigator))),
+      );
+      assert(error._tag === "TxOnceError");
+      assert.strictEqual(error.cause, denied);
+      assert.isEmpty(signer.asked.submits);
+    }),
+  );
+
   it.effect("its locks, on a page without HTTPS: the failure says so", () =>
     Effect.gen(function* () {
       vi.stubGlobal("navigator", {});

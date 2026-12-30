@@ -1,9 +1,42 @@
+/* A site may set any `--ethect-*` variable. Each is read here, once, with what it is without the site. */
+.ethect-part {
+  /* The light colors, for a browser with no `light-dark()`: Safari before 17.5, of May 2024. */
+  --_accent: var(--ethect-accent, #633ee7);
+  --_on: var(--ethect-on-accent, white);
+  --_surface: var(--ethect-surface, white);
+  --_raised: var(--ethect-surface-raised, #f6f6fa);
+  --_text: var(--ethect-text, #19182a);
+  --_quiet: var(--ethect-text-quiet, #68677b);
+  --_line: var(--ethect-line, #e9e9f1);
+  --_danger: var(--ethect-danger, #b32949);
+  --_success: var(--ethect-success, #107155);
+  --_warning: #985300;
+  --_focus: var(--ethect-focus, #6041de);
+  --_backdrop: var(--ethect-backdrop, #19143852);
+  --_shadow: var(--ethect-shadow, 0 18px 42px -15px #24204b30, 0 1px 2px #201d3810);
+
+  --_radius: var(--ethect-radius, 24px);
+  --_br: var(--ethect-button-radius, 13px);
+  --_ir: var(--ethect-icon-radius, min(27%, calc(var(--_radius) * 0.47)));
+  --_stroke: var(--ethect-border-width, 1px);
+  --_gap: var(--ethect-space, 8px);
+  --_pad: calc(var(--_gap) * 2.5);
+  --_height: var(--ethect-button-height, 48px);
+  --_width: var(--ethect-dialog-width, 406px);
+  --_qr: var(--ethect-qr-size, 292px);
+  --_size: var(--ethect-font-size, 16px);
+  --_weight: var(--ethect-font-weight, 700);
+  --_time: var(--ethect-duration, 280ms);
+  --_ease: var(--ethect-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+  --_soft: color-mix(in srgb, var(--_accent) 10%, var(--_surface));
+  --_ink: color-mix(in srgb, var(--_accent) 82%, var(--_text));
+  /* Which way a line goes: what moves along it goes the other way in Arabic. */
+  --_way: 1;
+}
 /*
- * A site may set any `--ethect-*` variable. Each is read here, once, with what it is without the site.
- *
- * Every browser that this sheet is for meets the condition: it is for the bundler of a site. One that
- * builds for older browsers writes `light-dark()` as two variables, that a page with no `color-scheme`
- * in its CSS does not have, and nothing has a color then. Within the condition it leaves it.
+ * The condition is for the bundler of a site too. One that builds for older browsers writes `light-dark()`
+ * as two variables, that a page with no `color-scheme` in its CSS does not have, and nothing has a color
+ * then. Within the condition it leaves it.
  */
 @supports (color: light-dark(white, black)) {
   .ethect-part {
@@ -19,29 +52,12 @@
     --_warning: light-dark(#985300, #ffcf82);
     --_focus: var(--ethect-focus, light-dark(#6041de, #c0adff));
     --_backdrop: var(--ethect-backdrop, light-dark(#19143852, #09071c91));
-    --_radius: var(--ethect-radius, 24px);
-    --_br: var(--ethect-button-radius, 13px);
-    --_ir: var(--ethect-icon-radius, min(27%, calc(var(--_radius) * 0.47)));
-    --_stroke: var(--ethect-border-width, 1px);
     --_shadow: var(
       --ethect-shadow,
       0 18px 42px -15px light-dark(#24204b30, #05041280),
       0 3px 8px -3px light-dark(#24204b13, #05041252),
       0 1px 2px #201d3810
     );
-    --_gap: var(--ethect-space, 8px);
-    --_pad: calc(var(--_gap) * 2.5);
-    --_height: var(--ethect-button-height, 48px);
-    --_width: var(--ethect-dialog-width, 406px);
-    --_qr: var(--ethect-qr-size, 292px);
-    --_size: var(--ethect-font-size, 16px);
-    --_weight: var(--ethect-font-weight, 700);
-    --_time: var(--ethect-duration, 280ms);
-    --_ease: var(--ethect-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
-    --_soft: color-mix(in srgb, var(--_accent) 10%, var(--_surface));
-    --_ink: color-mix(in srgb, var(--_accent) 82%, var(--_text));
-    /* Which way a line goes: what moves along it goes the other way in Arabic. */
-    --_way: 1;
   }
 }
 .ethect-part[dir="rtl"] {

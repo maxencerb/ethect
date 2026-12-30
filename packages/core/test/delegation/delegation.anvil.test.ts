@@ -47,6 +47,8 @@ anvil("an account that delegates", (it) => {
       const nonce = yield* nonceOf(alice.address);
       const receipt = yield* Delegation.set(simple7702.address);
       assert.deepStrictEqual([receipt.status, receipt.type], ["success", "eip7702"]);
+      const sent = (yield* Eth.getTransactionByHash(receipt.transactionHash))!;
+      assert.deepStrictEqual([sent.to, sent.value, sent.input], [Address.zero, 0n, "0x"]);
       assert.strictEqual(yield* delegateOf(alice.address), simple7702.address);
       assert.strictEqual(yield* nonceOf(alice.address), nonce + 2);
 

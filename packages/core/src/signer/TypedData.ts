@@ -25,7 +25,7 @@ export { DomainError, domainOf } from "./domainOf.ts";
 export type TypedData = Signer.TypedData;
 
 /**
- * Ties a signature to one app, one chain and one contract, so that it cannot be used elsewhere.
+ * Ties a signature to the fields given. Without `chainId` it can be used on another chain.
  * Give exactly the fields the contract has: with one more or one less, it refuses the signature.
  */
 export interface Domain {

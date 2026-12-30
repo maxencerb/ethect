@@ -147,9 +147,9 @@ const unsigned = (domain: TypedData["domain"], fields: Types[string]): string | 
 };
 
 /**
- * The digest of typed data. The types are checked before anything is hashed:
- * every type a field has is declared or one of Solidity's, the primary type is
- * declared, and the message has every field.
+ * The digest of typed data. The types are checked before anything is hashed.
+ * Every type a field has is declared or one of Solidity's, and the primary type
+ * is declared. Each field of the message is checked as it is hashed.
  *
  * `EIP712Domain` is built from the fields the domain has, unless the types
  * declare it. A field of the domain that it leaves out is refused.

@@ -1,6 +1,7 @@
 import { Context, Effect, identity, Layer, Option } from "effect";
 import { asking, own } from "../../internal/limit.ts";
 import type * as Address from "../../primitives/Address.ts";
+import { checked } from "../../tx/onSigned.ts";
 import { SignerError } from "../errors.ts";
 import { Authorizer, type Both, Digests, Sender, Signer } from "../service.ts";
 import { delegates } from "../undelegated.ts";
@@ -76,13 +77,27 @@ const joined = (built: ReadonlyArray<Both>): Both => {
       capsFees: (account) =>
         senders.ask(account, (sender) => sender.capsFees?.(account) ?? Effect.succeed(false)),
       delegates: (account) => senders.ask(account, (sender) => delegates(sender, account)),
+      // A wallet may now hold an account that only a key held when the program asked.
       submit: own((request) =>
-        senders.ask(request.from, (sender) => asking(sender, "submit", request)),
+        senders.ask(request.from, (sender) =>
+          Effect.flatMap(checked(sender, request, Effect.succeed(request.from), "sent"), () =>
+            asking(sender, "submit", request),
+          ),
+        ),
       ),
-      replace: (request) => senders.ask(request.from, (sender) => sender.replace(request)),
+      replace: (request) =>
+        senders.ask(request.from, (sender) =>
+          Effect.flatMap(checked(sender, request, Effect.succeed(request.from)), () =>
+            sender.replace(request),
+          ),
+        ),
       status: (handle) => senders.ask(handle.from, (sender) => sender.status(handle)),
       signTransaction: (account, call, fields, maxima) =>
-        senders.ask(account, (sender) => sender.signTransaction(account, call, fields, maxima)),
+        senders.ask(account, (sender) =>
+          Effect.flatMap(checked(sender, maxima ?? {}, Effect.succeed(account), "signed"), () =>
+            sender.signTransaction(account, call, fields, maxima),
+          ),
+        ),
     },
   };
 };

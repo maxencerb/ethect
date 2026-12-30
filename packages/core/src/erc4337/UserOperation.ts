@@ -47,7 +47,7 @@ export interface Gas {
 }
 
 /**
- * An operation nobody has signed yet.
+ * An operation without the signature of its account. Its paymaster may have signed already.
  *
  * - `factory`, `factoryData`: what deploys the account, in its first operation. The factory is
  *   `"0x7702"` when the account is an EOA that `eip7702Auth` delegates (EIP-7702).
@@ -76,8 +76,8 @@ export interface PrepareOptions extends Tx.Maxima {
     | "It is `maxGasPrice`, for a unit of gas. `maxFee` is for the whole send"
     | undefined;
   /**
-   * The nonces of an account are in series, one per key: two operations on two keys wait for
-   * each other in nothing. Default: the first key of the account.
+   * The nonces of an account are in series, one per key. Operations on different keys can run
+   * side by side once the account is there. Default: the first key of the account.
    */
   readonly nonceKey?: bigint;
   /** Default: `Bundler.fees`, lowered to what `maxGasPrice` and `maxFee` leave. */

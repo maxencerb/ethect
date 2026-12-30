@@ -36,7 +36,7 @@ import * as Address from "../../primitives/Address.ts";
 import type * as Transport from "../../transport/service.ts";
 import { nodeOnChain } from "../bundler/onChain.ts";
 import { ask as toBundler, Bundler } from "../bundler/service.ts";
-import { Paymaster, type Sponsorship } from "../Paymaster.ts";
+import { Paymaster, type Stub } from "../Paymaster.ts";
 import type { Execution, SmartAccount } from "../SmartAccount.ts";
 import type { Gas, On, PrepareOptions, Unsigned } from "../UserOperation.ts";
 import { asked } from "./asked.ts";
@@ -77,7 +77,9 @@ export const arrivalOf = (
   if (delegation !== undefined) return delegated(address, delegation, chainId);
   return deployment === undefined
     ? Effect.succeed({})
-    : Effect.map(isDeployed(address), (deployed) => (deployed ? {} : deployment));
+    : Effect.map(isDeployed(address), (deployed) =>
+        deployed ? {} : { factory: deployment.factory, factoryData: deployment.factoryData },
+      );
 };
 
 /** A signature as long as a real one, by nobody. */
@@ -122,11 +124,24 @@ const delegated = Effect.fnUntraced(function* (
 
 const none: Gas = { callGasLimit: 0n, verificationGasLimit: 0n, preVerificationGas: 0n };
 
+/** Gas may come from a whole operation. Only its limits go into the one being prepared. */
+const limitsOf = ({
+  callGasLimit,
+  verificationGasLimit,
+  preVerificationGas,
+  ...rest
+}: Partial<Gas>): Partial<Gas> => ({
+  ...(callGasLimit !== undefined && { callGasLimit }),
+  ...(verificationGasLimit !== undefined && { verificationGasLimit }),
+  ...(preVerificationGas !== undefined && { preVerificationGas }),
+  ...paymasterGas(rest),
+});
+
 /** An estimate with what the account says it misses, and no less than the least it says. */
 const completed = (estimate: Gas, { minimumGas = {}, missedGas = {} }: SmartAccount): Gas => ({
   ...estimate,
   ...Object.fromEntries(
-    Object.entries({ ...minimumGas, ...missedGas }).map(([key]) => {
+    Object.entries(limitsOf({ ...minimumGas, ...missedGas })).map(([key]) => {
       const name = key as keyof Gas;
       return [
         name,
@@ -213,7 +228,8 @@ export const prepared: <E = never, R = never>(
   parts: Parts<E, R>,
 ) => Effect.Effect<Unsigned, Failure | E, R | Bundler | Transport.Transport> = Effect.fnUntraced(
   function* (parts) {
-    const { account, calls, paymaster, fees: set = {}, gas: given = {}, maxima = {} } = parts;
+    const { account, calls, paymaster, fees: set = {}, gas = {}, maxima = {} } = parts;
+    const given = limitsOf(gas);
     const { entryPoint, address: sender } = account;
     const { chainId } = yield* Bundler;
     const on: On = { entryPoint, chainId };
@@ -254,7 +270,10 @@ export const prepared: <E = never, R = never>(
     const measured: Unsigned = { ...draft, ...estimated, ...limits };
     const operation = yield* fits(measured, paymaster !== undefined && isFinal);
     if (paymaster === undefined || isFinal) return operation;
-    const signs = yield* Effect.flatMap(paymaster.data({ operation, ...on }), paid);
+    const { isFinal: _, ...signs } = yield* Effect.flatMap(
+      paymaster.data({ operation: { ...operation }, ...on }),
+      paid,
+    );
     return yield* fits({ ...operation, ...signs }, true);
   },
 );
@@ -263,9 +282,16 @@ export const prepared: <E = never, R = never>(
  * What a paymaster answered, once it names a contract. The zero address says that nobody pays, and
  * the entry point then takes it from the account.
  */
-const paid = <A extends Sponsorship>(sponsorship: A): Effect.Effect<A, UserOperationRefused> => {
-  const { paymaster } = sponsorship;
-  if (Address.isAddress(paymaster) && BigInt(paymaster) !== 0n) return Effect.succeed(sponsorship);
+const paid = (sponsorship: Stub): Effect.Effect<Stub, UserOperationRefused> => {
+  const { paymaster, paymasterData, isFinal } = sponsorship;
+  if (Address.isAddress(paymaster) && BigInt(paymaster) !== 0n) {
+    return Effect.succeed({
+      paymaster,
+      paymasterData,
+      ...paymasterGas(sponsorship),
+      ...(isFinal !== undefined && { isFinal }),
+    });
+  }
   return Effect.fail(
     new UserOperationRefused({
       reason: { _tag: "Paymaster" },
@@ -365,15 +391,14 @@ export const prepare: <const C extends ReadonlyArray<Sendable>>(
   ofCalls(account, calls, options)) as never;
 
 /**
- * An operation somebody else pays for: `prepare`, with the paymaster asked twice, before the gas
- * is estimated and once it is known. Its fields are signed by the paymaster: an operation that
- * is changed after is refused. A `maxFee` holds whoever pays, and counts the gas of the paymaster: what
- * does not fit fails before the paymaster signs, unless it asks for more gas as it signs.
+ * An operation somebody else pays for. The paymaster is asked before the estimate and, unless
+ * that answer was final, once the gas is known. A `maxFee` counts the gas of the paymaster too.
+ * It is checked before the second request and again with the final fields, before the account signs.
  *
  * ```text
  * service   Bundler, Paymaster, Transport
  * RPC       those of prepare, and to the paymaster service: pm_getPaymasterStubData,
- *           pm_getPaymasterData
+ *           pm_getPaymasterData unless the first answer was final
  * ```
  */
 export const prepareSponsored: <const C extends ReadonlyArray<Sendable>>(

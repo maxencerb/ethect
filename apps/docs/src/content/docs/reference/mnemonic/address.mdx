@@ -161,7 +161,7 @@ They fail with [`Mnemonic.Error`](/reference/mnemonic/#failures).
 | `InvalidExtendedKey` | all but `xprv` | the text is no extended key of the kind that is asked for, or a character of it was changed |
 | `InvalidPath` | all but `xpub` | the path is not one of BIP-32, the index is out of range, or the key would be deeper than 255 |
 | `Hardened` | `xpubAt` | the path has a hardened index |
-| `InvalidSeed` | `xprv` | the seed is not 16 to 64 bytes, or all of them are zero |
+| `InvalidSeed` | `xprv` | fewer than 16 or more than 64 bytes, all zero, or no master key |
 
 The message never repeats a key. An `xprv` given in the place of an `xpub` fails, and is not shown.
 

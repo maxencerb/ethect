@@ -119,7 +119,14 @@ const kdfOf = (name: unknown, params: Record<string, unknown>): Read<Kdf> =>
 export const read = (text: string): Read<File> =>
   Result.gen(function* () {
     // What the parser fails with quotes the text: it is dropped. A byte order mark is trimmed.
-    const file = fields(Result.getOrUndefined(Result.try((): unknown => JSON.parse(text.trim()))));
+    const parsed = Result.getOrUndefined(Result.try((): unknown => JSON.parse(text.trim())));
+    // An empty Address after address would leave the key with no address to check.
+    if (
+      Predicate.isObject(parsed) &&
+      Object.keys(parsed).filter((name) => name.toLowerCase() === "address").length > 1
+    )
+      return yield* invalid("`address`", "given only once");
+    const file = fields(parsed);
     const crypto = fields(file["crypto"]);
     if (!Predicate.isObject(file["crypto"]))
       return yield* refused(

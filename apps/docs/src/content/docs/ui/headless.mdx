@@ -91,6 +91,9 @@ that is on the page. If none appears within a second, both log a warning. `conne
 
 A press opens a wallet that waits: the window that the browser refused, or the app of a phone.
 
+Safari before 17 has no popovers, and the portal is drawn there where your markup has it. A `z-index` on it keeps it over
+the page.
+
 A drawn panel goes in `views` too, with the styles of [the components](/ui/guides/components/):
 `account: (h) => WalletAccount(h, { props: { canClose: true } })`.
 

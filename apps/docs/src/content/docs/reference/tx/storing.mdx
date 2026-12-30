@@ -191,7 +191,7 @@ const payOnce = (call: Call.Call<unknown>) =>
   );
 ```
 
-The message shows how the text begins, and never all of it: it may hold
+The message shows up to the first 24 characters of the text: it may hold
 [what a smart account signed](#what-a-smart-account-signed). For several payments, or two tabs, use
 [`Tx.sendOnce`](/reference/tx/send-once/).
 

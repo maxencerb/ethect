@@ -64,7 +64,12 @@ describe("the style sheet in an app", () => {
     expect(selectors.length).toBeGreaterThan(200);
     for (const selector of selectors) expect(selector).toMatch(/\.ethect-part|^(from|to|[\d.]+%)$/);
     expect(css).toContain("isolation:isolate");
-    expect(new Set(css.match(/z-index:[^;}]+/g))).toEqual(new Set(["z-index:1"]));
+    // What opens is over the page as a popover. In a browser that has none, its part is while it is open.
+    const inPlace = /\.ethect-part:has\([^{]+:not\(\[popover\]\)\)\{z-index:\d+\}/;
+    expect(css).toMatch(inPlace);
+    expect(new Set(css.replace(inPlace, "").match(/z-index:[^;}]+/g))).toEqual(
+      new Set(["z-index:1"]),
+    );
   });
 });
 
