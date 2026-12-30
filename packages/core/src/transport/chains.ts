@@ -183,6 +183,7 @@ export const bareChains = <const Entries extends ReadonlyArray<Connected<any, an
       const byId = new Map(entries.map((chain) => [chain.id, chain]));
       const built = yield* LayerMap.make(
         (chainId: number) => {
+          // `get` asks for the chains of the list alone
           const chain = given(byId.get(chainId)!);
           return onChain(chain, Layer.provide(chain.transport, needs));
         },
@@ -196,14 +197,13 @@ export const bareChains = <const Entries extends ReadonlyArray<Connected<any, an
       const all = [...byId.values()];
       return Chains.of({
         all,
-        get: (chainId) =>
-          byId.has(chainId)
-            ? Effect.suspend(() =>
-                released
-                  ? Effect.succeed(over(byId.get(chainId)!))
-                  : Effect.scoped(built.contextEffect(chainId)),
-              )
-            : notIn("Transport.chains", all, chainId),
+        get: (chainId) => {
+          const chain = byId.get(chainId);
+          if (chain === undefined) return notIn("Transport.chains", all, chainId);
+          return Effect.suspend(() =>
+            released ? Effect.succeed(over(chain)) : Effect.scoped(built.contextEffect(chainId)),
+          );
+        },
       });
     }),
   ) as Layer.Layer<Chains, never, Needs<Entries[number]>>;
