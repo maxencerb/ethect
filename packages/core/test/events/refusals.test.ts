@@ -41,6 +41,12 @@ describe("what a node means by refusing a range of blocks", () => {
     assert.deepStrictEqual(Refusals.of(error), refusal);
   });
 
+  it("a limit that no chain has as many blocks as is none", () => {
+    const words = "query exceeds max block range";
+    assert.deepStrictEqual(refused(`${words} ${"9".repeat(18)}`), { limit: 10n ** 18n - 1n });
+    assert.deepStrictEqual(refused(`${words} ${"9".repeat(100)}`), { limit: undefined });
+  });
+
   it("every answer says where it comes from", () => {
     for (const { name, source } of answers) {
       assert.match(

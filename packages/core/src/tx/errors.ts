@@ -8,6 +8,7 @@ import type { RpcError } from "../errors/RpcError.ts";
 import type { TransportError } from "../errors/TransportError.ts";
 import * as Beside from "../internal/beside.ts";
 import { callAt, placeOf } from "../internal/place.ts";
+import { unended } from "../internal/quoted.ts";
 import type { DepositMissing, DepositUndelivered } from "../op-stack/deposit/errors.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -205,7 +206,7 @@ const sentAs = (pending: Pending): string =>
 
 /** The words of a cause, to go on after them: a wallet ends its own with a period. */
 const quoted = (cause: { readonly message: string } | undefined): string =>
-  cause === undefined ? "" : `: ${cause.message.replace(/\.+$/, "")}`;
+  cause === undefined ? "" : `: ${unended(cause.message)}`;
 
 /** Why what was sent was lost, as a sentence. */
 const lostBecause = (lost: TxLost): string => {

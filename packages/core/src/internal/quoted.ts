@@ -35,6 +35,16 @@ export const quoted = (given: unknown, most = 100): string => {
 export const plainly = (said: string): string => said.replace(OBEYED, codeOf);
 
 /**
+ * The words of a failure, to go on after them: without the periods and the spaces that end them. It
+ * is read from its end. A pattern would try each period of a text that a contract may have written.
+ */
+export const unended = (said: string): string => {
+  let end = said.length;
+  while (end > 0 && /[.\s]/.test(said[end - 1]!)) end--;
+  return said.slice(0, end);
+};
+
+/**
  * The characters of an address. A private key has 64 digits, and the shortest seed phrase 47
  * characters.
  */
