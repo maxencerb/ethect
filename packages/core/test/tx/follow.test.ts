@@ -3044,6 +3044,64 @@ describe("Tx.wait: what the waits of a transport ask once", { concurrent: true }
     }),
   );
 
+  it.effect.each(ways)("nor is it one later at that head, on a machine set %s", ([, skew]) =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      const date = yield* dateSet;
+      let times = 0;
+      const refused = RpcError.fromWire({ code: -32005, message: "Too many requests" });
+      const ask = once(
+        node.chain.at(),
+        "count",
+        Effect.suspend(() => (++times === 1 ? Effect.fail(refused) : Effect.succeed(times))),
+      );
+      yield* Effect.gen(function* () {
+        assert.strictEqual(yield* Effect.flip(ask), refused);
+        yield* date.by(skew);
+        assert.strictEqual(yield* ask, 2);
+        yield* date.by(0);
+        assert.strictEqual(yield* ask, 2);
+      }).pipe(node.provide, date.provide);
+    }),
+  );
+
+  it.effect("the first wait gives up: the others get the answer of its request", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      let times = 0;
+      const answer = yield* Deferred.make<number>();
+      const ask = once(
+        node.chain.at(),
+        "count",
+        Effect.suspend(() => {
+          times++;
+          return Deferred.await(answer);
+        }),
+      ).pipe(node.provide);
+      const first = yield* Effect.forkChild(ask, { startImmediately: true });
+      const second = yield* Effect.forkChild(ask, { startImmediately: true });
+      yield* Fiber.interrupt(first);
+      yield* Deferred.succeed(answer, 7);
+      assert.strictEqual(yield* Fiber.join(second), 7);
+      assert.strictEqual(times, 1);
+    }),
+  );
+
+  it.effect("the answers of the last four heads are kept, and no more", () =>
+    Effect.gen(function* () {
+      const node = scriptedNode();
+      const asked: Array<number> = [];
+      const at = (number: number) =>
+        once(
+          { ...node.chain.at(), hash: hashOf(number) },
+          "count",
+          Effect.sync(() => void asked.push(number)),
+        );
+      yield* Effect.forEach([1, 2, 3, 4, 1, 5, 2, 3, 4, 5, 1], at).pipe(node.provide);
+      assert.deepStrictEqual(asked, [1, 2, 3, 4, 5, 1]);
+    }),
+  );
+
   it.effect("is asked with the time of nobody: a first wait in a hurry fails no other", () =>
     Effect.gen(function* () {
       const node = scriptedNode();
