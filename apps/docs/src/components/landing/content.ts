@@ -70,18 +70,21 @@ export const anatomy = [
   },
 ] as const;
 
+export const wallet = {
+  intro:
+    "Choose your wallets and networks in `wallet.ts`. Load it once and put the tag anywhere on your page.",
+  code: `<ethect-wallet></ethect-wallet>
+<script type="module" src="/src/wallet.ts"></script>`,
+  demo: "https://connect.ethect.dev",
+  guides: [
+    { title: "Set up the HTML tag", href: "/ui/guides/button/", icon: "code" },
+    { title: "Use the components in effect/ui", href: "/ui/guides/components/", icon: "layers" },
+    { title: "Write your own component", href: "/ui/guides/your-own/", icon: "wallet" },
+  ],
+} as const;
+
 /** What a visitor comes to build, each with the guide that builds it. */
 export const starts = [
-  {
-    title: "Add a wallet button",
-    detail: "One tag, on any page: connect, change network, see what the wallet waits for.",
-    href: "/ui/guides/button/",
-  },
-  {
-    title: "Draw your own picker",
-    detail: "List the wallets a browser has, and follow the account the user picks.",
-    href: "/guides/wallet-selection/",
-  },
   {
     title: "Connect a phone",
     detail: "Show a code, and let a wallet on a phone scan it with WalletConnect.",
@@ -300,6 +303,19 @@ export const landingMarkdown: Record<string, () => string[]> = {
     `\`Effect<${anatomy.map((part) => part.type).join(", ")}>\``,
     "",
     ...anatomy.map((part) => `- **${part.term}**: \`${part.type}\`. ${part.detail}`),
+  ],
+  Wallet: () => [
+    "[`@ethect/ui`](/ui/)",
+    "",
+    wallet.intro,
+    "",
+    "```html",
+    ...wallet.code.split("\n"),
+    "```",
+    "",
+    ...wallet.guides.map(({ title, href }) => `- [${title}](${href})`),
+    "",
+    `[Try the live demo](${wallet.demo})`,
   ],
   Starts: () => starts.map(({ title, detail, href }) => `- [${title}](${href}): ${detail}`),
   Runs: () => [
