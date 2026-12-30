@@ -72,7 +72,7 @@ import type {
 import { checkedDepth } from "./wait/depth.ts";
 import { type Ended, follow } from "./wait/follow.ts";
 import { idle } from "./wait/idle.ts";
-import { type Own, ownOf } from "./wait/own.ts";
+import { isUnrun, type Own, ownOf } from "./wait/own.ts";
 import { isFinal, placeOf } from "./wait/proof.ts";
 import { succeeded } from "./wait/reason.ts";
 import { isSure, REPLACED, seen, type Sign, TOPMOST, UNNAMED, UNSAID } from "./wait/signs.ts";
@@ -120,9 +120,14 @@ const ofHashes = (
     const sent = { from, nonce, others: others?.[index] ?? [] };
     return { hash, sent: content ? { ...sent, content: { hash: content, whole: true } } : sent };
   });
-  return Effect.flatMap(follow(transactions, confirmations), (ended) =>
+  return Effect.flatMap(follow(transactions, confirmations), (found) => {
+    // The transaction of a bundler or a relayer: the calls may be in another one.
+    const lost = isOthers(found, from)
+      ? (goneOf(hashes, found)?.lost ?? unrun(found.receipts))
+      : undefined;
+    const ended = lost === undefined ? found : { ...found, lost };
     // of calls run as one, what the account gave says which reverted
-    atomic === true
+    return atomic === true
       ? Effect.tap(
           judged(ended, source, from, () => ({}), true),
           (receipts) =>
@@ -132,8 +137,8 @@ const ofHashes = (
                 : Effect.fail(reverted({ data: "0x", undone }, source, receipts)),
             ),
         )
-      : judged(ended, source, from, (call) => ({ call, alone: hashes.length === 1 })),
-  );
+      : judged(ended, source, from, (call) => ({ call, alone: hashes.length === 1 }));
+  });
 };
 
 /** With no new head for that long, a signer is asked again: a wallet may say so after the block. */
@@ -338,6 +343,16 @@ const bySigner = Effect.fnUntraced(function* (
     receipts: mined,
   });
 }, Effect.scoped);
+
+/** A bundle that reverted before it ran anything. Whoever signed again on it could pay twice. */
+const unrun = (places: Ended["receipts"]): TxLost | undefined => {
+  const receipts = places.flatMap((receipt) => receipt ?? []);
+  const found = receipts.find(isUnrun);
+  if (found === undefined) return undefined;
+  const message = `the transaction ${found.transactionHash} of its bundler reverted before it ran any call, and another one may have run them`;
+  const cause = new SignerError({ reason: { _tag: "Unknown" }, message });
+  return new TxLost({ reason: { _tag: "UnknownBatch" }, receipts, cause });
+};
 
 /** A signer's word against the chain's. Whoever signed again on it could pay twice. */
 const contradicted = (receipts: ReadonlyArray<Receipt.Receipt>) => {

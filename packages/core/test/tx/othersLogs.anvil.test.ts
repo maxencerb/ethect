@@ -4,10 +4,10 @@
  * the logs of everybody.
  */
 import { assert } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, Fiber, Layer } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { SmartAccount } from "../../src/erc4337.ts";
-import { type Address, type Call, Fn, type Hash, Signer, Tx } from "../../src/index.ts";
+import { type Address, type Call, Fn, type Hash, type Hex, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestBundler } from "../../src/testing.ts";
 import { InsufficientAllowance, InsufficientBalance, Token } from "../contract/definitions.ts";
@@ -16,9 +16,11 @@ import { deploySimple, simple } from "../erc4337/simple.ts";
 import { charging } from "../erc4337/sponsor.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
-import { mined } from "../harness/chain.ts";
+import { automine, mine, mined } from "../harness/chain.ts";
+import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import { gives, on } from "../signer/wallet/scripted.ts";
+import { aheadOfTime, eventually, quickly } from "./kit.ts";
 
 const ID = "0xba7c";
 
@@ -69,6 +71,13 @@ const sent = (from: Address.Address, call: Call.Write<unknown, unknown>) =>
   Effect.flatMap(Fn.encodeCall(call.data), (data) =>
     Eth.sendTransactionSync({ from, to: call.to, data }),
   );
+
+/** A transaction that waits for its block. */
+const waiting = (hash: Hash.Hash) =>
+  Effect.map(Eth.getTransactionByHash(hash), (found) => {
+    if (found === null || !("maxFeePerGas" in found)) return assert.fail("it does not wait");
+    return found;
+  });
 
 const Kept = Tx.Once.stored.pipe(Layer.provide(KeyValueStore.layerMemory));
 
@@ -221,5 +230,85 @@ anvil("A wallet whose account is a contract, in a bundle with others", (it) => {
         assert.isUndefined(yield* Effect.scoped(once.claim("invoice", "free")));
       }).pipe(Effect.provide(Kept));
     }).pipe(Effect.provide(Manual)),
+  );
+});
+
+anvil("A wallet whose account is a contract, and more than one bundler", (it) => {
+  const payment = (token: Address.Address) => Token(token).transfer(bob, 4n);
+
+  /** The wallet of alice gave the hash of a transaction that waits, which has her payment. */
+  const paying = Effect.gen(function* () {
+    const { token } = yield* setup;
+    yield* deployed(0);
+    const me = yield* funded;
+    yield* sent(bob, Token(token).mint(me, 10n));
+    yield* Tx.submit(payment(token));
+    yield* automine(false);
+    const first = yield* TestBundler.bundle;
+    const { from, input, maxFeePerGas, nonce, to } = yield* waiting(first);
+    const more = maxFeePerGas! * 4n;
+    /** The same operation in another transaction, which goes first. */
+    const again = (by: { readonly from: Address.Address; readonly nonce?: number }) =>
+      Eth.sendTransaction({
+        ...by,
+        to: to!,
+        // who is paid for the gas
+        data: input.replace(from.slice(2), bob.slice(2)) as Hex.Hex,
+        maxFeePerGas: more,
+        maxPriorityFeePerGas: more,
+        gas: 3_000_000n,
+      });
+    let asked = 0;
+    const wallet = Signer.wallet(
+      on(31337, {
+        eth_accounts: gives([me]),
+        eth_sendTransaction: () => Effect.sync(() => (asked++, first)),
+      }).provider,
+    );
+    const pay = Effect.flip(Tx.sendOnce(payment(token), { key: "invoice" })).pipe(
+      Effect.provide(wallet),
+      quickly,
+    );
+    const [requests, clock] = [Counting.make(), aheadOfTime()];
+    const isPaying = yield* Effect.forkChild(pay.pipe(requests.provide, clock.provide));
+    const looks = () => requests.count("eth_getTransactionCount");
+    yield* eventually(() => looks() > 0);
+    /** What the page says once it is over. The payment was made, and is not asked for again. */
+    const told = Effect.gen(function* () {
+      const error = yield* Fiber.join(isPaying);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+      assert.instanceOf(error, Tx.Lost, String(error));
+      yield* Effect.exit(Effect.timeout(pay, "300 millis"));
+      assert.strictEqual(asked, 1);
+      return error;
+    });
+    return { from, nonce, first, again, looks, clock, told };
+  });
+
+  it.effect("one that bundles anew: the payment is in its next transaction", () =>
+    Effect.gen(function* () {
+      const { again, clock, from, looks, nonce, told } = yield* paying;
+      const next = yield* again({ from, nonce });
+      yield* mine();
+      const before = looks();
+      yield* eventually(() => looks() > before);
+      yield* clock.skip(11_000);
+      yield* mine();
+      const { message, reason } = yield* told;
+      assert.deepStrictEqual(reason, { _tag: "NonceTaken", replacedBy: next, sameCalls: false });
+      assert.include(message, "Look in the wallet before you sign again");
+    }).pipe(Effect.provide([Layer.provideMerge(Mine(0), Manual), Kept])),
+  );
+
+  it.effect("another one was first: the transaction reverted, and the payment did not", () =>
+    Effect.gen(function* () {
+      const { again, first, told } = yield* paying;
+      yield* again({ from: bob });
+      yield* mine();
+      assert.strictEqual((yield* mined(first)).status, "reverted");
+      const { message, reason } = yield* told;
+      assert.deepStrictEqual(reason, { _tag: "UnknownBatch" });
+      assert.include(message, "look in the wallet before you sign again");
+    }).pipe(Effect.provide([Layer.provideMerge(Mine(0), Manual), Kept])),
   );
 });

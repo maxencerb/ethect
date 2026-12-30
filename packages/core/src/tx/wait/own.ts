@@ -29,6 +29,16 @@ export interface Own {
 
 const ENTRY_POINTS = [v06, v07, v08, v09];
 
+const isEntryPoint = (address: Address.Address | null | undefined) =>
+  ENTRY_POINTS.some((one) => one.address === address);
+
+/**
+ * Whether a bundle reverted as a whole. One whose calls revert does not do that, so nothing says how its
+ * operations end: they may be in another bundle, which can be why this one reverted.
+ */
+export const isUnrun = ({ status, to }: Receipt.Receipt): boolean =>
+  status === "reverted" && isEntryPoint(to);
+
 /** From the entry point 0.7. Before it, nothing tells a paymaster that reverts after the calls. */
 const UNPAID = "The calls ran, and were undone: the paymaster could not take its due after them";
 
@@ -36,10 +46,7 @@ export const ownOf = (receipt: Receipt.Receipt, account: Address.Address): Own =
   const from = account.toLowerCase();
   if (receipt.from === from) return { receipt };
   const ran = receipt.logs.flatMap(({ address, topics: [event, hash, sender], data }) => {
-    const isIts =
-      event === RAN &&
-      sender?.slice(26) === from.slice(2) &&
-      ENTRY_POINTS.some((one) => one.address === address);
+    const isIts = event === RAN && sender?.slice(26) === from.slice(2) && isEntryPoint(address);
     const isDone = isIts ? succeededIn(data) : undefined;
     if (isDone === undefined) return [];
     const range = rangeOf(receipt.logs, address, hash as Hash.Hash)!;
