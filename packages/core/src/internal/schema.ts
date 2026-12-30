@@ -131,15 +131,11 @@ const unpadded = (wire: string) => wire.replace(/^0x0+(?=[0-9a-fA-F])/, "0x");
 export const named = <const Names extends { readonly [wire: string]: string }>(
   names: Names,
 ): Schema.Codec<Names[keyof Names], string> => {
-  const wires = Object.fromEntries(Object.entries(names).map(([wire, name]) => [name, wire]));
+  const literals = Schema.Literals(Object.keys(names)).transform(Object.values(names));
   return Schema.String.pipe(
-    Schema.decodeTo(Schema.Literals(Object.keys(names)), {
+    Schema.decodeTo(literals, {
       decode: SchemaGetter.transform(unpadded),
       encode: SchemaGetter.passthrough(),
-    }),
-    Schema.decodeTo(Schema.Literals(Object.values(names)), {
-      decode: SchemaGetter.transform((wire) => names[wire]!),
-      encode: SchemaGetter.transform((name) => wires[name]!),
     }),
   ) as Schema.Codec<any, any>;
 };
