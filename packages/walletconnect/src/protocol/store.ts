@@ -20,8 +20,14 @@
  * Each record says the version of its form, as `v`. One of another version is left as it is: a page of
  * the next release may be open in another tab, or a release may have been taken back. So whoever adds a
  * field to a record, or changes one, writes the next version: a page that knows nothing of the field
- * would write the record again without it. The identity is 32 bytes, and has none: written in
- * another way, it would have another name.
+ * would write the record again without it.
+ *
+ * The first release that writes another version also reads the one before, with a test. Without that,
+ * the update of a site or of a wallet disconnects everybody.
+ *
+ * The identity is 32 bytes, and has no version: written in another way, it would have another name.
+ * That release reads the old name first, for the same reason: a relay gives a topic to the identity it
+ * was made with, and to no new one.
  *
  * One record is written at a time, and a session is read again before it is written, under a lock of
  * the tabs, so two of them that share a store do not undo each other. Without Web Locks nothing keeps
@@ -45,7 +51,10 @@ export const Key = Schema.RedactedFromValue(Schema.Uint8ArrayFromHex, { label: "
 export const nameIn = (folder: string, id: string): string =>
   `${folder}/${Hex.encode(sha256(new TextEncoder().encode(id)))}`;
 
-/** The version of the records that are written. Those of before there was one have its form. */
+/**
+ * The version of the records that are written, one for all of them. Those of before there was one have
+ * its form. Whoever raises it has `collection` read the one before too: see above.
+ */
 const VERSION = 1;
 
 export interface Collection<A> {

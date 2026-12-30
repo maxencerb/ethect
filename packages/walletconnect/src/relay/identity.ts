@@ -3,7 +3,8 @@
  *
  * It is kept beside the sessions, and for as long: Reown's relay gives a topic to two identities
  * and no more, the app's and the wallet's. A client that comes back with another one gets no
- * error, and no message either.
+ * error, and no message either. So a release that writes it in another way reads this one first, and
+ * goes on with it, with a test: the update of a site or of a wallet would disconnect everybody.
  */
 import { Effect, Exit, Redacted } from "effect";
 import { randomHexUnsafe } from "effect/crypto/SecureRandom";
