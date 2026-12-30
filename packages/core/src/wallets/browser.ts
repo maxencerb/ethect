@@ -6,7 +6,9 @@
  * no `window`                               an empty list, for good
  * listens to "eip6963:announceProvider" on window, then dispatches "eip6963:requestProvider"
  * an announcement { info, provider }        a wallet { id: info.rdns, name, icon, provider,
- *                                           kind: "extension" }. The same id again replaces it
+ *                                           kind: "extension" }. The same provider again may have
+ *                                           another name. Another one with that id is left out: the
+ *                                           first to have an id keeps it
  * after one turn of the event loop          `window.ethereum`, when no wallet announced itself:
  *                                           a wallet { id: "injected", name: "Browser wallet",
  *                                           kind: "extension" }.
@@ -61,7 +63,7 @@ const hostOf = (page: Window, provider: Eip1193.Provider): Host | undefined =>
     })(),
   );
 
-/** A wallet, and the object it gave: another object under the same id is a change of the list. */
+/** A wallet, and the object it gave: another object under the same id is another wallet. */
 interface Found {
   readonly wallet: Wallet;
   readonly provider: Eip1193.Provider;
@@ -88,8 +90,9 @@ const found = (
 const isProvider = (value: unknown): value is Eip1193.Provider =>
   Predicate.hasProperty(value, "request") && Predicate.isFunction(value.request);
 
-// Anything on the page can dispatch the event: what is not an announcement is left out.
-const isAnnouncement = Schema.is(
+// Anything on the page can dispatch the event: what is not an announcement is left out. It is read
+// once: its parts may be getters, which give something else the next time.
+const announcement = Schema.decodeUnknownOption(
   Schema.Struct({
     info: Schema.Struct({
       rdns: Schema.String,
@@ -100,28 +103,44 @@ const isAnnouncement = Schema.is(
   }),
 );
 
+/** As long as the name of a site may be, which an id is, written backwards. A cookie keeps it. */
+const LONGEST_ID = 253;
+
+/** A page puts the name in a sentence. It is as long at most as that of a WalletConnect peer. */
+const LONGEST_NAME = 200;
+
+/** A name, cut between two characters: one of them may be two of a string. */
+const cut = (name: string): string =>
+  Array.from(name.slice(0, 2 * LONGEST_NAME))
+    .slice(0, LONGEST_NAME)
+    .join("");
+
 /** What a wallet announced about itself. */
 const announced = (page: Window, event: Event): Found | undefined => {
-  const detail: unknown = (event as CustomEvent<unknown>).detail;
-  return isAnnouncement(detail)
-    ? found(page, detail.provider, { ...detail.info, id: detail.info.rdns })
+  const detail = Option.getOrUndefined(announcement((event as CustomEvent<unknown>).detail));
+  return detail && detail.info.rdns.length <= LONGEST_ID
+    ? found(page, detail.provider, {
+        id: detail.info.rdns,
+        name: cut(detail.info.name),
+        icon: detail.info.icon,
+      })
     : undefined;
 };
 
-const same = (one: Found, other: Found) =>
-  one.provider === other.provider &&
-  one.wallet.name === other.wallet.name &&
-  one.wallet.icon === other.wallet.icon;
+/** Whether a provider says something else of itself than it did. */
+const isNews = (known: Found, wallet: Found) =>
+  known.provider === wallet.provider &&
+  (known.wallet.name !== wallet.wallet.name || known.wallet.icon !== wallet.wallet.icon);
 
 type List = ReadonlyArray<Found>;
 
-/** A wallet announced itself: it takes the place it had, or the last one. */
+/** A wallet announced itself: it stays where it was, or takes the last place. */
 const add =
   (wallet: Found) =>
   (list: List): List => {
     const known = list.find((other) => other.wallet.id === wallet.wallet.id);
     if (known !== undefined) {
-      return same(known, wallet) ? list : list.map((other) => (other === known ? wallet : other));
+      return isNews(known, wallet) ? list.map((it) => (it === known ? wallet : it)) : list;
     }
     // `window.ethereum` stood for a wallet without a name: now there is one with a name.
     return [...list.filter((other) => other.wallet.id !== INJECTED), wallet];

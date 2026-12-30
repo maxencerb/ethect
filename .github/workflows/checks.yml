@@ -2,7 +2,8 @@
 # `main` before a version is made or published, and `night.yml` with the tests that are too long
 # for the day.
 #
-# The jobs run side by side and wait for nothing. Each runs scripts of the root `package.json`, as a
+# The jobs run side by side and wait for nothing. No checkout keeps its token: each job runs the code of
+# hundreds of packages, and that of a pull request. Each runs scripts of the root `package.json`, as a
 # person does at home: `vp run ready` and `vp run examples` are all of them.
 name: Checks
 
@@ -30,6 +31,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # `changeset status --since` needs the history of the base branch
+          persist-credentials: false
       - uses: ./.github/actions/setup
         with:
           tasks: code
@@ -50,6 +52,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
         with:
           tasks: docs
@@ -69,6 +73,8 @@ jobs:
         shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
         with:
           tasks: core-${{ matrix.shard }}
@@ -86,7 +92,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false # this job runs the packages of MetaMask and Rainbow
+          persist-credentials: false
       - uses: ./.github/actions/setup
         with:
           tasks: wallets
@@ -113,6 +119,8 @@ jobs:
         shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
         with:
           tasks: examples-${{ matrix.shard }}
@@ -158,6 +166,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
         with:
           tasks: button

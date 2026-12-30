@@ -54,6 +54,7 @@ import {
   requestOf,
   type Sent,
 } from "../../internal/client.ts";
+import { plainly } from "../../internal/quoted.ts";
 import { SafeQueueError } from "../../internal/safeError.ts";
 import { nullish } from "../../internal/schema.ts";
 import * as Address from "../../primitives/Address.ts";
@@ -61,10 +62,11 @@ import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import {
   attributesOf,
+  named,
   reveal,
   throughout,
+  without,
   withoutCarried,
-  withoutUrl,
 } from "../../transport/url.ts";
 import { bytesOf, operationOf } from "../hash.ts";
 import type * as Safe from "../Safe.ts";
@@ -205,7 +207,8 @@ interface Answer {
 const WORDS = 200;
 const DETAILS = 1000;
 
-const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}…` : text);
+const cut = (text: string, most: number) =>
+  plainly(text.length > most ? `${text.slice(0, most)}…` : text);
 
 /**
  * What the service says went wrong: a text, or one per field. A proxy before it answers with a
@@ -257,7 +260,10 @@ const asking = (
 ) => {
   const base = absolute(reveal(url))?.replace(/\/+$/, "") ?? "";
   const key = hosted?.apiKey;
-  const ask = spanned(attributesOf(Redacted.isRedacted(url) ? url : base));
+  const address = Redacted.isRedacted(url) ? url : base;
+  const ask = spanned(attributesOf(address));
+  // a path is one of the site. Of anything else nobody knows what is in it
+  const where = Redacted.isRedacted(url) || !String(url).startsWith("/") ? named(url) : url;
   /** What every request is made of: a post has a body, and nothing else has. */
   const requested = ({ at, body }: Requested) =>
     requestOf(
@@ -268,14 +274,16 @@ const asking = (
       },
       body === undefined ? undefined : JSON.stringify(body),
     );
-  const secrets: ReadonlyArray<(text: string) => string> = [
-    ...(key === undefined
-      ? []
-      : [(text: string) => text.replaceAll(Redacted.value(key) || "\0", "<redacted>")]),
-    withoutCarried(base, headers),
-    ...(Redacted.isRedacted(url) ? [withoutUrl(url)] : []),
-  ];
-  const hidden = (text: string) => secrets.reduce((said, hide) => hide(said), text);
+  /** The last request: the client of the program may add secrets of its own to each. */
+  let last: Sent | undefined;
+  // the URL of the service of Safe{Wallet} is everybody's
+  const hiding = () => {
+    const secrets = last?.secrets?.();
+    return hosted === undefined
+      ? without(address, { ...headers, ...secrets })
+      : withoutCarried(base, { ...secrets, ...(key !== undefined && { Authorization: key }) });
+  };
+  const hidden = (text: string) => hiding()(text);
 
   const path = `${base}/api/v1/multisig-transactions`;
 
@@ -292,6 +300,7 @@ const asking = (
   const once = (request: Requested, onLost: () => void) =>
     Effect.suspend(() => {
       const sent: Sent = { times: 0 };
+      last = sent;
       return Effect.map(
         ask(requested(request), undefined, sent),
         ({ elsewhere, headers, status, text }): Answer => {
@@ -394,32 +403,34 @@ const asking = (
       ? Effect.fail(
           failed(
             { _tag: "Refused" },
-            `The address of the queue service is ${reveal(url)}: outside of a page it has to be absolute, https://…`,
+            `The address of the queue service is ${where}: outside of a page it has to be absolute, https://…`,
           ),
         )
       : Effect.flatMap(patiently(request, onLost), refusals);
   return {
     failed,
     /** What the service answered, without what is secret in any text of it. */
-    clean: throughout(hidden),
+    clean: (body: unknown) => throughout(hiding())(body),
     get: (at: string) => asked({ at }, () => undefined),
     post: (at: string, body: unknown, onLost: () => void = () => undefined) =>
       asked({ at, body }, onLost),
   };
 };
 
+/** The text under a name of what the service answered, in lowercase. None when it is no text. */
+const textIn = (body: unknown, name: string): string | undefined => {
+  const value = Predicate.hasProperty(body, name) ? body[name] : undefined;
+  return Predicate.isString(value) ? value.toLowerCase() : undefined;
+};
+
 /** Whether the service says that it keeps a transaction: it answers with it. */
 const keeps = ({ body }: Answer, safeTxHash: Hash.Hash): boolean =>
-  Predicate.hasProperty(body, "safeTxHash") && String(body.safeTxHash).toLowerCase() === safeTxHash;
+  textIn(body, "safeTxHash") === safeTxHash;
 
 /** Whether it says that it keeps the signatures of these owners: it answers with each of them. */
 const keepsAll = ({ body }: Answer, added: ReadonlyArray<Safe.Confirmation>): boolean => {
   const owners = new Set(
-    Array.isArray(body)
-      ? body.map((one: unknown) =>
-          Predicate.hasProperty(one, "owner") ? String(one.owner).toLowerCase() : "",
-        )
-      : [],
+    Array.isArray(body) ? body.map((one: unknown) => textIn(one, "owner")) : [],
   );
   return added.every(({ owner }) => owners.has(owner));
 };

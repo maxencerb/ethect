@@ -305,6 +305,9 @@ Safe's, or could not publish it.
 | anvil exits before listening, for example on an unknown flag | `anvil exited with code …`, and `output` holds its error |
 | anvil does not print its port within `startTimeout` | says it did not listen in time |
 
+A fork URL, a `--fork-header` and a `--mnemonic` are never in it: `<redacted:--fork-url>` stands where anvil
+repeats one. They are arguments of a process, which the other users of the machine can list.
+
 ```ts
 import { NodeServices } from "@effect/platform-node";
 import { Effect } from "effect";

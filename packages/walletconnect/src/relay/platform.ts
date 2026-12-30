@@ -4,6 +4,7 @@
  */
 import { Cause, Deferred, Effect, Exit, Queue, type Scope } from "effect";
 import type { WebSocketLike } from "effect/socket/Socket";
+import { visible } from "../protocol/visible.ts";
 
 /** How a socket ended. Without a code, it failed or did not open in time. */
 export interface End {
@@ -45,7 +46,7 @@ export const open = (make: () => WebSocketLike): Effect.Effect<Opened, End, Scop
     socket.addEventListener("message", ({ data }) => Queue.offerUnsafe(said, text(data)));
     socket.addEventListener("error", () => end({ why: "the socket failed" }));
     socket.addEventListener("close", ({ code = 1006, reason = "" }) =>
-      end({ why: `the socket closed with code ${code}`, code, reason }),
+      end({ why: `the socket closed with code ${code}`, code, reason: visible(reason) }),
     );
     yield* Effect.timeoutOrElse(Deferred.await(opened), {
       duration: "10 seconds",

@@ -54,6 +54,9 @@ waits, and the next owner sees the same.
 - **What ended is not in the queue.** A run that is paid or refused while the page is open says so.
   Once it is loaded again, that run is gone from it. The page says where it is: in Safe{Wallet}, under
   Transactions.
+- **Any owner can write that this page asked.** A transaction that does more than its payments, such as
+  ether beside the notes or a refund of the gas, is not shown here. It is in Safe{Wallet}, where the
+  owners sign: read it there, line by line.
 - **The service is Safe's.** A page needs no key. It is asked for the queue when the page opens, when
   you come back to it, and each minute you look at it, and four times a minute for each run that
   waits. On 24 December 2026 it took 5,000 questions of one visitor in five and a half days: some

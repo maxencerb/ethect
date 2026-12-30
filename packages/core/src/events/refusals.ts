@@ -83,8 +83,9 @@ const wording = new RegExp(
 
 const number = /^\d+$/;
 
-/** The number a limit is written for. */
-const read = (limit: string): bigint => {
+/** The number a limit is written for. None for one that no chain has as many blocks as. */
+const read = (limit: string): bigint | undefined => {
+  if (limit.length > 30) return undefined;
   const digits = BigInt(limit.replace(/[,k]/gi, ""));
   return /k$/i.test(limit) ? digits * 1000n : digits;
 };

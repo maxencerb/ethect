@@ -112,6 +112,22 @@ export const coinTypeOf = (chainId: number): Effect.Effect<bigint, EnsError> =>
       );
 
 /**
+ * A coin type as SLIP-44 numbers them: a whole number below 2^31. An EVM chain is asked for by its
+ * id and by nothing else, so its coin type is refused, with the id to ask for.
+ */
+const coin = (coinType: bigint): Effect.Effect<bigint, EnsError> => {
+  const evm = coinType === BigInt(ETH) ? 1n : coinType - BigInt(EVM);
+  if (coinType >= 0n && evm < 0n) return Effect.succeed(coinType);
+  return Effect.fail(
+    resolver(
+      evm >= 0n && evm < EVM
+        ? `${coinType} is the coin type of an EVM chain: ask for it with { chainId: ${evm} }`
+        : `${coinType} is not a coin type: one is a whole number from 0 to ${EVM - 1}`,
+    ),
+  );
+};
+
+/**
  * What the resolver of a normalised name answers to a call of one of its functions, given
  * the node of the name: the bytes it returned, or none.
  */
@@ -170,6 +186,10 @@ const writtenWith = (name: string): string | undefined => {
   return digits && `0x${digits}`;
 };
 
+/** What is wrong with a name written with an address: what was typed, and what is after the address. */
+const addressAsName = (name: string, normal: string): string =>
+  `${quoted(name)} is an address with ${quoted(normal.slice(normal.indexOf(".")))} after it`;
+
 /**
  * The address a name points to: `addr(node)`, or `addr(node, coinType)` for
  * its address on the chain asked for. None when the record is empty or zero.
@@ -199,12 +219,41 @@ export const address: (
     const meant = writtenWith(normal);
     if (meant !== undefined && Option.getOrUndefined(found) !== meant) {
       const leads = Option.isNone(found) ? "nowhere" : `to another account, ${found.value}`;
-      const what = `${quoted(name)} is an address with ${quoted(normal.slice(normal.indexOf(".")))} after it`;
       return yield* Effect.fail(
-        invalidName(`${what}. As a name it leads ${leads}: write the address alone`),
+        invalidName(
+          `${addressAsName(name, normal)}. As a name it leads ${leads}: write the address alone`,
+        ),
       );
     }
     return found;
+  });
+
+/**
+ * The address of a name on a chain that is no EVM chain, as the bytes its resolver keeps:
+ * `addr(node, coinType)`. None when the record is empty or zero.
+ *
+ * A name written with an Ethereum address is refused before anything is asked. That address says
+ * nothing of another coin: what the name holds for one was chosen by whoever registered it.
+ */
+export const addressBytes: (
+  ens: Resolving,
+) => (name: string, coinType: bigint) => Lookup<Hex.Hex> = (ens) =>
+  Effect.fnUntraced(function* (name, coinType) {
+    const asked = yield* coin(coinType);
+    const normal = yield* normalized(name);
+    if (writtenWith(normal) !== undefined) {
+      return yield* Effect.fail(
+        invalidName(
+          `${addressAsName(name, normal)}. It is one of Ethereum, and none of coin type ${asked}`,
+        ),
+      );
+    }
+    const answer = yield* record(ens, normal, (node) =>
+      Fn.encodeCall(Resolver.addrOf(node, asked)),
+    );
+    if (Option.isNone(answer)) return answer;
+    const bytes = yield* decoded(Resolver.addrOf, answer.value);
+    return isZero(bytes) ? Option.none() : Option.some(bytes);
   });
 
 /**

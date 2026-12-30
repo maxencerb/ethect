@@ -1,0 +1,133 @@
+---
+import { Code } from "astro:components";
+import { Effect } from "effect";
+import "@ethect/ui/styles.css";
+import PeakIcon from "../PeakIcon.astro";
+import ExampleText from "./ExampleText.astro";
+import { wallet } from "./content.ts";
+import { preview } from "./wallet.ts";
+
+const { button, list } = await Effect.runPromise(preview);
+---
+
+<div class="setup">
+  <p class="intro">
+    <ExampleText text={wallet.intro} />
+  </p>
+  <Code code={wallet.code} lang="html" theme="github-dark-dimmed" wrap tabindex="-1" />
+</div>
+<div class="preview">
+  <div inert set:html={button} />
+  <div class="list" inert set:html={list} />
+  <a href={wallet.demo}>
+    Try the live demo <PeakIcon name="external" size={16} />
+  </a>
+</div>
+<ul>
+  {wallet.guides.map(({ title, href, icon }) => (
+    <li>
+      <a href={href}>
+        <PeakIcon name={icon} />
+        {title}
+        <PeakIcon name="arrow" size={18} />
+      </a>
+    </li>
+  ))}
+</ul>
+
+<style>
+  .intro {
+    margin: 0;
+    font-size: 1.125rem;
+    color: var(--peak-text);
+  }
+
+  .setup :global(pre) {
+    margin: 1.5rem 0;
+    padding: 1.25rem;
+    border-radius: var(--peak-radius);
+    background: var(--peak-panel) !important;
+    font: 0.875rem/1.8 var(--peak-mono);
+    overflow-wrap: anywhere;
+  }
+
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    align-self: start;
+  }
+
+  a {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    text-decoration: none;
+    color: var(--peak-ink);
+    font-weight: 700;
+  }
+
+  li a {
+    padding-block: 0.875rem;
+    border-bottom: 1px solid var(--peak-line);
+  }
+
+  li a :global(svg:first-child),
+  a:hover {
+    color: var(--peak-action);
+  }
+
+  li a :global(svg:last-child) {
+    margin-left: auto;
+  }
+
+  .preview {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: 1.5rem;
+    padding: 2.5rem 1rem 2rem;
+    border-radius: var(--site-radius-lg);
+    background: var(--peak-mist);
+  }
+
+  .list {
+    width: min(100%, 406px);
+    border-radius: 24px;
+    box-shadow: var(--site-shadow-float);
+  }
+
+  .preview a {
+    gap: 0.5rem;
+    font-size: 0.9375rem;
+  }
+
+  /* One link covers the preview. Only the demo asks a browser for its wallets. */
+  .preview a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  @media (width > 900px) {
+    .preview {
+      grid-column: 2;
+      grid-row: 1 / -1;
+      align-self: center;
+    }
+  }
+
+  @media (max-width: 900px) {
+    .preview {
+      margin-bottom: 1rem;
+      padding-block: 1.5rem;
+      gap: 1rem;
+    }
+
+    .setup :global(pre) {
+      font-size: 0.8125rem;
+      padding: 1rem;
+    }
+  }
+</style>

@@ -608,13 +608,15 @@ export const make = ({
 
     const restore = Effect.gen(function* () {
       const byTopic = new Map((yield* sessions.all).map((session) => [session.topic, session]));
+      const topics = yield* sessions.topics;
       const now = yield* seconds;
       const left: Array<{ readonly name: string; readonly record: Written }> = [];
       for (const name of yield* records.names) {
         const record = yield* records.get(name);
         if (record === undefined) continue;
-        if (!byTopic.has(record.topic) || record.expiry + LATE <= now) yield* records.remove(name);
-        else left.push({ name, record });
+        if (!topics.has(record.topic) || record.expiry + LATE <= now) yield* records.remove(name);
+        // of a session that another version wrote, it is that one's to answer
+        else if (byTopic.has(record.topic)) left.push({ name, record });
       }
       left.sort((one, other) => one.record.since - other.record.since);
       for (const { name, record } of left) {

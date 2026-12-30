@@ -139,14 +139,18 @@ export const encodeParameters = (
 ): Result.Result<Uint8Array, Failed> =>
   Result.map(plainOf(types, values), ({ parts, plain }) => encode(parts, plain));
 
-/** The values ABI bytes hold, one per type. Bytes after the last value are ignored. */
+/**
+ * The values ABI bytes hold, one per type. Bytes after the last value are ignored. `reads` is how
+ * many times over the bytes may be read, when their writer shares fewer than an encoder may.
+ */
 export const decodeParameters = (
   types: Types,
   data: Uint8Array,
+  reads?: number,
 ): Result.Result<ReadonlyArray<unknown>, Failed> => {
   const parts = tupleOf(types);
   if (Result.isFailure(parts)) return Result.fail(parts.failure);
-  const plain = decode(parts.success, data);
+  const plain = decode(parts.success, data, reads);
   if (Result.isFailure(plain)) return fail(`Cannot decode ${named(types)}: ${plain.failure}`);
   // a new array, made by the layout decoder: each value takes the place of its plain one
   const values = plain.success as Array<unknown>;

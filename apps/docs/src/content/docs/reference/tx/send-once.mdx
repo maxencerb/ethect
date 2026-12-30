@@ -208,6 +208,8 @@ export const Payments = Tx.Once.make({
   pay.
 - **Read where you write.** A replica that is behind says that nothing was paid.
 - **What the steps need, the layer needs.** What they fail with is the `cause` of a `Tx.OnceError`.
+- **Only your program writes there.** A row is all that says a payment was made. Whoever can change or
+  remove one can have that payment made again.
 - **What is kept can be sent.** With a key of the program, the row has the signed bytes. Whoever reads
   them can send that payment, and can change nothing in it.
 

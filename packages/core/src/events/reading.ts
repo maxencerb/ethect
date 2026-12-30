@@ -2,7 +2,7 @@
  * The logs of a chain, one range of blocks at a time, past then live: what `Ev.pages` gives, and
  * what `Ev.watch` reads.
  */
-import { Cause, Effect, identity, Queue, Stream } from "effect";
+import { Cause, Effect, identity, Order, Queue, Stream } from "effect";
 import * as Block from "../chain/Block.ts";
 import { remembered as followed } from "../chain/follow.ts";
 import { byNumber } from "../chain/heads.ts";
@@ -139,7 +139,7 @@ const kept = (ends: Blocks): Blocks =>
 
 /** Blocks in the order of their heights. */
 export const inOrder = (blocks: Blocks): Blocks =>
-  [...blocks].sort((a, b) => (a.number < b.number ? -1 : a.number > b.number ? 1 : 0));
+  blocks.toSorted(Order.mapInput(Order.BigInt, ({ number }) => number));
 
 /** What was read of some blocks: their logs, the hash of the last one, and the first one. */
 interface Read {
@@ -212,7 +212,8 @@ export const reading = (
       let stuck = true;
 
       // what is read here waits for nobody: the program may be saving a page meanwhile
-      const heads = yield* Stream.toQueue(Block.watch, { capacity: "unbounded" });
+      // no more of them wait than are remembered: before the first one left, the ends are asked for
+      const heads = yield* Stream.toQueue(Block.watch, { capacity: recent, strategy: "sliding" });
 
       const latest = () => chain.at(-1)!.number;
       /**
@@ -358,7 +359,7 @@ export const reading = (
 
       /**
        * Some blocks, each by its hash. None unless they are one chain, which follows the page
-       * before.
+       * before. An answer with the logs of another block is about that one: it is asked for again.
        */
       const each = Effect.fnUntraced(function* (from: bigint, to: bigint) {
         const numbers = Array.from({ length: Number(to - from) + 1 }, (_, i) => from + BigInt(i));
@@ -372,12 +373,15 @@ export const reading = (
           (block) => onChain(block, logsIn(criteria, { blockHash: block.hash })),
           { concurrency: "unbounded" },
         );
+        const isOne = logs.every((of, index) =>
+          of?.every(({ blockHash }) => (blockHash ?? blocks[index]!.hash) === blocks[index]!.hash),
+        );
         const read: Read = {
           logs: logs.flatMap((of) => of ?? []),
           hash: blocks.at(-1)!.hash,
           first: blocks[0],
         };
-        return logs.includes(undefined) ? undefined : read;
+        return isOne ? read : undefined;
       });
 
       /**

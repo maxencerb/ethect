@@ -87,7 +87,7 @@ export const toJson = (data: TypedData): Result.Result<string, string> =>
           const wrote = counter();
           const declared = Object.hasOwn(types, "EIP712Domain")
             ? types
-            : { EIP712Domain: domainType(domain).fields, ...types };
+            : { EIP712Domain: domainType(domain), ...types };
           return JSON.stringify(
             {
               domain: written(declared, "EIP712Domain", domain, read),

@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 import { Address, Amount, type Call, Erc20, Fn, Hex } from "@ethect/core";
+import type { Safe } from "@ethect/core/safe";
 
 /** What the page pays in. Ether has no address. */
 export interface Token {
@@ -73,24 +74,33 @@ export const callsWithNotes = (payments: ReadonlyArray<Payment>): Calls => {
   return [...callsOf(payments), { to: NOBODY, data }];
 };
 
-/** A call as it is in a transaction. */
-interface Sent {
-  readonly to: Address.Address;
-  readonly value: bigint;
-  readonly data: Hex.Hex;
+/** What is read of a transaction of the Safe. */
+interface Queued {
+  readonly calls: Safe.Transaction["calls"];
+  readonly fields: Pick<Safe.Transaction["fields"], "gasPrice">;
 }
 
-/** The payments of a transaction of the Safe. None when it is no list of payments. */
-export const paymentsOf = Effect.fnUntraced(function* (calls: ReadonlyArray<Sent>) {
+/**
+ * The payments of a transaction of the Safe. None when it is no list of payments, or does more: any
+ * owner can write in the queue, and say that this page asked.
+ */
+export const paymentsOf = Effect.fnUntraced(function* ({ calls, fields }: Queued) {
+  if (fields.gasPrice > 0n) return yield* Effect.fail("it pays for its gas too");
+  if (calls.some(({ operation }) => operation === "delegatecall")) {
+    return yield* Effect.fail("it runs code as the Safe");
+  }
   const last = calls.at(-1);
-  const written = last?.to === NOBODY ? yield* Hex.toUtf8(last.data) : `{"notes":[]}`;
+  const hasNotes = last?.to === NOBODY && last.value === 0n;
+  const written = hasNotes ? yield* Hex.toUtf8(last.data) : `{"notes":[]}`;
   const { notes } = yield* Schema.decodeEffect(Notes)(written);
   return yield* Effect.forEach(
-    calls.filter(({ to }) => to !== NOBODY),
+    hasNotes ? calls.slice(0, -1) : calls,
     ({ to, value, data }, index): Effect.Effect<Payment, unknown> => {
       const note = notes[index] ?? "";
       if (data === "0x") return Effect.succeed({ to, amount: value, note });
-      if (!tokens.some(({ address }) => address === to)) return Effect.fail("another token");
+      if (value > 0n || !tokens.some(({ address }) => address === to)) {
+        return Effect.fail("another token, or ether with it");
+      }
       return Effect.map(Fn.decodeCall([Erc20.transfer], data), ({ args: [payee, amount] }) => ({
         to: payee,
         token: to,

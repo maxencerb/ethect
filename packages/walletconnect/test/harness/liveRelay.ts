@@ -73,8 +73,10 @@ class FakeSocket {
       this.readyState = 1;
       this.#emit("open", {});
       if (relay.refusal === undefined) return;
-      this.say({ id: 0, jsonrpc: "2.0", error: { code: 3000, message: relay.refusal } });
-      this.shut(3000, relay.refusal);
+      const { refusal } = relay;
+      const message = typeof refusal === "string" ? refusal : refusal(this.url);
+      this.say({ id: 0, jsonrpc: "2.0", error: { code: 3000, message } });
+      this.shut(3000, message);
     });
   }
 
@@ -121,8 +123,8 @@ export class LiveRelay {
   readonly dialed: Array<URL> = [];
   /** Every frame of every client, in order. */
   readonly frames: Array<Frame> = [];
-  /** Why it closes a socket as soon as it opens. */
-  refusal: string | undefined;
+  /** Why it closes a socket as soon as it opens: words, or those for the address it was opened at. */
+  refusal: string | ((url: URL) => string) | undefined;
   /** No socket opens. */
   unreachable = false;
   /** A socket neither opens nor fails, as on a network that drops what goes out. */

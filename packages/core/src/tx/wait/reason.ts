@@ -108,8 +108,8 @@ const readAgain = Effect.fnUntraced(function* (
         Effect.result,
       ),
       // a block that cannot be read is not pretended
-      Effect.timeoutOption(ask(getBlockByHash(blockHash, false)), PATIENCE).pipe(
-        Effect.map(Option.getOrNull),
+      ask(getBlockByHash(blockHash, false)).pipe(
+        Effect.timeout(PATIENCE),
         Effect.orElseSucceed(() => null),
       ),
     ],
@@ -222,8 +222,8 @@ const foundOf = Effect.fnUntraced(function* (
     return { place: at(last), why: reason };
   });
   // a node that does not answer leaves what is known
-  return yield* Effect.timeoutOption(more, MORE).pipe(
-    Effect.map(Option.getOrElse(() => plain)),
+  return yield* more.pipe(
+    Effect.timeout(MORE),
     Effect.orElseSucceed(() => plain),
   );
 });

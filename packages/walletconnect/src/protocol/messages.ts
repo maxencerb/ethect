@@ -22,6 +22,7 @@
  */
 import { Data, Option, Result } from "effect";
 import * as Read from "./read.ts";
+import { visible } from "./visible.ts";
 
 /** How a message is handed to the relay. */
 export interface Posting {
@@ -56,15 +57,19 @@ const postings: Readonly<Record<string, Posting>> = {
 
 const other: Posting = { tag: 0, ttl: DAY, prompt: false };
 
+/** How a request of a method is, when it is one of these: the name is the other side's to choose. */
+const postingOf = (method: string): Posting | undefined =>
+  Object.hasOwn(postings, method) ? postings[method] : undefined;
+
 /** How a request of a method is handed to the relay. */
-export const asking = (method: string): Posting => postings[method] ?? other;
+export const asking = (method: string): Posting => postingOf(method) ?? other;
 
 /**
  * How the answer to a request of a method is. A proposal that is refused has tags of its own: one
  * for the no of a person, and one for that of the wallet itself.
  */
 export const answering = (method: string, refusal?: Refusal): Posting => {
-  const asked = postings[method];
+  const asked = postingOf(method);
   if (asked === undefined) return other;
   const { ttl } = asked;
   if (method === "wc_sessionPropose" && refusal !== undefined) {
@@ -142,7 +147,7 @@ const refusalOf = (error: unknown): Refusal => {
   const { code, message, data } = Read.fields(error);
   const read = Read.count(code);
   return new Refusal({
-    message: Read.text(message),
+    message: visible(Read.text(message)),
     ...(read === undefined ? {} : { code: read }),
     ...(data === undefined ? {} : { data }),
   });

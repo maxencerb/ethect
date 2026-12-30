@@ -179,15 +179,19 @@ const read = (input: Input, position: number, layout: Layout): Value => {
   }
 };
 
-/** The values bytes hold as the components of one tuple, or why they hold none. */
+/**
+ * The values bytes hold as the components of one tuple, or why they hold none. The bytes are read
+ * `reads` times over at most.
+ */
 export const decode = (
   components: ReadonlyArray<Component>,
   bytes: Uint8Array,
+  reads = READS,
 ): Result.Result<ReadonlyArray<Value>, string> => {
   const input: Input = {
     bytes,
     view: new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
-    budget: READS * bytes.length,
+    budget: reads * bytes.length,
     failure: undefined,
   };
   // no component is named: the values are an array

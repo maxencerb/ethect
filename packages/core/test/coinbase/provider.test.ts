@@ -869,6 +869,29 @@ describe("CoinbaseWallet: the store", () => {
     }),
   );
 
+  it.live("says its version, and one of another version is as nothing", () =>
+    Effect.gen(function* () {
+      const kept = store();
+      const coinbase = yield* wallet();
+      yield* (yield* page(coinbase, kept.layer)).ask("eth_requestAccounts");
+      const [[key, text]] = [...kept.values] as [[string, string]];
+      const { v, ...session } = JSON.parse(text);
+      assert.strictEqual(v, 1);
+      const accountsOf = (record: object) =>
+        Effect.gen(function* () {
+          kept.values.set(key, JSON.stringify(record));
+          const app = yield* page(coinbase, kept.layer);
+          return yield* app.ask("eth_accounts");
+        });
+      // a page of before there was a version wrote the first one
+      assert.deepStrictEqual(yield* accountsOf(session), [wire.alice]);
+      assert.deepStrictEqual(yield* accountsOf({ ...session, v: 2 }), []);
+      const app = yield* page(coinbase, kept.layer);
+      assert.deepStrictEqual(yield* app.ask("eth_requestAccounts"), [wire.alice]);
+      assert.strictEqual(JSON.parse(kept.values.get(key)!).v, 1);
+    }),
+  );
+
   it.live("an account that changed in the wallet is the one of the next connection", () =>
     Effect.gen(function* () {
       const { app, coinbase } = yield* connected();

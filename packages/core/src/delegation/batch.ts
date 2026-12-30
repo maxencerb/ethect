@@ -17,6 +17,7 @@ import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
 import { AbiError } from "../errors/AbiError.ts";
 import { word } from "../internal/integer.ts";
+import { unwritable } from "../internal/unwritable.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type { Delegate, Execution } from "./Delegation.ts";
@@ -70,18 +71,17 @@ const misread = (
   calls: ReadonlyArray<Call.Encoded>,
   isItself: boolean,
 ): Effect.Effect<never, AbiError> | undefined => {
-  const index = calls.findIndex(({ to }) => !to || (isItself && to === Address.zero));
-  return index < 0
-    ? undefined
-    : Effect.fail(
-        new AbiError({
-          message: `calls[${index}] ${
-            calls[index]!.to
-              ? "is to the zero address, and an account of ERC-7821 reads that as a call to itself"
-              : "deploys a contract, and an account that runs a batch creates none"
-          }`,
-        }),
-      );
+  for (const [index, call] of calls.entries()) {
+    const why = !call.to
+      ? "deploys a contract, and an account that runs a batch creates none"
+      : isItself && call.to === Address.zero
+        ? "is to the zero address, and an account of ERC-7821 reads that as a call to itself"
+        : unwritable(call);
+    if (why !== undefined) {
+      return Effect.fail(new AbiError({ message: `calls[${index}] ${why}` }));
+    }
+  }
+  return undefined;
 };
 
 type Written = Effect.Effect<Hex.Hex, AbiError>;

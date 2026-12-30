@@ -1,0 +1,12 @@
+[install]
+# A new version of a package waits three days, in seconds: most of those that are taken over are
+# found within days. What is in `bun.lock` already is installed as it is.
+minimumReleaseAge = 259200
+# Effect is taken the day it comes out. Bun reads whole names here, and no `@effect/*`.
+minimumReleaseAgeExcludes = [
+  "effect",
+  "@effect/platform-node",
+  "@effect/platform-node-shared",
+  "@effect/sql-sqlite-node",
+  "@effect/vitest",
+]

@@ -609,6 +609,29 @@ describe("a store", () => {
         );
       }),
     );
+
+    it.effect("is told by the version of the record, though all of it would read", () =>
+      Effect.gen(function* () {
+        const { first, kept, relay, session, wallet } = yield* visited;
+        const name = `walletconnect/app/session/${session.topic}`;
+        const { v, ...record } = JSON.parse((yield* Effect.orDie(kept.get(name)))!);
+        assert.strictEqual(v, 1);
+        const next = JSON.stringify({ ...record, v: 2, more: "this one would leave it out" });
+        yield* Effect.orDie(kept.set(name, next));
+        yield* wallet.event("chainChanged", 8453, "eip155:8453");
+        yield* settled;
+        yield* first.close;
+        const second = yield* page(relay, kept);
+        assert.deepStrictEqual(yield* second.service.sessions, []);
+        yield* settled;
+        yield* second.close;
+        assert.strictEqual(yield* Effect.orDie(kept.get(name)), next);
+        // what was written before there was a version has the form of the first one
+        yield* Effect.orDie(kept.set(name, JSON.stringify(record)));
+        const { service } = yield* page(relay, kept);
+        assert.lengthOf(yield* service.sessions, 1);
+      }),
+    );
   });
 
   it.effect("with records nobody can read is one without them", () =>
