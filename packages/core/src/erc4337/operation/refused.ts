@@ -52,7 +52,8 @@ export type Reason =
 
 /**
  * An operation was refused, by the bundler, by the entry point it was tried on, by the paymaster,
- * or before anybody was asked: it is not on its way to a block.
+ * or before anybody was asked. A previous send of the same operation can still run. Wait for
+ * that one before preparing the calls again.
  */
 export class UserOperationRefused extends Data.TaggedError("UserOperationRefused")<{
   readonly reason: Reason;

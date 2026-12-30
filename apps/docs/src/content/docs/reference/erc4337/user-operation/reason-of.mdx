@@ -56,8 +56,9 @@ kept its message alone.
 
 `UserOperation.Refused` is the error itself. [`prepare`](/reference/erc4337/user-operation/prepare/)
 and [`send`](/reference/erc4337/user-operation/prepare/#send) fail with it, and its `_tag` is
-`"UserOperationRefused"`. The operation is not on its way to a block: you can prepare its calls
-again.
+`"UserOperationRefused"`. A refusal on a second send says nothing about the first. **Wait for the
+operation you sent before** with [`Tx.wait`](/reference/tx/wait/) before preparing its calls again.
+Otherwise both payments could run.
 
 | Field | Type | Holds |
 | --- | --- | --- |
