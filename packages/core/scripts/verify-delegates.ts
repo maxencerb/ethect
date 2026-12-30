@@ -30,7 +30,17 @@ import { opened, SUPPORTS, YES } from "../src/delegation/batch.ts";
 import * as Delegation from "../src/delegation/Delegation.ts";
 import type { Address } from "../src/primitives/Address.ts";
 import type { Hex } from "../src/primitives/Hex.ts";
-import { type Answer, ask, firstOf, hex, hostOf, type Line, nodesOf, report } from "./nodes.ts";
+import {
+  type Answer,
+  ask,
+  firstOf,
+  hex,
+  hostOf,
+  type Line,
+  nodesOf,
+  report,
+  twice,
+} from "./nodes.ts";
 
 /** Each delegate, and which call of a batch reverted, as it says it. */
 const delegates = [
@@ -157,18 +167,20 @@ const verify = async (chain: Chain): Promise<ReadonlyArray<Line>> => {
   if (nodes.length === 0 || multicall3 === undefined)
     return [{ text: "no public URL, or no Multicall3: nothing to ask", failed: false }];
   return Promise.all(
-    delegates.map(async (known): Promise<Line> => {
-      const line = await firstOf(nodes, async (url) => {
-        const id = await ask(url, "eth_chainId", []);
-        if (!id.ok) return id;
-        return Number(id.value) === chain.id
-          ? check(chain, known, multicall3, url)
-          : { ok: false, why: `on chain ${Number(id.value)}` };
-      });
-      return line.ok
-        ? line.value
-        : { text: `${known.name.padEnd(12)}NOT VERIFIED (${line.why})`, failed: true };
-    }),
+    delegates.map((known) =>
+      twice(async () => {
+        const line = await firstOf(nodes, async (url) => {
+          const id = await ask(url, "eth_chainId", []);
+          if (!id.ok) return id;
+          return Number(id.value) === chain.id
+            ? check(chain, known, multicall3, url)
+            : { ok: false, why: `on chain ${Number(id.value)}` };
+        });
+        return line.ok
+          ? line.value
+          : { text: `${known.name.padEnd(12)}NOT VERIFIED (${line.why})`, failed: true };
+      }),
+    ),
   );
 };
 

@@ -115,6 +115,14 @@ export interface Line {
   readonly failed: boolean;
 }
 
+/** A check, made once more when it fails: a public node refuses a request now and then. */
+export const twice = async (check: () => Promise<Line>): Promise<Line> => {
+  const line = await check();
+  if (!line.failed) return line;
+  await new Promise((resolve) => setTimeout(resolve, 5000));
+  return check();
+};
+
 /**
  * Checks the chains, prints what was found in their order, and fails the run when a line did. Each
  * chain has nodes of its own, so all of them are checked at once.

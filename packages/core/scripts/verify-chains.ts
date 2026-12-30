@@ -40,7 +40,17 @@
 import { Duration } from "effect";
 import type { Chain, Deployment, OpStackContracts } from "../src/chain/Chain.ts";
 import * as chains from "../src/chains.ts";
-import { type Answer, ask, firstOf, hex, hostOf, type Line, nodesOf, report } from "./nodes.ts";
+import {
+  type Answer,
+  ask,
+  firstOf,
+  hex,
+  hostOf,
+  type Line,
+  nodesOf,
+  report,
+  twice,
+} from "./nodes.ts";
 
 /** The chains whose pace follows the traffic: a day of blocks is half, or twice, as long as another. */
 const MOVING: ReadonlySet<number> = new Set(
@@ -59,16 +69,6 @@ const MOVING: ReadonlySet<number> = new Set(
     chains.sonicTestnet,
   ].map((chain) => chain.id),
 );
-
-const pause = (millis: number) => new Promise<void>((resolve) => setTimeout(resolve, millis));
-
-/** A check, made once more when it fails: a public node refuses a request now and then. */
-const twice = async (check: () => Promise<Line>): Promise<Line> => {
-  const line = await check();
-  if (!line.failed) return line;
-  await pause(5000);
-  return check();
-};
 
 /** Whether there is code at an address in a block, as one node says it. */
 const codeAt = async (
