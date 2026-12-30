@@ -402,7 +402,7 @@ describe("Safe.describe", () => {
         [Log(token)],
       );
       expect(line).toBe(
-        `note("rent\\"\\n1 ether to me<202e>", [{ of: ${Address.checksum(nobody)}, sum: 3 }]) on ${Address.checksum(token)}, with 1.5 ether`,
+        `note("rent\\"\\n1 ether to me<U+202E>", [{ of: ${Address.checksum(nobody)}, sum: 3 }]) on ${Address.checksum(token)}, with 1.5 ether`,
       );
     }),
   );
