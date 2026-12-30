@@ -225,7 +225,8 @@ export const make = (limits: {
   };
 
   /**
-   * Goes on with a socket that read enough. Not at each message: all that waits is looked through.
+   * Goes on with a socket that read enough. Not at each message, nor at each topic of a request: all
+   * that waits is looked through.
    */
   const goOn = (peer: Peer, now: number) => {
     if (!peer.isBehind || peer.ahead > AHEAD / 2) return;
@@ -239,25 +240,27 @@ export const make = (limits: {
     if (topics.size > remembered && kept.length + peers.size === 0) topics.delete(name);
   };
 
-  const leave = (peer: Peer, name: string, now: number) => {
-    const topic = topics.get(name);
-    if (!peer.topics.delete(name) || topic === undefined) return;
-    const sockets = topic.peers.get(peer.id)!;
-    sockets.all.delete(peer);
-    if (sockets.all.size === 0) topic.peers.delete(peer.id);
-    // the others are in the order they asked in
-    else if (sockets.last === peer) for (const other of sockets.all) sockets.last = other;
-    takeBack(peer, name);
-    giveAll(name, now);
-    settle(name, now);
+  const leave = (peer: Peer, names: Iterable<string>, now: number) => {
+    for (const name of names) {
+      const topic = topics.get(name);
+      if (!peer.topics.delete(name) || topic === undefined) continue;
+      const sockets = topic.peers.get(peer.id)!;
+      sockets.all.delete(peer);
+      if (sockets.all.size === 0) topic.peers.delete(peer.id);
+      // the others are in the order they asked in
+      else if (sockets.last === peer) for (const other of sockets.all) sockets.last = other;
+      takeBack(peer, name);
+      giveAll(name, now);
+      settle(name, now);
+      tidy(name);
+    }
     goOn(peer, now);
-    tidy(name);
   };
 
   const close = (peer: Peer, now: number) => {
     // nothing more is given to a socket that is gone
     peer.isBehind = false;
-    for (const name of peer.topics) leave(peer, name, now);
+    leave(peer, peer.topics, now);
   };
 
   /**
@@ -291,6 +294,8 @@ export const make = (limits: {
       if (isFull(names)) {
         return { code: -32000, message: "This relay has too many topics", data: "RelayFull" };
       }
+      /** The sockets of this client that followed one of these before. */
+      const before = new Set<Peer>();
       for (const name of names) {
         const topic = enter(name, peer.id);
         if (topic === undefined) continue;
@@ -300,11 +305,14 @@ export const make = (limits: {
         topic.peers.set(peer.id, { all: all.add(peer), last: peer });
         peer.topics.add(name);
         // also from this socket, when it asks again: what it did not read comes once more
-        if (last !== undefined) takeBack(last, name);
+        if (last !== undefined) {
+          before.add(last);
+          takeBack(last, name);
+        }
         give(peer, now, [name]);
         settle(name, now);
-        if (last !== undefined) goOn(last, now);
       }
+      for (const last of before) goOn(last, now);
       return undefined;
     },
 

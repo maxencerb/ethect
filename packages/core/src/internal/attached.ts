@@ -5,12 +5,12 @@
  */
 import { Predicate, Schema, SchemaGetter } from "effect";
 import * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
-import { unread } from "./schema.ts";
+import { ifValid } from "./schema.ts";
 
 const isCapability = (entry: [string, unknown]): entry is [string, Record<string, unknown>] =>
   Predicate.isObject(entry[1]);
 
-export const attached = unread(
+export const attached = ifValid(
   Schema.Record(Schema.String, Schema.Unknown).pipe(
     Schema.decodeTo(WalletCapabilities.schema, {
       decode: SchemaGetter.transform((all) =>

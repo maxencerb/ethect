@@ -3,6 +3,7 @@
  * never names them: a class that uses one is declared with what it is made of.
  */
 import { identity, Option, Schema, SchemaTransformation } from "effect";
+import { textOf } from "./quoted.ts";
 
 /** A quantity in hex, as a node writes one: `JSON.stringify` alone throws on a `bigint`. */
 const hex = (value: bigint): string =>
@@ -22,7 +23,7 @@ export const toJson = (value: unknown): Schema.Json => {
     const text = JSON.stringify(value, replacer);
     return text === undefined ? null : (JSON.parse(text) as Schema.Json);
   } catch {
-    return String(value);
+    return textOf(value);
   }
 };
 

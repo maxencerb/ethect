@@ -16,13 +16,12 @@
  * with a paymaster                     Paymaster.data, unless the stub was final
  * ```
  */
-import { Effect, Option } from "effect";
+import { BigInt as BigInts, Effect, Option } from "effect";
 import * as Call from "../../call/Call.ts";
 import { fromCode, toCode } from "../../delegation/code.ts";
 import type * as Fn from "../../contract/Fn.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { ask } from "../../internal/ask.ts";
-import { larger } from "../../internal/bigint.ts";
 import type { Calls } from "../../internal/calls.ts";
 import { estimateUserOperationGas } from "../../rpc/namespaces/BundlerRpc.ts";
 import { getCode, getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
@@ -127,7 +126,7 @@ const completed = (estimate: Gas, { minimumGas = {}, missedGas = {} }: SmartAcco
       const name = key as keyof Gas;
       return [
         name,
-        larger((estimate[name] ?? 0n) + (missedGas[name] ?? 0n), minimumGas[name] ?? 0n),
+        BigInts.max((estimate[name] ?? 0n) + (missedGas[name] ?? 0n), minimumGas[name] ?? 0n),
       ];
     }),
   ),

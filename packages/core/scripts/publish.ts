@@ -44,6 +44,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { modeOf } from "./publish-mode.ts";
 import { cutEntry } from "./release-notes.ts";
+import { missingFrom } from "./tarball.ts";
 
 // Before anything else: a run that is not to publish does not get as far as npm.
 const mode = modeOf(process.argv.slice(2), process.env);
@@ -186,6 +187,14 @@ const publish = ({ root, tag, version }: Release): void => {
   const packed = run("tar", ["-xOf", join(destination, tarball), "package/package.json"], root);
   if (packed.includes("catalog:") || packed.includes("workspace:")) {
     throw new Error("the manifest of the tarball still holds a `catalog:` or `workspace:` range");
+  }
+  const missing = missingFrom(
+    run("tar", ["-tf", join(destination, tarball)], root)
+      .trim()
+      .split("\n"),
+  );
+  if (missing.length > 0) {
+    throw new Error(`the tarball of ${tag} misses ${missing.join(", ")}: run its \`build\` again.`);
   }
 
   // A prerelease goes to the npm tag it names (0.1.0-alpha.0 to `alpha`), as changesets does

@@ -77,7 +77,8 @@ const fieldsOf = (
   typeOf: (input: unknown) => Type<any, any>,
 ): Fields => {
   const names = inputs.map((input, index) => nameOf(input) ?? `arg${index}`);
-  const twice = names.find((name, index) => names.indexOf(name) !== index);
+  const before = new Set<string>();
+  const twice = names.find((name) => before.size === before.add(name).size);
   return twice === undefined
     ? Object.fromEntries(names.map((name, index) => [name, typeOf(inputs[index])]))
     : { [twice]: refused(`Two fields are named ${twice}`) };

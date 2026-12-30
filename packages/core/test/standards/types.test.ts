@@ -6,6 +6,7 @@ import {
   Call,
   Contract,
   Erc1155,
+  Erc6909,
   Erc20,
   Erc4626,
   Erc721,
@@ -58,17 +59,23 @@ describe("a standard", () => {
     // @ts-expect-error
     void Erc1155.extend;
     // @ts-expect-error
+    void Erc6909.at;
+    // @ts-expect-error
+    void Erc6909.extend;
+    // @ts-expect-error
     void Erc4626.at;
     // @ts-expect-error
     void Erc4626.extend;
     expectTypeOf<Extract<keyof typeof Erc20, Bound>>().toEqualTypeOf<never>();
     expectTypeOf<Extract<keyof typeof Erc721, Bound>>().toEqualTypeOf<never>();
     expectTypeOf<Extract<keyof typeof Erc1155, Bound>>().toEqualTypeOf<never>();
+    expectTypeOf<Extract<keyof typeof Erc6909, Bound>>().toEqualTypeOf<never>();
     expectTypeOf<Extract<keyof typeof Erc4626, Bound>>().toEqualTypeOf<never>();
     // each is a contract, as any other is
     expectTypeOf(Erc20).toExtend<Contract.Any>();
     expectTypeOf(Erc721).toExtend<Contract.Any>();
     expectTypeOf(Erc1155).toExtend<Contract.Any>();
+    expectTypeOf(Erc6909).toExtend<Contract.Any>();
     expectTypeOf(Erc4626).toExtend<Contract.Any>();
   });
 
@@ -89,12 +96,14 @@ describe("a standard", () => {
       erc20: Abi.parse(Signatures.erc20),
       erc721: Abi.parse(Signatures.erc721),
       erc1155: Abi.parse(Signatures.erc1155),
+      erc6909: Abi.parse(Signatures.erc6909),
       erc4626: Abi.parse(Signatures.erc4626),
     };
     // every definition: what each function takes and gives, and each event
     expectTypeOf<Exports<typeof Erc20>>().toEqualTypeOf<Exports<typeof parsed.erc20>>();
     expectTypeOf<Exports<typeof Erc721>>().toEqualTypeOf<Exports<typeof parsed.erc721>>();
     expectTypeOf<Exports<typeof Erc1155>>().toEqualTypeOf<Exports<typeof parsed.erc1155>>();
+    expectTypeOf<Exports<typeof Erc6909>>().toEqualTypeOf<Exports<typeof parsed.erc6909>>();
     expectTypeOf<Exports<typeof Erc4626>>().toEqualTypeOf<Exports<typeof parsed.erc4626>>();
   });
 
@@ -103,6 +112,7 @@ describe("a standard", () => {
       erc20: Abi.parse(Signatures.erc20),
       erc721: Abi.parse(Signatures.erc721),
       erc1155: Abi.parse(Signatures.erc1155),
+      erc6909: Abi.parse(Signatures.erc6909),
       erc4626: Abi.parse(Signatures.erc4626),
     };
     expectTypeOf<Contract.Events<typeof Erc20>>().toEqualTypeOf<
@@ -114,12 +124,16 @@ describe("a standard", () => {
     expectTypeOf<Contract.Events<typeof Erc1155>>().toEqualTypeOf<
       Contract.Events<typeof parsed.erc1155>
     >();
+    expectTypeOf<Contract.Events<typeof Erc6909>>().toEqualTypeOf<
+      Contract.Events<typeof parsed.erc6909>
+    >();
     expectTypeOf<Contract.Events<typeof Erc4626>>().toEqualTypeOf<
       Contract.Events<typeof parsed.erc4626>
     >();
     expectTypeOf<keyof Contract.Errors<typeof Erc20>>().toEqualTypeOf<never>();
     expectTypeOf<keyof Contract.Errors<typeof Erc721>>().toEqualTypeOf<never>();
     expectTypeOf<keyof Contract.Errors<typeof Erc1155>>().toEqualTypeOf<never>();
+    expectTypeOf<keyof Contract.Errors<typeof Erc6909>>().toEqualTypeOf<never>();
     expectTypeOf<keyof Contract.Errors<typeof Erc4626>>().toEqualTypeOf<never>();
   });
 

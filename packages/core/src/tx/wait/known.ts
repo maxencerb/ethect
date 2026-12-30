@@ -5,6 +5,7 @@
 import { Effect } from "effect";
 import { ask } from "../../internal/ask.ts";
 import { type Carried, contentOf } from "../../internal/content.ts";
+import { isOf } from "../../internal/isOf.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -78,13 +79,16 @@ export interface Known {
   readonly block: bigint | undefined;
 }
 
+/** What is known of one that the node answers about with another: that it is not said to be gone. */
+const unsaid: Known = { sent: undefined, block: undefined };
+
 /** None when the node does not know the transaction. */
 export const knownOf = (hash: Hash.Hash): Effect.Effect<Known | undefined, Error, Transport> =>
-  Effect.map(ask(getTransactionByHash(hash)), (transaction) =>
-    transaction === null
-      ? undefined
-      : { sent: sentBy(transaction), block: transaction.blockNumber ?? undefined },
-  );
+  Effect.map(ask(getTransactionByHash(hash)), (transaction) => {
+    if (transaction === null) return undefined;
+    if (!isOf(hash, transaction.hash)) return unsaid;
+    return { sent: sentBy(transaction), block: transaction.blockNumber ?? undefined };
+  });
 
 /**
  * Whether the node knows a transaction, or one that its signer sent in its place, or whatever else

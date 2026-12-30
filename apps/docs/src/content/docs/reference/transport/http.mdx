@@ -189,6 +189,10 @@ headers. The call fails with `HttpStatus`, and the message names that host: give
 To follow it anyway with `FetchHttpClient.layer`, set the options of its `fetch`:
 `Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "follow" })`.
 
+A client made with `HttpClient.followRedirects` follows it too. The other host is then sent the call
+and the headers, a key in `X-Api-Key` with them: only `Authorization` and `Cookie` are left out. For a
+node that needs a key, give the transport a client that does not follow.
+
 ### Retries
 
 The layer of the chain [asks a read again](/reference/transport/retries/).
@@ -283,6 +287,9 @@ A plain URL is looked for by its path, after a host or alone, with the query tha
   are: they are those of a revert.
 - **What you add to the `HttpClient` yourself still sees the request.** A client that logs its
   requests logs their URL.
+- **A secret header that your `HttpClient` adds is taken out of a failure too.** These are the ones
+  that Effect hides in a trace: `Authorization`, `Cookie`, `X-Api-Key`, and any that you name in
+  `Headers.CurrentRedactedNames`.
 - **A user and a password are taken out of the URL**, and sent as `Authorization: Basic …`. No
   failure, log or span holds them, even of a plain URL.
 
@@ -298,6 +305,7 @@ A plain URL is looked for by its path, after a host or alone, with the query tha
 | `batch.maxSize` | `number` | `1000` | The most calls one batch holds. More calls make more batches. |
 | `traceHeaders` | `boolean` | `false` | Whether a request carries the trace it is part of, in the headers `traceparent` and `b3`. For a node of your own that records traces. A batch carries the trace of its first call. |
 | `timeout` | a `Duration` input | `"30 seconds"` | How long the node has to answer one request. Longer than zero, and `"Infinity"` is no limit. See [Less time, or more](#less-time-or-more). |
+| `maxAnswerBytes` | `number` | `268435456`, 256 MiB | The most bytes that are read of one answer, once decompressed. A longer one fails with the reason `MalformedResponse`, and the rest is not read. `Infinity` is no limit. |
 
 ```ts
 import { Layer } from "effect";

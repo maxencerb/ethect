@@ -323,6 +323,22 @@ describe("an avatar record that names a token", () => {
       }),
   );
 
+  it.effect("a text longer than a URL is given as it is, however often `{id}` is in it", () =>
+    Effect.gen(function* () {
+      // 64 digits in place of each four characters
+      const drawing = (length: number) => `<svg>${"{id}".repeat((length - 5) / 4)}`.padEnd(length);
+      const given = (image_data: string) =>
+        Effect.map(ours({ record: erc1155, tokenUri: onchain({ image_data }) }), ({ avatar }) =>
+          atob(avatar!.replace("data:image/svg+xml;base64,", "")),
+        );
+      const longest = yield* given(drawing(64 * 1024));
+      assert.isFalse(longest.includes("{id}"));
+      assert.isBelow(longest.length, 1024 * 1024 + 1);
+      const over = drawing(64 * 1024 + 1);
+      assert.strictEqual(yield* given(over), over);
+    }),
+  );
+
   it.effect("does not read a token of another chain than the one the names are on", () =>
     Effect.gen(function* () {
       const scenario = { record: `eip155:137/erc721:${NFT}/42`, tokenUri: "https://api.test/42" };

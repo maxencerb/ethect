@@ -124,7 +124,7 @@ The next visit finds the wallet that the user picked, with nothing loaded: the s
 | --- | --- |
 | `id` | The reverse domain name that its extension announces: `"me.rainbow"`. With none, its id in the directory. |
 | `name` | Its name. |
-| `icon` | The address of its picture on Reown's server. Your project id is in it. |
+| `icon` | The address of its picture on Reown's server. Your project id is in it, and not in the `icon` of the `app` that a session keeps. |
 | `get` | The pages of its app in the stores, and its site. |
 
 The names, the pictures and the links are Reown's, and ethect tries none of them. It leaves out a wallet that a
@@ -143,7 +143,7 @@ user could do nothing with:
 | `Unreachable` | The server did not answer in 10 seconds, or the user is offline. |
 | `Unexpected` | It answered something else than a list. With HTTP status 400, 401 or 403, your project id may be wrong, or not allow your site. |
 
-Your project id is in no failure, log or span.
+Your project id is in no failure, log or span, and in nothing that is stored.
 
 ## The policy of your page
 

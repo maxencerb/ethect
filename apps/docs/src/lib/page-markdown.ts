@@ -1,7 +1,8 @@
 // Plain-Markdown rendition of a docs page, built from the entry's raw MDX body (not from the
 // rendered HTML), so code fences, tables and link targets stay exactly as written. Served by
 // `src/pages/[...slug].md.ts` and linked from every page (`<link rel="alternate">`, the "Copy
-// page" and "View as Markdown" actions).
+// page" and "View as Markdown" actions). `scripts/package-docs.ts` writes the same text in the
+// packages: only where a link goes differs, and `Links` says it.
 //
 // MDX is reduced with a line-oriented pass rather than a full parser: code (fences and inline
 // spans) is masked first so nothing inside it is ever rewritten, then ESM lines, JSX and asides
@@ -34,6 +35,18 @@ export function markdownPath(entryId: string): string {
 export function hasMarkdown(entryId: string): boolean {
   return entryId !== "404" && !entryId.endsWith("/404");
 }
+
+/**
+ * Where a link of a page goes, given what the page writes: a path of the site, with its fragment,
+ * such as `/guides/contracts/#variations`.
+ */
+export type Links = (path: string) => string;
+
+/** Every link goes to the site at `origin`. */
+export const linksTo = (origin: string): Links => {
+  const base = origin.replace(/\/$/, "");
+  return (path) => base + path;
+};
 
 interface HeroAction {
   text: string;
@@ -448,9 +461,8 @@ function resolveInlineTags(text: string): string {
   return out + text.slice(i);
 }
 
-/** Converts an MDX body to Markdown. Site-internal links become absolute against `site`. */
-export function mdxToMarkdown(body: string, site: string, slug: string): string {
-  const origin = site.replace(/\/$/, "");
+/** Converts an MDX body to Markdown. Site-internal links go where `links` says. */
+export function mdxToMarkdown(body: string, links: Links, slug: string): string {
   const fences: Fence[] = [];
   const spans: string[] = [];
 
@@ -469,9 +481,15 @@ export function mdxToMarkdown(body: string, site: string, slug: string): string 
 
   // Site-internal links: Markdown targets, reference definitions and leftover HTML attributes.
   text = text
-    .replace(/\]\(\/(?!\/)/g, `](${origin}/`)
-    .replace(/^(\s*\[[^\]]+\]:\s*)\/(?!\/)/gm, `$1${origin}/`)
-    .replace(/\b(href|src)=(["'])\/(?!\/)/g, `$1=$2${origin}/`);
+    .replace(/(\]\()(\/(?!\/)[^)\s]*)/g, (_, open: string, path: string) => open + links(path))
+    .replace(
+      /^(\s*\[[^\]]+\]:\s*)(\/(?!\/)\S*)/gm,
+      (_, name: string, path: string) => name + links(path),
+    )
+    .replace(
+      /\b((?:href|src)=(["']))(\/(?!\/).*?)(?=\2)/g,
+      (_, open: string, _quote: string, path: string) => open + links(path),
+    );
 
   // Blank runs are collapsed while fences are still masked, so code keeps its own blank lines.
   text = text
@@ -503,10 +521,9 @@ const stripHtml = (html: string) => html.replace(/<[^>]+>/g, "");
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /** The whole Markdown document for a page: title, description, then the converted body. */
-export function pageToMarkdown(page: PageSource, site: string): string {
-  const origin = site.replace(/\/$/, "");
-  const absolute = (link: string) => (link.startsWith("/") ? origin + link : link);
-  const body = mdxToMarkdown(page.body ?? "", site, page.id);
+export function pageToMarkdown(page: PageSource, links: Links): string {
+  const target = (link: string) => (link.startsWith("/") ? links(link) : link);
+  const body = mdxToMarkdown(page.body ?? "", links, page.id);
   const parts = [`# ${page.title}`];
 
   // Most pages open with their description, give or take what a description cannot hold: code
@@ -531,7 +548,7 @@ export function pageToMarkdown(page: PageSource, site: string): string {
 
   if (page.hero?.tagline) parts.push(squash(stripHtml(page.hero.tagline)));
   if (page.hero?.actions?.length) {
-    parts.push(page.hero.actions.map((a) => `- [${a.text}](${absolute(a.link)})`).join("\n"));
+    parts.push(page.hero.actions.map((a) => `- [${a.text}](${target(a.link)})`).join("\n"));
   }
 
   if (body) parts.push(body);

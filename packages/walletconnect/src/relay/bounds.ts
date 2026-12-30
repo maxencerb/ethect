@@ -9,6 +9,8 @@ import type { Outgoing } from "./service.ts";
  */
 export const LONGEST = 399_000;
 export const LONGEST_OTHER = 106_496;
+/** The longest frame that is read, in characters: a message, and what is said of it. */
+export const FRAME = 1_000_000;
 /** The most topics of one request. */
 export const BATCH = 500;
 /**
