@@ -245,7 +245,7 @@ export interface WaitOptions<
   Errors extends Constructors = readonly [],
   Calls extends Sendable | ReadonlyArray<Sendable> = readonly [],
 > {
-  /** How deep the transactions must be. Default `1`: in a block. */
+  /** How deep the transactions must be. Default `1`: in a block of the chain. */
   readonly confirmations?: number | "safe" | "finalized";
   /**
    * The calls that were submitted. A revert is read with the errors they declare, and the failure

@@ -13,6 +13,7 @@ import { hash as messageHash } from "../../src/safe/message.ts";
 import type { Safe } from "../../src/safe.ts";
 import * as RpcError from "../../src/errors/RpcError.ts";
 import * as Refusals from "../../src/signer/refusals.ts";
+import * as MockChain from "../harness/mockChain.ts";
 import { dateSet, ways } from "../harness/dateSet.ts";
 import { bob } from "../signer/wallet/scripted.ts";
 import { around, type Executed, history, Refusal, type Script, SITE, turn } from "./around.ts";
@@ -84,7 +85,12 @@ const node =
     return answers[call];
   };
 const YES = `0x1626ba7e${"00".repeat(28)}`;
-const chain = { eth_getCode: "0x6001", eth_getTransactionReceipt: receipt, eth_call: YES };
+const chain = {
+  eth_getCode: "0x6001",
+  eth_getTransactionReceipt: receipt,
+  eth_getBlockByNumber: MockChain.blockOf(receipt),
+  eth_call: YES,
+};
 /** A Safe that is past the nonce of the transaction, which its owners did not run. */
 const others: ReadonlyArray<Executed> = Array.from({ length: 5 }, (_, nonce) => ({
   block: nonce,
@@ -563,7 +569,7 @@ describe("the provider of a Safe", () => {
     it.effect("as reverted when the node says so, whatever Safe's service saw", () =>
       Effect.gen(function* () {
         const { request } = yield* opened({
-          rpcCall: node({ eth_getTransactionReceipt: { ...receipt, status: "0x0" } }),
+          rpcCall: node({ ...chain, eth_getTransactionReceipt: { ...receipt, status: "0x0" } }),
           getTxBySafeTxHash: () => details("SUCCESS", HASH),
         });
         const answer = yield* request("wallet_getCallsStatus", ID);
@@ -581,6 +587,19 @@ describe("the provider of a Safe", () => {
         });
         assert.deepStrictEqual(yield* request("wallet_getCallsStatus", ID), {
           ...known,
+          status: 100,
+          receipts: [],
+        });
+      }),
+    );
+
+    it.effect("as pending while its node builds the block of that receipt", () =>
+      Effect.gen(function* () {
+        const { request } = yield* opened({
+          rpcCall: node({ ...chain, eth_getBlockByNumber: null }),
+          getTxBySafeTxHash: () => details("SUCCESS", HASH),
+        });
+        assert.deepInclude((yield* request("wallet_getCallsStatus", ID)) as object, {
           status: 100,
           receipts: [],
         });

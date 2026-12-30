@@ -253,7 +253,7 @@ How deep the transactions must be.
 
 | Value | Deep enough when |
 | --- | --- |
-| a number `n` | `head.number - receipt.blockNumber + 1 >= n`. `1` is any block |
+| a number `n` | `head.number - receipt.blockNumber + 1 >= n`. `1` is any block of the chain |
 | `"safe"`, `"finalized"` | the block the node gives for that tag is at or past the receipt's |
 
 A number that is no whole number of at least 1 fails with a
@@ -390,6 +390,9 @@ transport, only the node can say.
 
 ### In a block
 
+- **A receipt counts once the chain has its block.** Some chains give one while the block is
+  [being built](/reference/tx/receipt/#a-block-that-is-being-built), and that block may never be.
+  The wait goes on until the block is there, and gives the receipt read then.
 - **A reorg puts a transaction back in the wait.** Each receipt is asked for once more when it
   is deep enough, and again when the chain moved.
 - **A wait judges once every transaction is over or lost, with all the receipts.** One that is
@@ -398,7 +401,7 @@ transport, only the node can say.
 - **What is over is checked once more.** Before `TxReverted` or `TxDropped`, the wait reads the
   block of each receipt again, by its number. When a reorg took that block, or the node that gave
   the receipt is behind, the wait goes on. After a minute of that, it fails with a `TransportError`.
-  A success asks for nothing more.
+  A success asks for nothing more: its block was seen when it was read.
 - **The reason of a revert is found by running the transaction again**, with `eth_call`, on the
   state before its block and on the state after it. When the two do not revert alike, the reason is
   [`Tx.Unexplained`](/reference/tx/failures/#txunexplained), with what is likely.
@@ -475,8 +478,9 @@ For transaction hashes, only the `Transport` is asked.
   </Phase>
   <Phase when="first, before any head">
     <Request to="node" method="eth_getTransactionReceipt(hash)">one per transaction, together</Request>
-    <Case when="each has a receipt: how deep?">
-      <Case when="1, the default">no request: a receipt is a block</Case>
+    <Case when="each has a receipt">
+      <Request to="node" method="eth_getBlockByNumber(blockNumber)">one per block, together: does the chain have it? When not, the transaction is in no block yet</Request>
+      <Case when="1, the default">no request more</Case>
       <Case when="a number">
         <Request to="node" method="eth_blockNumber" />
       </Case>
@@ -498,6 +502,9 @@ For transaction hashes, only the `Transport` is asked.
   </Phase>
   <Phase when="at each head after it, or after 15 s without one, for a transaction with no receipt">
     <Request to="node" method="eth_getTransactionReceipt(hash)">or `eth_getBlockReceipts(head)`, once for every wait, when more than eight transactions are waited for</Request>
+    <Case when="a receipt of a block above the head">
+      <Request to="node" method="eth_getBlockByNumber(blockNumber)">none: that block is being built, and there is no receipt yet</Request>
+    </Case>
     <Case when="none, and nobody said its nonce, as for what a wallet sent">
       <Request to="node" method="eth_getTransactionByHash(hash)">once: its sender, its nonce, what it carries</Request>
       <Case when="unknown to the node at three heads in a row, and for two minutes" fails="`TxLost`">unless a local key of this program knows better, as below</Case>

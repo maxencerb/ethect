@@ -1164,7 +1164,7 @@ export const operations = {
         steps: [
           ["Signer", "Sign the transaction in your program.", "Local signature"],
           ["Node", "Take it, and answer once it is in a block.", "sendRawTransactionSync"],
-          ["Program", "The receipt came with the answer. No RPC.", "Receipt"],
+          ["Program", "The receipt came with the answer. The chain has its block.", "Receipt"],
         ],
       },
       {
@@ -1938,7 +1938,7 @@ export const operations = {
           ],
           [
             "Program",
-            "The default depth is one confirmation. The receipt already proves it.",
+            "The default depth is one confirmation. The chain has the block of the receipt.",
             "1 confirmation",
           ],
           ["Program", "Return the receipt without starting `Block.watch`.", "Return receipt"],

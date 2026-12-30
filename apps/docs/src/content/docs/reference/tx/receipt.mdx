@@ -1,12 +1,13 @@
 ---
 title: Tx.receipt
-description: Says where one transaction stands now, in one request. Its receipt when it is in a block, none when it is not. It waits for nothing, and fails if the transaction reverted.
+description: Says where one transaction stands now. Its receipt when it is in a block of the chain, none when it is not. It waits for nothing, and fails if the transaction reverted.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-Says where one transaction stands now, in one request: its receipt when it is in a block, none
-when it is not. It waits for nothing, and fails if the transaction reverted.
+Says where one transaction stands now: its receipt when it is in a block of the chain, none when it
+is not. It waits for nothing, and fails if the transaction reverted. It is one request, and a second
+one when there is a receipt.
 
 ## Usage
 
@@ -29,13 +30,14 @@ It needs a [transport](/guides/transports/), and no signer.
 
 ### Or Tx.wait
 
-[`Tx.wait`](/reference/tx/wait/) asks the same request first. The two differ when the answer
+[`Tx.wait`](/reference/tx/wait/) asks the same first. The two differ when the answer
 is none: `Tx.receipt` says so, and `Tx.wait` starts to watch the blocks.
 
 | The transaction | `Tx.receipt(hash)` | `Tx.wait(hash)` |
 | --- | --- | --- |
-| is in a block | its receipt, in one request | its receipt, in the same one request |
+| is in a block | its receipt, in two requests | its receipt, in the same two requests |
 | is in no block yet | none, at once | waits, with one look per block |
+| is in a block that is [being built](#a-block-that-is-being-built) | none, at once | waits for that block |
 | is unknown to the node | none, at once | waits, then `TxLost` after three heads and two minutes |
 | lost its nonce to another one | none, at once | the receipt of the same call sent with more fees, `TxDropped` for another call, or `TxLost` when it was not found |
 | reverted | `TxReverted` | `TxReverted` |
@@ -84,13 +86,24 @@ the data as it is.
 [`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/) is the request alone, and
 gives what the node answered. A transaction that reverted has a receipt there, with
 `status: "reverted"`. `Tx.receipt` never gives one: a receipt it gives is always of a
-transaction that succeeded, and a revert is a failure, with why.
+transaction that succeeded, in a block of the chain. A revert is a failure, with why.
 
 | The node answers | `Tx.receipt` | `Eth.getTransactionReceipt` |
 | --- | --- | --- |
 | no receipt | `Option.none()` | `null` |
+| a receipt of a block that the chain does not have | `Option.none()` | the receipt. Nothing marks it |
 | a receipt, `status: "success"` | `Option.some(receipt)` | the receipt |
 | a receipt, `status: "reverted"` | fails with `TxReverted`: its `reason`, and the receipt in `receipts` | the receipt. Nothing says why |
+
+### A block that is being built
+
+On some chains a node gives the receipt before the block is there. OP Mainnet, Unichain, Ink and World
+Chain publish parts of a block, called Flashblocks or Subblocks. The hash of the block in that receipt
+is of no block, and nothing says so.
+
+Most often the transaction is in the block that follows. When the sequencer that was building it fails,
+another one starts again, and the transaction may not be there. So `Tx.receipt` asks for the block at
+that number, and gives the receipt when the hash is the same.
 
 ### What was submitted
 
@@ -115,8 +128,8 @@ const mined = (pending: Tx.Transactions) =>
 
 `Effect<Option<Receipt>, Tx.Reverted<E> | Transport.Error, Transport>`
 
-The [receipt](/rpc/types/receipt/) of the transaction when it is in a block and succeeded.
-None when the node has no receipt for it. `E` is the errors given in `errors`.
+The [receipt](/rpc/types/receipt/) of the transaction when it is in a block of the chain and
+succeeded. None when the node has no receipt for it, or does not have its block. `E` is the errors given in `errors`.
 
 ## Parameters
 
@@ -169,6 +182,11 @@ Only the `Transport` is asked.
   <Phase when="`Tx.receipt(hash, { errors })`">
     <Request to="node" method="eth_getTransactionReceipt(hash)" />
     <Case when="`null`" gives="none" />
+    <Request to="node" method="eth_getBlockByNumber(blockNumber)">does the chain have its block?</Request>
+    <Case when="no block yet" gives="none" />
+    <Case when="another block">
+      <Request to="node" method="eth_getTransactionReceipt(hash)">once more: none, unless it is of that block</Request>
+    </Case>
     <Case when='`status: "success"`' gives="the receipt" />
     <Case when='`status: "reverted"`' fails="`TxReverted`">
       <Request to="node" method="eth_getTransactionByHash(hash)">with the next, together</Request>
