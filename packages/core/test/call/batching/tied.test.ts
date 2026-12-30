@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
-import { type Address, Eip1193, Erc20 } from "../../../src/index.ts";
+import { type Address, Call, Eip1193, Erc20 } from "../../../src/index.ts";
 import { staying } from "../../../src/internal/onChain.ts";
 import { MockProvider } from "../../../src/testing.ts";
 import * as FakeNode from "../fakeNode.ts";
@@ -24,6 +24,44 @@ const onTen = () => {
   const calls = () => provider.requests.filter(({ method }) => method === "eth_call").length;
   return { layer: Eip1193.layer(provider), calls };
 };
+
+describe("a Call.all of more calls than one request takes, through a wallet given for no chain", () => {
+  const calls = Array.from({ length: 2500 }, (_, index) =>
+    Erc20(TOKEN).balanceOf(`0x${(index + 1).toString(16).padStart(40, "0")}` as Address.Address),
+  );
+
+  it.effect.each([1, 2, 3])(
+    "is of one chain: moved after request %i, it fails and mixes nothing",
+    (last) =>
+      Effect.gen(function* () {
+        const one = FakeNode.make({ chainId: 1, length: 30, contract: () => FakeNode.word(6) });
+        const ten = FakeNode.make({ chainId: 10, length: 40, contract: () => FakeNode.word(18) });
+        let node = one;
+        let answered = 0;
+        const provider = MockProvider.make(
+          ["eth_chainId", "eth_call", "eth_blockNumber"].map((method) => ({
+            method,
+            respond: (params: unknown) =>
+              Effect.suspend(() =>
+                Effect.tap(node.transport.request(method, params as ReadonlyArray<unknown>), () =>
+                  Effect.sync(() => {
+                    if (method !== "eth_chainId" && ++answered === last) node = ten;
+                  }),
+                ),
+              ) as never,
+          })),
+        );
+        const error = yield* Effect.flip(Call.all(calls)).pipe(
+          Effect.provide(Eip1193.layer(provider)),
+        );
+        assert.deepStrictEqual((error as { readonly reason?: unknown }).reason, {
+          _tag: "WrongChain",
+          expected: 1,
+          actual: 10,
+        });
+      }),
+  );
+});
 
 describe("reads issued together through a wallet given for no chain", () => {
   const free = Effect.result(Erc20(TOKEN).balanceOf(alice));

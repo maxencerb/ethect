@@ -100,7 +100,8 @@ payment, which can still be mined: ask again once the wallet is back.
 
 What takes several requests stays on the chain it started on, and fails in the same way once the wallet
 is elsewhere: [`Ev.watch`](/reference/ev/watch/), [`Ev.pages`](/reference/ev/pages/),
-[`Ev.logs`](/reference/ev/logs/) and [`Block.at`](/reference/block/#at). A contract at the same address on
+[`Ev.logs`](/reference/ev/logs/), [`Block.at`](/reference/block/#at), and a
+[`Call.all`](/reference/call/all/) of more calls than one request takes. A contract at the same address on
 another chain is another one. [`Block.watch`](/reference/block/#watch) follows the wallet, and gives the
 blocks of the next chain. [The names of `Ens.layer()`](/reference/ens/layer/#behavior) are those of
 Ethereum, wherever the wallet is.
