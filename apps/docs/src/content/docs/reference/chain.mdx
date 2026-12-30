@@ -87,6 +87,8 @@ A field that is written replaces the whole of it: `...base.contracts` keeps the 
 is a chain as `base` is, with `pipe`, and a [`Chain.OpStack`](#opstack) too. For one that you export,
 `Chain.make({ ...base, … })` gives the short type.
 
+`structuredClone` and `postMessage` refuse a chain, since `pipe` is a function. Send its `id` to a worker.
+
 ## A chain and its node
 
 A chain says nothing of the node that is asked. Piped into a transport, it is a
