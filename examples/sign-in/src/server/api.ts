@@ -33,6 +33,7 @@ export const Api = (site: URL, chainId: number) => {
   // Over https, no other subdomain can set a cookie of this name.
   const https = site.protocol === "https:"; // not on http://localhost
   const name = https ? "__Host-session" : "session";
+  // No script reads it, and what another site asks in the background goes without it.
   const cookie = { httpOnly: true, sameSite: "lax", secure: https, path: "/" } as const;
 
   /** The id in the cookie, which the browser sends by itself and no script can read. */

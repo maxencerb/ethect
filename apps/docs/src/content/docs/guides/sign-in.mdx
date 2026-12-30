@@ -109,7 +109,10 @@ export const openSession = (request: Request, signed: Siwe.Signed) =>
 ## 3. Wire it
 
 The server has four routes. It refuses a request whose `Origin` is another site. That site could otherwise sign its
-visitor in to yours, under an account that somebody else holds:
+visitor in to yours, under an account that somebody else holds.
+
+The cookie of the session is `HttpOnly`, so no script reads it, `Secure`, so it only travels over https, and
+`SameSite=Lax`, so a request that another site makes in the background goes without it:
 
 <Files>
 ```ts title="server.ts"
