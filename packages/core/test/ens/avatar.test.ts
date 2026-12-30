@@ -279,6 +279,29 @@ describe("an avatar record that names a token", () => {
       }),
   );
 
+  it.effect(
+    "writes the id in place of every `{id}`, of the metadata's address and the image's",
+    () =>
+      Effect.gen(function* () {
+        const drawn = (id: string) => SVG.replace("<circle", `<text>${id}</text><circle`);
+        for (const [record, id] of [
+          [erc1155, `${"0".repeat(62)}2a`],
+          [erc721, "42"],
+        ] as const) {
+          const tokenUri = "https://api.test/{id}/{id}.json";
+          const image = "https://img.test/{id}/{id}.png";
+          const { avatar, requests } = yield* ours({ record, tokenUri, metadata: json({ image }) });
+          assert.strictEqual(requests[0]!.url, `https://api.test/${id}/${id}.json`);
+          assert.strictEqual(avatar, `https://img.test/${id}/${id}.png`);
+          // metadata onchain is one JSON for every token too
+          const inline = yield* ours({ record, tokenUri: onchain({ image }) });
+          assert.strictEqual(inline.avatar, `https://img.test/${id}/${id}.png`);
+          const svg = yield* ours({ record, tokenUri: onchain({ image_data: drawn("{id}") }) });
+          assert.strictEqual(svg.avatar, `data:image/svg+xml;base64,${btoa(drawn(id))}`);
+        }
+      }),
+  );
+
   it.effect("does not read a token of another chain than the one the names are on", () =>
     Effect.gen(function* () {
       const scenario = { record: `eip155:137/erc721:${NFT}/42`, tokenUri: "https://api.test/42" };
