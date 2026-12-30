@@ -234,6 +234,9 @@ describe("what a source remembers of the logs it gave", () => {
     assert.deepStrictEqual(lacked([log(80)]), { number: 70n, hash: hashOf(70) });
     assert.deepStrictEqual(lacked([log(70)]), { number: 80n, hash: hashOf(80) });
     assert.deepStrictEqual(lacked([log(70), log(80)]), undefined);
+    // the last block of the range is one of it, and the next one is not
+    assert.deepStrictEqual(given.lacked({ fromBlock: 71n, toBlock: 80n, logs: [] })?.number, 80n);
+    assert.isUndefined(given.lacked({ fromBlock: 71n, toBlock: 79n, logs: [] }));
     assert.strictEqual(given.lowest(), undefined);
     given.take(range(60, 90, [log(90)]));
     assert.strictEqual(given.lowest(), 70n);
