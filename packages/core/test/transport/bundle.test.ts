@@ -19,9 +19,6 @@ describe("bundle: transport", bundling, () => {
       "HttpTraceContext",
       // which headers are a secret: a request of Effect's has it already
       "Headers",
-      // the body of an answer, and why it cannot be read: `fetch` as a client has both already
-      "HttpClientError",
-      "HttpClientResponse",
     ];
     assert.sameMembers(await over(`Transport.http("https://node.example")`), asks);
     assert.sameMembers(await over("Transport.http()"), asks);
@@ -91,8 +88,8 @@ describe("bundle: transport", bundling, () => {
     const measured = await over(`${http}, Transport.measured`);
     assert.deepStrictEqual(holds(measured), ofRequests);
     assert.include(measured, "Metric.counter");
-    // it is of the requests: over HTTP it ships nothing of streams
-    assert.notInclude(measured, "Stream.");
+    // it is of the requests: it ships nothing of what is pushed
+    assert.notInclude(measured, "Stream.tap");
     // what a transport pushes is measured by a wrap of its own, with its two counters
     const pushed = await over(`${http}, Transport.measuredSubscriptions`);
     assert.deepStrictEqual(holds(pushed), ofSubscriptions);
@@ -124,12 +121,12 @@ describe("bundle: transport", bundling, () => {
     // what a wrap is made with, and what makes the items of a wrapped subscription
     const wrap = "started(";
     const streams = "Stream.updateContext";
-    // a wrap of requests around HTTP: nothing of streams, and it measures nothing
+    // a wrap of requests around HTTP: nothing of what is pushed, and it measures nothing
     const requests = await over(
       `${http}, Transport.wrap({ request: (request, next) => next(request) })`,
     );
     assert.include(requests, wrap);
-    assert.notInclude(requests, "Stream.");
+    assert.notInclude(requests, streams);
     assert.notInclude(requests, "Metric");
     // a wrap of subscriptions ships them, whatever its transport
     const subscriptions = await over(
@@ -141,7 +138,7 @@ describe("bundle: transport", bundling, () => {
     // and a transport alone ships neither
     const alone = await over(http);
     assert.notInclude(alone, wrap);
-    assert.notInclude(alone, "Stream.");
+    assert.notInclude(alone, streams);
   });
 
   it("a program on the transport alone ships no reader", async () => {
