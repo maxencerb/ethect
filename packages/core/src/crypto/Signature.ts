@@ -119,7 +119,7 @@ export type Unwrapped =
  * ```
  *
  * Any other signature is given back as it is, without a `factory`. So are bytes that end as such a
- * signature and hold none: no account takes them.
+ * signature and hold none. {@link verify} refuses those.
  *
  * Whoever sent the signature chose `factory` and `factoryData`. Never send that call from an account
  * of yours before you compared `factory` with one you know. `verify` runs it in an `eth_call` alone.
@@ -185,7 +185,7 @@ export const recoverPublicKeyResult = (
 /**
  * The public key that signed a digest, to encrypt for an account or to register its key: 65 bytes,
  * uncompressed, `04` then the two coordinates. A chain knows the address of an account alone, which
- * is the end of the hash of this key: it takes one signature to know the key.
+ * is the end of the hash of its coordinates. It takes one signature with its parity to know the key.
  *
  * ```ts
  * const publicKey = yield* Signature.recoverPublicKey(digest, signature);
@@ -196,7 +196,7 @@ export const recoverPublicKeyResult = (
  * RPC       none
  * ```
  *
- * Any signature gives a key for any digest: compare the address of the account with what
+ * A signature of another digest can give a key too. Compare the address of the account with what
  * {@link recover} gives before you trust the key.
  */
 export const recoverPublicKey = (
@@ -296,8 +296,8 @@ const signedBy = (
  *   one is what a Safe has for a message its owners signed on chain.
  *
  * A signature that is malformed, or that the account refuses, is `false`: it
- * is the answer. So is an account that crashes. Only a node that does not
- * answer is a failure.
+ * is the answer. So is an account that crashes. A node that does not answer
+ * or gives no answer about the signature is a failure.
  *
  * It needs the transport alone, and asks the node itself: its `eth_call` goes
  * out on its own, and no reader is used, so `Transport.bare` is enough. It is
