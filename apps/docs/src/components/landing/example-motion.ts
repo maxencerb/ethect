@@ -1,7 +1,6 @@
+import { arc, ease } from "../motion/timeline.ts";
 import type { Run } from "./examples.ts";
 
-const ease = (step: number) => step * step * (3 - 2 * step);
-const arc = (step: number) => Math.sin(Math.PI * step);
 const spring = (step: number) => (step >= 1 ? 1 : 1 - Math.exp(-6 * step) * Math.cos(10 * step));
 const mix = (from: number, to: number, step: number) => from + (to - from) * ease(step);
 const round = (value: number) => Math.round(value * 1000) / 1000;

@@ -1,11 +1,13 @@
 /**
  * Holds the gallery to what people need of it, in a browser: what is read, what is pressed, what has
  * the focus, what moves, and a code that a camera reads. `vp run @ethect/ui#check:gallery` builds the
- * gallery and runs it. It needs the Chromium of Playwright, and no network.
+ * gallery and runs it. It needs the Chromium of Playwright, and no network. With `--shard=1/2` it opens
+ * every second page: a machine with few cores takes minutes for all of them.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { extname } from "node:path";
+import { parseArgs } from "node:util";
 import type jsqr from "jsqr";
 import { type BrowserContextOptions, chromium, type Page } from "playwright";
 
@@ -435,6 +437,9 @@ const looks = themes.flatMap((theme) =>
   languages.map((language) => `theme=${theme}&language=${language}`),
 );
 
+const { values } = parseArgs({ options: { shard: { type: "string", default: "1/1" } } });
+const [shard, shards] = values.shard.split("/").map(Number) as [number, number];
+
 const work = [
   ...looks.flatMap((look) => [
     () => see(look, computer, read),
@@ -468,7 +473,7 @@ const work = [
   () => see("", moving, ask(goesOn)),
   () => see("", computer, ask(moves)),
   () => see("", { ...computer, forcedColors: "active" }, ask(edgeless)),
-];
+].filter((_, at) => at % shards === shard - 1);
 const count = work.length;
 const next = async (): Promise<void> => {
   const one = work.shift();

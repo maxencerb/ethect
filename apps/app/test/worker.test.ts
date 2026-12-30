@@ -124,6 +124,10 @@ describe("the Worker", () => {
     expect(policy).toContain("frame-ancestors https://app.safe.global");
     expect(policy).not.toContain("unsafe");
     expect(page.headers.get("cross-origin-opener-policy")).toBe("same-origin-allow-popups");
+    const permissions = page.headers.get("permissions-policy")!;
+    for (const closed of ["camera", "microphone", "geolocation", "payment"])
+      expect(permissions).toContain(`${closed}=()`);
+    expect(permissions).not.toContain("publickey-credentials"); // the passkey needs it
 
     const manifest = await fetch(new URL("manifest.json", url));
     expect(manifest.headers.get("access-control-allow-origin")).toBe("*");

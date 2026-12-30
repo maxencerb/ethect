@@ -59,8 +59,6 @@
   --site-shadow-float: 0 16px 48px rgb(9 7 28 / 24%), 0 2px 6px rgb(9 7 28 / 12%);
   --site-landing-width: min(86vw, 78rem);
   --site-duration-fast: 120ms;
-  --site-duration-move: 160ms;
-  --site-duration-enter: 1.2s;
   --site-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 

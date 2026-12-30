@@ -3,6 +3,7 @@ import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import starlightLinksValidator from "starlight-links-validator";
 
+import { policy } from "./policy.mjs";
 import { oldAddresses } from "./redirects.mjs";
 import { sidebar } from "./sidebar.mjs";
 import { NPM_URL, REPO_URL, SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "./site.mjs";
@@ -69,5 +70,6 @@ export default defineConfig({
       sidebar,
     }),
     oldAddresses(),
+    policy(),
   ],
 });

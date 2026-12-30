@@ -36,6 +36,7 @@ jobs:
         with:
           tasks: code
           replay: ${{ inputs.replay }}
+          keep: ${{ !inputs.night }}
       - name: Format, lint, and the types under TypeScript 7, bun check and tsrs
         run: vp run check:code
 
@@ -58,6 +59,10 @@ jobs:
         with:
           tasks: docs
           replay: ${{ inputs.replay }}
+          keep: ${{ !inputs.night }}
+      - name: Chromium
+        run: node_modules/.bin/playwright install --only-shell chromium
+        working-directory: apps/docs
       - name: Build everything, then check the types of the site, the code and the coverage of the pages
         run: vp run check:docs
 
@@ -79,6 +84,7 @@ jobs:
         with:
           tasks: core-${{ matrix.shard }}
           replay: ${{ inputs.replay }}
+          keep: ${{ !inputs.night }}
       - uses: ./.github/actions/foundry
       - name: Tests
         run: vp run @ethect/core#test${{ inputs.night && ':night' || '' }} --shard=${{ matrix.shard }}/4
@@ -97,6 +103,7 @@ jobs:
         with:
           tasks: wallets
           replay: ${{ inputs.replay }}
+          keep: ${{ !inputs.night }}
       - uses: ./.github/actions/foundry
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -125,6 +132,7 @@ jobs:
         with:
           tasks: examples-${{ matrix.shard }}
           replay: ${{ inputs.replay }}
+          keep: ${{ !inputs.night }}
       - uses: ./.github/actions/foundry
       # The one of the Playwright of the lockfile. The runner has the libraries it needs.
       - name: Chromium
@@ -136,47 +144,44 @@ jobs:
       - name: Tests
         run: vp run test:examples${{ inputs.night && ':night' || '' }} --shard=${{ matrix.shard }}/2
 
-  # Every state of the wallet button on a page, in a browser: what is read, what is pressed, a code that a
-  # camera reads. The longest of the checks of a browser, so it has a job of its own.
-  gallery:
-    name: States of the wallet button
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          tasks: gallery
-          replay: ${{ inputs.replay }}
-      - name: Chromium
-        run: node_modules/.bin/playwright install --only-shell chromium
-        working-directory: examples/devnet
-      - name: Build the packages
-        run: vp run build:packages
-      - name: Each state
-        run: vp run @ethect/ui#check:gallery
-
-  # The wallet button and connect.ethect.dev, in a browser too: whole visits with wallets that stand in for
-  # the real ones, and the live page.
+  # The wallet button and connect.ethect.dev, in a browser too: every state on a page (what is read, what is
+  # pressed, a code that a camera reads), whole visits with wallets that stand in for the real ones,
+  # and the live page. Together they run what `vp run test:button` runs.
   button:
-    name: Wallet button and live page
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Wallet button, every state (1 of 2)
+            tasks: gallery-1
+            run: "@ethect/ui#check:gallery --shard=1/2"
+          - name: Wallet button, every state (2 of 2)
+            tasks: gallery-2
+            run: "@ethect/ui#check:gallery --shard=2/2"
+          - name: Wallet button, whole visits
+            tasks: button
+            run: "@ethect/ui#test:browser"
+          - name: Live page
+            tasks: app
+            run: "@ethect/app#test"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          tasks: button
+          tasks: ${{ matrix.tasks }}
           replay: ${{ inputs.replay }}
+          keep: ${{ !inputs.night }}
       - uses: ./.github/actions/foundry
+        if: matrix.tasks == 'app' # it signs and sends on anvils
       - name: Chromium
         run: node_modules/.bin/playwright install --only-shell chromium
         working-directory: examples/devnet
       - name: Build the packages
         run: vp run build:packages
       - name: Tests
-        run: vp run @ethect/ui#test:browser && vp run @ethect/app#test
+        run: vp run ${{ matrix.run }}

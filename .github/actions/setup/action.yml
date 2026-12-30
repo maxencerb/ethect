@@ -16,6 +16,11 @@ inputs:
       Whether a task that passed before on the same files is replayed, and not run. `false` keeps
       the results of this run, and reads none.
     default: "false"
+  keep:
+    description: >
+      Whether the results of this run are kept. A later run restores the newest ones, so a run of
+      other tasks under the same name leaves it nothing to replay.
+    default: "true"
 
 runs:
   using: composite
@@ -30,7 +35,7 @@ runs:
           args: ['--frozen-lockfile', '--ignore-scripts']
     # Vite Task knows each file that a task read, so it runs again what a change can break. What it
     # does not see is in the key: the tools that these actions install, and the lockfile.
-    - if: inputs.tasks != ''
+    - if: inputs.tasks != '' && inputs.keep == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: node_modules/.vite/task-cache
