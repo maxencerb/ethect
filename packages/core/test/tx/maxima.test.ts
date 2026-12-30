@@ -77,6 +77,25 @@ describe("Tx.send with a `maxGasPrice`", { concurrent: true }, () => {
     }).pipe(Effect.provide(Alice), node.provide);
   });
 
+  it.effect("a tip of your own above your own cap is refused, and not lowered to fit", () => {
+    const node = market();
+    return Effect.gen(function* () {
+      const fields = { maxFeePerGas: 15n * gwei, maxPriorityFeePerGas: 16n * gwei };
+      const errors = yield* Effect.all([
+        Effect.flip(Tx.submit(payment, { fields })),
+        Effect.flip(Tx.submit(payment, { fields, maxGasPrice: 15n * gwei })),
+      ]);
+      for (const error of errors) {
+        assert.strictEqual(
+          error.message,
+          "maxPriorityFeePerGas, 16000000000, is above maxFeePerGas, 15000000000",
+        );
+        assert.isTrue(Tx.isUnsent(error));
+      }
+      assert.deepStrictEqual(node.sent, []);
+    }).pipe(Effect.provide(Alice), node.provide);
+  });
+
   it.effect("a fee of your own above it is found before the node is asked for one", () => {
     const node = market();
     return Effect.gen(function* () {

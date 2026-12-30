@@ -375,6 +375,23 @@ describe("what a transaction carries is in its `maxFee`", { concurrent: true }, 
     }).pipe(Effect.provide(Alice), node.provide);
   });
 
+  it.effect("a blob price that does not fit: yours is to be lowered, and another one falls", () => {
+    const node = withBlobs();
+    return Effect.gen(function* () {
+      const sidecar = yield* sidecarOf(blob);
+      const maxFee = 131_072n * gwei;
+      const says = (fields: Tx.Fields) =>
+        Effect.map(Effect.flip(Tx.submit(payment, { fields, maxFee })), ({ message }) =>
+          message.slice(message.indexOf("signed. ") + 8),
+        );
+      assert.strictEqual(yield* says({ sidecar }), "Send it later, or raise it");
+      assert.strictEqual(
+        yield* says({ sidecar, maxFeePerBlobGas: 2n * gwei }),
+        "Lower the fee or the gas, or raise it",
+      );
+    }).pipe(Effect.provide(Alice), node.provide);
+  });
+
   /** What was signed last, read by this library: viem reads no blobs of this form. */
   const parsed = <E, R>(submit: Effect.Effect<unknown, E, R>, raws: ReadonlyArray<Hex.Hex>) =>
     Effect.flatMap(submit, () =>
