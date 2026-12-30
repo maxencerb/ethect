@@ -1,6 +1,7 @@
 /** The block of a time. */
 import { DateTime, Effect } from "effect";
 import { noBlock } from "../internal/noBlock.ts";
+import { stayingHere } from "../internal/onChain.ts";
 import type { Error, Transport } from "../transport/service.ts";
 import type { Head } from "./Block.ts";
 import { BlockNotFound } from "./errors.ts";
@@ -56,4 +57,4 @@ export const at: (
   if ("hash" in found) return found;
   const why = `the node dropped it. The first one it has after that time is ${said(oldest)}`;
   return yield* none({ _tag: "Unavailable", oldest }, why);
-});
+}, stayingHere);

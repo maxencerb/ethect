@@ -2,6 +2,7 @@ import { Effect, type Types } from "effect";
 import * as Ev from "../contract/Ev.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import { TransportError } from "../errors/TransportError.ts";
+import { stayingHere } from "../internal/onChain.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Transport from "../transport/service.ts";
 import { bound } from "./blocks.ts";
@@ -58,4 +59,4 @@ export const logs: <
     Effect.provideService(Range.Most, Range.mostOf(filter.maxRange)),
   );
   return Ev.decode(events, logs);
-});
+}, stayingHere);

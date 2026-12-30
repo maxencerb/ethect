@@ -237,6 +237,9 @@ reads `Block.Retry` itself, or ends.
   the stream does not end. [`Ev.pages`](/reference/ev/pages/#up-to-a-block) stops at a block.
 - **A list of no value matches nothing.** `args: { to: [] }` gives a stream that never gives an
   event, and the node is not asked.
+- **It is of one chain.** Over a wallet given for no chain ([`Eip1193.layer`](/reference/eip1193/#layer)),
+  that is the one the wallet is on as the stream starts. Once its user has moved it, the stream fails with a
+  `TransportError` `WrongChain`, with `retry` too.
 
 ### What was not asked for
 

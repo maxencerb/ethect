@@ -319,6 +319,9 @@ not. A range that a node had no time for is asked for in halves.
   it is read again.
 - **A key it does not know does not compile**, in options kept in a variable too.
 - **A list of no value matches nothing.** The pages come, with no event, and no log is asked for.
+- **It is of one chain.** Over a wallet given for no chain ([`Eip1193.layer`](/reference/eip1193/#layer)),
+  that is the one the wallet is on as the stream starts. Once its user has moved it, the stream fails with a
+  `TransportError` `WrongChain`, with `retry` too.
 
 ### After a reorg
 
