@@ -154,6 +154,8 @@ the current versions of the two. If one misbehaves,
 - [Answer an app](https://ethect.dev/walletconnect/guides/wallet/): the screens of a wallet.
 - [Run your own relay](https://ethect.dev/walletconnect/guides/relay/), in place of Reown's.
 - [The reference](https://ethect.dev/walletconnect/) of each function.
+- For a coding agent, [`AGENTS.md`](https://ethect.dev/getting-started/work-with-an-agent/) and `docs/`, in the
+  package.
 
 ## Status
 

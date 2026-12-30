@@ -10,6 +10,9 @@ export default defineConfig({
       // The documentation pages are MDX: their code fences are formatted and typechecked by two
       // scripts of the docs app, and the prose is wrapped by hand.
       "apps/docs/src/content/**",
+      // What an agent reads in a package: the same two scripts check it. A table that is not aligned
+      // is a third shorter.
+      "packages/*/{AGENTS,CLAUDE}.md",
       "**/.astro/**",
       "**/.cloudflare/**",
       "**/.snippets/**",
