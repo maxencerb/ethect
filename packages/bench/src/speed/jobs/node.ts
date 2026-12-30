@@ -30,6 +30,12 @@ const transfers = new Ethers.Interface([
 const oxTransfer = Ox.AbiEvent.from(
   "event Transfer(address indexed from, address indexed to, uint256 value)",
 );
+/** The three tokens that the logs of the node are of. */
+const tokens = [
+  Address.makeUnsafe("0xdAC17F958D2ee523a2206206994597C13D831ec7"),
+  USDC,
+  Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"),
+];
 const range = { fromBlock: 0x1960118n, toBlock: 0x1960181n };
 
 const lower = (value: unknown) => String(value ?? "-").toLowerCase();
@@ -120,11 +126,11 @@ export const node: Readonly<Record<string, Job>> = {
   logs: {
     title: "read and decode 5,000 transfers",
     contenders: {
-      ethect: () => ethect.runPromise(Ev.logs(Erc20.Transfer, { address: USDC, ...range })),
-      viem: () => viem.provider.getLogs({ address: USDC, event: transfer, ...range }),
+      ethect: () => ethect.runPromise(Ev.logs(Erc20.Transfer, { address: tokens, ...range })),
+      viem: () => viem.provider.getLogs({ address: tokens, event: transfer, ...range }),
       ethers: async () => {
         const logs = await ethers.provider.getLogs({
-          address: USDC,
+          address: tokens,
           topics: [transfers.getEvent("Transfer")!.topicHash],
           ...range,
         });
