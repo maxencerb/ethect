@@ -16,7 +16,7 @@
  *
  * ```text
  * a question of the app          four times more, over 7.5 seconds
- * the status of a batch          for ten minutes, or one: `provider.ts` says when
+ * the status of a batch          for ten minutes, or one: `batches.ts` says when
  * what waits for its owners      for as long as it takes: an outage never ends the wait
  * ```
  *

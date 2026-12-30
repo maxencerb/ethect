@@ -112,6 +112,9 @@ node is asked: the hash of a deposit on the L2 is computed from its log.
 Several calls can give several receipts, and the deposit is in one of them. Give the logs of all:
 `{ logs: receipts.flatMap((receipt) => receipt.logs) }`.
 
+A receipt that is read by its hash has the deposits of the whole transaction. A smart account shares it with other
+people: wait for what `Tx.submit` gave, as below, and the logs are those of your account alone.
+
 For a page that is closed in between, keep the transaction of Ethereum, as soon as it is sent. The
 deposit is computed from it at each visit:
 

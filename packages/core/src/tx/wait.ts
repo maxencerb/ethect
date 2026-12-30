@@ -72,6 +72,7 @@ import type {
 import { checkedDepth } from "./wait/depth.ts";
 import { type Ended, follow } from "./wait/follow.ts";
 import { idle } from "./wait/idle.ts";
+import { isUnrun, type Own, ownOf } from "./wait/own.ts";
 import { isFinal, placeOf } from "./wait/proof.ts";
 import { succeeded } from "./wait/reason.ts";
 import { isSure, REPLACED, seen, type Sign, TOPMOST, UNNAMED, UNSAID } from "./wait/signs.ts";
@@ -86,11 +87,21 @@ type Options = WaitOptions<Constructors, Input>;
 const judged = Effect.fnUntraced(function* (
   { receipts: places, lost, dropped }: Ended,
   source: Source,
+  // of a hash alone nobody knows whose it is
+  from: Address.Address | undefined,
   callOf: (transaction: number) => Omit<Known, "data">,
   atomic = false,
 ) {
   if (lost !== undefined) return yield* lost;
-  const receipts = yield* succeeded(places, source, callOf, atomic);
+  const own = places.map((receipt): Own | undefined =>
+    receipt && from !== undefined ? ownOf(receipt, from) : receipt && { receipt },
+  );
+  const ended = own.map((one) => one?.receipt);
+  const receipts = yield* succeeded(ended, source, callOf, atomic);
+  const index = own.findIndex((one) => one?.why !== undefined);
+  if (index !== -1) {
+    return yield* reverted({ ...callOf(index), ...own[index]!.why }, source, receipts);
+  }
   return dropped === undefined ? receipts : yield* dropped;
 });
 
@@ -109,11 +120,16 @@ const ofHashes = (
     const sent = { from, nonce, others: others?.[index] ?? [] };
     return { hash, sent: content ? { ...sent, content: { hash: content, whole: true } } : sent };
   });
-  return Effect.flatMap(follow(transactions, confirmations), (ended) =>
+  return Effect.flatMap(follow(transactions, confirmations), (found) => {
+    // The transaction of a bundler or a relayer: the calls may be in another one.
+    const lost = isOthers(found, from)
+      ? (goneOf(hashes, found)?.lost ?? unrun(found.receipts))
+      : undefined;
+    const ended = lost === undefined ? found : { ...found, lost };
     // of calls run as one, what the account gave says which reverted
-    atomic === true
+    return atomic === true
       ? Effect.tap(
-          judged(ended, source, () => ({}), true),
+          judged(ended, source, from, () => ({}), true),
           (receipts) =>
             Effect.flatMap(idle(pending, receipts[0]), (undone) =>
               undone === undefined
@@ -121,8 +137,8 @@ const ofHashes = (
                 : Effect.fail(reverted({ data: "0x", undone }, source, receipts)),
             ),
         )
-      : judged(ended, source, (call) => ({ call, alone: hashes.length === 1 })),
-  );
+      : judged(ended, source, from, (call) => ({ call, alone: hashes.length === 1 }));
+  });
 };
 
 /** With no new head for that long, a signer is asked again: a wallet may say so after the block. */
@@ -314,7 +330,7 @@ const bySigner = Effect.fnUntraced(function* (
       }),
     );
     const gone = goneOf(hashes, ended);
-    if (gone === undefined) return yield* settledAs(status, ended, source);
+    if (gone === undefined) return yield* settledAs(status, ended, source, handle.from);
     mined = gone.lost.receipts;
     status = yield* atHeads({}, gone);
   }
@@ -327,6 +343,16 @@ const bySigner = Effect.fnUntraced(function* (
     receipts: mined,
   });
 }, Effect.scoped);
+
+/** A bundle that reverted before it ran anything. Whoever signed again on it could pay twice. */
+const unrun = (places: Ended["receipts"]): TxLost | undefined => {
+  const receipts = places.flatMap((receipt) => receipt ?? []);
+  const found = receipts.find(isUnrun);
+  if (found === undefined) return undefined;
+  const message = `the transaction ${found.transactionHash} of its bundler reverted before it ran any call, and another one may have run them`;
+  const cause = new SignerError({ reason: { _tag: "Unknown" }, message });
+  return new TxLost({ reason: { _tag: "UnknownBatch" }, receipts, cause });
+};
 
 /** A signer's word against the chain's. Whoever signed again on it could pay twice. */
 const contradicted = (receipts: ReadonlyArray<Receipt.Receipt>) => {
@@ -345,24 +371,31 @@ const settledAs = Effect.fnUntraced(function* (
   status: Exclude<Settled, { readonly _tag: "Dropped" }>,
   ended: Ended,
   source: Source,
+  from: Address.Address,
 ) {
-  // Its transactions are not one per call: which call reverted is the signer's to say, or that of
-  // the account that ran them.
-  const { call, data, undone } = status._tag === "Reverted" ? status : {};
   // The logs of others in the same transaction are not those of these calls.
   const { logs } = status;
-  const found =
-    logs === undefined
-      ? ended.receipts
-      : ended.receipts.map(
-          (receipt) => receipt && { ...receipt, logs: receipt.logs.slice(logs.from, logs.to) },
-        );
+  const own = ended.receipts.map(
+    (receipt): Own | undefined =>
+      receipt &&
+      (logs === undefined
+        ? ownOf(receipt, from)
+        : { receipt: { ...receipt, logs: receipt.logs.slice(logs.from, logs.to) } }),
+  );
+  const found = own.map((one) => one?.receipt);
+  // Its transactions are not one per call: which call reverted is the signer's to say, or that of
+  // the account that ran them. What a wallet does not say, the chain may.
+  const said: Known = status._tag === "Reverted" ? status : {};
+  const { call, data, undone }: Known =
+    said.call === undefined && said.data === undefined
+      ? { ...said, ...own.find((one) => one?.why !== undefined)?.why }
+      : said;
   // A signer that says what it reverted with is believed, and nothing is run again.
   const receipts =
     data === undefined
       ? yield* succeeded(found, source, () => ({ call }), true)
       : found.flatMap((receipt) => receipt ?? []);
-  if (status._tag === "Included") return receipts;
+  if (status._tag === "Included" && data === undefined) return receipts;
   // The signer says that it reverted, and no receipt does. One that read it on the chain says more.
   if (call === undefined && data === undefined) return yield* contradicted(receipts);
   return yield* reverted({ call, data, undone }, source, receipts);
@@ -415,7 +448,9 @@ const ofNamed = Effect.fnUntraced(function* (
       const ended = yield* follow(transactions, confirmations);
       if (isOthers(ended, handle.from)) return yield* signer;
       const gone = goneOf(hashes, ended);
-      if (gone === undefined) return yield* settledAs({ _tag: "Included", hashes }, ended, source);
+      if (gone === undefined) {
+        return yield* settledAs({ _tag: "Included", hashes }, ended, source, handle.from);
+      }
       if (gone.lost.reason._tag === "NonceTaken") {
         const another = yield* Effect.timeoutOption(Deferred.await(elsewhere), LAST_WORD);
         return yield* Option.isSome(another) ? signer : gone.lost;
@@ -573,7 +608,7 @@ export const wait: {
     }
     // A hash from anywhere: one transaction, which is no call of a list, and on no chain it says.
     const waiting = follow([{ hash: pending }], options.confirmations).pipe(
-      Effect.flatMap((ended) => judged(ended, sourceOf(pending, options), () => ({}))),
+      Effect.flatMap((ended) => judged(ended, sourceOf(pending, options), undefined, () => ({}))),
       Effect.map(([receipt]) => receipt),
       stayingHere,
     );

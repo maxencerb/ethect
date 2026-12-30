@@ -11,14 +11,13 @@
  * The relay gives a message twice, or late: one that is older than the last one of its kind is
  * passed over.
  */
-import { DateTime, Schema } from "effect";
+import { Predicate, Schema } from "effect";
 import * as Address from "@ethect/core/Address";
 import { orderOf, type Request } from "../protocol/messages.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
 import * as Read from "../protocol/read.ts";
 import * as Sessions from "../protocol/sessions.ts";
 import { App } from "./app.ts";
-import type { Approved } from "./service.ts";
 
 const Properties = Schema.Record(Schema.String, Schema.Unknown);
 
@@ -51,14 +50,6 @@ export const accountsOf = ({
   const approved = Namespaces.accountsOn(grants, chainId);
   return [...new Set([...selected.filter((address) => approved.includes(address)), ...approved])];
 };
-
-/** What the wallet approved, as `Session.get` gives it. */
-export const approvedOf = ({ expiry, grants }: Record): Approved => ({
-  accounts: Namespaces.accountsOf(grants),
-  methods: [...new Set(grants.flatMap(({ methods }) => methods))],
-  events: [...new Set(grants.flatMap(({ events }) => events))],
-  expiresAt: DateTime.makeUnsafe(expiry * 1000),
-});
 
 /** The app moves to a chain, or waits for the wallet to approve an account on it. */
 export const movedTo =
@@ -104,9 +95,7 @@ export const heard =
       return chainId === undefined ? record : movedTo(chainId)(applying(record, name, order));
     }
     if (name === "accountsChanged") {
-      const selected = (Array.isArray(data) ? data : []).flatMap(
-        (account) => Namespaces.addressOf(account) ?? [],
-      );
+      const selected = Read.items(data).flatMap((account) => Namespaces.addressOf(account) ?? []);
       // none is a wallet that is locked: the session is still there, and so are its accounts
       return selected.length === 0 ? record : { ...applying(record, name, order), selected };
     }
@@ -152,7 +141,7 @@ const capabilitiesIn = (properties: unknown): { readonly [name: string]: unknown
   Object.fromEntries(
     NAMES.flatMap((name) => {
       const read = capability(Read.fields(properties)[name]);
-      return typeof read === "object" && read !== null ? [[name, read]] : [];
+      return Predicate.isObjectOrArray(read) ? [[name, read]] : [];
     }),
   );
 

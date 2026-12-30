@@ -217,8 +217,8 @@ export const outcomeOf = <E>(
   refused: (error: unknown) => E,
 ): Result.Result<unknown, E> | undefined => {
   const { error, result } = answer;
-  if ((result ?? undefined) !== undefined) return Result.succeed(result);
-  if ((error ?? undefined) !== undefined) return Result.fail(refused(error));
+  if (Predicate.isNotNullish(result)) return Result.succeed(result);
+  if (Predicate.isNotNullish(error)) return Result.fail(refused(error));
   if ("result" in answer) return Result.succeed(result);
   return "error" in answer ? Result.fail(refused(error)) : undefined;
 };

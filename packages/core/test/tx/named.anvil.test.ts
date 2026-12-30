@@ -322,7 +322,7 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
         );
         assert.strictEqual(
           error.message,
-          `The nonce of the transaction ${hash} was taken by ${cancel}, which does something else. The wallet may have sent the calls in another transaction. Look in the wallet before you sign again`,
+          `The nonce of the transaction ${hash} was taken by ${cancel}, which is not the same. The calls may be in it, or in another transaction. Look in the wallet before you sign again`,
         );
       }),
     );

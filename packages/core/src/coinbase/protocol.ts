@@ -29,7 +29,7 @@ import type { Sealed } from "./sealing.ts";
 const SDK_NAME = "ethect";
 
 /** The release whose messages these are. The popup wants one to be named. */
-export const SDK_VERSION = "2.6.0";
+const SDK_VERSION = "2.6.0";
 
 /** Who asks, as the popup shows it. */
 export interface App {

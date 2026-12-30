@@ -78,8 +78,6 @@ const METHODS: ReadonlyArray<string> = [
   "wallet_watchAsset",
 ];
 
-const EVENTS: ReadonlyArray<string> = ["chainChanged", "accountsChanged"];
-
 /** How long the relay has to take a proposal: the person looks at a page that shows no code yet. */
 const PROPOSING = "10 seconds";
 /** How long the first list of the sessions waits for what became of a code of an earlier page. */
@@ -161,7 +159,7 @@ export const make = (
           }
           case "wc_sessionEvent": {
             const { chainId, event: { name = "", data } = {} } = Params.event(request.params);
-            if (EVENTS.includes(name)) {
+            if (Namespaces.EVENTS.includes(name)) {
               return sessions.change(session, Record.heard(request.id, name, data, chainId));
             }
             // an event the app asked for, for its own listeners
@@ -265,7 +263,7 @@ export const make = (
             {
               // Deprecated, and always empty: a wallet says what it can do, and the app reads it.
               requiredNamespaces: {},
-              optionalNamespaces: Namespaces.proposed(waiting.chains, methods, EVENTS),
+              optionalNamespaces: Namespaces.proposed(waiting.chains, methods, Namespaces.EVENTS),
               relays: [{ protocol: "irn" }],
               proposer: { publicKey: Keys.pairOf(secret).public, metadata: app.metadata },
               expiryTimestamp: expiry,

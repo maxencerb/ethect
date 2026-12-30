@@ -16,7 +16,7 @@
  * | the fee and the nonce of a transaction to send      | not used: the wallet decides them        |
  * | the message of `personal_sign` in the second place  | read all the same                        |
  */
-import { Option, Result, Schema } from "effect";
+import { Option, Predicate, Result, Schema } from "effect";
 import * as Address from "@ethect/core/Address";
 import type * as Call from "@ethect/core/Call";
 import * as Hex from "@ethect/core/Hex";
@@ -66,7 +66,7 @@ const quantityOf = (value: unknown): bigint | undefined => {
 /** The account that signs: one the session has on the chain. */
 const accountOf = (value: unknown, { accounts, chainId }: Place): Reading<Address.Address> => {
   const [first] = accounts;
-  if (value === undefined || value === null) {
+  if (Predicate.isNullish(value)) {
     return first === undefined
       ? refuse(codes.unauthorized, `This session has no account on chain ${chainId}`)
       : Result.succeed(first);
@@ -82,7 +82,7 @@ const accountOf = (value: unknown, { accounts, chainId }: Place): Reading<Addres
 
 /** Refuses what is for another chain than the one it is asked on. */
 const onChain = (what: string, chainId: unknown, place: Place): Reading<void> =>
-  (chainId ?? undefined) === undefined || Namespaces.chainOf(chainId) === place.chainId
+  Predicate.isNullish(chainId) || Namespaces.chainOf(chainId) === place.chainId
     ? Result.succeed(undefined)
     : invalid(
         `${what} is for chain ${Read.short(chainId)}, and it is asked on chain ${place.chainId}`,
@@ -135,13 +135,11 @@ const typedDataOf = (params: unknown, place: Place): Reading<Ask> => {
 /** One call: where to, with what and how much. */
 const callOf = (value: unknown): Reading<Call.Encoded> => {
   const { data, input, to, value: ether } = Read.fields(value);
-  const target = to ?? undefined;
-  const address =
-    target === undefined
-      ? undefined
-      : Option.getOrUndefined(Option.getSuccess(Address.makeResult(Read.text(target))));
-  if (target !== undefined && address === undefined) {
-    return invalid(`"to" is no address, or one with a wrong checksum: ${Read.short(target)}`);
+  const address = Predicate.isNullish(to)
+    ? undefined
+    : Option.getOrUndefined(Option.getSuccess(Address.makeResult(Read.text(to))));
+  if (Predicate.isNotNullish(to) && address === undefined) {
+    return invalid(`"to" is no address, or one with a wrong checksum: ${Read.short(to)}`);
   }
   const [written, again] = [data ?? input ?? "0x", input ?? data ?? "0x"].map(bytesOf);
   if (written === undefined || again === undefined) return invalid(`"data" is no hex`);
@@ -177,22 +175,22 @@ const FEES = ["gasPrice", "maxFeePerGas", "maxPriorityFeePerGas"] as const;
  */
 const fieldsOf = (value: unknown, sends: boolean): Reading<Tx.Fields> => {
   const given = Read.fields(value);
-  const stray = ELSEWHERE.find((name) => (given[name] ?? undefined) !== undefined);
+  const stray = ELSEWHERE.find((name) => Predicate.isNotNullish(given[name]));
   if (stray !== undefined) return refuse(codes.unsupported, `This wallet signs no "${stray}"`);
   const fields: Record<string, unknown> = {};
   for (const name of ["gas", ...(sends ? [] : FEES)]) {
-    if ((given[name] ?? undefined) === undefined) continue;
+    if (Predicate.isNullish(given[name])) continue;
     const quantity = quantityOf(given[name]);
     if (quantity === undefined) return invalid(`"${name}" is no quantity in hex`);
     fields[name] = quantity;
   }
   const { accessList, nonce, type } = given;
-  if (!sends && (nonce ?? undefined) !== undefined) {
+  if (!sends && Predicate.isNotNullish(nonce)) {
     const count = Read.count(Number(quantityOf(nonce)));
     if (count === undefined) return invalid(`"nonce" is no quantity in hex`);
     fields["nonce"] = count;
   }
-  if ((type ?? undefined) !== undefined) {
+  if (Predicate.isNotNullish(type)) {
     const known = TYPES[`0x${quantityOf(type)?.toString(16)}`];
     if (known === undefined) {
       return refuse(
@@ -202,7 +200,7 @@ const fieldsOf = (value: unknown, sends: boolean): Reading<Tx.Fields> => {
     }
     if (!sends) fields["type"] = known;
   }
-  if ((accessList ?? undefined) !== undefined) {
+  if (Predicate.isNotNullish(accessList)) {
     const list = isAccessList(accessList);
     if (Option.isNone(list)) return invalid(`"accessList" is no access list`);
     fields["accessList"] = list.value;

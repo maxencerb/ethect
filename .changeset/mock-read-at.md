@@ -1,5 +1,5 @@
 ---
-"@ethect/core": patch
+"@ethect/core": minor
 ---
 
 **Breaking:** `MockProvider.read` is told which contract answers, with `at`. It answered for every contract that has the function, so a test of a program that read the wrong token passed.

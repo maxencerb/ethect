@@ -39,7 +39,7 @@ import { isTaken, isUntaken } from "./failures.ts";
 import { isOfFilter, madeBy, notFound } from "./filters.ts";
 import { hereOf } from "./here.ts";
 import type { Strategy } from "./merged.ts";
-import { isForAny, isOfNoChain } from "./methods.ts";
+import { isForAny, isOfNoChain, isSigned } from "./methods.ts";
 import { isAway, isMismatch } from "./mismatch.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
 import * as Now from "../internal/now.ts";
@@ -50,13 +50,6 @@ import type { Member, Request, Retrying } from "./Transport.ts";
 
 // Declared in the file of their module, `Transport`.
 export type { Retrying } from "./Transport.ts";
-
-/** The methods that hand over something signed, which is paid for once it is taken. */
-const sends: ReadonlySet<string> = new Set([
-  "eth_sendRawTransaction",
-  "eth_sendRawTransactionSync",
-  "eth_sendUserOperation",
-]);
 
 const defaultCooldown = Duration.seconds(30);
 
@@ -108,7 +101,7 @@ export const retrying = (
         given: boolean,
       ): Effect.Effect<unknown, Error> => {
         // It may have what was signed. Words that nobody knows may be a refusal: they say less.
-        const isSend = sends.has(request.method);
+        const isSend = isSigned(request.method);
         const isLost = given && isSend && !isMismatch(error) && !isRefusal(error, request.method);
         const silent = isLost || (!isSend && error.reason._tag === "Timeout") ? error : undefined;
         const last = isLost && !isUnknown(error) ? error : (kept ?? silent);

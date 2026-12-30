@@ -212,6 +212,51 @@ anvil("What became of a transaction of a Safe", (it) => {
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
 
+  it.effect("is open for as long as its queue cannot say whether it has it", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      const clock = aheadOfTime();
+      const handle = yield* Safe.propose(yield* Safe.sign(yield* Safe.prepare(safe, [pay(7n)])));
+      const down = Layer.effect(SafeQueue.SafeQueue)(
+        SafeQueue.SafeQueue.useSync((queue) => ({
+          ...queue,
+          get: () =>
+            Effect.fail(new SafeQueue.Error({ reason: { _tag: "Unavailable" }, message: "Down" })),
+        })),
+      );
+      yield* Effect.gen(function* () {
+        for (let minute = 0; minute < 5; minute += 1) {
+          const status = Signer.Sender.use((sender) => sender.status(handle));
+          expect(yield* status).toEqual({ _tag: "Pending" });
+          yield* clock.skip(60_000);
+        }
+      }).pipe(clock.provide, Effect.provide(safeOf(safe, alice)), Effect.provide(down));
+    }).pipe(as(alice), Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("is no reason to pay again when its nonce is used, and a wallet never answered", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const clock = aheadOfTime();
+      const made = yield* Safe.propose(yield* Safe.sign(yield* Safe.prepare(safe, [pay(7n)])));
+      // alice signed it, and was asked to send it
+      const handle = { ...made, id: `${made.id}.${alice.address}.${alice.address}:?` };
+      yield* ran(yield* Safe.prepare(safe, [pay(1n)]));
+      yield* Effect.gen(function* () {
+        const status = Signer.Sender.use((sender) => sender.status(handle));
+        for (const later of [0, 120_000, 15_000]) {
+          yield* clock.skip(later);
+          expect(yield* status).toEqual({ _tag: "Pending" });
+        }
+        yield* clock.skip(15_000);
+        const { message } = (yield* Effect.flip(status)) as Error;
+        expect(message).toContain("before you pay again");
+        // at a nonce that is used, "only one of the two can run" would be wrong
+        expect(message).not.toContain("Tx.fields");
+      }).pipe(clock.provide, Effect.provide(safeOf(safe, alice)));
+    }).pipe(quickly, as(alice), Effect.provide(SafeQueue.memory)),
+  );
+
   it.effect("is not executed while the node builds the block of its receipt", () =>
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ owners: ABC });

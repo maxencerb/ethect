@@ -17,11 +17,11 @@ import { addListener } from "../internal/provider.ts";
 import * as Quantity from "../primitives/Quantity.ts";
 import * as RpcError from "../errors/RpcError.ts";
 import type { TransportError } from "../errors/TransportError.ts";
-
 import * as Made from "./made.ts";
-export { Deadline } from "./deadline.ts";
 import { layer as transport } from "./provider.ts";
 import type { Subscriptions, Transport } from "./service.ts";
+
+export { Deadline } from "./deadline.ts";
 
 /** An EIP-1193 provider. */
 export interface Provider {

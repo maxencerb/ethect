@@ -56,7 +56,6 @@ import { agreed, ether } from "./refund.ts";
 import { type Approval, pack } from "./signatures.ts";
 import { canRun, checked, used } from "./transaction.ts";
 import { tried } from "./tried.ts";
-import type { Reverted } from "../tx/Tx.ts";
 
 /** The call that runs a transaction with these signatures. */
 const running = ({ safe, fields }: Safe.Transaction, signatures: Hex.Hex) =>
@@ -238,11 +237,11 @@ const enough: (
 /** A revert before anything was sent: that of the call that fails inside, when one is known. */
 const reverted = (
   transaction: Safe.Transaction,
-  outer: Pick<Reverted<never>, "reason" | "cause">,
-): Effect.Effect<never, Reverted<never> | SignerError, Transport.Transport> =>
+  outer: Pick<Tx.Reverted<never>, "reason" | "cause">,
+): Effect.Effect<never, Tx.Reverted<never> | SignerError, Transport.Transport> =>
   Effect.flatMap(
     refusalOf(transaction),
-    (found): Effect.Effect<never, Reverted<never> | SignerError> => {
+    (found): Effect.Effect<never, Tx.Reverted<never> | SignerError> => {
       if (found?._tag === "SignerError") return Effect.fail(found);
       return Effect.fail(
         found === undefined
@@ -268,7 +267,7 @@ export const execute: (
 ) => Effect.Effect<
   Tx.Pending,
   | SafeError
-  | Reverted<never>
+  | Tx.Reverted<never>
   | TxUnsupported
   | TxNoContract
   | TxPartial

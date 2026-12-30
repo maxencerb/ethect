@@ -10,14 +10,13 @@ import { connect, type Connector, named } from "./connector.ts";
 import { isGone } from "./failures.ts";
 import { checking } from "./here.ts";
 import { type Kept, Keeping } from "./keeping.ts";
-import * as Liveness from "./liveness.ts";
 import { isHeld, isOfNoChain, isRead } from "./methods.ts";
 import { away, isAway } from "./mismatch.ts";
 import { requests } from "./requests.ts";
-import { type Error, type Opened, Subscriptions, Transport } from "./service.ts";
+import { type Error, Subscriptions, Transport } from "./service.ts";
 import { type Stay, Staying } from "./staying.ts";
 import * as SubscriptionsOver from "./subscriptions.ts";
-import { remade, remaking, type Through } from "./through.ts";
+import { changed, type Through } from "./through.ts";
 import { limited, type Node } from "./timeout.ts";
 
 // A provider wraps what it relays: subscription items arrive as `message` events.
@@ -110,32 +109,30 @@ const asking: Through = (send) => (method, params) =>
 const pushing = (
   request: Transport["Service"]["request"],
   pusher: Subscriptions["Service"],
-): Subscriptions["Service"] => {
-  const opened = (params: ReadonlyArray<unknown>): Stream.Stream<Opened, Error> =>
-    Stream.unwrap(
-      Effect.map(Staying, (chain) => {
-        const all = pusher.opened(params);
-        if (chain === undefined) return all;
-        const said = Effect.retry(here(request, chain), {
-          while: (error) => isGone(error) || error.reason._tag === "Timeout",
-          schedule: Schedule.spaced("1 second"),
-        });
-        const moved = Deferred.makeUnsafe<never, Error>();
-        const stays = (item: unknown) =>
-          Effect.catch(Effect.as(said, item), (error) =>
-            Effect.andThen(Deferred.fail(moved, error), Effect.never),
+): Subscriptions["Service"] =>
+  changed(
+    pusher,
+    (opened) => (params) =>
+      Stream.unwrap(
+        Effect.map(Staying, (chain) => {
+          const all = opened(params);
+          if (chain === undefined) return all;
+          const said = Effect.retry(here(request, chain), {
+            while: (error) => isGone(error) || error.reason._tag === "Timeout",
+            schedule: Schedule.spaced("1 second"),
+          });
+          const moved = Deferred.makeUnsafe<never, Error>();
+          const stays = (item: unknown) =>
+            Effect.catch(Effect.as(said, item), (error) =>
+              Effect.andThen(Deferred.fail(moved, error), Effect.never),
+            );
+          return all.pipe(
+            Stream.map(({ id, items }) => ({ id, items: Stream.mapEffect(items, stays) })),
+            Stream.interruptWhen(Deferred.await(moved)),
           );
-        return all.pipe(
-          Stream.map(({ id, items }) => ({ id, items: Stream.mapEffect(items, stays) })),
-          Stream.interruptWhen(Deferred.await(moved)),
-        );
-      }),
-    );
-  return Liveness.mark(
-    remaking({ opened }, (through) => pushing(request, remade(pusher, through))),
-    Liveness.of(pusher),
+        }),
+      ),
   );
-};
 
 /**
  * A transport over an EIP-1193 provider, such as an injected wallet: the wallet as it is, on
@@ -198,18 +195,8 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
  * Its chain is the one it was given for, wherever the wallet is: `Transport.chainId` asks nothing,
  * and a signer that finds the wallet elsewhere is the one to move it.
  */
-const following = (chain: Chain.Chain, provider: Eip1193.Provider) => {
-  const pushes = (pusher: Subscriptions["Service"]): Subscriptions["Service"] =>
-    Liveness.mark(
-      remaking(
-        {
-          opened: (params) => Stream.provideService(pusher.opened(params), Staying, chain),
-        },
-        (through) => pushes(remade(pusher, through)),
-      ),
-      Liveness.of(pusher),
-    );
-  return Layer.effectContext(
+const following = (chain: Chain.Chain, provider: Eip1193.Provider) =>
+  Layer.effectContext(
     Effect.map(Layer.build(layer(provider)), (context) => {
       const { request } = Context.get(context, Transport);
       const transport = Transport.of({
@@ -220,14 +207,16 @@ const following = (chain: Chain.Chain, provider: Eip1193.Provider) => {
         Context.add(
           Subscriptions,
           checking(
-            pushes(Context.get(context, Subscriptions)),
+            changed(
+              Context.get(context, Subscriptions),
+              (opened) => (params) => Stream.provideService(opened(params), Staying, chain),
+            ),
             Effect.asVoid(here(request, chain)),
           ),
         ),
       );
     }),
   );
-};
 
 /**
  * Transport: an EIP-1193 provider, for the chain it is piped into:

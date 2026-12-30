@@ -13,9 +13,9 @@ import { onChain } from "../../internal/onChain.ts";
 import type { Transport } from "../../transport/service.ts";
 import type { TransportUnknownChain } from "../../transport/unknownChain.ts";
 import type { Delays } from "../Withdrawal.ts";
-import { WithdrawalUnsupported } from "./errors.ts";
+import type { WithdrawalUnsupported } from "./errors.ts";
 import * as Games from "./games.ts";
-import { settings } from "./status.ts";
+import { answered, gamesOf, settings } from "./portal.ts";
 
 /** How many games are asked: one alone may be in a dispute, or end sooner than the others. */
 const ASKED = 5;
@@ -31,21 +31,9 @@ export const delays: (
   Call.Reader | Transport
 > = Effect.fnUntraced(function* ({ sourceId, opStack: { portal } }) {
   yield* onChain(sourceId, "The portal", "ask for its delays");
-  const said = Option.all(
-    yield* all({
-      registry: settings.registry().at(portal),
-      factory: settings.factory().at(portal),
-      maturity: settings.maturity().at(portal),
-      finality: settings.finality().at(portal),
-    }),
-  );
-  if (Option.isNone(said))
-    return yield* new WithdrawalUnsupported({ reason: { _tag: "OldPortal", portal } });
-  const { registry, factory, maturity, finality } = said.value;
-  const { gameType, count } = yield* all({
-    gameType: Games.Registry(registry).respectedGameType(),
-    count: Games.Factory(factory).gameCount(),
-  });
+  const said = yield* answered(portal, Option.all(yield* all(settings(portal))));
+  const { registry, factory, maturity, finality } = said;
+  const { gameType, count } = yield* gamesOf(said);
   if (count === 0n) return {};
   const listed = yield* Games.listed(factory, count - 1n, LOOKED);
   const clocks = yield* Effect.forEach(

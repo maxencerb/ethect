@@ -572,6 +572,39 @@ describe("several calls", () => {
     }),
   );
 
+  it.effect("of a smart account are told with its own logs, and as failed when they did", () =>
+    Effect.gen(function* () {
+      // its transaction is the one of a bundler: a success, with an operation of somebody else first
+      let state: Tx.Handle.Status = { _tag: "Pending" };
+      const mined = node({ [hash("7")]: "0x1" });
+      const { ask } = yield* answering({
+        atomic: "supported",
+        submit: () => Effect.succeed(handle),
+        status: () => Effect.succeed(state),
+        node: (method, params) => {
+          const answer: any = mined(method, params);
+          if (method !== "eth_getTransactionReceipt") return answer;
+          const logs = [bob, alice].map((address) => ({ ...answer.logs[0], address }));
+          return { ...answer, logs };
+        },
+      });
+      yield* ask("wallet_sendCalls", [{ id: "mine", atomicRequired: true, calls }]);
+      const told = Effect.map(
+        ask("wallet_getCallsStatus", ["mine"]),
+        ({ status, receipts: [receipt] }: any) => [
+          status,
+          receipt.status,
+          receipt.logs.map(({ address }: { readonly address: string }) => address.toLowerCase()),
+        ],
+      );
+      const its = { hashes: [hash("7")], logs: { from: 1, to: 2 } };
+      state = { _tag: "Included", ...its };
+      assert.deepStrictEqual(yield* told, [200, "0x1", [alice]]);
+      state = { _tag: "Reverted", data: "0x", ...its };
+      assert.deepStrictEqual(yield* told, [500, "0x0", [alice]]);
+    }),
+  );
+
   /** What an app is told of calls whose place was taken in block 16, by a transaction in it. */
   const replaced = Effect.fnUntraced(function* () {
     const mined: Record<string, string> = {};

@@ -1,5 +1,5 @@
 ---
-"@ethect/core": patch
+"@ethect/core": minor
 ---
 
 A strategy of `Signer.Nonces` may fail with anything, such as what a database says. A send now says whether its transaction left: when it did, it gives the pending and logs a warning, where it failed as if nothing was sent. When nothing left, it fails with a `Signer.Error` that has what the strategy said as its `cause`. A strategy that runs `send` twice, or stops it, sends one transaction at most. See [when a strategy fails](https://ethect.dev/reference/signer/nonces/#when-a-strategy-fails).

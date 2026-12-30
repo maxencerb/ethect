@@ -1,5 +1,5 @@
 ---
-"@ethect/core": patch
+"@ethect/core": minor
 ---
 
 `Passkey.create({ name, exclude: owners })` makes no second passkey on a device that has one of the account already. It fails with [`Passkey.Exists`](https://ethect.dev/reference/erc4337/passkey/#a-second-device), a new failure of `create` alone.

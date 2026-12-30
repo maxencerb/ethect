@@ -1,5 +1,5 @@
 ---
-"@ethect/core": patch
+"@ethect/core": minor
 ---
 
 **Breaking:** `Ens.avatar` gives an `https` URL or a `data:image/…` URI, and nothing else. A record that is an `http` address, or a `data:` URI of something that is no image, is none.

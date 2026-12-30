@@ -98,7 +98,7 @@ You keep the hash of the first one, and the chains remember the rest. `next` doe
 
 ```ts title="withdraw.ts"
 import { Console, Data, Effect } from "effect";
-import { type Hash, Signer, Transport, Tx } from "@ethect/core";
+import { type Address, type Hash, Signer, Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Withdrawal } from "@ethect/core/op-stack";
 
@@ -116,16 +116,18 @@ export class NotStarted extends Data.TaggedError("NotStarted")<{}> {
   override readonly message = "This transaction started no withdrawal";
 }
 
-export const started = (hash: Hash.Hash) =>
+/** `by` is for a smart account: other people are in its transaction. */
+export const started = (hash: Hash.Hash, by?: Address.Address) =>
   Effect.gen(function* () {
-    const [withdrawal] = yield* Withdrawal.of(base, yield* Tx.wait(hash));
-    return withdrawal ?? (yield* new NotStarted());
+    const all = yield* Withdrawal.of(base, yield* Tx.wait(hash));
+    const own = all.find((one) => !by || Withdrawal.describe(one).from === by);
+    return own ?? (yield* new NotStarted());
   }).pipe(Transport.on(base));
 
 /** Does the step that is due, if one is, and says where it stands. */
-export const next = (hash: Hash.Hash) =>
+export const next = (hash: Hash.Hash, by?: Address.Address) =>
   Effect.gen(function* () {
-    const withdrawal = yield* started(hash);
+    const withdrawal = yield* started(hash, by);
     const status = yield* Withdrawal.status(withdrawal);
     if (status._tag === "ReadyToProve") {
       const proof = Withdrawal.prove(withdrawal, status.games);
@@ -242,12 +244,13 @@ export const depositToken = (to: Address.Address, amount: bigint) =>
 **From a Safe.** Give `Deposit.ether` to [`Safe.prepare`](/guides/send-from-a-safe/), with an address of yours as `to`.
 Give `OptimismPortal(base.opStack.portal)` to `Safe.describe`, and the owners read a deposit instead of `UNKNOWN`.
 
-**In a page.** Keep the hash of the first transaction, in a line:
-`localStorage.setItem("withdrawal", receipt.transactionHash)`. `next` runs on a click, and this at each visit:
+**In a page.** Keep the hash of the first transaction:
+`localStorage.setItem("withdrawal", receipt.transactionHash)`. `next(hash, me)` runs on a click, and this at each
+visit. `me` is the account: smart accounts share transactions.
 
 ```ts title="show.ts"
 import { DateTime, Effect } from "effect";
-import { type Hash, Transport } from "@ethect/core";
+import { type Address, type Hash, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Withdrawal } from "@ethect/core/op-stack";
 import { started } from "./withdraw.ts";
@@ -279,8 +282,8 @@ export const sentence = (status: Withdrawal.Status): string => {
   }
 };
 
-export const show = (hash: Hash.Hash) =>
-  started(hash).pipe(
+export const show = (hash: Hash.Hash, me: Address.Address) =>
+  started(hash, me).pipe(
     Effect.flatMap(Withdrawal.status),
     Effect.map(sentence),
     Transport.on(mainnet),

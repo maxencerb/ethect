@@ -109,6 +109,7 @@ export const merged =
     const connected = members.map((member) => member(chain));
     return assembled(chain, connected, (built, pushers) =>
       Effect.gen(function* () {
+        // `built`, `pushers`, `nodes` and `checks` have one item for each member, in the same order
         const nodes = built.map(nodeOf);
         // Each member is checked against the chain, the first time it is used.
         const checks = yield* Effect.forEach(built, (transport, index) => {

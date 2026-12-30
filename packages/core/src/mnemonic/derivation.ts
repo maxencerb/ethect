@@ -53,6 +53,10 @@ export const wipe = (...secrets: ReadonlyArray<Uint8Array>) => {
   for (const secret of secrets) secret.fill(0);
 };
 
+/** An index as BIP-32 hashes it and writes it down: 4 bytes. */
+export const indexBytes = (index: number): Uint8Array =>
+  Bytes.fromDigits(index.toString(16).padStart(8, "0"));
+
 /** The two halves of a hash: a key, or what is added to one, then a chain code. */
 const halves = (key: Uint8Array, data: Uint8Array): readonly [Uint8Array, Uint8Array] => {
   const hash = hmac(sha512, key, data);
@@ -68,8 +72,7 @@ export const step = (
   parent: Uint8Array,
   index: number,
 ): readonly [tweak: Uint8Array, chainCode: Uint8Array] => {
-  const at = Bytes.fromDigits(index.toString(16).padStart(8, "0"));
-  const data = Bytes.concat([parent, at]);
+  const data = Bytes.concat([parent, indexBytes(index)]);
   const made = halves(chainCode, data);
   wipe(data);
   return made;
