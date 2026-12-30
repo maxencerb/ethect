@@ -195,6 +195,8 @@ const mine = Chain.make({
 });
 ```
 
+[Change a chain](/reference/chain/#change-a-chain) does the same with its explorer and its Multicall3.
+
 ## What is public
 
 The URLs of `rpc` in these chains are public endpoints that need no key. They are what a wallet is
@@ -242,6 +244,19 @@ These chains have a node of their own that is not the first URL:
 | `avalanche`, `avalancheFuji` | it takes 100 blocks in one `eth_getLogs` |
 | `hyperEvm` | it answers a read at a past block with the state of the latest one, and no error. It is not in `rpc` at all |
 | `bscTestnet`, `celoSepolia` | it keeps less history |
+
+## What stays, and what changes
+
+A chain is data about something that others run, so part of it moves:
+
+- **An export keeps its name and its id.** `sonicTestnet` is chain 14601 in every version. A network
+  started again under another id gets another export.
+- **URLs, explorers and block times follow the chain.** Any version may change them. What your program
+  relies on, [write it](/reference/chain/#change-a-chain).
+- **A chain that ends is marked `@deprecated`**, with the date its team gave. A later version that says
+  it breaks programs takes it out.
+
+A chain whose team has said that it ends, or that another one replaces it, is not added.
 
 ## How they are checked
 
