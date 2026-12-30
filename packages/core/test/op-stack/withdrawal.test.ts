@@ -77,6 +77,14 @@ describe("a withdrawal, stored", () => {
     });
   });
 
+  it("is read by the next versions: the text of today, and one that says more", () => {
+    // written on 2026-12-30: it stays as it is, since programs have such texts
+    const written = `{"chainId":8453,"sourceId":1,"portal":"0x49048044D57e1C92A77f79988d21Fa8fAF74E97e","transactionHash":"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","blockNumber":"0x46ecfc9","timestamp":"0x6b2c49c3","nonce":"0x1000000000000000000000000000000000000000000000000000000000007","sender":"0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266","target":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","value":"0x2386f26fc10000","gasLimit":"0x186a0","data":"0x","hash":"0xf68e067114a18df5786e0cc966ca925701ad6f20a9e2d110b0a665f640013503"}`;
+    assert.deepStrictEqual(Withdrawal.fromJson(written), Option.some(withdrawal));
+    const more = JSON.stringify({ version: 2, ...JSON.parse(written), note: "for the rent" });
+    assert.deepStrictEqual(Withdrawal.fromJson(more), Option.some(withdrawal));
+  });
+
   it("is a field of data of one's own", () => {
     const Row = Schema.Struct({ user: Schema.String, withdrawal: Withdrawal.schema });
     const row = { user: "someone", withdrawal };

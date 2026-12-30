@@ -370,7 +370,8 @@ send a step.
 ### Withdrawal.schema
 
 The schema of a withdrawal, for a field of data of your own. Encoded, a `bigint` is a hex
-quantity and an address is in its EIP-55 form.
+quantity and an address is in its EIP-55 form. It checks what
+[`fromJson`](#withdrawalfromjson) checks: the `portal` is trusted here too.
 
 ```ts
 import { Schema } from "effect";
