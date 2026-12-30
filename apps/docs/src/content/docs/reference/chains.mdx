@@ -65,6 +65,36 @@ program ships the chains it imports and no other.
 | `robinhood` | 4663 | ETH | 100 ms |
 | `arc` | 5042 | USDC | 500 ms |
 | `stable` | 988 | USDT0 | 700 ms |
+| `xLayer` | 196 | OKB | 1 s |
+| `flare` | 14 | FLR | 1.1 s |
+| `cronos` | 25 | CRO | 500 ms |
+| `rootstock` | 30 | RBTC | 30 s |
+| `rise` | 4153 | ETH | 1 s |
+| `morph` | 2818 | ETH | 1.7 s |
+| `sei` | 1329 | SEI | 470 ms |
+| `fraxtal` | 252 | FRAX | 2 s |
+| `megaeth` | 4326 | ETH | 1 s |
+| `ronin` | 2020 | RON | 2 s |
+
+### Smaller main networks
+
+| Export | Id | Currency | Block time |
+| --- | --- | --- | --- |
+| `pulsechain` | 369 | PLS | 10 s |
+| `injective` | 1776 | INJ | 600 ms |
+| `etherlink` | 42793 | XTZ | 1.5 s |
+| `immutableZkEvm` | 13371 | IMX | 2 s |
+| `manta` | 169 | ETH | 10 s |
+| `taiko` | 167000 | ETH | 2 s |
+| `opBNB` | 204 | BNB | 250 ms |
+| `kaia` | 8217 | KAIA | 1 s |
+| `apeChain` | 33139 | APE | 800 ms |
+| `coreDao` | 1116 | CORE | 3 s |
+| `kava` | 2222 | KAVA | 5.7 s |
+| `flowMainnet` | 747 | FLOW | 800 ms |
+| `citrea` | 4114 | cBTC | 2 s |
+| `fluent` | 25363 | ETH | 1 s |
+| `aurora` | 1313161554 | ETH | 590 ms |
 
 ### Test networks
 
@@ -81,9 +111,26 @@ program ships the chains it imports and no other.
 | `avalancheFuji` | 43113 | AVAX | 1.5 s |
 | `lineaSepolia` | 59141 | ETH | 4 s |
 | `celoSepolia` | 11142220 | CELO | 1 s |
+| `worldchainSepolia` | 4801 | ETH | 2 s |
+| `inkSepolia` | 763373 | ETH | 1 s |
+| `soneiumMinato` | 1946 | ETH | 2 s |
+| `zoraSepolia` | 999999999 | ETH | 2 s |
+| `robinhoodTestnet` | 46630 | ETH | 250 ms |
+| `mantleSepoliaTestnet` | 5003 | MNT | 2 s |
+| `gnosisChiado` | 10200 | XDAI | 5 s |
+| `berachainBepolia` | 80069 | BERA | 2 s |
+| `monadTestnet` | 10143 | MON | 300 ms |
+| `sonicTestnet` | 14601 | S | 4.5 s |
+| `plasmaTestnet` | 9746 | XPL | 1 s |
+| `arcTestnet` | 5042002 | USDC | 500 ms |
+| `stableTestnet` | 2201 | USDT0 | 700 ms |
 | `anvil` | 31337 | ETH | |
 
-Every chain but `anvil` has Multicall3 at `0xcA11bde05977b3631167028862bE2a173976CA11`, with
+`scroll` is marked `@deprecated`: it
+[becomes a private network in early January 2027](https://forum.scroll.io/t/revised-proposal-evolving-scroll-into-a-privacy-focused-application-specific-network-for-ai/1887),
+open to authorized participants only.
+
+Every chain but `citrea` and `anvil` has Multicall3 at `0xcA11bde05977b3631167028862bE2a173976CA11`, with
 the block it was deployed in: block 0 on the chains that started with it. `mainnet` and
 `sepolia` also have the ENS universal resolver.
 
@@ -91,9 +138,9 @@ A rollup names the chain it settles on in `sourceId`: `mainnet` for `base`, `sep
 `baseSepolia`.
 
 [`Block.watch`](/reference/block/) uses the block time for its first pause, then follows the
-real pace. On `arbitrum`, `arbitrumSepolia`, `avalanche`, `avalancheFuji`, `linea`,
-`lineaSepolia`, `robinhood` and `sonic` the pace changes with the traffic: the table has an
-average.
+real pace. On `apeChain`, `arbitrum`, `arbitrumSepolia`, `avalanche`, `avalancheFuji`, `etherlink`,
+`linea`, `lineaSepolia`, `robinhood`, `robinhoodTestnet`, `sonic` and `sonicTestnet` the pace changes with
+the traffic: the table has an average.
 
 ### A local node
 
@@ -106,10 +153,11 @@ contracts, at an address an earlier test used too.
 
 ### The OP Stack
 
-`base`, `optimism`, `unichain` and their test networks, `worldchain`, `ink`, `soneium` and `zora`
-are each a [`Chain.OpStack`](/reference/chain/#opstack): they hold the addresses of their portal
+`base`, `optimism`, `unichain`, `worldchain`, `ink`, `soneium`, `zora` and their test networks, `rise`
+and `megaeth` are each a [`Chain.OpStack`](/reference/chain/#opstack): they hold the addresses of their portal
 and of their bridge on the chain they settle on. That is what
-[deposits and withdrawals](/reference/op-stack/) need.
+[deposits and withdrawals](/reference/op-stack/) need. On `megaeth` only deposits work: its portal is
+[older than version 4](/reference/op-stack/#limits).
 
 ### A chain that is not here
 
@@ -137,19 +185,20 @@ const Mine = Transport.layer(mine.pipe(Transport.http())).pipe(
 
 ### Change a field
 
-A chain is plain data: spread it into `Chain.make`.
+A chain is plain data: spread it.
 
 ```ts
-import { Chain } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
 // Base, with another node first:
 // the one that `Transport.http()` asks
-const mine = Chain.make({
+const mine = {
   ...base,
   rpc: { http: ["https://base.example", ...base.rpc.http] },
-});
+};
 ```
+
+[Change a chain](/reference/chain/#change-a-chain) does the same with its explorer and its Multicall3.
 
 ## What is public
 
@@ -172,8 +221,17 @@ Some keep little history:
 | `avalanche` | state older than about two minutes: it does not answer at all. Logs without an address |
 | `avalancheFuji` | logs without an address |
 | `bsc` | anything older than about 75 minutes, and logs without an address |
+| `coreDao` | state older than about six minutes |
+| `flare` | state older than about two minutes: it does not answer at all |
+| `kava` | state older than about 12 minutes |
+| `opBNB` | state older than about half a minute |
+| `rootstock` | every `eth_getLogs` |
+| `sei` | anything older than about six weeks |
 | `bscTestnet` | state older than about 75 minutes, old receipts, and logs without an address |
+| `arcTestnet` | state older than about a week |
+| `monadTestnet` | state older than about two weeks |
 | `robinhood` | state older than about ten minutes |
+| `robinhoodTestnet`, `stableTestnet` | state older than about 20 minutes |
 | `stable` | state older than about a minute |
 
 For past events or past state, give the chain a node of your own.
@@ -189,6 +247,19 @@ These chains have a node of their own that is not the first URL:
 | `avalanche`, `avalancheFuji` | it takes 100 blocks in one `eth_getLogs` |
 | `hyperEvm` | it answers a read at a past block with the state of the latest one, and no error. It is not in `rpc` at all |
 | `bscTestnet`, `celoSepolia` | it keeps less history |
+
+## What stays, and what changes
+
+A chain is data about something that others run, so part of it moves:
+
+- **An export keeps its name and its id.** `sonicTestnet` is chain 14601 in every version. A network
+  started again under another id gets another export.
+- **URLs, explorers and block times follow the chain.** Any version may change them. What your program
+  relies on, [write it](/reference/chain/#change-a-chain).
+- **A chain that ends is marked `@deprecated`**, with the date its team gave. A later version that says
+  it breaks programs takes it out.
+
+A chain whose team has said that it ends, or that another one replaces it, is not added.
 
 ## How they are checked
 
@@ -217,7 +288,7 @@ vp run @ethect/core#verify:chains
       <Request to="other" label="a node of the chain" method="eth_getTransactionReceipt">of the transactions of that block that create a contract: one created this one</Request>
     </Case>
     <Case when="deployed in block 0">
-      <Request to="other" label="a node of the chain" method="eth_getTransactionCount(sender, 0)">an account that sent a transaction since had sent none: the node knows that block, and does not answer with the state of today</Request>
+      <Request to="other" label="a node of the chain" method="eth_getTransactionCount(sender, 0)">an account that sent a transaction since had sent none, or one: the node knows that block, and does not answer with the state of today</Request>
     </Case>
   </Phase>
   <Phase when="for each chain of the OP Stack, on the chain it settles on">
