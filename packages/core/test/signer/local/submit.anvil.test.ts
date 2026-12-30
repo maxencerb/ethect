@@ -1,6 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { decodeErrorResult } from "viem";
+import { TransportError } from "../../../src/errors/TransportError.ts";
 import { RpcError, Signer, Transport, type Tx } from "../../../src/index.ts";
 import { contentOf } from "../../../src/internal/content.ts";
 import { Anvil, Eth } from "../../../src/rpc.ts";
@@ -323,8 +324,16 @@ anvil("a local signer sends nothing", (it) => {
       const methods = ["eth_simulateV1"];
       const old = Refusing.over({ methods });
       // the public node of World Chain, whose code says that the request is invalid
-      const says = { code: -32600, message: "Only core evm requests are allowed." };
-      for (const node of [old, Refusing.over({ methods, says })]) {
+      const core = { code: -32600, message: "Only core evm requests are allowed." };
+      // the gateway of Ronin's, which answers with no JSON-RPC
+      const body =
+        '{\n  "message":"Method is not whitelist: eth_simulateV1",\n  "request_id":"fd30306b"\n}';
+      const listed = new TransportError({
+        reason: { _tag: "HttpStatus", status: 400, body },
+        message: `api.roninchain.com answered with HTTP status 400: ${body}`,
+      });
+      const others = [core, listed].map((says) => Refusing.over({ methods, says }));
+      for (const node of [old, ...others]) {
         const error = yield* Effect.flip(submit(alice.address, calls)).pipe(node);
         assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Gas");
         assert.include(error.message, "eth_simulateV1");

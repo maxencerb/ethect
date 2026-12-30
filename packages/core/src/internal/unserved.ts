@@ -10,11 +10,20 @@ const reasons = new Set(["MethodNotFound", "MethodNotSupported", "UnsupportedMet
 /** What the public node of World Chain says of one, under the code of an invalid request. */
 const CORE = /^only core evm requests are allowed/i;
 
+/** What the gateway of Ronin's public node says of one: HTTP 400, and no JSON-RPC. */
+const LISTED = /"method is not whitelist/i;
+
 /** Whether a failure is a node or a wallet saying it has no such method, and nothing else. */
-export const unserved = (error: Error | CodecError): boolean =>
-  error._tag === "RpcError" &&
-  (reasons.has(error.reason._tag) ||
-    (error.reason._tag === "InvalidRequest" && CORE.test(error.message)));
+export const unserved = (error: Error | CodecError): boolean => {
+  if (error._tag === "TransportError") {
+    return error.reason._tag === "HttpStatus" && LISTED.test(error.reason.body);
+  }
+  if (error._tag !== "RpcError") return false;
+  return (
+    reasons.has(error.reason._tag) ||
+    (error.reason._tag === "InvalidRequest" && CORE.test(error.message))
+  );
+};
 
 /**
  * Whether a node refused an `eth_call`, or an estimate of gas, for the overrides it carries. One

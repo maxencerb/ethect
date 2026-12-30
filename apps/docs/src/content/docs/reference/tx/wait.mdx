@@ -438,7 +438,7 @@ transport, only the node can say.
   is a success. By a hash alone nobody knows whose it is: wait for what `Tx.submit` gave.
 - **A bundler may send those calls again, in another transaction.** When the one the wallet named is replaced,
   or reverts as a whole, they may be in a block all the same. The wait then fails with `TxLost`, with
-  `NonceTaken` or `UnknownBatch`: look in the wallet before you send again.
+  `NonceTaken` or `UnknownBatch`, whatever the wallet says of a batch: look in it before you send again.
 - **A wallet that says "reverted" of a success is not believed**, unless the entry point says it too. When every
   transaction it names is a success on the chain, the wait fails with `TxLost`, with their receipts. A signer that
   [says which call reverted, or with what](/reference/signer/#where-a-handle-stands), has read it
