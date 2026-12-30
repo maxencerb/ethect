@@ -58,7 +58,7 @@ import {
 } from "../protocol/sessions.ts";
 import * as Store from "../protocol/store.ts";
 import * as Uri from "../protocol/uri.ts";
-import { RelayError } from "../relay/errors.ts";
+import { isUnreachable, RelayError } from "../relay/errors.ts";
 import { alone } from "../relay/locks.ts";
 import { pauses } from "../relay/pauses.ts";
 import type { Relay } from "../relay/service.ts";
@@ -139,10 +139,6 @@ const agreed = (asked: Namespaces.Asked, offer: Offer) =>
     accounts: offer.accounts,
     methods: offer.methods ?? methods,
   });
-
-/** Whether nothing was sent, for a relay that is away. */
-const isUnreachable = (error: Failure | Messages.Refusal) =>
-  error._tag === "RelayError" && error.reason._tag === "Unreachable";
 
 export interface Pairings {
   readonly pair: Wallet["Service"]["pair"];

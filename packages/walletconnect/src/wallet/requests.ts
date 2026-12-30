@@ -59,6 +59,7 @@ import * as Params from "../protocol/params.ts";
 import * as Read from "../protocol/read.ts";
 import { seconds } from "../protocol/seconds.ts";
 import type * as Sessions from "../protocol/sessions.ts";
+import { isUnreachable } from "../relay/errors.ts";
 import { alone } from "../relay/locks.ts";
 import { pauses } from "../relay/pauses.ts";
 import { outside, reading } from "./allowed.ts";
@@ -168,17 +169,14 @@ export const make = ({
       const left = Math.max(LATE, record.expiry - (yield* seconds));
       yield* channel.answer(session, request, outcome).pipe(
         Effect.retry({
-          while: (error) => error._tag === "RelayError" && error.reason._tag === "Unreachable",
+          while: isUnreachable,
           schedule: pauses,
         }),
         Effect.timeoutOption(left * 1000),
-        Effect.catchIf(
-          (error) => error._tag === "RelayError" && error.reason._tag === "TooLong",
-          () => {
-            const why = `The wallet did what ${record.method} asks, and its answer is too long for the relay`;
-            return channel.answer(session, request, Result.fail(internal(why)));
-          },
-        ),
+        Effect.catchReason("RelayError", "TooLong", () => {
+          const why = `The wallet did what ${record.method} asks, and its answer is too long for the relay`;
+          return channel.answer(session, request, Result.fail(internal(why)));
+        }),
       );
     });
 
