@@ -1,5 +1,4 @@
 import { Redacted } from "effect";
-import * as Base64 from "effect/encoding/Base64";
 import { RpcError } from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { malformed } from "./jsonRpc.ts";
@@ -95,7 +94,9 @@ export const asked = (url: Url | URL): Asked => {
   const user = `${decoded(parts.username)}:${decoded(parts.password)}`;
   parts.username = "";
   parts.password = "";
-  return { url: parts.href, authorization: `Basic ${Base64.encode(user)}` };
+  // `btoa` takes one byte a character
+  const bytes = String.fromCharCode(...new TextEncoder().encode(user));
+  return { url: parts.href, authorization: `Basic ${btoa(bytes)}` };
 };
 
 type Headers = HttpOptions["headers"];

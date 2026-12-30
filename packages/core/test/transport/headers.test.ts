@@ -209,6 +209,17 @@ describe("a user and a password in the URL", () => {
     }),
   );
 
+  it.effect("are sent as UTF-8, whatever is in them", () =>
+    Effect.gen(function* () {
+      const { asked, layer } = node();
+      yield* Eth.chainId().pipe(Effect.provide(over("https://zoë:пароль@node.test", layer)));
+      assert.strictEqual(
+        asked[0]!.headers["authorization"],
+        `Basic ${Buffer.from("zoë:пароль").toString("base64")}`,
+      );
+    }),
+  );
+
   it.effect("are sent as they are written when a percent sign in them starts no character", () =>
     Effect.gen(function* () {
       const { asked, layer } = node();
