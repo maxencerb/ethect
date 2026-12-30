@@ -1,19 +1,14 @@
 import { focusTitle, Move, Tell } from "../internal/commands.ts";
 import { anyDevice, start, type State } from "../internal/data.ts";
 import { onDevice, onState } from "../internal/following.ts";
-import { OrElse } from "../internal/look/picture.ts";
-import type { Asks } from "../internal/look/screen.ts";
-import type { ShownNetwork } from "../internal/look/shown.ts";
-import { allNetworks, oneNetwork } from "../internal/networks/screen.ts";
-import { canGoBack, isInDialog, Panels, PanelsMessage } from "../internal/panels.ts";
-import { only, PICTURE, press, ROOTS, textPart, titlePart } from "../internal/parts.ts";
+import { isInDialog, Panels, PanelsMessage } from "../internal/panels.ts";
 import { hasNewLink, heldOf, isKnown, isRequest } from "../internal/reading.ts";
-import { textsOf } from "../internal/text/say.ts";
 import {
   WalletNetworksDef,
   WalletNetworksEvents as Events,
   WalletNetworksMessage as Message,
 } from "./networks.def.ts";
+import { walletNetworksParts } from "./networks.parts.ts";
 
 export { WalletNetworksEvents, WalletNetworksProps } from "./networks.def.ts";
 
@@ -111,48 +106,5 @@ export const WalletNetworks = WalletNetworksDef.make({
     onDevice((device) => Message.ChangedDevice({ device })),
     onState((state) => Message.ChangedState({ state })),
   ],
-  parts: (p, { device, isBack, picked, state }) => {
-    const texts = textsOf(p.props.language);
-    const screen =
-      picked === null ? allNetworks(texts, state) : oneNetwork(texts, device, state, picked);
-    const action = screen.action as Asks | undefined;
-    return {
-      /** What there is to show: its words, the networks to pick from, what it asks for. */
-      screen,
-
-      root: p.part(ROOTS, (b) => b),
-      /** It takes the focus each time the screen changes. */
-      title: titlePart(p, screen.title),
-      /** A screen reader says it as it changes. */
-      text: textPart(p, screen.text),
-      /** The one thing that the screen asks for: to open the wallet, to try again. */
-      action: only(
-        action !== undefined,
-        press(
-          p,
-          action?.does === "again" ? Message.ClickedAgain() : Message.ClickedOpenWallet(),
-          action?.text ?? "",
-        ),
-      ),
-      /** A network to go to: `h.button.key(String(network.id))`. It says which one the wallet is on. */
-      network: p.part("button", (b, { id, isCurrent }: Pick<ShownNetwork, "id" | "isCurrent">) =>
-        b
-          .attrs({ type: "button", "aria-pressed": isCurrent ? "true" : "false" })
-          .on("click", Message.ClickedNetwork({ chainId: id })),
-      ),
-      /** The icon of a network, or the first letter of its name. */
-      icon: p.part("img", (b, { icon, instead }: Pick<ShownNetwork, "icon" | "instead">) =>
-        b.attrs({ ...PICTURE, src: icon ?? instead }).onMount(OrElse({ instead })),
-      ),
-      /** To what was there before. On the first screen, to the panel that opened this one. */
-      back: only(
-        picked !== null || canGoBack(p),
-        press(p, Message.ClickedBack(), texts["nav.back"]),
-      ),
-      close: press(p, Message.ClickedClose(), texts["nav.close"]),
-
-      /** Which way the screen came: on, or back. For a transition. */
-      comes: isBack ? ("back" as const) : ("on" as const),
-    };
-  },
+  parts: walletNetworksParts,
 });
