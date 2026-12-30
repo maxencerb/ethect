@@ -262,6 +262,8 @@ vp run examples:night                 # the same with the tests that run at nigh
 vp run dev                            # serve the documentation site
 ```
 
+[`packages/core/test/README.md`](packages/core/test/README.md) says how to add a test, and what answers it: a mock or a node.
+
 Two checks are run apart:
 
 - **Three type checkers.** After a build, `vp run typecheck:checkers` checks the package, its
