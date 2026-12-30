@@ -220,12 +220,15 @@ const gather = (entry: unknown, flat: Array<Internal.Any>): Filled | string => {
  * already on its way, is taken as it is. The rest leaves together. With the reader that
  * batches, `Transport.layer`'s or `Call.batching`'s, it leaves with the other reads of the
  * wave, after the `window` when there is one, in one `eth_call` to Multicall3 `aggregate3` or,
- * past the limits of a multicall, in several pinned to one block: the calls asked are read at
- * one block. With `from`, `gas`, an override, `batch: false` or `Call.direct`, each call asked is
- * a request of its own, sent concurrently: at a tag that moves, as `"latest"`, two of them can be
- * read at two blocks. A creation has no address to aggregate and leaves alone too. With a
- * reader of your own, as its `callMany` makes them, else as its `call` does. A block named,
- * `Call.block(n)`, gives one block with any reader.
+ * past the limits of a multicall, in several pinned to one block. A `Fn.firstOf` in turn can
+ * ask again after that batch, at a later block when the tag moves.
+ *
+ * With `from`, `gas`, an override, `batch: false` or `Call.direct`, the calls leave separately,
+ * sent concurrently. At a tag that moves, as `"latest"`, two of them can read two blocks.
+ * A creation has no address to aggregate and leaves alone too.
+ *
+ * A reader of your own sends them as its `callMany` says, else as its `call` does. A block
+ * named, `Call.block(n)`, gives one block with any reader.
  *
  * A wallet given for no chain can move between requests. For several calls that can leave
  * separately, it is asked `eth_chainId` first and beside each request. A move it reports fails
@@ -234,7 +237,7 @@ const gather = (entry: unknown, flat: Array<Internal.Any>): Filled | string => {
  * At a tag that moves, an answer taken from memory or from a read on its way can be of an
  * earlier block than the calls asked. A read of the state of the chain among the calls
  * (`Call.blockNumber` and the others) asks again every other call whose key has a block, so
- * that what it gives is the block of every answer read with it. At a number or a hash, every
+ * that what it gives is the block of every answer in its batch. At a number or a hash, every
  * answer is of that block. A call kept for `"Infinity"` has no block in its key: it is taken from
  * memory in both cases.
  *
