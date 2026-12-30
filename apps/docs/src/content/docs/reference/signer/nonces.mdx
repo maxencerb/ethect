@@ -237,7 +237,7 @@ and the node is behind.
 
 ## serial
 
-- **Type:** `Signer.Nonces`
+- **Type:** `Signer.BuiltInNonces`, a [`Signer.Nonces`](#use)
 
 One transaction of an account is signed and sent at a time. The lock is held while a
 transaction is signed and handed to the node, and not while it is mined.
@@ -297,7 +297,7 @@ const Fast = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"), {
 
 ### Returns
 
-`Signer.Nonces`
+`Signer.BuiltInNonces`, a [`Signer.Nonces`](#use)
 
 ## An account that delegates
 
@@ -385,9 +385,12 @@ interface Nonces {
     chainId: number,
     count: number,
     send: (nonce: number) => Effect.Effect<A, E, R>,
-  ) => Effect.Effect<A, E | Transport.Error, R | Transport.Transport>;
+  ) => Effect.Effect<A, unknown, R | Transport.Transport>;
 }
 ```
+
+`serial` and `pipelined` are of the type `Signer.BuiltInNonces`, whose `use` fails with what `send` failed
+with, or with a `Transport.Error`.
 
 `count` is how many nonces the transaction takes: 1, or 2 when the account
 [delegates](#an-account-that-delegates) in it. The next send gets the nonce after all of them.
@@ -437,31 +440,61 @@ export const oneCounter: Signer.Nonces = {
 };
 ```
 
-Two processes need the lock and the number in a place they share: a row of a database.
+#### A row of a database
 
-```ts
-import { Config, Effect } from "effect";
+Two processes need the lock and the number in a place they share. Here it is a table of Postgres:
+
+```ts title="shared-nonces.ts"
+import { Config, Effect, Layer } from "effect";
+import { SqlClient } from "effect/sql";
 import { Signer } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
 
-/**
- * Yours: locks the row of `key`, runs `use` with the number in it,
- * and writes the number plus `count` when `use` succeeded.
- */
-declare const withRow: <A, E, R>(
-  key: string,
-  count: number,
-  use: (next: number) => Effect.Effect<A, E, R>,
-) => Effect.Effect<A, E, R>;
-
-const shared: Signer.Nonces = {
+// create table nonces (key text primary key, next bigint not null)
+const shared = (sql: SqlClient.SqlClient): Signer.Nonces => ({
   use: (account, chainId, count, send) =>
-    withRow(`${chainId}:${account}`, count, send),
-};
-
-const Worker = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"), {
-  nonces: shared,
+    Effect.gen(function* () {
+      const key = `${chainId}:${account}`;
+      yield* sql`
+        insert into nonces (key, next) values (${key}, 0) on conflict do nothing`;
+      // the row is locked: another process waits here until this one is done
+      const [row] = yield* sql<{ next: string }>`
+        select next from nonces where key = ${key} for update`;
+      const onNode = yield* Eth.getTransactionCount(account, "pending");
+      const nonce = Math.max(Number(row?.next), onNode);
+      const sent = yield* send(nonce);
+      yield* sql`update nonces set next = ${nonce + count} where key = ${key}`;
+      return sent;
+    }).pipe(sql.withTransaction),
 });
+
+/** The signer of each process. It needs the database. */
+export const Worker = Layer.unwrap(
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    return Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"), {
+      nonces: shared(sql),
+    });
+  }),
+);
 ```
+
+**The lock is held while the transaction is sent**: a moment, or up to two minutes when the node does not
+answer. Give the pool of the database more connections than you send at once.
+
+#### When a strategy fails
+
+`use` may fail with anything. One transaction leaves at most, and one that left is never told as not sent:
+
+| Your strategy | The send |
+| --- | --- |
+| fails, and nothing left | fails with a [`Signer.Error`](/reference/signer/#failures). What the strategy said is in its `cause`. What the node or `send` said is given as it is |
+| fails once `send` ended well, as when the answer to a commit is lost | gives its pending, and logs a warning. The row may still have the old number, so read the count of the node too |
+| stops `send` once the transaction left, with a time-out of its own | gives its pending, and logs a warning. [`Tx.wait`](/reference/tx/wait/) finds what became of it |
+| runs `send` again after it ended well | nothing more is sent: the second run gives what the first gave |
+| runs `send` again after it was refused | sends at the nonce it is given then |
+| ends, and never ran `send` | fails with a `Signer.Error`: nothing was sent |
+| runs `send` in a fiber of its own, once `use` is over | nothing is sent |
 
 ### A transaction you send yourself
 

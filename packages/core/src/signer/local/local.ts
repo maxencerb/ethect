@@ -22,7 +22,7 @@ import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
 import { contentOf, empty } from "../../internal/content.ts";
 import { ofEach, set } from "../../internal/fields.ts";
-import { leaves, Limit, own } from "../../internal/limit.ts";
+import { leaves, Limit, type Listener, own } from "../../internal/limit.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import { Marking } from "../../internal/mark.ts";
 import * as Now from "../../internal/now.ts";
@@ -45,7 +45,8 @@ import { assemble, feesOf, possible, type Prepared, sendable } from "./drafts.ts
 import * as Fees from "./fees.ts";
 import * as Gas from "./gas.ts";
 import * as Look from "./look.ts";
-import { Filler, isElsewhere, type LocalOptions, Nonces } from "./nonces.ts";
+import { Filler, isElsewhere, isOurs, type LocalOptions, Nonces } from "./nonces.ts";
+import { guarded } from "./strategy.ts";
 import {
   type Authorizations as Authorizes,
   authorizer,
@@ -88,6 +89,11 @@ interface Out {
   readonly hash: Hash.Hash;
   readonly nonce: number;
   readonly content: Hash.Hash;
+}
+
+/** The same, and why nobody says that it is there, when nobody does. */
+interface Gone extends Out {
+  readonly doubt: TxPartial["cause"] | undefined;
 }
 
 /** What a local signer can do: sign without asking anyone, one transaction per call. */
@@ -248,27 +254,35 @@ export const sender = (
    * One transaction: at the next nonce of the account, or at the one its fields set, which does
    * not go through `nonces`. Once it is accepted, the counter is past it either way. `count` is
    * how many nonces it takes: its own, and one for each authorization of the account it carries.
+   * A strategy of the program is held to one transaction: `strategy.ts`.
    */
-  const one = <A, E, R>(
+  const one = <E, R>(
     chainId: number,
     nonce: number | undefined,
     count: number,
-    send: (nonce: number) => Effect.Effect<A, E, R>,
+    send: (nonce: number) => Effect.Effect<Gone, E, R>,
     most: bigint | undefined,
-  ) =>
-    nonce === undefined
-      ? Effect.flatMap(Limit, (limit) =>
-          nonces
-            .use(
-              address,
-              chainId,
-              count,
-              // a strategy may send from a fiber of its own, that has nothing of this one
-              (nonce) => Effect.provideService(send(nonce), Limit, limit),
-            )
-            .pipe(Effect.provideService(Filler, (nonce) => filling(chainId, nonce, most))),
-        )
-      : send(nonce);
+  ) => {
+    if (nonce !== undefined) return send(nonce);
+    // a strategy may send from a fiber of its own, that has nothing of this one
+    const heard = (nonce: number, limit: Listener | undefined) =>
+      Effect.provideService(send(nonce), Limit, limit);
+    return Effect.flatMap(Limit, (limit) =>
+      isOurs(nonces)
+        ? nonces.use(address, chainId, count, (nonce) => heard(nonce, limit))
+        : guarded(
+            (once) => nonces.use(address, chainId, count, once),
+            heard,
+            limit,
+            ({ hashes, nonces, contents }, doubt) => ({
+              hash: hashes.at(-1)!,
+              nonce: nonces!.at(-1)!,
+              content: contents!.at(-1)!,
+              doubt,
+            }),
+          ),
+    ).pipe(Effect.provideService(Filler, (nonce) => filling(chainId, nonce, most)));
+  };
 
   /**
    * The first part of `submit`: what is refused before anything is asked about the transactions. It

@@ -125,7 +125,8 @@ describe("types of the local signers", () => {
     >();
     expectTypeOf(
       Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
-    ).toEqualTypeOf<Signer.Nonces>();
+    ).toEqualTypeOf<Signer.BuiltInNonces>();
+    expectTypeOf(Signer.Nonces.serial).toExtend<Signer.Nonces>();
     expectTypeOf(Signer.Nonces.pipelined).toBeCallableWith({ inFlight: 16, gap: "leave" });
     // @ts-expect-error how many at once has to be said
     void Signer.Nonces.pipelined({ gap: "fill" });
@@ -135,6 +136,14 @@ describe("types of the local signers", () => {
     void Signer.Nonces.pipelined({ inFlight: 16, gap: "skip" });
     const own: Signer.Nonces = { use: (_account, _chainId, _count, send) => send(0) };
     expectTypeOf(own.use).parameter(2).toEqualTypeOf<number>();
+    // it fails with anything, such as what a database says
+    const failing: Signer.Nonces = {
+      use: (_account, _chainId, _count, send) =>
+        Effect.andThen(send(0), Effect.fail("the row is gone")),
+    };
+    expectTypeOf(failing.use(Address.zero, 1, 1, () => Effect.succeed("sent"))).toEqualTypeOf<
+      Effect.Effect<string, unknown, Transport.Transport>
+    >();
     // @ts-expect-error a strategy cannot pass over how many nonces a transaction takes
     const blind: Signer.Nonces = { use: (_account, _chainId, send) => send(0) };
     // @ts-expect-error nor can who takes one

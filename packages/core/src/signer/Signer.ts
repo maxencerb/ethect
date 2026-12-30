@@ -112,8 +112,22 @@ export interface AuthorizingAccount extends Account {
  * `count` is how many nonces the transaction takes, and the next one is given what comes after
  * them. It is 1, or more when the account delegates in it: each authorization of the account takes
  * the nonce after (EIP-7702).
+ *
+ * It may fail with anything, such as what a database says. When nothing left, a send then fails with
+ * a `Signer.Error` that has it as its `cause`. A transaction that left stands, whatever becomes of
+ * the strategy: the send gives it, and logs a warning.
  */
 export interface Nonces {
+  readonly use: <A, E, R>(
+    account: Address.Address,
+    chainId: number,
+    count: number,
+    send: (nonce: number) => Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, unknown, R | Transport.Transport>;
+}
+
+/** The strategies of the library: they fail with what `send` failed with, or with what the node said. */
+export interface BuiltInNonces extends Nonces {
   readonly use: <A, E, R>(
     account: Address.Address,
     chainId: number,
