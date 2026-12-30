@@ -30,8 +30,8 @@ With a browser wallet you need none of this: `Tx.send` batches through the walle
 | [`Delegation.metaMask`](/reference/delegation/batching/#the-contracts) | delegate | The contract MetaMask upgrades an account to. |
 | [`Delegation.calibur`](/reference/delegation/batching/#the-contracts) | delegate | The contract Uniswap's wallet upgrades an account to. |
 | [`Delegation.erc7821(address)`](/reference/delegation/batching/#erc7821) | function | A contract of your own, with the batch function of ERC-7821. |
-| [`Delegation.erc7821(address).encode(calls, { opData })`](/reference/delegation/batching/#opdata) | function | The data of a batch with a signature beside it: somebody else sends it, and pays. |
-| [`Delegation.erc7821(address).encodeBatches(batches)`](/reference/delegation/batching/#encodebatches) | function | The data of several batches in one call. |
+| [`erc7821(address).encode(calls, { opData })`](/reference/delegation/batching/#opdata) | function | The data of a batch with a signature beside it: somebody else sends it, and pays. |
+| [`erc7821(address).encodeBatches(batches)`](/reference/delegation/batching/#encodebatches) | function | The data of several batches in one call. |
 | [`Delegation.Delegate`](/reference/delegation/batching/#delegate) | type | A contract, and how it is told to run several calls. |
 | [`Delegation.Known`](/reference/delegation/batching/#delegate) | type | A `Delegate` whose batch the library writes: `metaMask`, `calibur`, and what `erc7821` gives. |
 | [`Delegation.Erc7821`](/reference/delegation/batching/#opdata) | type | What `erc7821` gives: a `Known` that takes `opData`. |
