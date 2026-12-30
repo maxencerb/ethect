@@ -1,8 +1,9 @@
 /**
  * What talks HTTP in this library talks through here: the `HttpClient` a program gives.
  */
-import { Clock, Context, Effect, Exit, Fiber, References, Tracer } from "effect";
+import { Clock, Context, Effect, Exit, Fiber, Record, Redacted, References, Tracer } from "effect";
 import { RequestInit } from "effect/http/FetchHttpClient";
+import * as Headers from "effect/http/Headers";
 import * as HttpClient from "effect/http/HttpClient";
 import type { HttpClientError, StatusCodeError } from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -112,9 +113,15 @@ export interface Answer {
   readonly text: string;
 }
 
-/** How many times a request left. A client may send one again by itself, and says it nowhere. */
+/** What became of a request on its way out: a client may change it, and says it nowhere. */
 export interface Sent {
+  /** How many times it left: a client may send one again by itself. */
   times: number;
+  /**
+   * The secret headers it left with, the ones that the client of the program added too. They are those
+   * that Effect hides in a trace, by the names of `Headers.CurrentRedactedNames`.
+   */
+  secrets?: () => Readonly<Record<string, Redacted.Redacted<string>>>;
 }
 
 /**
@@ -148,14 +155,26 @@ const answering = (client: HttpClient.HttpClient): HttpClient.HttpClient =>
     ),
   );
 
-/** The client, which tells `sent` of each try: one that asks again prepares the request again. */
-const counting = (client: HttpClient.HttpClient, sent: Sent | undefined) =>
+/**
+ * The client, which tells `sent` of each try, with what it leaves with: one that asks again prepares
+ * the request again.
+ */
+const telling = (client: HttpClient.HttpClient, sent: Sent | undefined) =>
   sent === undefined
     ? client
-    : HttpClient.mapRequestInputEffect(client, (request) =>
-        Effect.sync(() => {
+    : HttpClient.mapRequestEffect(client, (request) =>
+        Effect.withFiber(({ context }) => {
           sent.times++;
-          return request;
+          sent.secrets = () => {
+            const { headers } = Context.getOrUndefined(context, RequestInit) ?? {};
+            const all = Headers.merge(
+              Headers.fromInput(headers as Headers.Input | undefined),
+              request.headers,
+            );
+            const named = Headers.redact(all, Context.get(context, Headers.CurrentRedactedNames));
+            return Record.filter(named, Redacted.isRedacted) as Record<string, Redacted.Redacted>;
+          };
+          return Effect.succeed(request);
         }),
       );
 
@@ -189,7 +208,7 @@ export const asking = (told: Told): Effect.Effect<Ask, never, HttpClient.HttpCli
         }),
     );
     const ask: Ask = (request, read = ({ text }) => text, sent) =>
-      counting(client, sent)
+      telling(client, sent)
         .execute(request)
         .pipe(
           Effect.flatMap((response) => {

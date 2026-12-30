@@ -108,6 +108,9 @@ export const over = (
     Effect.gen(function* () {
       const ask = yield* asking(told);
       const seal = sealing(url, options.headers);
+      /** The same for what came of a request: the client of the program may add secrets of its own. */
+      const sealed = (sent: Sent) => (error: Error) =>
+        sealing(url, { ...options.headers, ...sent.secrets?.() })(error);
       const name = named(url);
       // the key of a secret URL may be in the host it leads to
       let nextId = 0;
@@ -122,7 +125,7 @@ export const over = (
       ): Effect.fn.Return<Answer, Error> {
         const answer = yield* Effect.mapError(ask(request, undefined, sent), (cause) => {
           const why = whyOf(cause);
-          return seal(
+          return sealed(sent)(
             new TransportError({
               reason: { _tag: "Unreachable" },
               message: `The HTTP request to ${name} failed${why === "" ? "" : `: ${why}`}`,
@@ -139,7 +142,7 @@ export const over = (
         let failure: Error | undefined;
         const unanswered = (): Error =>
           (failure ??= saying(
-            seal(
+            sealed(sent)(
               http === undefined
                 ? JsonRpc.malformed(text)
                 : new TransportError({
@@ -188,7 +191,9 @@ export const over = (
             // The error for a request the node could not read names none: it is about this one.
             // Ids are compared as text: a node may echo a number as a string.
             const names = message.id ?? (Exit.isFailure(message.outcome) ? id : undefined);
-            if (names === id || names === String(id)) return Effect.mapError(message.outcome, seal);
+            if (names === id || names === String(id)) {
+              return Effect.mapError(message.outcome, sealed(sent));
+            }
             const failure = unanswered();
             return Effect.fail(
               failure._tag === "TransportError" && failure.reason._tag === "MalformedResponse"
@@ -208,7 +213,7 @@ export const over = (
         write,
         exchange,
         failing: (method, sent, failure) => repeated(method, sent, name, failure),
-        seal,
+        sealed,
       });
       return Transport.of({
         request: within((method, params) =>

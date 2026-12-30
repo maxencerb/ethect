@@ -103,7 +103,8 @@ const ofHeaders = (headers: Readonly<Record<string, string>>) =>
   Object.entries(headers).flatMap(([name, value]) => {
     const [, basic] = /^Basic (.+)$/.exec(value) ?? [];
     const user = basic === undefined ? "" : Buffer.from(basic, "base64").toString();
-    return [`${name}: ${value}`, value, ...value.split(" "), user, ...user.split(":")];
+    const pairs = value.split("; ").flatMap((pair) => [pair, pair.replace(/^\w+=/, "")]);
+    return [`${name}: ${value}`, value, ...value.split(" "), ...pairs, user, ...user.split(":")];
   });
 
 /** A text as a server writes it: as it is, decoded, encoded, and in JSON as PHP writes one. */

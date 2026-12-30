@@ -5,7 +5,7 @@
  */
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Redacted, Schedule } from "effect";
-import type { HttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 import { anvil } from "../src/chains.ts";
@@ -59,6 +59,22 @@ const headers = {
   Authorization: Redacted.make("Bearer m4rk/b34r3r+k3y=="),
   "X-Token": Redacted.make(inHex),
 };
+
+/** The client of a program that has every request carry more than what the library is given. */
+const carrying = (client: Layer.Layer<HttpClient.HttpClient>) =>
+  Layer.effect(HttpClient.HttpClient)(
+    Effect.map(
+      HttpClient.HttpClient,
+      HttpClient.mapRequest(HttpClientRequest.setHeader("X-Api-Key", "m4rk-cl13nt-k3y")),
+    ),
+  ).pipe(
+    Layer.provideMerge(client),
+    Layer.provideMerge(
+      Layer.succeed(FetchHttpClient.RequestInit)({
+        headers: { Cookie: "theme=dark; id=m4rk-c00k13; lang=en" },
+      }),
+    ),
+  );
 
 /** Runs an effect that may wait, and lets go what it waits for. */
 const patiently = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -126,7 +142,7 @@ describe.each(kinds)("a server that repeats all it was sent, at %s", (_, saying,
     Effect.gen(function* () {
       for (const [server, client] of servers(saying)) {
         const { exit, seen } = yield* patiently(
-          everything(asking.pipe(Effect.provide(client)), Transport.Error),
+          everything(asking.pipe(Effect.provide(carrying(client))), Transport.Error),
         );
         assert.strictEqual(exit._tag, "Failure", server);
         assert.deepStrictEqual(leaks(seen).slice(0, 3), [], server);

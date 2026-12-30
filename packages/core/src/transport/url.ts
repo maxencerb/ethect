@@ -222,11 +222,16 @@ const longEnoughToStandOut = 4;
  */
 const carriedBy = (url: Url | URL, headers: Headers): ReadonlyMap<string, string> => {
   const carried = new Map<string, string>();
-  // whole, and without its scheme: `Bearer a-token`
+  // whole, without its scheme, `Bearer a-token`, and each value of a cookie, `id=a-token; theme=dark`
   const secret = (name: string, value: string) => {
-    const [first = "", ...others] = value.trim().split(/\s+/);
+    const [first = "", ...others] = value.trim().split(/[\s;]+/);
     for (const said of [value.trim(), ...others]) carried.set(said, name);
-    if (first.length >= longEnoughForAKey) carried.set(first, name);
+    for (const said of [
+      first,
+      ...others.concat(first).map((pair) => pair.replace(/^[^=]*=/, "")),
+    ]) {
+      if (said.length >= longEnoughForAKey) carried.set(said, name);
+    }
   };
   const { authorization } = asked(url);
   if (authorization !== undefined) {

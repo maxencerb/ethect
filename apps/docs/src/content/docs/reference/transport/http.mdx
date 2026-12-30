@@ -283,6 +283,9 @@ A plain URL is looked for by its path, after a host or alone, with the query tha
   are: they are those of a revert.
 - **What you add to the `HttpClient` yourself still sees the request.** A client that logs its
   requests logs their URL.
+- **A secret header that your `HttpClient` adds is taken out of a failure too.** These are the ones
+  that Effect hides in a trace: `Authorization`, `Cookie`, `X-Api-Key`, and any that you name in
+  `Headers.CurrentRedactedNames`.
 - **A user and a password are taken out of the URL**, and sent as `Authorization: Basic …`. No
   failure, log or span holds them, even of a plain URL.
 

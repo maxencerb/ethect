@@ -272,11 +272,15 @@ const asking = (
       },
       body === undefined ? undefined : JSON.stringify(body),
     );
+  /** The last request: the client of the program may add secrets of its own to each. */
+  let last: Sent | undefined;
   // the URL of the service of Safe{Wallet} is everybody's
-  const hiding = () =>
-    hosted === undefined
-      ? without(address, headers)
-      : withoutCarried(base, key === undefined ? {} : { authorization: key });
+  const hiding = () => {
+    const secrets = last?.secrets?.();
+    return hosted === undefined
+      ? without(address, { ...headers, ...secrets })
+      : withoutCarried(base, { ...secrets, ...(key !== undefined && { Authorization: key }) });
+  };
   const hidden = (text: string) => hiding()(text);
 
   const path = `${base}/api/v1/multisig-transactions`;
@@ -294,6 +298,7 @@ const asking = (
   const once = (request: Requested, onLost: () => void) =>
     Effect.suspend(() => {
       const sent: Sent = { times: 0 };
+      last = sent;
       return Effect.map(
         ask(requested(request), undefined, sent),
         ({ elsewhere, headers, status, text }): Answer => {

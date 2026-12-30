@@ -36,8 +36,8 @@ export interface Wire {
   readonly exchange: (body: string, sent: Sent) => Effect.Effect<Answer, Error>;
   /** What a method fails with, once its request was `sent` as many times. */
   readonly failing: (method: string, sent: Sent, failure: Error) => Error;
-  /** Takes what is secret out of a failure. */
-  readonly seal: (error: Error) => Error;
+  /** Takes what is secret out of a failure, for a request that was `sent`. */
+  readonly sealed: (sent: Sent) => (error: Error) => Error;
 }
 
 /** A way to send calls together. */
@@ -49,10 +49,11 @@ export type Batching = (
 /** Sends the calls of a window as one request, and gives each its own outcome. */
 export const batched: Batching = (
   { window, maxSize = 1000 },
-  { exchange, failing, nextId, seal, write },
+  { exchange, failing, nextId, sealed, write },
 ) => {
   // The outcome of each call of a batch, by its id as text.
-  const outcomes = ({ read, json, unanswered }: Answer) => {
+  const outcomes = ({ read, json, unanswered }: Answer, sent: Sent) => {
+    const seal = sealed(sent);
     if (!Array.isArray(json)) {
       // An error in place of the batch is the answer to every call in it.
       const message = read(json);
@@ -106,7 +107,9 @@ export const batched: Batching = (
     }
     if (texts.length === 0) return;
     const sent: Sent = { times: 0 };
-    const answer = yield* Effect.exit(Effect.map(exchange(`[${texts.join(",")}]`, sent), outcomes));
+    const answer = yield* Effect.exit(
+      Effect.map(exchange(`[${texts.join(",")}]`, sent), (answer) => outcomes(answer, sent)),
+    );
     const ended = written.map(([id, { method, resume }]) => ({
       resume,
       outcome: Exit.mapError(Exit.isFailure(answer) ? answer : answer.value(id), (failure) =>
