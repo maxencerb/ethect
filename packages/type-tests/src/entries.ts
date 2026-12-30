@@ -115,6 +115,7 @@ type Doubles =
   | "MockProvider"
   | "TestBundler"
   | "TestCoinbase"
+  | "TestEns"
   | "TestPasskey"
   | "TestPaymaster"
   | "TestSafe"

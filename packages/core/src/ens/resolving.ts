@@ -27,3 +27,14 @@ export interface Resolving {
   /** Where `ipfs://` and `ar://` avatars are loaded from. */
   readonly gateways: Gateways;
 }
+
+/**
+ * The key of {@link Made}: no public module exports it, so nobody else writes one. It is the same in
+ * two copies of this file, as the key of the service is.
+ */
+export const RESOLVING: unique symbol = Symbol.for("@ethect/core/Ens/resolving");
+
+/** Made by `Ens.layer`, or by `TestEns.layer` in a test, and by no program: what it holds can change. */
+export interface Made {
+  readonly [RESOLVING]: Resolving;
+}
