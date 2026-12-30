@@ -60,6 +60,10 @@ the service, and takes the same parameters. The paymaster signs the result: do n
 When the operation upgrades the account of a key, the key signs its authorization here too. Send
 what `sign` gives: the operation of `prepare` only has a stand-in for it.
 
+An operation can come from elsewhere, as from a server that prepares it. `sign` refuses one of another
+account, and one that delegates the account to another contract than its own: `Signer.Error`, reason
+`Unauthorized`. The rest is yours to check before you sign, the `callData` first.
+
 ### pending
 
 `UserOperation.pending(operation, { entryPoint, chainId })` makes a signed operation the
