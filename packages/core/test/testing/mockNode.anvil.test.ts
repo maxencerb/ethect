@@ -131,7 +131,6 @@ describe("MockProvider.node, beside anvil", () => {
               );
               yield* mined;
             }
-            yield* Effect.sleep("30 millis");
             const place = yield* Effect.all({
               // anvil mines the two of a gap that is filled in one block, the mock in two
               head: name === "a gap that is filled" ? Effect.succeed(0n) : Eth.blockNumber(),
@@ -183,7 +182,7 @@ describe("MockProvider.node, beside anvil", () => {
           yield* Tx.submit({ to: bob, value: SIX_THOUSAND });
           const second = yield* Effect.flip(Tx.submit({ to: bob, value: SIX_THOUSAND }));
           yield* mines;
-          yield* Effect.sleep("30 millis");
+          yield* mined;
           return {
             second: second._tag === "SignerError" ? second.reason._tag : second._tag,
             nonce: yield* Eth.getTransactionCount(alice, "latest"),
