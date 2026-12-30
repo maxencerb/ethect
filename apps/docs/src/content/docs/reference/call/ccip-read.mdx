@@ -141,8 +141,8 @@ What a server is sent:
 | holds `{data}` | `GET`, with `{sender}` and `{data}` replaced |
 | does not | `POST` of `{ "data", "sender" }`, as JSON |
 
-`sender` is the contract, and `data` the bytes it asks with. Nothing else is added: no cookie, and
-no trace header. What your `HttpClient` adds to every request, it adds here: do not give it the
+`sender` is the contract, and `data` the bytes it asks with. Nothing else is added: no cookie, no
+trace header, and no address of the page that asks. What your `HttpClient` adds to every request, it adds here: do not give it the
 one that carries a key.
 
 | Bound | Value |

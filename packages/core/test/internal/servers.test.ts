@@ -160,7 +160,9 @@ describe("what fetch is told of a server of a lookup", () => {
   const options = {
     redirect: "follow",
     credentials: "include",
-    referrerPolicy: "no-referrer",
+    referrer: "https://app.test/orders/7",
+    referrerPolicy: "unsafe-url",
+    cache: "no-store",
     headers: { "x-key": "of the program" },
   } as const satisfies RequestInit;
   const init = Layer.succeed(FetchHttpClient.RequestInit)(options);
@@ -169,7 +171,7 @@ describe("what fetch is told of a server of a lookup", () => {
     ["around it", init, Layer.empty],
     ["beside the client", Layer.empty, init],
   ] as const)(
-    "is its own on cookies, headers and redirects, before the RequestInit %s",
+    "is its own on cookies, headers, redirects and the page that asks, before the RequestInit %s",
     ([, around, beside]) =>
       Effect.gen(function* () {
         const inits: Array<RequestInit> = [];
@@ -189,7 +191,9 @@ describe("what fetch is told of a server of a lookup", () => {
             method: "GET",
             redirect,
             credentials: "omit",
+            referrer: "",
             referrerPolicy: "no-referrer",
+            cache: "no-store",
           });
           assert.deepStrictEqual([...new Headers(inits[index]!.headers)], []);
         }

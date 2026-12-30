@@ -103,12 +103,19 @@ export interface Http extends Servers {
 }
 
 /**
- * `fetch` sends no cookie, whatever the program says, and no header it has for its own servers: a
- * stranger named this one.
+ * `fetch` sends no cookie, whatever the program says, no header it has for its own servers, and no
+ * address of the page that asks: a stranger named this one.
  */
 const bare =
   (redirect: "manual" | "follow"): Told =>
-  (given) => ({ ...given, headers: {}, credentials: "omit", redirect });
+  (given) => ({
+    ...given,
+    headers: {},
+    credentials: "omit",
+    referrer: "",
+    referrerPolicy: "no-referrer",
+    redirect,
+  });
 
 /** The servers of a layer: any, or the `hosts` named. They are asked with the client in context. */
 export const servers = (

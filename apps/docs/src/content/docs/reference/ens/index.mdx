@@ -206,7 +206,7 @@ sent:
 | --- | --- |
 | the address of the contract that asks | the URL of your node |
 | the call that contract wants answered: it holds the name, and the record asked for | your account, unless it is the address being looked up |
-| what an HTTP request always carries: your IP address, and what your `HttpClient` adds to every request | a cookie, or a trace header |
+| what an HTTP request always carries: your IP address, and what your `HttpClient` adds to every request | a cookie, a trace header, or the address of the page that asks |
 
 The request is a `GET` of the gateway's URL with `{sender}` and `{data}` replaced, or a `POST`
 of `{ "data", "sender" }` as JSON when the URL has no `{data}`.
