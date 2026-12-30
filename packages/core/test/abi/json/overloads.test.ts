@@ -1,6 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { encodeAbiParameters, encodeFunctionData, erc721Abi, toFunctionSelector } from "viem";
+import {
+  encodeAbiParameters,
+  encodeFunctionData,
+  erc721Abi,
+  parseAbi,
+  toFunctionSelector,
+} from "viem";
 import { Abi, type Address, Call, Fn } from "../../../src/index.ts";
 import { definitionOf as eventOf } from "../../../src/contract/internal/event.ts";
 import * as Reader from "../../call/fakeReader.ts";
@@ -107,6 +113,107 @@ describe("an overloaded name", () => {
     assert.strictEqual(hex.own(alice).fn.signature, "own(bytes20)");
     const address = Abi.parse(["function own(address owner)", "function own(bytes20 raw)"]);
     assert.strictEqual(address.own(alice).fn.signature, "own(address)");
+  });
+
+  it.effect("picks, of the structs an object fits, the one that takes the most of its fields", () =>
+    Effect.gen(function* () {
+      const wide = "put((uint256,uint256))";
+      const narrowFirst = Abi.parse([
+        "function put((uint256 a) one)",
+        "function put((uint256 a, uint256 b) two)",
+      ]);
+      const wideFirst = Abi.parse([
+        "function put((uint256 a, uint256 b) two)",
+        "function put((uint256 a) one)",
+      ]);
+      const data = encodeFunctionData({
+        abi: parseAbi(["function put((uint256 a, uint256 b) two)"]),
+        args: [{ a: 1n, b: 2n }],
+      });
+      for (const { put } of [narrowFirst, wideFirst]) {
+        assert.strictEqual(put({ a: 1n, b: 2n }).fn.signature, wide);
+        assert.strictEqual(yield* Fn.encodeCall(put({ a: 1n, b: 2n })), data);
+        assert.strictEqual(put({ a: 1n }).fn.signature, "put((uint256))");
+        // a row of a table: a field that no struct has says nothing of which one is meant
+        assert.strictEqual(put({ a: 1n, b: 2n, note: "rent" } as never).fn.signature, wide);
+      }
+    }),
+  );
+
+  it.effect("leaves out no field that one of them has: the call fails, and says where", () =>
+    Effect.gen(function* () {
+      const { put } = Abi.parse([
+        "function put((uint256 a) one)",
+        "function put((uint256 a, uint256 b) two)",
+        "function put((uint256 a, uint256 c, uint256 d) three)",
+      ]);
+      const refused = (value: unknown) =>
+        Effect.map(Effect.flip(Fn.encodeCall((put as Loose)(value))), ({ message }) => message);
+      // each of these fits the first function, without what is wrong with it
+      const mistyped = yield* refused({ a: 1n, b: 2 });
+      assert.include(mistyped, "put: Cannot encode (uint256,uint256)");
+      assert.include(mistyped, 'at ["b"]');
+      assert.include(yield* refused({ a: 1n, b: undefined }), 'at ["b"]');
+      const missing = yield* refused({ a: 1n, c: 2n });
+      assert.include(missing, "Missing key");
+      assert.include(missing, 'at ["d"]');
+    }),
+  );
+
+  it("counts the fields of the structs in a list, and of those in a struct", () => {
+    const { fill } = Abi.parse([
+      "function fill((uint256 id)[] orders, bool last)",
+      "function fill((uint256 id, (uint256 rate) fee)[] orders, bool last)",
+      "function fill((uint256 id, (uint256 rate, address to) fee)[] orders, bool last)",
+      "function fill(((uint256 id, uint256 nonce), bool)[2] pairs, bool last)",
+      "function fill(((uint256 id), bool)[2] pairs, bool last)",
+    ]);
+    const fee = { rate: 5n, to: alice };
+    const signatureOf = (...orders: ReadonlyArray<unknown>) =>
+      (fill as Loose)(orders, true).fn.signature;
+    assert.strictEqual(signatureOf({ id: 1n }), "fill((uint256)[],bool)");
+    assert.strictEqual(
+      signatureOf({ id: 1n, fee: { rate: 5n } }),
+      "fill((uint256,(uint256))[],bool)",
+    );
+    // the fee of the first order is not dropped because the second has none
+    for (const second of [{ id: 2n, fee }, { id: 2n }]) {
+      assert.strictEqual(
+        signatureOf({ id: 1n, fee }, second),
+        "fill((uint256,(uint256,address))[],bool)",
+      );
+    }
+    // a tuple is a list, whose items have no name
+    const pair = [{ id: 1n }, true];
+    assert.strictEqual(signatureOf(pair, pair), "fill(((uint256),bool)[2],bool)");
+    const numbered = [{ id: 1n, nonce: 3n }, true];
+    assert.strictEqual(signatureOf(numbered, pair), "fill(((uint256,uint256),bool)[2],bool)");
+    // nothing to count: the first that takes a list
+    assert.strictEqual(signatureOf(), "fill((uint256)[],bool)");
+  });
+
+  it("takes a member of every object, or of every list, for no field that was given", () => {
+    const { put } = Abi.parse([
+      "function put(uint256[] list)",
+      "function put((uint256 a) one)",
+      "function put((uint256 a, uint256 valueOf) two)",
+      "function put((uint256 length, bool open) three)",
+      "function put((uint256 a, uint256 b, uint256 c) four)",
+    ]);
+    const signatureOf = (value: unknown) => (put as Loose)(value).fn.signature;
+    assert.strictEqual(signatureOf({ a: 1n }), "put((uint256))");
+    assert.strictEqual(signatureOf({ a: 1n, valueOf: 2n }), "put((uint256,uint256))");
+    assert.strictEqual(signatureOf([1n]), "put(uint256[])");
+    // a field that a class gives by a getter is one
+    class Row {
+      get a() {
+        return 1n;
+      }
+      get b() {
+        return 2n;
+      }
+    }
+    assert.strictEqual(signatureOf(new Row()), "put((uint256,uint256,uint256))");
   });
 
   it.effect(
