@@ -88,6 +88,8 @@ layer(App, { excludeTestServices: true, timeout: "60 seconds" })("the server", (
       assert.strictEqual(yield* pay([Erc20(BOB).transfer(BOB, 1n)]), NO);
       const one = Vault(VAULT).deposit(1n, me);
       assert.strictEqual(yield* pay([one, Erc20(BOB).transfer(BOB, 1n)]), NO);
+      // The first operation has its account made: by its own factory, or by any contract it names.
+      assert.strictEqual(yield* pay([one], 0, { initCode: BOB }), NO);
     }).pipe(Effect.scoped),
   );
 

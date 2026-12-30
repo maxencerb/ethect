@@ -2,7 +2,7 @@ import { Context, Data, Effect, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { Address, Erc20, Fn, type Hex, Quantity } from "@ethect/core";
 import { EntryPoint } from "@ethect/core/erc4337";
-import { Account, USDC, Vault, VAULT } from "../contracts.ts";
+import { Account, FACTORY, USDC, Vault, VAULT } from "../contracts.ts";
 import { Store } from "./Store.ts";
 
 /** The service that sends operations and pays for them, and what the app gives. */
@@ -37,6 +37,8 @@ const Asked = Schema.Struct({
 const Operation = Schema.Struct({
   sender: Address.wireSchema,
   nonce: Schema.String,
+  /** What makes the account, in its first operation: a contract, and what it is told. */
+  initCode: Schema.String,
   callData: Schema.String,
 });
 /** The gas of an operation, and its price: the page chooses them. */
@@ -115,7 +117,7 @@ export const gas = Effect.gen(function* () {
       return yield* new Refused({ code: -32601, message: `Not served: ${method}` });
     }
     const operation = yield* Schema.decodeUnknownEffect(Operation)(asked[0]);
-    const { sender, nonce, callData } = operation;
+    const { sender, nonce, initCode, callData } = operation;
     if (!(yield* store.isAccount(sender))) {
       return yield* new Refused({ message: "This account was not made here" });
     }
@@ -129,7 +131,8 @@ export const gas = Effect.gen(function* () {
 
     const calls = yield* callsOf(callData as Hex.Hex);
     const ours = yield* Effect.forEach(calls, isOurs(sender));
-    if (ours.includes(false)) {
+    const isOurFactory = initCode === "0x" || isSame(initCode.slice(0, 42), FACTORY);
+    if (!isOurFactory || ours.includes(false)) {
       return yield* new Refused({ message: "The app does not pay for this" });
     }
     // The estimate is free. The signature that follows it is what costs.
