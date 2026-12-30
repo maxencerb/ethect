@@ -64,6 +64,7 @@ anvil("TestWallet like Ambire", (it) => {
       const { alice, bob } = yield* users;
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         like: ambire,
         chains: [ANVIL, 10],
       });
@@ -99,7 +100,7 @@ anvil("TestWallet like Ambire", (it) => {
     Effect.gen(function* () {
       const { alice } = yield* users;
       const probe = yield* deploy(Probe);
-      const wallet = yield* TestWallet.make({ accounts: [alice], like: ambire });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true, like: ambire });
       const calls = [{ to: probe, data: set(7n) }];
       assert.deepStrictEqual(yield* refusal(wallet, "wallet_sendCalls", [sendCalls(calls)]), {
         code: 4100,
@@ -119,6 +120,7 @@ anvil("TestWallet like Ambire", (it) => {
       const probe = yield* deploy(Probe);
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         like: ambire,
         chains: [10, ANVIL],
       });
@@ -141,7 +143,12 @@ anvil("TestWallet like Ambire", (it) => {
   it.effect("batches on no chain the app gave it, and names a permission it was asked for", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;
-      const wallet = yield* TestWallet.make({ accounts: [alice], like: ambire, chains: [ANVIL] });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: true,
+        like: ambire,
+        chains: [ANVIL],
+      });
       yield* ask(wallet, "wallet_addEthereumChain", [added]);
       const can = yield* ask(wallet, "wallet_getCapabilities", [Address.checksum(alice)]);
       assert.deepStrictEqual(statuses(can), { "0x7a69": "supported", "0xa": "unsupported" });
@@ -161,7 +168,7 @@ anvil("TestWallet like Ambire", (it) => {
     Effect.gen(function* () {
       const { alice } = yield* users;
       const probe = yield* deploy(Probe);
-      const wallet = yield* TestWallet.make({ accounts: [alice], like: ambire });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true, like: ambire });
       yield* Chain.automine(false);
       const { id } = yield* Wallet.sendCalls({
         version: "2.0.0",
@@ -212,7 +219,7 @@ anvil("TestWallet like Ambire", (it) => {
     Effect.gen(function* () {
       const { alice } = yield* users;
       const probe = yield* deploy(Probe);
-      const wallet = yield* TestWallet.make({ accounts: [alice], like: ambire });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true, like: ambire });
       const calls = [
         { to: probe, data: set(7n) },
         { to: probe, data: fail },
@@ -239,6 +246,7 @@ anvil("TestWallet like Ambire", (it) => {
       const probe = yield* deploy(Probe);
       const wallet = yield* TestWallet.make({
         accounts: [alice, bob],
+        permitted: true,
         like: ambire,
         chains: [ANVIL, 10],
       });
@@ -270,7 +278,7 @@ anvil("TestWallet like Ambire", (it) => {
     Effect.gen(function* () {
       const { alice } = yield* users;
       const probe = yield* deploy(Probe);
-      const wallet = yield* TestWallet.make({ accounts: [alice], like: ambire });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true, like: ambire });
       yield* Chain.automine(false);
       const sent = yield* ask(wallet, "wallet_sendCalls", [
         sendCalls([{ to: probe, data: set(7n) }], { from: alice }),
@@ -288,7 +296,7 @@ anvil("TestWallet like MetaMask", (it) => {
     Effect.gen(function* () {
       const { alice } = yield* users;
       const probe = yield* deploy(Probe);
-      const wallet = yield* TestWallet.make({ accounts: [alice], like: metamask });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true, like: metamask });
       assert.deepStrictEqual(yield* ask(wallet, "wallet_getCapabilities", [alice]), {});
       const two = [
         { to: probe, data: set(7n) },
@@ -322,6 +330,7 @@ anvil("TestWallet like MetaMask", (it) => {
         const listed = { ...metamask, eip7702: [ANVIL] };
         const wallet = yield* TestWallet.make({
           accounts: [alice],
+          permitted: true,
           like: listed,
           chains: [ANVIL, 10],
         });
@@ -339,6 +348,7 @@ anvil("TestWallet like MetaMask", (it) => {
 
         const cannot = yield* TestWallet.make({
           accounts: [alice],
+          permitted: true,
           like: listed,
           atomic: "unsupported",
         });
@@ -351,6 +361,7 @@ anvil("TestWallet like MetaMask", (it) => {
       const { alice } = yield* users;
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         like: { ...metamask, eip7702: [ANVIL, 10] },
         chains: [ANVIL],
       });
@@ -380,6 +391,7 @@ anvil("TestWallet like MetaMask and Rainbow", (it) => {
       for (const like of [{ ...metamask, eip7702: [ANVIL] }, rainbow]) {
         const wallet = yield* TestWallet.make({
           accounts: [alice],
+          permitted: true,
           like,
           atomic: "ready",
           approve,
@@ -396,7 +408,7 @@ anvil("TestWallet like Rainbow", (it) => {
     Effect.gen(function* () {
       const { alice } = yield* users;
       const probe = yield* deploy(Probe);
-      const wallet = yield* TestWallet.make({ accounts: [alice], like: rainbow });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true, like: rainbow });
       const calls = [{ to: probe, data: set(7n) }];
       assert.deepStrictEqual(yield* refusal(wallet, "wallet_sendCalls", [sendCalls(calls)]), {
         code: -32602,
@@ -417,6 +429,7 @@ anvil("TestWallet like Rainbow", (it) => {
       const calls = [{ to: probe, data: set(7n) }];
       const undelegated = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         like: rainbow,
         atomic: "unsupported",
       });
@@ -436,7 +449,12 @@ anvil("TestWallet like Rainbow", (it) => {
       const read = yield* Wallet.getCapabilities(alice).pipe(through(undelegated), Effect.flip);
       assert.strictEqual(read._tag === "RpcError" && read.reason._tag, "MethodNotSupported");
 
-      const off = yield* TestWallet.make({ accounts: [alice], like: rainbow, atomic: "none" });
+      const off = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: true,
+        like: rainbow,
+        atomic: "none",
+      });
       for (const [method, params] of [
         ["wallet_getCapabilities", [alice]],
         ["wallet_sendCalls", [sendCalls(calls, { from: alice })]],
@@ -455,7 +473,12 @@ anvil("TestWallet like Rainbow: chains and permissions", (it) => {
   it.effect("batches on no chain the app gave it", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;
-      const wallet = yield* TestWallet.make({ accounts: [alice], like: rainbow, chains: [ANVIL] });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: true,
+        like: rainbow,
+        chains: [ANVIL],
+      });
       yield* ask(wallet, "wallet_addEthereumChain", [added]);
       const can = yield* ask(wallet, "wallet_getCapabilities", [alice]);
       assert.deepStrictEqual(statuses(can), { "0x7a69": "supported", "0xa": "unsupported" });
@@ -481,6 +504,7 @@ anvil("TestWallet like Rabby", (it) => {
       const { alice } = yield* users;
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         like: rabby,
         atomic: "supported",
       });
@@ -506,7 +530,11 @@ anvil("TestWallet like Rabby", (it) => {
   it.effect("signs and sends for the account it is on, and no other", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
-      const wallet = yield* TestWallet.make({ accounts: [alice, bob], like: rabby });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice, bob],
+        permitted: true,
+        like: rabby,
+      });
       const other = { code: -32602, message: "from should be same as current address" };
       for (const [method, params] of [
         ["personal_sign", ["0x01", bob]],
@@ -545,7 +573,7 @@ anvil("TestWallet like any of them", (it) => {
   ])("signs typed data for the chain it is on: $like._tag refuses another", ({ like, code }) =>
     Effect.gen(function* () {
       const { alice } = yield* users;
-      const wallet = yield* TestWallet.make({ accounts: [alice], like });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true, like });
       const mail = (chainId: number) =>
         JSON.stringify({
           domain: { chainId },
@@ -567,7 +595,7 @@ anvil("TestWallet like each of them: a transaction for another chain", (it) => {
   it.effect.each([ambire, metamask, rainbow, safe])("$_tag sends it on its own", (like) =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
-      const wallet = yield* TestWallet.make({ accounts: [alice], like });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true, like });
       const from = Address.checksum(alice);
       const before = yield* Eth.getBalance(bob);
       yield* ask(wallet, "eth_sendTransaction", [{ from, to: bob, value: "0x1", chainId: "0x1" }]);
@@ -580,7 +608,7 @@ anvil("TestWallet like each of them: a transaction for another chain", (it) => {
   it.effect("Rabby refuses it, and sends one for the chain it is on", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
-      const wallet = yield* TestWallet.make({ accounts: [alice], like: rabby });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true, like: rabby });
       const payment = (chainId: string) => [{ from: alice, to: bob, value: "0x1", chainId }];
       assert.deepStrictEqual(yield* refusal(wallet, "eth_sendTransaction", payment("0x1")), {
         code: -32602,
@@ -597,7 +625,7 @@ anvil("TestWallet like Safe", (it) => {
     Effect.gen(function* () {
       const { alice } = yield* users;
       const probe = yield* deploy(Probe);
-      const wallet = yield* TestWallet.make({ accounts: [alice], like: safe });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true, like: safe });
       const from = Address.checksum(alice);
       const two = [
         { to: probe, data: set(7n) },
@@ -635,7 +663,7 @@ anvil("TestWallet like Safe", (it) => {
   it.effect("compares its address as text, and gives its failures no code of their own", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;
-      const wallet = yield* TestWallet.make({ accounts: [alice], like: safe });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true, like: safe });
       const supported = { atomicBatch: { supported: true }, atomic: { status: "supported" } };
       const asked = (address: string) => ask(wallet, "wallet_getCapabilities", [address]);
       assert.deepStrictEqual(yield* asked(Address.checksum(alice)), { "0x7a69": supported });
@@ -688,7 +716,12 @@ anvil("TestWallet: the permissions of each wallet", (it) => {
       const prompts: Array<string> = [];
       const approve = ({ method }: { readonly method: string }) =>
         Effect.sync(() => prompts.push(method) > 0);
-      const wallet = yield* TestWallet.make({ accounts: [alice], like: rabby, approve });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: true,
+        like: rabby,
+        approve,
+      });
       assert.deepStrictEqual(yield* ask(wallet, "wallet_getPermissions", []), named);
       assert.deepStrictEqual(yield* ask(wallet, "wallet_requestPermissions", eth_accounts), named);
       assert.deepStrictEqual(prompts, []);
@@ -704,6 +737,7 @@ anvil("TestWallet: the permissions of each wallet", (it) => {
       const { alice } = yield* users;
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         like: ambire,
         approve: () => Effect.succeed(false),
       });
@@ -719,7 +753,7 @@ anvil("TestWallet: the permissions of each wallet", (it) => {
   it.effect("Safe has none of the three, and no list of tokens", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;
-      const wallet = yield* TestWallet.make({ accounts: [alice], like: safe });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true, like: safe });
       for (const method of [
         "wallet_getPermissions",
         "wallet_requestPermissions",
@@ -754,7 +788,6 @@ anvil("TestWallet: a page that connects twice", (it) => {
     let opened = 0;
     const wallet = yield* TestWallet.make({
       accounts: [alice],
-      permitted: false,
       like,
       approve: () =>
         Effect.gen(function* () {
@@ -824,7 +857,6 @@ anvil("TestWallet: a page that connects twice", (it) => {
       for (const like of [metamask, rabby]) {
         const { wallet, requests } = yield* TestWallet.make({
           accounts: [alice],
-          permitted: false,
           like,
           approve: () => Effect.never,
         });
@@ -847,6 +879,7 @@ anvil("TestWallet: silent methods", (it) => {
       const { alice } = yield* users;
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         like: ambire,
         silent: ["wallet_getCapabilities"],
       });

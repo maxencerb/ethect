@@ -279,7 +279,6 @@ describe("Siwe.connect", () => {
         accounts: [alice],
         chains: [1],
         approve: asking.approve,
-        permitted: false,
       });
       const refused = yield* Effect.flip(Siwe.connect(wallet.wallet, fields));
       assert.strictEqual(tagged(refused), "SignerRejected");
