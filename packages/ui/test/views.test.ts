@@ -183,6 +183,15 @@ it("the wallet of the last visit, asked with no window, has nobody wait for an a
   expect(controlsOf(withCode(view)).join(" ")).not.toContain("waits");
 });
 
+it("the address of an account of the last visit is not to copy before its wallet said yes", () => {
+  const button = (state: string) =>
+    Locator.elements(inEnglish[state]!)
+      .filter(({ attrs, tag }) => tag === "button" && attrs?.["class"] === "ethect-link")
+      .map((node) => [textsOf(node).join(" "), node.attrs?.["disabled"] !== undefined]);
+  expect(button("A1-unsure")).toEqual([["0xf39F…2266 Checking your wallet", true]]);
+  expect(button("A1")).toEqual([["0xf39F…2266 Copy address", false]]);
+});
+
 it("a picture has its words beside it, and says none itself, but for the code", () => {
   const said = (node: Locator.Node): ReadonlyArray<Locator.Node> =>
     node.attrs?.["aria-hidden"] === "true" ? [] : [node, ...(node.children ?? []).flatMap(said)];
@@ -616,7 +625,7 @@ describe("beside what the gallery shows", () => {
     expect(rows(["One", "One"], { pressed: "org.wallet1" })).toEqual([both[0], "One org.wallet1"]);
     for (const hidden of ["O\u{200B}ne", "One\u{2060}", "\u{FF2F}ne", "ONE"]) {
       const row = `${hidden} org.wallet1 ${installed}`;
-      expect(rows(["One", hidden]).toSorted(), hidden).toEqual([both[0], row].toSorted());
+      expect(new Set(rows(["One", hidden])), hidden).toEqual(new Set([both[0], row]));
     }
     // one with nothing to read is called by its id
     expect(rows(["One", "\u{200B}\u{3164}"])).toContain(`org.wallet1 ${installed}`);

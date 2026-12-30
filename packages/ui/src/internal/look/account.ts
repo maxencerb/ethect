@@ -12,6 +12,8 @@ export interface Account {
   readonly address: Address.Address;
   readonly chainId: number;
   readonly wallet: Wallets.Info;
+  /** It is of the last visit: the wallet has not said yet that it is still so. */
+  readonly isUnsure: boolean;
   /** The page is inside the wallet: there is no other one to change to. */
   readonly isHost: boolean;
   /** The wallet gave others too. The active one is chosen there. */
@@ -30,6 +32,7 @@ export const accountOf = ({ connection, profile, wallets }: State): Account | un
         address,
         chainId: held.chainId,
         wallet: walletOf(wallets, held.wallet),
+        isUnsure: held._tag === "Reconnecting",
         isHost: held.host === true,
         hasOthers: others.length > 0,
         // The one of the account before may still be there.
