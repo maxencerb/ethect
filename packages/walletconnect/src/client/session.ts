@@ -74,7 +74,8 @@ export interface Asked {
  */
 export const asked = new WeakMap<Session, Asked>();
 
-const quantity = (value: number) => `0x${value.toString(16)}`;
+/** A number as JSON-RPC writes it. */
+export const quantity = (value: number) => `0x${value.toString(16)}`;
 
 /** What the listeners of `disconnect` are given: an `Error`, as EIP-1193 has it. */
 const over = () =>

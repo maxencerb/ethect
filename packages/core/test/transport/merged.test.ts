@@ -812,6 +812,47 @@ describe("Transport.weighted", () => {
     }),
   );
 
+  it.effect("a weight that is no positive number is never drawn", () =>
+    Effect.gen(function* () {
+      for (const none of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+        const [a, b, c] = [node(1), node(2), node(3)];
+        const heights = yield* Effect.forEach(Array.from({ length: 3 }), () =>
+          Eth.blockNumber(),
+        ).pipe(
+          over(
+            Transport.weighted([
+              [a.connector, none],
+              [b.connector, 1],
+              [c.connector, none],
+            ]),
+          ),
+          // one, as if the sum were rounded up: still nobody that weighs nothing
+          drawing(0, 0, 0.9999, 1),
+        );
+        assert.deepStrictEqual(heights, [2n, 2n, 2n]);
+      }
+    }),
+  );
+
+  it.effect("asks in the order of the list when nobody weighs anything", () =>
+    Effect.gen(function* () {
+      const [a, b] = [node(1), node(2)];
+      yield* Effect.gen(function* () {
+        assert.strictEqual(yield* Eth.blockNumber(), 1n);
+        a.fails = rpcError(-32005);
+        assert.strictEqual(yield* Eth.blockNumber(), 2n);
+      }).pipe(
+        over(
+          Transport.weighted([
+            [a.connector, 0],
+            [b.connector, 0],
+          ]),
+        ),
+        drawing(0.9999),
+      );
+    }),
+  );
+
   it.effect("asks the others in the order of the list when the one drawn fails", () =>
     Effect.gen(function* () {
       const journal: Array<number> = [];

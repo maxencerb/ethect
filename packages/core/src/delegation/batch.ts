@@ -15,7 +15,8 @@
  */
 import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
-import { AbiError } from "../errors/AbiError.ts";
+import type { AbiError } from "../errors/AbiError.ts";
+import { abiError } from "../internal/abiError.ts";
 import { word } from "../internal/integer.ts";
 import { unwritable } from "../internal/unwritable.ts";
 import * as Address from "../primitives/Address.ts";
@@ -78,7 +79,7 @@ const misread = (
         ? "is to the zero address, and an account of ERC-7821 reads that as a call to itself"
         : unwritable(call);
     if (why !== undefined) {
-      return Effect.fail(new AbiError({ message: `calls[${index}] ${why}` }));
+      return Effect.fail(abiError("InvalidValue", `calls[${index}] ${why}`));
     }
   }
   return undefined;
@@ -109,9 +110,10 @@ export const encoded = (
   Effect.flatMap(encode(calls), (data) =>
     data.length < 10
       ? Effect.fail(
-          new AbiError({
-            message: `\`encode\` of the delegate ${address} gave ${data}, which calls no function: the calls would not run`,
-          }),
+          abiError(
+            "InvalidValue",
+            `\`encode\` of the delegate ${address} gave ${data}, which calls no function: the calls would not run`,
+          ),
         )
       : Effect.succeed(data),
   );

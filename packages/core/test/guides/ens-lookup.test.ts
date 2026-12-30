@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Option } from "effect";
+import { Effect } from "effect";
 import { Address } from "../../src/index.ts";
-import { Ens } from "../../src/ens.ts";
+import type { Ens } from "../../src/ens.ts";
+import { TestEns } from "../../src/testing.ts";
 import { programs } from "../harness/page.ts";
 
 // The file of `guides/ens-lookup`, taken from the page. The lookups themselves are tested in
@@ -16,15 +17,7 @@ const NOBODY = Address.makeUnsafe("0x000000000000000000000000000000000000dEaD");
 const AVATAR = "https://alice.example/me.png";
 
 /** `alice.eth` points to an address that points back, and no other name points anywhere. */
-const Names = Layer.succeed(Ens.Ens)({
-  address: (name) => Effect.succeed(name === "alice.eth" ? Option.some(ALICE) : Option.none()),
-  addressBytes: () => Effect.succeedNone,
-  name: (account) => Effect.succeed(account === ALICE ? Option.some("alice.eth") : Option.none()),
-  text: () => Effect.succeedNone,
-  avatar: () => Effect.succeedSome(AVATAR),
-  resolver: () => Effect.succeedNone,
-  canWrite: () => Effect.succeed(false),
-});
+const Names = TestEns.layer({ "alice.eth": { address: ALICE, text: { avatar: AVATAR } } });
 
 describe("guides/ens-lookup", () => {
   it.effect("a name and an address give one profile, and each other text what to show", () =>

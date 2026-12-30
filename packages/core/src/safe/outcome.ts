@@ -33,17 +33,13 @@
  */
 import { BigInt as BigInts, Effect, Option } from "effect";
 import { between } from "../events/range.ts";
-import { ask } from "../internal/ask.ts";
-import { isOf } from "../internal/isOf.ts";
+import { receiptOf } from "../internal/inChain.ts";
 import type { SafeError } from "../internal/safeError.ts";
-import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
-import { getTransactionReceipt } from "../rpc/namespaces/eth/transactions.ts";
-import type * as Log from "../rpc/shapes/chain/Log.ts";
 import type * as Transport from "../transport/service.ts";
 import { SETTLED } from "../tx/wait/signs.ts";
 import { nonceAt, type Reads } from "./account.ts";
-import { Contract } from "./contract.ts";
+import { executions, RAN } from "./executions.ts";
 import { read, type Sent } from "./handle.ts";
 
 /** How the calls came to nothing: in a transaction that succeeded, or in one that reverted. */
@@ -79,41 +75,6 @@ const used: Outcome = { _tag: "Open", isUsed: true };
  * one in an earlier block than the one it was first in.
  */
 const MARGIN = 50n;
-
-/** The hash an execution log is of: in a topic from 1.4.1, first in the data in 1.3.0. */
-const hashIn = ({ topics, data }: Log.Log): string => topics[1] ?? data.slice(0, 66);
-
-/** One transaction that a Safe ran: the hash its owners signed, and what became of it. */
-export interface Execution {
-  readonly of: string;
-  readonly block: bigint;
-  readonly outcome: { readonly _tag: "Executed" | "Failed"; readonly hash: Hash.Hash };
-}
-
-/** The topics of the logs of its executions. */
-export const RAN = [[Contract.ExecutionSuccess.topic, Contract.ExecutionFailure.topic]] as const;
-
-/** The executions of a Safe among logs. */
-export const executions = (
-  safe: Address.Address,
-  logs: ReadonlyArray<Log.Log>,
-): ReadonlyArray<Execution> =>
-  logs.flatMap((log) => {
-    const success = log.topics[0] === Contract.ExecutionSuccess.topic;
-    const { blockNumber: block, transactionHash: hash } = log;
-    return log.address === safe &&
-      hash !== null &&
-      block !== null &&
-      (success || log.topics[0] === Contract.ExecutionFailure.topic)
-      ? [
-          {
-            of: hashIn(log),
-            block,
-            outcome: { _tag: success ? "Executed" : "Failed", hash } as const,
-          },
-        ]
-      : [];
-  });
 
 /** What became of a transaction left to the owners, whoever executed it. */
 const inLogs: (of: Sent) => Asked = Effect.fnUntraced(function* ({
@@ -175,8 +136,8 @@ const undone = (of: Sent, sent: Outcome): Asked =>
  * it.
  */
 const inReceipt: (of: Sent, hash: Hash.Hash) => Asked = Effect.fnUntraced(function* (of, hash) {
-  const receipt = yield* ask(getTransactionReceipt(hash));
-  if (receipt === null || !isOf(hash, receipt.transactionHash)) return yield* unseen(of);
+  const receipt = yield* receiptOf(hash);
+  if (receipt === undefined) return yield* unseen(of);
   if (receipt.status === "reverted") return yield* undone(of, { _tag: "Reverted", hash });
   const own = executions(of.safe, receipt.logs);
   const found = own.find((execution) => execution.of === of.safeTxHash);

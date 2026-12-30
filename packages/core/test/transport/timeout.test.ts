@@ -216,6 +216,17 @@ describe("Transport.Timeout", () => {
     }),
   );
 
+  it.effect("a time that cannot be read is the 30 seconds", () =>
+    Effect.gen(function* () {
+      const reading = Eth.blockNumber().pipe(
+        Effect.provideService(Transport.Timeout, "soon" as "1 second"),
+        Effect.provide(http(() => Effect.never)),
+      );
+      assert.strictEqual(yield* ended(reading, "29 seconds"), undefined);
+      assert.deepStrictEqual(messageOf(yield* ended(reading, "30 seconds")), late("node.test"));
+    }),
+  );
+
   it.effect("the time is for the whole answer: one whose body does not end is late", () =>
     Effect.gen(function* () {
       const slow = http(() =>

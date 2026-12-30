@@ -60,7 +60,7 @@ describe("TestWallet.announce", () => {
         assert.include(info, { rdns: "test.wallet", name: "Test wallet" });
         assert.match(
           info["uuid"]!,
-          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/,
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
         );
       }).pipe(Effect.scoped);
       assert.strictEqual(window.listenerCount(REQUEST), 0);

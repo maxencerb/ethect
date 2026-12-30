@@ -96,7 +96,8 @@ export interface Opened {
    * The items the node pushes under that id, for as long as the subscription
    * is held: until the next one comes. They are listened to from before the
    * request, so none pushed after the answer is missed, however late this is
-   * read.
+   * read. Up to 10,000 of them wait: a reader that is further behind is given
+   * those, and then the next one comes.
    */
   readonly items: Stream.Stream<unknown, Error>;
 }
@@ -167,10 +168,8 @@ export interface SocketOptions {
    */
   readonly timeout?: Duration.Input;
   /**
-   * The most characters that are read of one message of the node, and the most that wait for the
-   * reader of a subscription. A longer message ends the connection. A reader who is further behind is
-   * given what waits, then a failure with the reason `ConnectionLost`. 256 MiB by default, and
-   * `Infinity` for no limit.
+   * The most characters that are read of one message of the node. A longer one ends the connection.
+   * 256 MiB by default, and `Infinity` for no limit.
    */
   readonly maxAnswerBytes?: number;
 }

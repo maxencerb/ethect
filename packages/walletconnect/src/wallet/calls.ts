@@ -116,12 +116,17 @@ export const send = Effect.fnUntraced(function* (request: Request, ask: Calls) {
  */
 const SETTLED = { blocks: 10n, seconds: 15n };
 
+/** The receipt that the node has of a transaction. Some answer with that of another one: it says nothing. */
+const saidOf = (hash: Receipt.Receipt["transactionHash"]) =>
+  Effect.map(Eth.getTransactionReceipt(hash), (receipt) =>
+    receipt?.transactionHash === hash.toLowerCase() ? receipt : null,
+  );
+
 /** Whether the transaction that took the place of calls is there to stay. */
 const isSettled = Effect.fnUntraced(function* (hash: Receipt.Receipt["transactionHash"]) {
-  const [head, receipt] = yield* Effect.all(
-    [Eth.getBlockByNumber("latest", false), Eth.getTransactionReceipt(hash)],
-    { concurrency: "unbounded" },
-  );
+  const [head, receipt] = yield* Effect.all([Eth.getBlockByNumber("latest", false), saidOf(hash)], {
+    concurrency: "unbounded",
+  });
   if (!head?.number || receipt === null) return false;
   if (head.number - receipt.blockNumber < SETTLED.blocks) return false;
   const block = yield* Eth.getBlockByNumber(receipt.blockNumber, false);
@@ -129,19 +134,27 @@ const isSettled = Effect.fnUntraced(function* (hash: Receipt.Receipt["transactio
   return block?.hash === receipt.blockHash && head.timestamp - block.timestamp >= SETTLED.seconds;
 });
 
+/**
+ * The receipt of a transaction, once the chain has its block. Some nodes give it while the block is
+ * being built, and that block may never be: the app would hear that it is paid.
+ */
+const receiptOf = Effect.fnUntraced(function* (hash: Receipt.Receipt["transactionHash"]) {
+  const receipt = yield* saidOf(hash);
+  if (receipt === null) return null;
+  const block = yield* Eth.getBlockByNumber(receipt.blockNumber, false);
+  return block?.hash === receipt.blockHash ? receipt : null;
+});
+
 /** Where calls that are out stand, as the node has them. */
 const standing = Effect.fnUntraced(function* (pending: Tx.Pending, whole: boolean) {
   const of = (hashes: Tx.Transactions["hashes"]) =>
-    Effect.map(
-      Effect.forEach(hashes, (hash) => Eth.getTransactionReceipt(hash), { concurrency: 10 }),
-      (receipts) => {
-        const mined = receipts.filter((receipt) => receipt !== null);
-        if (mined.length < receipts.length) return { status: 100, receipts: [] };
-        const good = mined.filter(({ status }) => status !== "reverted").length;
-        const status = good === 0 ? 500 : good === mined.length && whole ? 200 : 600;
-        return { status, receipts: mined };
-      },
-    );
+    Effect.map(Effect.forEach(hashes, receiptOf, { concurrency: 10 }), (receipts) => {
+      const mined = receipts.filter((receipt) => receipt !== null);
+      if (mined.length < receipts.length) return { status: 100, receipts: [] };
+      const good = mined.filter(({ status }) => status !== "reverted").length;
+      const status = good === 0 ? 500 : good === mined.length && whole ? 200 : 600;
+      return { status, receipts: mined };
+    });
   if (pending._tag === "Transactions") return yield* of(pending.hashes);
   const { status } = yield* Sender;
   const now = yield* status(pending);

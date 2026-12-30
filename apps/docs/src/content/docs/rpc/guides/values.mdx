@@ -79,16 +79,10 @@ When a node sends `null` for a field that is only optional, the field is absent 
 
 ## What is checked
 
-An answer is checked by its shape. [`Hex.withCheck("strict")`](/reference/primitives/hex/#withcheck) reads every digit,
-for a node you do not trust.
+Every field of an answer, digit by digit: a number, a hash, an address, other bytes. A hash also has the right length.
+What does not fit is a `CodecError` on `"result"`, and you get none of the answer.
 
-| In an answer | By default | With `"strict"` |
-| --- | --- | --- |
-| a number | every digit | every digit |
-| a hash, an address | `0x`, and the right length | every digit |
-| other bytes | `0x` | every digit |
-
-What you pass in is always checked whole, and so is what a contract returns.
+What you pass in is checked in the same way, and so is what a contract returns.
 
 ## Use a schema alone
 

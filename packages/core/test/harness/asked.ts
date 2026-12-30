@@ -4,15 +4,10 @@
  */
 import { Context, Effect, Layer } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { onRealClock } from "../../src/testing/realClock.ts";
 
 /** How many ms in a row nobody asks anything, for the node to be done: the next request follows. */
 const STILL = 3;
-
-/** A turn of the event loop, on no clock of a test. */
-const tick = Effect.callback<void>((resume) => {
-  const timer = setTimeout(() => resume(Effect.void), 1);
-  return Effect.sync(() => clearTimeout(timer));
-});
 
 const make = () => {
   let asking = 0;
@@ -40,7 +35,7 @@ const make = () => {
     /** Until nobody asks the node anything. */
     quiet: Effect.gen(function* () {
       for (let turns = 0, last = asked; turns < STILL; last = asked) {
-        yield* tick;
+        yield* onRealClock(Effect.sleep(1));
         turns = asking === 0 && asked === last ? turns + 1 : 0;
       }
     }),

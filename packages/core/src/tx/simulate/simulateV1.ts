@@ -28,6 +28,22 @@ export const outcome = ({ status, returnData, error, logs }: Simulate.Call): Out
   return { success: false, data: returnData, ...(said && { cause: said }) };
 };
 
+/** Says of a node without `eth_simulateV1` that the calls are not run this way. */
+export const served = <A>(
+  answer: Effect.Effect<A, Error, Transport>,
+): Effect.Effect<A, NotServed | Error, Transport> =>
+  Effect.catchIf(answer, unserved, (error) =>
+    Effect.fail(
+      new NotServed({
+        why: `the node does not serve eth_simulateV1 (${error.message})`,
+        lasting: true,
+      }),
+    ),
+  );
+
+export const unanswered = (): NotServed =>
+  new NotServed({ why: "eth_simulateV1 did not answer for each call", lasting: true });
+
 /** What the calls did, and what was run around them. */
 interface Between extends Pick<Answer, "outcomes"> {
   readonly before: Outcome | undefined;
@@ -70,25 +86,13 @@ export const between: (
     ...on,
     calls: [...beside, ...requests, ...beside],
   };
-  const simulated = yield* OneBlock.run(asked, block).pipe(
-    Effect.catchIf(unserved, (error) =>
-      Effect.fail(
-        new NotServed({
-          why: `the node does not serve eth_simulateV1 (${error.message})`,
-          lasting: true,
-        }),
-      ),
-    ),
-  );
+  const simulated = yield* served(OneBlock.run(asked, block));
   const done = simulated?.calls ?? [];
   if (
     simulated === undefined ||
     (done.length !== asked.calls.length && done.at(-1)?.status !== "failure")
   ) {
-    return yield* new NotServed({
-      why: "eth_simulateV1 did not answer for each call",
-      lasting: true,
-    });
+    return yield* unanswered();
   }
   const [before, after] = around ? [done[0], done[calls.length + 1]] : [];
   const own = done.slice(beside.length, beside.length + calls.length);

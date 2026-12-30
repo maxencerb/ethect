@@ -4,7 +4,8 @@ description: Multisig accounts of Safe (Gnosis Safe), from the @ethect/core/safe
 ---
 
 A Safe is a multisig: an account that is a contract, with several owners. A transaction runs once
-enough of them have signed it, two of three for example.
+enough of them have signed it, two of three for example. Each has a number, its nonce, and they run in
+that order. Of two with the same nonce, one runs.
 
 ```ts
 import { Effect, Layer, type Redacted } from "effect";
@@ -166,7 +167,8 @@ After `"Failed"` you can submit the same calls again: the two can never both run
 | `origin` | [`SafeQueue.Origin`](/reference/safe/queue/), optional | the app that asked for it |
 | `proposedBy`, `proposedAt` | `Address.Address`, `DateTime.Utc`, optional | who left it in the queue, and when |
 
-Nobody signs the last four rows: they are what the queue says.
+Nobody signs the last four rows. `since` is what the node said when it was made, and the other three are
+what the queue says.
 
 ## Safe.Action
 

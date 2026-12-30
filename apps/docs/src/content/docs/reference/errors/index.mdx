@@ -134,6 +134,7 @@ These failures have one:
 | [`RpcError`](/reference/errors/rpc-error/#reasons) | `ExecutionReverted`, `RateLimited`, `MethodNotFound` | `data` of `ExecutionReverted` |
 | [`TransportError`](/reference/errors/transport-error/#reasons) | `Unreachable`, `Timeout`, `WrongChain` | `expected` and `actual` of `WrongChain`, `status` of `HttpStatus`, and more |
 | [`SignerError`](/reference/signer/#failures) | `InsufficientFunds`, `FeeTooLow`, `ChainMismatch` | `nonce` of `MissingNonce` |
+| [`AbiError`](/reference/abi/error/#reasons) | `OutOfRange`, `InvalidData`, `NoData` | |
 | [`TxReverted`](/reference/tx/failures/#txreverted) | the error of the contract, or what stands for it | its own |
 | [`TxDropped`](/reference/tx/failures/#txdropped) | `Replaced`, `Cancelled` | |
 | [`TxLost`](/reference/tx/failures/#txlost) | `Unanswered`, `UnknownTransaction` | `nonce` of `UnknownTransaction`, `replacedBy` and `sameCalls` of `NonceTaken` |
@@ -142,11 +143,13 @@ These failures have one:
 | [`UserOperationRefused`](/reference/erc4337/user-operation/reason-of/#reasons) | `CannotPay`, `Signature`, `Paymaster` | |
 | [`BlobError`](/reference/blob/#failures) | `InvalidBlob`, `Kzg`, `NotFound` | |
 | [`EnsError`](/reference/ens/#failures) | `InvalidName`, `Gateway`, `Resolver` | |
+| [`SignatureError`](/reference/signature/#failures) | `InvalidSignature`, `MissingParity`, `NoSigner` | |
 | [`TransactionError`](/reference/transaction/#failures) | `UnsupportedType`, `InvalidField`, `InvalidBytes` | |
 | [`MnemonicError`](/reference/mnemonic/#failures) | `WordCount`, `UnknownWord`, `Checksum` | |
 | [`KeystoreError`](/reference/keystore/#errors) | `WrongPassword`, `InvalidFile` | |
 | [`AddressError`](/reference/primitives/address/#error) | `Length`, `Characters`, `Checksum` | |
 | [`HexError`](/reference/primitives/hex/#error) | `Characters`, `Length`, `NotText`, `OutOfRange` | |
+| [`RlpError`](/reference/primitives/rlp/#errors) | `InvalidItem`, `InvalidBytes`, `TooDeep` | |
 | [`AmountError`](/reference/primitives/amount/#error) | `Empty`, `NotANumber`, `TooManyDecimals` | |
 | [`WalletsError`](/reference/wallets/#more) | `Unreachable`, `Unexpected` | |
 | [`SiweRefused`](/reference/siwe/verify/#refused) | `Domain`, `Expired`, `Nonce` | |
@@ -158,6 +161,8 @@ These failures have one:
 
 - **For a sentence per reason, `switch` on `error.reason._tag`.** The compiler says which reasons you
   left out. [When a send fails](/guides/send-errors/) does it for a send.
+- **A later version may add a reason.** Your `switch` then no longer compiles until you name it. With a
+  `default` that shows `error.message`, it does.
 - **In a text, write `error.reason._tag`.** The reason itself is an object, and a template gives
   `[object Object]`. For words to show, there is `error.message`.
 - **Four failures say where, and not why.** The `on` of a `CodecError`, the `field` of a
@@ -200,7 +205,7 @@ const orLater = <A, E, R>(work: Effect.Effect<A, E | Signer.Error, R>) =>
 | `SignerError` | the same | The signer cannot: wrong chain, unknown account, no wallet. Or the network refused the transaction: not enough ether, a fee too low. `reason` says which |
 | `TransportUnknownChain` | [`Transport.on`](/reference/transport/chains/), a wait | The program has no node for that chain |
 | `EvReplaced` | [`Ev.pages`, `Ev.watch`](/reference/ev/pages/#replaced) | It is another chain, or a very deep reorg came. What was saved is wrong: start again from an empty store |
-| `AbiError` | a read, a send, `Abi.encode` | A value is not what its Solidity type takes, or bytes are not its encoding |
+| `AbiError` | a read, a send, `Abi.encode` | A value is not what its Solidity type takes, or bytes are not its encoding. `reason` says [which](/reference/abi/error/#reasons) |
 | `RpcError` | anything that asks a node or a wallet | It answered with an error. `reason` is one [per code](/reference/errors/rpc-error/#reasons) |
 | `TransportError` | the same | No answer came back. `reason`: `Unreachable`, `Timeout`, `WrongChain`… |
 | `CodecError` | a method of the [JSON-RPC layer](/rpc/) | An answer does not have the shape the method promises. `value` holds it as it came |
@@ -212,13 +217,13 @@ const orLater = <A, E, R>(work: Effect.Effect<A, E | Signer.Error, R>) =>
 | `DepositUndelivered` | [`Deposit.wait`](/reference/op-stack/deposit/#wait) | The bridge of the L2 did not give the token. It is held on Ethereum, and [`Deposit.retry`](/reference/op-stack/deposit/#retry) asks for it again |
 | `WithdrawalNoGame` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/) | No claim on Ethereum agrees with your node of the L2 yet |
 | `WithdrawalUndone` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/#when-the-l2-took-it-back) | The L2 took the withdrawal back. Start it again |
-| `WithdrawalUnsupported` | [`Withdrawal.status`](/reference/op-stack/withdrawal/status/) | The portal of the chain is older than version 4 |
+| `WithdrawalUnsupported` | [`Withdrawal.status`](/reference/op-stack/withdrawal/status/) | The portal of the chain is older than version 4, or a stored text is no withdrawal of the chain. `reason` says which |
 | `DelegationSkipped` | [`Delegation.check`](/reference/delegation/check/#skipped) | The chain would pass over an authorization, or it is for another contract. `reason` says why |
 | `BlobError` | [`Blob`](/reference/blob/#failures) | A blob that cannot be written, proven or found. `reason` says which |
 | `AddressError` | `Address.make`, `Address.fromCreate` | The text is not an address, its checksum is wrong, or a nonce is none. `reason` says which |
 | `HexError` | [`Hex`](/reference/primitives/hex/#error), `Hash.make`, `Hash.keccak256Hex`, `Address.fromCreate2` | The text is not hex, its bytes are no text, a hash or a salt is not 32 bytes, or a number does not fit its size. `reason` says which |
 | `AmountError` | [`Amount.parse`](/reference/primitives/amount/#parse) | The text is no amount of the token, or the decimals are none. `reason` says why |
-| `SignatureError` | [`Signature`](/reference/signature/#failures) | The bytes are no signature, or what was signed cannot be hashed |
+| `SignatureError` | [`Signature`](/reference/signature/#failures) | The bytes are no signature, or what was signed cannot be hashed. `reason` says which |
 | `TransactionError` | [`Transaction`](/reference/transaction/#failures) | The bytes are no transaction, or a field cannot be written. `reason` says which |
 | `MnemonicError` | [`Mnemonic.make`](/reference/mnemonic/make/#errors), and what derives a key | The words are no seed phrase, or a path or a seed gives no key. `reason` says why |
 | `KeystoreError` | [`Keystore.decrypt`, `Keystore.encrypt`](/reference/keystore/#errors) | The password is wrong, the file is no keystore, or it holds no key. `reason` says which |

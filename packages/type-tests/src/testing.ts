@@ -1,5 +1,5 @@
 /** A mock provider's handlers are typed by the definitions they answer for. */
-import type { Address } from "@ethect/core";
+import { Address, Erc20 } from "@ethect/core";
 import { type Block, type BlockId, Eth } from "@ethect/core/rpc";
 import { MockProvider } from "@ethect/core/testing";
 import { Effect } from "effect";
@@ -23,4 +23,8 @@ export const handlers = [
   MockProvider.handler(Eth.chainId, () => Effect.fail({ code: 4900, message: "Disconnected" })),
   // @ts-expect-error the answer has to be the method's result
   MockProvider.handler(Eth.chainId, () => Effect.succeed("0x1")),
+  MockProvider.read(Erc20.balanceOf, () => Effect.succeed(1n), { at: Address.zero }),
+  MockProvider.read(Erc20.balanceOf, () => Effect.succeed(1n), { at: "any" }),
+  // @ts-expect-error a read says which contract answers
+  MockProvider.read(Erc20.balanceOf, () => Effect.succeed(1n)),
 ];

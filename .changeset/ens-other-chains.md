@@ -7,5 +7,3 @@
 ```ts
 const script = yield* Ens.address("alice.eth", { coinType: 0n }); // Option<Hex>
 ```
-
-**Breaking:** `Ens.Ens` has a seventh member. A service you wrote needs `addressBytes: () => Effect.succeedNone`.

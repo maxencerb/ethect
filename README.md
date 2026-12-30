@@ -235,15 +235,16 @@ in [`apps/app`](apps/app).
 
 ## Packages
 
-| Package                                           | What it is                                                                                                                                      |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@ethect/core`](packages/core)                   | The library: contracts, calls, transactions, events and wallets, on typed JSON-RPC methods and the HTTP, WebSocket, IPC and EIP-1193 transports |
-| [`@ethect/walletconnect`](packages/walletconnect) | WalletConnect, with no SDK: the wallet of a phone for `@ethect/core`, with a code to scan, and a wallet that WalletConnect apps can connect to  |
-| [`@ethect/ui`](packages/ui)                       | A wallet button for any page, a web component on `@ethect/core`: pick a wallet, see the account, switch network. No configuration of its own    |
-| [`apps/docs`](apps/docs)                          | The documentation site. Its README says how pages are written and checked                                                                       |
-| [`apps/app`](apps/app)                            | The page at [connect.ethect.dev](https://connect.ethect.dev): one button for every kind of wallet, made with `effect/ui` and drawn on a server  |
-| [`examples`](examples)                            | The apps above, and the local chain they run on                                                                                                 |
-| [`packages/type-tests`](packages/type-tests)      | Fixtures that use the built packages as an application does, checked under three type checkers                                                  |
+| Package                                            | What it is                                                                                                                                      |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@ethect/core`](packages/core)                    | The library: contracts, calls, transactions, events and wallets, on typed JSON-RPC methods and the HTTP, WebSocket, IPC and EIP-1193 transports |
+| [`@ethect/walletconnect`](packages/walletconnect)  | WalletConnect, with no SDK: the wallet of a phone for `@ethect/core`, with a code to scan, and a wallet that WalletConnect apps can connect to  |
+| [`@ethect/ui`](packages/ui)                        | A wallet button for any page, a web component on `@ethect/core`: pick a wallet, see the account, switch network. No configuration of its own    |
+| [`apps/docs`](apps/docs)                           | The documentation site. Its README says how pages are written and checked                                                                       |
+| [`apps/app`](apps/app)                             | The page at [connect.ethect.dev](https://connect.ethect.dev): one button for every kind of wallet, made with `effect/ui` and drawn on a server  |
+| [`examples`](examples)                             | The apps above, and the local chain they run on                                                                                                 |
+| [`packages/type-tests`](packages/type-tests)       | Fixtures that use the built packages as an application does, checked under three type checkers                                                  |
+| [`packages/runtime-tests`](packages/runtime-tests) | One program that uses the packed core, run on Node, Bun, Deno and Cloudflare Workers                                                            |
 
 ## Development
 
@@ -262,11 +263,15 @@ vp run examples:night                 # the same with the tests that run at nigh
 vp run dev                            # serve the documentation site
 ```
 
-Two checks are run apart:
+[`packages/core/test/README.md`](packages/core/test/README.md) says how to add a test, and what answers it: a mock or a node.
+
+Three checks are run apart:
 
 - **Three type checkers.** After a build, `vp run typecheck:checkers` checks the package, its
   tests and the fixtures of `packages/type-tests` under TypeScript 7, `bun check` and tsrs.
   Add a fixture there for a type that has to hold for a user on every checker.
+- **Other runtimes.** `vp run test:runtimes` packs the core, installs it in a folder outside the repository, and runs
+  one program on Node, Bun, Deno and Cloudflare Workers. It takes Deno from npm, and runs every night.
 - **A real node.** From `packages/core`, `ETHECT_RPC_URL=https://… vp run test:integration`
   makes about forty read-only calls to the node you name. Without the variable it is skipped.
   `ETHECT_WS_URL` adds a subscription, and `ETHECT_RPC_PAUSE=500` slows it for a rate-limited
@@ -279,11 +284,11 @@ Two checks are run apart:
 they run what `vp run ready` and `vp run examples` run. The apps need Chromium:
 `bunx playwright install chromium`.
 
-| When                       | Workflow                                       | What it does                                                                  |
-| -------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------- |
-| A pull request             | [`ci.yml`](.github/workflows/ci.yml)           | The checks. A task whose files did not change is replayed from an earlier run |
-| A push to `main`           | [`release.yml`](.github/workflows/release.yml) | The checks, all of them run, then the version pull request or the publish     |
-| Every night, or when asked | [`night.yml`](.github/workflows/night.yml)     | The checks, and the real wallets. An issue is opened for each job that fails  |
+| When                       | Workflow                                       | What it does                                                                                                       |
+| -------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| A pull request             | [`ci.yml`](.github/workflows/ci.yml)           | The checks. A task whose files did not change is replayed from an earlier run                                      |
+| A push to `main`           | [`release.yml`](.github/workflows/release.yml) | The checks, all of them run, then the version pull request or the publish                                          |
+| Every night, or when asked | [`night.yml`](.github/workflows/night.yml)     | The checks, the real wallets, the other runtimes and the newest Effect. An issue is opened for each job that fails |
 
 ## Releasing
 

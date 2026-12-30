@@ -613,6 +613,63 @@ describe("WalletConnect as a wallet of the list", () => {
   );
 });
 
+describe("a list over a service that a program wrote itself", () => {
+  /** A session made of nothing but its interface, with what it was asked. */
+  const written = (answer: (method: string) => Promise<unknown>): WalletConnect.Session => {
+    const provider = {
+      request: ({ method }: { readonly method: string }) => answer(method),
+      on: () => {},
+      removeListener: () => {},
+    } as Eip1193.Provider;
+    return {
+      ...provider,
+      topic: "ab",
+      peer: { ...metadata, name: "Written" },
+      get: Effect.die("not asked here"),
+      signer: Signer.wallet(provider),
+      disconnect: Effect.void,
+    };
+  };
+
+  it.effect("asks its sessions, and gives what they answer and what they reject with", () =>
+    Effect.gen(function* () {
+      const refusal: Rejection = { code: 4001, message: "no" };
+      const session = written((method) =>
+        method === "personal_sign" ? Promise.reject(refusal) : Promise.resolve([alice]),
+      );
+      const service: WalletConnect.WalletConnect["Service"] = {
+        chains,
+        connect: () => Effect.die("no code is asked for"),
+        sessions: Effect.succeed([session]),
+        changes: Stream.succeed([session]),
+        code: Stream.succeed(Option.none()),
+        codes: Stream.succeed([]),
+        picked: Effect.succeed([]),
+      };
+      yield* Effect.gen(function* () {
+        const [entry] = yield* Wallets.get;
+        const provider = yield* entry!.provider;
+        assert.deepStrictEqual(
+          yield* Effect.orDie(requested(provider, { method: "eth_accounts" })),
+          [alice],
+        );
+        assert.deepInclude(
+          yield* Effect.flip(requested(provider, { method: "personal_sign" })),
+          refusal,
+        );
+        // there is no link to a request that this package did not make
+        assert.isTrue(Option.isNone(Option.getOrThrow(yield* Stream.runHead(entry!.shows!))));
+      }).pipe(
+        Effect.provide(
+          WalletConnect.wallets.pipe(
+            Layer.provide(Layer.succeed(WalletConnect.WalletConnect)(service)),
+          ),
+        ),
+      );
+    }),
+  );
+});
+
 describe("link", () => {
   it("opens a wallet on a code", () => {
     const uri = "wc:ab@2?symKey=cd";

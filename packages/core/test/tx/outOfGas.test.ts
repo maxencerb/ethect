@@ -12,6 +12,7 @@ import {
 } from "../../src/index.ts";
 import { mainnet } from "../../src/chains.ts";
 import { register } from "../../src/internal/chain.ts";
+import * as MockChain from "../harness/mockChain.ts";
 import { Token } from "../contract/definitions.ts";
 
 const alice = `0x${"a1".repeat(20)}` as Address.Address;
@@ -85,6 +86,7 @@ const failure = (
           return Effect.succeed({ ...receipt, gasUsed: hex(used) });
         }
         if (method === "eth_getTransactionByHash") return Effect.succeed(sent);
+        if (method === "eth_getBlockByNumber") return Effect.succeed(MockChain.blockOf(receipt));
         // the time of its block is not known: it is run before it as it is
         if (method === "eth_getBlockByHash") return Effect.succeed(null);
         calls.push(params);
