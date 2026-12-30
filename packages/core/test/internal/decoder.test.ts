@@ -395,6 +395,8 @@ describe("Decoder.compile", () => {
     );
     assert.strictEqual(compile(schema.ast, "shape")!(1), Decoder.invalid);
     assert.deepStrictEqual(seen, ["first:1", "second:1"]);
+    assert.isTrue(agrees(Quantity.numberSchema, "0x1fffffffffffff"));
+    assert.isFalse(agrees(Quantity.numberSchema, "0x20000000000000"));
     for (const input of [0, 5, -1, 2 ** 53, 1.5, "1"]) {
       agrees(Quantity.numberSchema, input);
       agrees(

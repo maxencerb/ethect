@@ -648,6 +648,9 @@ describe("Quantity", () => {
       yield* Effect.flip(encode(-1n));
       yield* Effect.flip(Schema.encodeEffect(Quantity.numberSchema)(1.5));
       yield* Effect.flip(Schema.encodeEffect(Quantity.numberSchema)(2 ** 53));
+      yield* Effect.flip(Schema.encodeEffect(Quantity.numberSchema)(-1));
+      const largest = yield* Schema.encodeEffect(Quantity.numberSchema)(Number.MAX_SAFE_INTEGER);
+      assert.strictEqual(largest, "0x1fffffffffffff");
       // 2^53 is an integer: what is wrong with it is its size
       const tooLarge = yield* Effect.flip(
         Schema.decodeUnknownEffect(Quantity.numberSchema)("0x20000000000000"),
