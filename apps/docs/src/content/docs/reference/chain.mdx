@@ -27,8 +27,9 @@ const base = Chain.make({
 });
 ```
 
-[`@ethect/core/chains`](/reference/chains/) has more than seventy chains ready, Base among them. A chain
-that is not there is written as above.
+[`@ethect/core/chains`](/reference/chains/) has more than seventy chains ready, Base among them.
+Define a custom chain with [`Chain.make`](#make) as above, or [override the node, explorer URL
+and Multicall3 address](#change-a-chain) of an existing chain.
 
 | Export | Kind | Description |
 | --- | --- | --- |
@@ -62,29 +63,27 @@ It is still the chain, with every field, so it goes wherever a chain goes:
 
 ## Change a chain
 
-Spread it, and write the fields that differ:
+Spread the chain and write the fields that differ. Here you give the address and deployment block
+of your own Multicall3 contract on Base:
 
 ```ts
-import { Address } from "@ethect/core";
+import type { Address } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
-const mine = {
+const myBase = (address: Address.Address, blockCreated: bigint) => ({
   ...base,
   // the node that `Transport.http()` asks
   rpc: { http: ["https://base.example"] },
   explorers: [{ name: "Blockscout", url: "https://base.blockscout.com" }],
   contracts: {
     ...base.contracts,
-    multicall3: {
-      address: Address.makeUnsafe("0x…"),
-      blockCreated: 1_000_000n,
-    },
+    multicall3: { address, blockCreated },
   },
-};
+});
 ```
 
-A field that is written replaces the whole of it: `...base.contracts` keeps the other contracts. `mine`
-is a chain as `base` is, with `pipe`, and a [`Chain.OpStack`](#opstack) too. For one that you export,
+A field replaces the whole value. `...base.contracts` keeps the other contracts. The chain that
+`myBase` returns has `pipe` and is a [`Chain.OpStack`](#opstack) too. For one that you export,
 `Chain.make({ ...base, … })` gives the short type.
 
 `structuredClone` and `postMessage` refuse a chain, since `pipe` is a function. Send its `id` to a worker.
