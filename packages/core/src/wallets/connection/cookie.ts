@@ -56,6 +56,8 @@ const pair = (name: string, state: State): string => {
     : write({ ...connection, accounts: connection.accounts.slice(0, kept) });
 };
 
+const storedPair = Option.liftThrowable(pair);
+
 /** What percent-encoding writes, and nothing else: a value with a quote or a brace was not. */
 const ENCODED = /^[\w\-.!~*'()%]*$/;
 
@@ -84,7 +86,7 @@ export const fromCookie = (
 ): Disconnected | Reconnecting =>
   Option.some(cookies).pipe(
     Option.filter((text): text is string => typeof text === "string"),
-    Option.flatMap((text) => valueOf(text, options.name)),
+    Option.flatMap((text) => valueOf(text, options?.name)),
     Option.filter((value) => ENCODED.test(value)),
     Option.flatMap(decode),
     Option.getOrUndefined,
@@ -95,7 +97,7 @@ export const fromCookie = (
 const WRITABLE = /^[!-:<-~]+$/;
 
 const writable = (value: string | undefined): Option.Option<string> =>
-  Option.filter(Option.fromUndefinedOr(value), (text) => WRITABLE.test(text));
+  typeof value === "string" && WRITABLE.test(value) ? Option.some(value) : Option.none();
 
 /** A whole number of seconds. What is no finite duration is a year. */
 const seconds = (maxAge: Duration.Input | undefined): number => {
@@ -112,27 +114,30 @@ const isOnHttps = (): boolean =>
   (globalThis as { readonly location?: { readonly protocol?: string } }).location?.protocol ===
   "https:";
 
-const SAME_SITE = { strict: "Strict", lax: "Lax", none: "None" } as const;
-
 /**
  * Writes the connection as the text of a cookie, with its attributes: to give to `document.cookie`,
- * or to send as a `Set-Cookie` header. Never throws. On a page of https it is `Secure`: a server, which
- * has no page to look at, gives `secure: true`. Of a wallet with more accounts than a browser keeps in
- * a cookie, about 78, it has the first ones.
+ * or to send as a `Set-Cookie` header. Never throws. A state that cannot be written is stored as
+ * disconnected. On a page of https it is `Secure`: a server, which has no page to look at, gives
+ * `secure: true`. Of a wallet with more accounts than a browser keeps in a cookie, about 78, it has
+ * the first ones.
  */
 export const toCookie = (state: State, options: CookieOptions = {}): string => {
-  const partitioned = options.partitioned === true;
-  const sameSite = partitioned
-    ? SAME_SITE.none
-    : (SAME_SITE[options.sameSite ?? "lax"] ?? SAME_SITE.lax);
+  const name = named(options?.name);
+  const partitioned = options?.partitioned === true;
+  const sameSite =
+    partitioned || options?.sameSite === "none"
+      ? "None"
+      : options?.sameSite === "strict"
+        ? "Strict"
+        : "Lax";
   return [
-    pair(named(options.name), state),
-    `Path=${Option.getOrElse(writable(options.path), () => "/")}`,
-    ...Option.toArray(Option.map(writable(options.domain), (domain) => `Domain=${domain}`)),
-    `Max-Age=${seconds(options.maxAge)}`,
+    Option.getOrElse(storedPair(name, state), () => pair(name, disconnected)),
+    `Path=${Option.getOrElse(writable(options?.path), () => "/")}`,
+    ...Option.toArray(Option.map(writable(options?.domain), (domain) => `Domain=${domain}`)),
+    `Max-Age=${seconds(options?.maxAge)}`,
     `SameSite=${sameSite}`,
     // A browser refuses `SameSite=None` on a cookie that is not `Secure`.
-    ...((options.secure ?? isOnHttps()) || sameSite === SAME_SITE.none ? ["Secure"] : []),
+    ...((options?.secure ?? isOnHttps()) || sameSite === "None" ? ["Secure"] : []),
     ...(partitioned ? ["Partitioned"] : []),
   ].join("; ");
 };
