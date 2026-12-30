@@ -438,17 +438,17 @@ const build = Effect.fnUntraced(function* (
   };
 });
 
+const isOfQueue = (error: unknown): error is SafeQueueError =>
+  Predicate.isTagged(error, "SafeQueueError");
+
 /** Says what to do when the queue cannot tell the next nonce. */
 const unlessGiven = <A, E, R>(nonce: Effect.Effect<A, E | SafeQueueError, R>) =>
   Effect.mapError(nonce, (error) =>
-    typeof error === "object" &&
-    error !== null &&
-    "_tag" in error &&
-    error._tag === "SafeQueueError"
+    isOfQueue(error)
       ? new SignerError({
           reason: { _tag: "Unknown" },
-          message: `${(error as SafeQueueError).message}. The next nonce of the Safe is read there: give one with Tx.fields({ nonce }) to go on without it`,
-          cause: error as SafeQueueError,
+          message: `${error.message}. The next nonce of the Safe is read there: give one with Tx.fields({ nonce }) to go on without it`,
+          cause: error,
         })
       : (error as Exclude<E, SafeQueueError>),
   );
