@@ -103,10 +103,15 @@ const announcement = Schema.decodeUnknownOption(
   }),
 );
 
+/** As long as the name of a site may be, which an id is, written backwards. A cookie keeps it. */
+const LONGEST_ID = 253;
+
 /** What a wallet announced about itself. */
 const announced = (page: Window, event: Event): Found | undefined => {
   const detail = Option.getOrUndefined(announcement((event as CustomEvent<unknown>).detail));
-  return detail && found(page, detail.provider, { ...detail.info, id: detail.info.rdns });
+  return detail && detail.info.rdns.length <= LONGEST_ID
+    ? found(page, detail.provider, { ...detail.info, id: detail.info.rdns })
+    : undefined;
 };
 
 /** Whether a provider says something else of itself than it did. */

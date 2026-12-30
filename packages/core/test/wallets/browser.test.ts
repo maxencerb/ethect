@@ -110,6 +110,17 @@ describe("Wallets.browser", () => {
     }),
   );
 
+  it.effect("leaves out a wallet whose id is longer than the name of any site", () =>
+    Effect.gen(function* () {
+      const window = yield* page;
+      const longest = `io.${"a".repeat(250)}`;
+      window.install(extension(longest, "Longest"));
+      window.install(extension(`${longest}a`, "Longer"));
+      const wallets = yield* browser(Wallets.get);
+      assert.deepStrictEqual(ids(wallets), [longest]);
+    }),
+  );
+
   it.effect("replaces a wallet that says its name or its icon again, and lists it once", () =>
     Effect.gen(function* () {
       const window = yield* page;

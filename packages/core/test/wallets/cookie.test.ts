@@ -156,6 +156,18 @@ describe("Connection.toCookie", () => {
     }
   });
 
+  it("forgets a wallet whose id alone is too long to keep, and never the text before it", () => {
+    const wallet = "a".repeat(4096);
+    const states: ReadonlyArray<Connection.State> = [
+      { ...connected, wallet },
+      { ...reconnecting, asked: wallet },
+      { _tag: "Disconnected", left: wallet },
+    ];
+    for (const state of states) {
+      assert.strictEqual(Connection.toCookie(state), Connection.toCookie(disconnected));
+    }
+  });
+
   it("holds whatever a wallet calls itself, and nothing that ends the value", () => {
     const names = [
       "io.metamask",

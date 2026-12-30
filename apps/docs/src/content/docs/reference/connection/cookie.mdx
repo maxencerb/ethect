@@ -254,6 +254,8 @@ The options of the cookie have a type of their own, `Connection.CookieOptions`.
   is a year.
 - **A cookie has the first 78 accounts or so.** A browser keeps 4,096 bytes per cookie, and drops a
   longer one without a word. The state has them all once the wallet is asked again.
+- **A wallet whose id alone is too long is not remembered.** The cookie then says that no wallet is
+  connected. Left out, it would leave the wallet before it in the browser.
 
 ## Under the hood
 

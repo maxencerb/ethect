@@ -10,12 +10,13 @@
  * ```
  *
  * A browser keeps no cookie longer than 4,096 bytes, and says nothing of one it drops: a wallet that
- * gives more accounts than fit has the first ones written.
+ * gives more accounts than fit has the first ones written. One whose id alone does not fit is not
+ * remembered: the cookie of the wallet before it would stay.
  */
 import { Array as Arr, Duration, Option } from "effect";
 import type { CookieOptions, Disconnected, Reconnecting, State } from "../Connection.ts";
 import { fromJson, toJson } from "./json.ts";
-import { restored } from "./state.ts";
+import { disconnected, restored } from "./state.ts";
 
 const NAME = "connection";
 const YEAR = Duration.days(365);
@@ -45,9 +46,12 @@ const pair = (name: string, state: State): string => {
   // The text of `toJson` is always well formed: it encodes.
   const write = (stored: State) => `${name}=${Option.getOrElse(encode(toJson(stored)), () => "")}`;
   const whole = write(connection);
-  if (whole.length <= LONGEST || connection._tag === "Disconnected") return whole;
+  if (whole.length <= LONGEST) return whole;
+  if (connection._tag === "Disconnected") return write(disconnected);
   const kept = connection.accounts.length - Math.ceil((whole.length - LONGEST) / ACCOUNT);
-  return write({ ...connection, accounts: connection.accounts.slice(0, Math.max(1, kept)) });
+  return kept < 1
+    ? write(disconnected)
+    : write({ ...connection, accounts: connection.accounts.slice(0, kept) });
 };
 
 /** What percent-encoding writes, and nothing else: a value with a quote or a brace was not. */
