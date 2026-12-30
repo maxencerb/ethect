@@ -57,6 +57,8 @@ describe.concurrent("swap", () => {
     await button(app, "Swap").click();
     await app.approve();
     await expect(status(app)).toHaveText(/^Swapped 1 ETH for/);
+    // The same swap is not one click away.
+    await expect(button(app, "Enter an amount")).toBeDisabled();
   });
 });
 

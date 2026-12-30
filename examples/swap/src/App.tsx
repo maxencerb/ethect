@@ -78,6 +78,7 @@ function Form({ account }: { readonly account: Address.Address | undefined }) {
     if (!account || !quote || least === undefined) return;
     start(account, (tell) =>
       Effect.map(swap({ from, to, quote, least }, account, tell), (received) => {
+        setTyped((now) => (now === typed ? "" : now));
         const paid = `${Amount.format(quote.amountIn, from.decimals)} ${from.symbol}`;
         return `Swapped ${paid} for ${Amount.format(received, to.decimals)} ${to.symbol}`;
       }),
