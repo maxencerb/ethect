@@ -18,12 +18,13 @@
  * ```
  */
 import { Effect, Result } from "effect";
+import { max } from "effect/BigInt";
 import { all } from "../../call/all.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type { Game, Withdrawal } from "../Withdrawal.ts";
 import * as Games from "./games.ts";
-import { at, latest } from "./moments.ts";
+import { at } from "./moments.ts";
 
 /** The portal, as it was read: its contracts, its delays and the time there, in Unix seconds. */
 export interface Portal {
@@ -47,8 +48,8 @@ export const finalizableAt = (
   provenAt: bigint,
 ): bigint | undefined => {
   // one that should be settled and is not can be at any time from now on
-  const settled = resolvedAt ?? (resolvesAt === undefined ? undefined : latest(resolvesAt, now));
-  return settled === undefined ? undefined : latest(provenAt + maturity, settled + finality) + 1n;
+  const settled = resolvedAt ?? (resolvesAt === undefined ? undefined : max(resolvesAt, now));
+  return settled === undefined ? undefined : max(provenAt + maturity, settled + finality) + 1n;
 };
 
 /** Sorts moments, the soonest first and the unknown ones last. */
