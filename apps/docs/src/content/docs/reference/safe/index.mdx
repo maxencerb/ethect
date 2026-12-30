@@ -3,7 +3,7 @@ title: Safe accounts (Safe)
 description: Multisig accounts of Safe (Gnosis Safe), from the @ethect/core/safe entry point. Send from a Safe, sign what another owner proposed, follow a transaction until it is executed.
 ---
 
-A Safe is a contract account with one or more owners. Someone can execute a transaction once
+A Safe is a multisig: a contract that is an account, with one or more owners. Someone can execute a transaction once
 enough owners approve it, two of three for example. Each has a number, its nonce, and they run in
 that order. Of two with the same nonce, one runs.
 
@@ -226,8 +226,9 @@ The names are those of `protocol-kit` 9 and `api-kit` 6. `Safe.signer` does the 
 
 ## Size
 
-Safe has its own entry point, `@ethect/core/safe`. A page that verifies owner signatures also needs the
-code that checks them, even when a wallet signs.
+With Rolldown for the browser, `Safe.signer` and `SafeQueue.hosted` add 59.9 kB to a program that signs with
+a key, 22.0 kB gzipped. On a page with a wallet, including `Safe.info` and `Safe.changes`, they add 112.5 kB,
+41.6 kB gzipped.
 
 ## Failures
 

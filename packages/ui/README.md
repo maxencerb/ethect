@@ -55,8 +55,8 @@ runtime.runFork(Effect.void); // a runtime starts with its first program: the ta
 In HTML, write the end tag: with `<ethect-wallet />`, the rest of the page is inside the button, and is
 not shown.
 
-The runtime registers the tag in JavaScript. Its shadow root isolates selectors.
-CSS variables on the tag still reach the button.
+It is a custom element, for HTML, React, Vue or anything else that writes tags. Its shadow root keeps
+the CSS of your page out. CSS variables on the tag still reach it.
 
 ## Use the wallet
 

@@ -27,19 +27,19 @@ a write is data, and a program is a description. Its type says what it returns, 
 fail, and what it needs: a node and its reader, and someone who signs. Which node and which
 signer is decided where the program runs.
 
-- **Errors are values.** A contract can report a custom error as a typed failure
+- **Errors are values.** No effect throws. The custom error of a contract is a typed failure
   caught by its tag, and the compiler knows which failures you have not handled.
 - **Tokens and vaults, with no ABI to write.** `Erc20`, `Erc721`, `Erc1155`, `Erc6909` and
   `Erc4626` are built in, and `Erc20` reads the symbol MKR answers in 32 bytes as it reads USDC's string. Any
   other contract comes from its signatures, or from the ABI you already have.
-- **Reads merge by themselves.** Compatible reads issued together can share a multicall at one block.
+- **Reads merge by themselves.** Reads issued together leave as one multicall, at one block.
 - **One line sends, with a key or with a wallet.** `Tx.send` signs, sends and waits. Several
-  calls can share a transaction with a wallet that batches or a key with `Delegation.batching`.
+  calls are one prompt on a wallet that batches, and one transaction from a key that delegates.
 - **Every wallet in one list.** `Wallets.all` puts the extensions of a browser, a phone
   (WalletConnect), a passkey (Coinbase) and the Safe around the page side by side. The user picks one,
   and the program is the same.
-- **Keep secrets out of logs.** A private key is a `Redacted`. Use `Config.Redacted` for a node URL
-  that contains a key too.
+- **A private key is never a string.** It is a `Redacted`, and so is the URL of a node read with
+  `Config.Redacted`: neither ends up in a log or in an error.
 - **Two dependencies, both for cryptography.** `@noble/curves` for the secp256k1 signatures
   and `@noble/hashes` for the hashes. `effect` is its one peer dependency. Nothing else is
   installed with it.

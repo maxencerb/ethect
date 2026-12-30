@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  An alternative to <a href="https://viem.sh">viem</a> built on <a href="https://effect.website">Effect</a>.<br>
+  A <a href="https://viem.sh">viem</a> alternative built on <a href="https://effect.website">Effect</a>, with a near zero-dependency state of mind.<br>
   Contracts, calls, transactions, events and wallets, with every failure in the type.
 </p>
 
@@ -29,8 +29,9 @@ npm install @ethect/core@alpha effect
 ### Write the program
 
 It names no node and no key. A contract at an address gives its reads as effects and its writes
-as data. These two reads can share a multicall at one block. A wallet that supports batching can
-ask once for both writes. Otherwise the approval may succeed even if the deposit fails.
+as data. The two reads leave as one multicall, at one block. A wallet that batches asks once for
+both writes. With one that does not, the approval can be mined and the deposit fail: `batch: "atomic"`
+asks for both or neither.
 
 ```ts
 import { Effect } from "effect";
@@ -57,7 +58,8 @@ const depositAll = Effect.gen(function* () {
 
 ### Handle what can fail
 
-The type lists the failures you can catch by tag. `Effect.runPromise` rejects on an unhandled failure.
+Nothing throws. Each failure is in the type and caught by its tag, and a tag that cannot happen
+does not compile.
 
 ```ts
 const deposit = depositAll.pipe(

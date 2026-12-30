@@ -17,6 +17,7 @@ its allowed origins at https://dashboard.reown.com. Never log the pairing URI. I
 
 `connect` gives the pairing URI. `approval` waits for the phone and gives a session, and
 `session.signer` is the layer that signs with it. This package draws no code: use a library such as `qrcode`.
+If `localStorage` is unavailable or full, new sessions stay in memory only.
 
 ```ts
 import { Effect, Layer, ManagedRuntime } from "effect";
@@ -43,7 +44,7 @@ const Phone = WalletConnect.layer({
   },
   chains: [mainnet],
 }).pipe(
-  Layer.provide(Wallets.storage), // memory only if localStorage is unavailable
+  Layer.provide(Wallets.storage), // the session is there on the next visit
   Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
 
@@ -55,7 +56,8 @@ export const runtime = ManagedRuntime.make(
 );
 
 /**
- * After a reload, sessions can wait up to five seconds for a pending approval.
+ * The phone of the last visit, or the one that scans the code.
+ * After a reload it can wait five seconds for an approval that is still on its way.
  */
 export const connect = (showCode: (text: string | undefined) => void) =>
   Effect.gen(function* () {

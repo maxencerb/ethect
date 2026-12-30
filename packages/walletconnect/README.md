@@ -117,8 +117,9 @@ const wallet = Wallet.run({ onProposal, onRequest });
   whose page was closed while the user approved.
 - **It never says to pay again when the wallet may have paid.** "Nothing was sent" is only said when it is
   certain. Else the message says to look in the wallet first.
-- **Tabs can share a socket.** They need shared storage, `navigator.locks` and `BroadcastChannel`.
-- **Choose a relay.** Use Reown or run your own.
+- **The tabs of a site share one socket** when they share storage and the browser has Web Locks and
+  `BroadcastChannel`. Modern browsers provide both over HTTPS.
+- **The relay is a service.** Reown's, which every wallet is on, or your own, for a wallet of yours.
   [`RelayServer`](https://ethect.dev/walletconnect/server/) is one to run yourself, for tests with no
   network, or for an app and a wallet that are both yours.
 - **Every failure is typed**, with a message that says what to do. The keys are `Redacted` in memory,

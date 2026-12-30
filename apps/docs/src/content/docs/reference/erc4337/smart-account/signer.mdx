@@ -113,9 +113,9 @@ The account: [`coinbase`](/reference/erc4337/smart-account/coinbase/),
 - **Type:** `bigint`
 - **Default:** `0n`
 
-For two programs that send from one account at the same time. Each starts here and increases the key as it needs more series.
-Choose starting points far enough apart that the ranges cannot overlap. With one range for both, the same calls
-sent by both can be the same operation, which runs once.
+Give two programs that share an account separate starting keys, such as `0n` and `1_000n`.
+Each increases its key for each new series. Leave room between them. With overlapping ranges,
+identical calls can become one operation and run only once.
 
 ## Behavior
 

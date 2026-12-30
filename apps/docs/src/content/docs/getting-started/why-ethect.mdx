@@ -111,7 +111,8 @@ dependency.
 ## How it is tested
 
 Tests run against mock providers and local nodes. The JSON-RPC suite checks reads against
-[each client in this list](/rpc/#clients-it-has-been-run-against). Browser tests exercise MetaMask, Rabby, Rainbow and Ambire. See [here is how they differ](/guides/what-wallets-do/).
+[each client in this list](/rpc/#clients-it-has-been-run-against). Every night, MetaMask, Rabby, Rainbow and Ambire
+connect, sign and send in a real browser: [here is how they differ](/guides/what-wallets-do/).
 
 ## What it does not have
 
@@ -121,8 +122,8 @@ Tests run against mock providers and local nodes. The JSON-RPC suite checks read
 
 - **You do not want Effect.** Every read and every send is an effect. [Five ideas](/guides/effect-essentials/) are
   enough, and you need them.
-- **Every kilobyte of your page counts.** Effect accounts for most of the [bundle size](/getting-started/bundle-size/)
-  of a single read.
+- **Every kilobyte of your page counts.** One read is 64.3 kB gzipped, most of it Effect.
+  See [Bundle size](/getting-started/bundle-size/).
 - **You need an API that no longer moves.** This one is in alpha.
 - **You want hooks for React.** The table above says what to write in their place.
 
