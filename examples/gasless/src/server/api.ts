@@ -80,11 +80,17 @@ const joining = Effect.gen(function* () {
   return yield* HttpServerResponse.schemaJson(Joining)({ name, publicKey: passkey.publicKey });
 });
 
-/** Says which account is about to let a device in. It counts once the chain says so too. */
+/**
+ * Says which account is about to let a device in. It counts once the chain says so too, and the chain
+ * is asked of the accounts made here alone: another contract would say what it likes.
+ */
 const invite = Effect.gen(function* () {
   const store = yield* Store;
   const { address } = yield* HttpServerRequest.schemaBodyJson(Invitation);
   yield* found(yield* store.byCode(yield* code), NO_CODE);
+  if (!(yield* store.isAccount(address))) {
+    return yield* refuse(404, "This account was not made here");
+  }
   yield* store.invite(yield* code, address);
   return yield* HttpServerResponse.json({});
 });

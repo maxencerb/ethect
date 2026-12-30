@@ -7,6 +7,7 @@ import { Devnet } from "@ethect/examples-devnet";
 import { gasless } from "../contracts/deploy.ts";
 import { server } from "../dev/server.ts";
 import { Account, USDC, Vault, VAULT } from "../src/contracts.ts";
+import { codeOf } from "../src/shared.ts";
 
 const BOB = Address.makeUnsafe("0x70997970c51812dc3a010c7d01b50e0d17dc79c8");
 const ENTRY_POINT = "0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789";
@@ -14,14 +15,13 @@ const ENTRY_POINT = "0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789";
 /** An account of somebody, and what the server answers when it asks the app to pay for some calls. */
 const somebody = Effect.gen(function* () {
   const url = yield* server({ perDay: 2 });
-  const post = (path: string, body: unknown) =>
+  const ask = (path: string, init?: RequestInit) =>
     Effect.promise(async () => {
-      const response = await fetch(`${url}/api/${path}`, {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
-      return { status: response.status, json: await response.json() };
+      const response = await fetch(`${url}/api/${path}`, init);
+      return { status: response.status, json: await response.json().catch(() => undefined) };
     });
+  const post = (path: string, body: unknown) =>
+    ask(path, { method: "POST", body: JSON.stringify(body) });
   const passkey = yield* Passkey.create({ name: "Ada" });
   const account = yield* SmartAccount.coinbasePasskey(passkey);
   const register = post("devices", { passkey, name: "Ada", joins: false });
@@ -49,6 +49,15 @@ const somebody = Effect.gen(function* () {
     });
   return { me: account.address, passkey, post, register, pay };
 });
+
+/** A second device that shows its code, and what the server says once it is let in an account. */
+const joining = (post: Effect.Success<typeof somebody>["post"], address: Address.Address) =>
+  Effect.gen(function* () {
+    const passkey = yield* Passkey.create({ name: "Phone" });
+    yield* post("devices", { passkey, name: "Phone", joins: true });
+    const { status } = yield* post(`joining/${codeOf(passkey.publicKey)}`, { address });
+    return { passkey, status };
+  });
 
 const App = Layer.merge(Devnet.layer({ contracts: gasless }), TestPasskey.layer());
 const NO = "The app does not pay for this";
@@ -87,6 +96,16 @@ layer(App, { excludeTestServices: true, timeout: "60 seconds" })("the server", (
       for (const nonce of [0, 0, 1, 1, 0]) assert.strictEqual(yield* pay(deposit, nonce), "paid");
       assert.strictEqual(yield* pay(deposit, 2), "The app pays for 2 operations a day");
       assert.strictEqual(yield* pay(deposit, 1), "paid");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("lets a device join an account that was made here, and no other", () =>
+    Effect.gen(function* () {
+      const { me, post, register } = yield* somebody;
+      assert.strictEqual((yield* joining(post, me)).status, 404);
+      yield* register;
+      assert.strictEqual((yield* joining(post, me)).status, 200);
+      assert.strictEqual((yield* joining(post, VAULT)).status, 404);
     }).pipe(Effect.scoped),
   );
 
