@@ -79,10 +79,7 @@ export const lifeOf = (rule: TimeToLive | undefined, value: unknown): number =>
   Duration.toMillis(Duration.fromInputUnsafe(ruled(rule, Exit.succeed(value))));
 
 /** What the rule gives an exit: a duration keeps an answer, never a failure. */
-export const ruled = (
-  rule: TimeToLive | undefined,
-  exit: Exit.Exit<unknown, unknown>,
-): Duration.Input =>
+const ruled = (rule: TimeToLive | undefined, exit: Exit.Exit<unknown, unknown>): Duration.Input =>
   rule === undefined
     ? zero
     : typeof rule === "function"

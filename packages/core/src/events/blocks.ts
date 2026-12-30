@@ -66,7 +66,7 @@ export const bound = (
  * How long a node is given to get what another one behind the same URL has: a block, or its logs.
  * It is five blocks of Ethereum.
  */
-export const patience = Duration.seconds(60);
+const patience = Duration.seconds(60);
 
 /** When it is asked again meanwhile: after 250 ms, after 500 ms, then each second. */
 export const waiting = growing("250 millis", "1 second").pipe(
