@@ -19,12 +19,13 @@ import {
 import type * as Eip1193 from "@ethect/core/Eip1193";
 import type * as Wallets from "@ethect/core/Wallets";
 import { noted } from "../protocol/noted.ts";
+import { quantity } from "../protocol/quantity.ts";
 import * as Read from "../protocol/read.ts";
 import type { App } from "./app.ts";
 import { link, requestLink } from "./link.ts";
 import { codes, failure, make as provided, type Rejection, unsent } from "./provider.ts";
 import type { Session, WalletConnect } from "./service.ts";
-import { asked, quantity } from "./session.ts";
+import { asked } from "./session.ts";
 
 /** What the list shows of it while there is no session. */
 export type Face = Pick<Wallets.Wallet, "id" | "name" | "icon" | "kind" | "get">;

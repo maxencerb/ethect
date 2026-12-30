@@ -49,9 +49,6 @@ export const of = ({ source }: HttpServerRequest): Wire => {
       deaf();
       // what was written goes out first: the client reads the end after it, and need not wait
       socket.end();
-    }).pipe(
-      Effect.timeoutOrElse({ duration: LINGER, orElse: () => Effect.void }),
-      Effect.ensuring(Effect.sync(() => socket.destroy())),
-    ),
+    }).pipe(Effect.timeoutOption(LINGER), Effect.ensuring(Effect.sync(() => socket.destroy()))),
   };
 };

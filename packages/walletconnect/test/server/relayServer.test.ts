@@ -275,6 +275,7 @@ describe("a relay on a port", { concurrent: true }, () => {
         request("irn_batchSubscribe", { topics: "all" }),
         request("irn_subscribe", { topic: room }, "-1766530000000123"),
         request("irn_subscribe", { topic: room }, "17665300000.5"),
+        request("irn_subscribe", { topic: room }, "1e20"),
         request("irn_subscribe", { topic: room }, '"0001766530000000123"'),
         request("constructor", { topic: room }),
       ]) {

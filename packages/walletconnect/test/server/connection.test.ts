@@ -2,9 +2,11 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Queue } from "effect";
 import { TestClock } from "effect/testing";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as Socket from "effect/socket/Socket";
 import * as Connection from "../../src/server/connection.ts";
 import * as Exchange from "../../src/server/exchange.ts";
+import * as Wire from "../../src/server/wire.ts";
 import { request, topic } from "../harness/ownRelay.ts";
 
 /** Lets everything that waits for no clock happen. */
@@ -60,6 +62,18 @@ const connect = Effect.gen(function* () {
 });
 
 const follow = () => request("irn_subscribe", { topic: topic() });
+
+describe("the connection under a socket", () => {
+  it.effect("says nothing of what waits, on a platform that does not give it", () =>
+    Effect.gen(function* () {
+      const request = HttpServerRequest.fromWeb(new Request("http://localhost"));
+      const wire = Wire.of(request);
+      yield* wire.coming(() => assert.fail("nothing is counted"));
+      assert.strictEqual(wire.behind(), 0);
+      yield* wire.hangUp;
+    }),
+  );
+});
 
 describe("a client on its socket", () => {
   it.effect("hears something every 30 seconds, or the SDK leaves", () =>

@@ -26,6 +26,7 @@
  * Nothing here waits, so nothing happens in between: each function runs to its end. None of them
  * takes longer for one client because another one left much here.
  */
+
 /** What a client leaves in a topic. */
 export interface Post {
   readonly topic: string;

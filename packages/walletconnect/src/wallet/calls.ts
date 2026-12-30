@@ -23,14 +23,15 @@
  *                         600   some of it succeeded
  * ```
  */
-import { bytesToHex, randomBytes } from "@noble/hashes/utils.js";
 import { Effect } from "effect";
+import { randomHexUnsafe } from "effect/crypto/SecureRandom";
 import * as Address from "@ethect/core/Address";
 import { Sender } from "@ethect/core/Signer";
 import type * as Tx from "@ethect/core/Tx";
 import * as Eth from "@ethect/core/rpc/Eth";
 import type * as Receipt from "@ethect/core/rpc/Receipt";
 import * as Namespaces from "../protocol/namespaces.ts";
+import { quantity } from "../protocol/quantity.ts";
 import { codes, internal, refusal } from "./codes.ts";
 import { limitOf } from "./limit.ts";
 import { refusing } from "./refusals.ts";
@@ -38,8 +39,6 @@ import { type Ask, type Batch, type Request, Wallet } from "./service.ts";
 import { inTurn } from "./turns.ts";
 
 type Calls = Extract<Ask, { readonly _tag: "Calls" }>;
-
-export const quantity = (value: number | bigint): string => `0x${value.toString(16)}`;
 
 /** A batch that was sent for this session, if there is one under this id. */
 const batchOf = Effect.fnUntraced(function* ({ session }: Request, id: string) {
@@ -68,13 +67,7 @@ const toldOf = ({ id, pending, whole }: Batch) => ({
 export const send = Effect.fnUntraced(function* (request: Request, ask: Calls) {
   const { batches } = yield* Wallet;
   const sender = yield* Sender;
-  const {
-    atomicRequired,
-    calls,
-    capabilities,
-    from,
-    id = `0x${bytesToHex(randomBytes(32))}`,
-  } = ask;
+  const { atomicRequired, calls, capabilities, from, id = `0x${randomHexUnsafe(32)}` } = ask;
   const { chainId, session } = request;
   const limit = yield* limitOf(from);
   const able = yield* Effect.catch(sender.capabilities(from, chainId), refusing);
