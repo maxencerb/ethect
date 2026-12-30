@@ -8,7 +8,7 @@ import { TOKEN } from "./reads.ts";
 const alice = `0x${"a1".repeat(20)}` as Address.Address;
 const bob = `0x${"b0".repeat(20)}` as Address.Address;
 
-it.effect.each(["direct", "from", "creation"])(
+it.effect.each(["direct", "from", "creation", "chainId"])(
   "Call.all refuses answers from two chains when calls leave separately (%s)",
   (how) =>
     Effect.gen(function* () {
@@ -25,13 +25,17 @@ it.effect.each(["direct", "from", "creation"])(
         },
       ]);
       const reader =
-        how === "direct"
+        how === "direct" || how === "chainId"
           ? Layer.merge(Eip1193.bare(provider), Call.direct)
           : Eip1193.layer(provider);
       const token = Erc20(TOKEN);
       const calls = [
         token.balanceOf(alice),
-        how === "creation" ? Call.raw({ data: "0x00" }) : token.balanceOf(bob),
+        how === "chainId"
+          ? Call.chainId
+          : how === "creation"
+            ? Call.raw({ data: "0x00" })
+            : token.balanceOf(bob),
       ];
       const read = Call.all(calls, how === "from" ? { from: alice } : {});
       const error = yield* Effect.flip(read).pipe(Effect.provide(reader));

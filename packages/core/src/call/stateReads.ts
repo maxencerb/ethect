@@ -14,6 +14,8 @@ import type * as Hex from "../primitives/Hex.ts";
 import { getBalance } from "../rpc/namespaces/eth/state.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Transport from "../transport/service.ts";
+import { Staying } from "../transport/staying.ts";
+import { away } from "../transport/mismatch.ts";
 import type { aggregateOf, refusalAt } from "./batching/aggregate.ts";
 import { FEE, funding, readsFee } from "./batching/aggregate.ts";
 import { type Asked, askedOf, dependsOnArbos } from "./batching/inside.ts";
@@ -86,7 +88,15 @@ const plain: StateReads["plain"] = (state, block) => {
         ? Effect.map(blockAt(block), (found) => returned(found.number!))
         : Effect.map(numberOf(block), returned);
     case "ChainId":
-      return Effect.map(chainId, returned);
+      // The wallet sends eth_chainId even when it moved. Its answer has to
+      // agree with the chain the group started on.
+      return Effect.flatMap(chainId, (id) =>
+        Effect.flatMap(Staying, (chain) =>
+          chain !== undefined && chain.id !== id
+            ? Effect.fail(away(chain, "eip1193", id))
+            : Effect.succeed(returned(id)),
+        ),
+      );
     case "Balance":
       return Effect.map(ask(getBalance(state.account, block)), returned);
     case "BlockHash":
