@@ -20,8 +20,8 @@ const none: SendOptions = {};
  * Reference: what was said of sending, around whoever sends, for a sending verb of one's own over
  * `Signer.Sender`. The verbs of `Tx` read it themselves, each the keys of its step.
  *
- * It holds what was piped, and gives none of it to a signer. A `maxGasPrice` and a `maxFee` go to one
- * whose `capsFees` says yes: another one would send at any price.
+ * A signer can read it too. The request it gets carries `maxGasPrice` and `maxFee` only when its
+ * `capsFees` says yes: another one would send at any price.
  */
 export const Options: Context.Reference<SendOptions> = Context.Reference<SendOptions>(
   "@ethect/core/Tx/Options",
