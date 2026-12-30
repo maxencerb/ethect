@@ -241,8 +241,13 @@ describe("Connection.connect", () => {
         listenerCount: () => 0,
       });
       assert.strictEqual(tagged(throwing), "SignerError Unknown");
-      const nonsense = yield* failing(scripted({ eth_requestAccounts: gives("alice") }));
-      assert.strictEqual(tagged(nonsense), "SignerError Unknown");
+      // an account is shown to a person, and goes in a link to an explorer: it is hex to its last digit
+      for (const accounts of ["alice", [`0x/../${"a".repeat(36)}`]]) {
+        const nonsense = yield* failing(
+          scripted({ eth_requestAccounts: gives(accounts), eth_chainId: gives("0x1") }),
+        );
+        assert.strictEqual(tagged(nonsense), "SignerError Unknown");
+      }
       assert.deepStrictEqual(yield* Connection.get, disconnected);
     }).pipe(app()),
   );
@@ -2155,7 +2160,7 @@ describe("Connection: a chain changed for a signature", () => {
       const given = logs.slice(before);
       assert.strictEqual(given.length, 1);
       assert.include(given[0], "eth_chainId");
-      assert.include(given[0], "interrupted=true");
+      assert.include(given[0], "outcome=interrupted");
       yield* TestClock.adjust("10 seconds");
       assert.deepStrictEqual(yield* Connection.get, {
         _tag: "Disconnected",

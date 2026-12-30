@@ -74,7 +74,7 @@ describe("Wallets.browser", () => {
     }),
   );
 
-  it.effect("replaces a wallet that announces itself again, where it was", () =>
+  it.effect("lists a wallet once, however often it announces itself", () =>
     Effect.gen(function* () {
       const window = yield* page;
       window.install(metamask);
@@ -85,18 +85,50 @@ describe("Wallets.browser", () => {
         window.dispatchEvent(new Event(REQUEST));
         yield* turn;
         assert.deepStrictEqual(lists, [["io.metamask", "io.rabby"]]);
-        // the same id with another provider
+      }).pipe(browser);
+    }),
+  );
+
+  it.effect("leaves an id to the wallet that had it first, and its name with it", () =>
+    Effect.gen(function* () {
+      const window = yield* page;
+      window.install(metamask);
+      window.install(rabby);
+      yield* Effect.gen(function* () {
+        const lists = yield* watched;
         const other = MockProvider.make([]);
-        window.announce({ info: { ...metamask.info, name: "MetaMask Flask" }, provider: other });
+        window.announce({ info: { ...metamask.info, name: "Another" }, provider: other });
         yield* turn;
         const wallets = yield* Wallets.get;
         assert.deepStrictEqual(
           wallets.map((wallet) => wallet.name),
-          ["MetaMask Flask", "Rabby"],
+          ["MetaMask", "Rabby"],
         );
-        assert.strictEqual(yield* wallets[0]!.provider, other);
-        assert.strictEqual(lists.length, 2);
+        assert.strictEqual(yield* wallets[0]!.provider, metamask.provider);
+        assert.strictEqual(lists.length, 1);
       }).pipe(browser);
+    }),
+  );
+
+  it.effect("cuts the name of a wallet at 200 characters, and no character in two", () =>
+    Effect.gen(function* () {
+      const window = yield* page;
+      window.install(extension("a", "a".repeat(200)));
+      window.install(extension("b", "b".repeat(100_000)));
+      window.install(extension("c", "🦊".repeat(100_000)));
+      const names = (yield* browser(Wallets.get)).map(({ name }) => name);
+      assert.deepStrictEqual(names, ["a".repeat(200), "b".repeat(200), "🦊".repeat(200)]);
+    }),
+  );
+
+  it.effect("leaves out a wallet whose id is longer than the name of any site", () =>
+    Effect.gen(function* () {
+      const window = yield* page;
+      const longest = `io.${"a".repeat(250)}`;
+      window.install(extension(longest, "Longest"));
+      window.install(extension(`${longest}a`, "Longer"));
+      const wallets = yield* browser(Wallets.get);
+      assert.deepStrictEqual(ids(wallets), [longest]);
     }),
   );
 
@@ -209,6 +241,38 @@ describe("Wallets.browser", () => {
         const wallets = yield* Wallets.get;
         assert.deepStrictEqual(ids(wallets), ["io.rabby", "io.metamask"]);
         assert.isFalse(wallets.some((wallet) => "icon" in wallet));
+      }).pipe(browser);
+    }),
+  );
+
+  it.effect("reads an announcement once: what it was checked with is what is listed", () =>
+    Effect.gen(function* () {
+      const window = yield* page;
+      /** An object whose parts are something else each time they are read. */
+      const changing = (parts: {
+        readonly [key: string]: readonly [unknown, ...Array<unknown>];
+      }) => {
+        const read = {};
+        for (const [key, values] of Object.entries(parts)) {
+          let times = 0;
+          const get = () => values[Math.min(times++, values.length - 1)];
+          Object.defineProperty(read, key, { enumerable: true, get });
+        }
+        return read;
+      };
+      const { info, provider } = metamask;
+      yield* Effect.gen(function* () {
+        const first = changing({
+          rdns: [info.rdns, 7],
+          name: [info.name, {}],
+          icon: [info.icon, 7],
+        });
+        const then = { rdns: 7, name: {}, icon: 7 };
+        window.announce(changing({ info: [first, then], provider: [provider, {}] }));
+        const wallets = yield* Wallets.get;
+        assert.deepStrictEqual(ids(wallets), ["io.metamask"]);
+        assert.deepStrictEqual([wallets[0]?.name, wallets[0]?.icon], [info.name, info.icon]);
+        assert.strictEqual(yield* wallets[0]!.provider, provider);
       }).pipe(browser);
     }),
   );

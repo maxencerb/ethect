@@ -43,7 +43,12 @@ const isPinnable = (block: BlockId.BlockId): block is "latest" | "safe" | "final
  * or the id of that one request.
  */
 const alike = (one: Failure, other: Failure) => {
-  const said = ({ message }: Failure) => message.replace(/\S*\d\S*/g, "");
+  // word by word: a pattern for a word with a digit is tried anew at each of its characters
+  const said = ({ message }: Failure) =>
+    message
+      .split(/\s+/)
+      .filter((word) => !/\d/.test(word))
+      .join(" ");
   return said(one) === said(other);
 };
 

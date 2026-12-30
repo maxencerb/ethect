@@ -244,7 +244,9 @@ export const parts = [
           { label: "ERC-20", badge: "Erc20", slug: "reference/standards/erc20" },
           { label: "ERC-721", badge: "Erc721", slug: "reference/standards/erc721" },
           { label: "ERC-1155", badge: "Erc1155", slug: "reference/standards/erc1155" },
+          { label: "ERC-6909", badge: "Erc6909", slug: "reference/standards/erc6909" },
           { label: "ERC-4626 vault", badge: "Erc4626", slug: "reference/standards/erc4626" },
+          { label: "ERC-165 interfaces", badge: "Erc165", slug: "reference/standards/erc165" },
         ],
       },
       {

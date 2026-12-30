@@ -2,7 +2,8 @@
  * What is kept in the `KeyValueStore` of a program, as JSON, each record under a key of its own:
  *
  * ```text
- * walletconnect/relay                          the identity at the relay
+ * walletconnect/relay                          the identity at Reown's relay
+ * walletconnect/relay/<hash>                   the identity at another one, by the hash of its host
  * walletconnect/app/session/<topic>            a session of an app
  * walletconnect/app/leaving/<topic>            one that is over, whose wallet was not told yet
  * walletconnect/app/code/<topic>               a code that waits for a wallet, or that was given up,
@@ -15,6 +16,12 @@
  * walletconnect/wallet/request/<topic>/<id>    what an app asks, until its time is over
  * walletconnect/wallet/batch/<topic>/<hash>    the calls of an app, written before they are sent
  * ```
+ *
+ * Each record says the version of its form, as `v`. One of another version is left as it is: a page of
+ * the next release may be open in another tab, or a release may have been taken back. So whoever adds a
+ * field to a record, or changes one, writes the next version: a page that knows nothing of the field
+ * would write the record again without it. The identity is 32 bytes, and has none: written in
+ * another way, it would have another name.
  *
  * One record is written at a time, and a session is read again before it is written, under a lock of
  * the tabs, so two of them that share a store do not undo each other. Without Web Locks nothing keeps
@@ -32,11 +39,14 @@ import * as Read from "./read.ts";
 export const Key = Schema.RedactedFromValue(Schema.Uint8ArrayFromHex, { label: "key" });
 
 /**
- * The name of what an app gave an id, among the records of a session. It may be any text: its hash
- * is the name.
+ * The name of what an app gave an id, among the records of a session, or of what is of one relay. The
+ * id may be any text: its hash is the name.
  */
-export const nameIn = (topic: string, id: string): string =>
-  `${topic}/${bytesToHex(sha256(utf8ToBytes(id)))}`;
+export const nameIn = (folder: string, id: string): string =>
+  `${folder}/${bytesToHex(sha256(utf8ToBytes(id)))}`;
+
+/** The version of the records that are written. Those of before there was one have its form. */
+const VERSION = 1;
 
 export interface Collection<A> {
   /** The lock of a record: see `alone`. */
@@ -78,9 +88,13 @@ export const collection = <A>(
   folder: string,
   schema: Schema.Codec<A, unknown>,
 ): Collection<A> => {
-  const json = Schema.fromJsonString(schema);
-  const decode = Schema.decodeUnknownOption(json);
-  const encode = Schema.encodeSync(json);
+  const known = Schema.decodeUnknownOption(schema);
+  const written = Schema.encodeSync(schema);
+  const decode = (text: string): Option.Option<A> => {
+    const { v = VERSION, ...record } = Read.fields(Read.json(text));
+    return v === VERSION ? known(record) : Option.none();
+  };
+  const encode = (record: A) => JSON.stringify({ v: VERSION, ...Read.fields(written(record)) });
   const read = (name: string) => Effect.mapError(store.get(folder + name), failed("read"));
   const remove = (name: string) => Effect.mapError(store.remove(folder + name), failed("write"));
   /** Text that does not decode, and is a record all the same: an object. */

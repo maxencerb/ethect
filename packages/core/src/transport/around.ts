@@ -11,9 +11,10 @@
  */
 import { Context, Effect, type Scope } from "effect";
 import type * as Chain from "../chain/Chain.ts";
-import { type Connected, given, nodeOf } from "./connector.ts";
+import { type Connected, given } from "./connector.ts";
 import { checking, hereOf } from "./here.ts";
 import { type Assembled, assembled } from "./merged.ts";
+import { nodeOf } from "./nodes.ts";
 import type { Subscriptions, Transport } from "./service.ts";
 import type { Self } from "./Transport.ts";
 

@@ -18,6 +18,7 @@ import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { ask } from "../internal/ask.ts";
+import { isOf } from "../internal/isOf.ts";
 import { merge } from "../internal/merge.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -36,7 +37,7 @@ import { describe as described } from "./deposit/describe.ts";
 import { DepositMissing, DepositUndelivered } from "./deposit/errors.ts";
 import { parse as parsed } from "./deposit/parse.ts";
 import { type Transaction, transactions as derived } from "./deposit/transactions.ts";
-import { again, FailedRelayedMessage, type Retry, successfulMessages } from "./messenger.ts";
+import { again, FailedRelayedMessage, type Retry, runs, successfulMessages } from "./messenger.ts";
 import type { Moved } from "./moved.ts";
 import * as Portal from "./OptimismPortal.ts";
 import { L2_MESSENGER } from "./predeploys.ts";
@@ -280,8 +281,9 @@ export const wait = <const Errors extends ReadonlyArray<new (value: any) => unkn
 
 /**
  * The call that runs again the message of a deposit that failed on the L2, for the L2: the
- * transaction that failed is read there, and its message is given to the messenger as it was.
- * Anyone can send it, and what it gives goes to who the deposit was for.
+ * transaction that failed is read there, and its message is given to the messenger as it was. It is
+ * checked to be that message: a node that says another call is not believed. Anyone can send it, and
+ * what it gives goes to who the deposit was for.
  *
  * It is sent with its `fields`: `Tx.send(call, { fields })`. The gas has to be said, and is twice
  * what the deposit bought, up to the most a transaction may have, 2^24. With too little, the
@@ -304,11 +306,13 @@ export const retry: (
   );
   const hash = failed?.transactionHash;
   const found = hash === undefined ? null : yield* ask(getTransactionByHash(hash));
-  if (!found?.to || !found.input || !found.gas) {
+  const isIt =
+    found?.to === L2_MESSENGER && isOf(hash!, found.hash) && runs(found.input ?? "0x", messageHash);
+  if (!isIt || !found.input || !found.gas) {
     return yield* new TransportError({
       reason: { _tag: "MalformedResponse", body: null },
-      message: `The node has no transaction ${hash}, in which the message ${messageHash} failed: ask a node of the L2 the deposit went to`,
+      message: `The node has no transaction ${hash} to the messenger, in which the message ${messageHash} failed: ask a node of the L2 the deposit went to`,
     });
   }
-  return again(found.to, found.input, found.gas);
+  return again(L2_MESSENGER, found.input, found.gas);
 });

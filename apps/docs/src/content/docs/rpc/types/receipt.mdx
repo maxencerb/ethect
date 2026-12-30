@@ -49,6 +49,7 @@ const feePaid = (receipt: Receipt.Receipt): bigint | undefined =>
 | `transactionIndex` | `number` | the position of the transaction in its block |
 | `blockHash` | `Hash` | |
 | `blockNumber` | `bigint` | |
+| `blockTimestamp` | `bigint` (optional) | seconds since the Unix epoch, where the node sends it |
 | `from` | `Address` | the sender |
 | `to` | `Address \| null` | `null` when there is no single target, as for a contract creation. `contractAddress` says whether a contract was created |
 | `status` | `"success" \| "reverted"` (optional) | absent before Byzantium |

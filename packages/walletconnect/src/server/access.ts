@@ -5,7 +5,8 @@
  * A token is only good for the relay it names. Another relay a client was on could use it here
  * otherwise, and take its messages. So a relay has to know its own address: the one a request says
  * it asked for proves nothing, since whoever connects writes it. Without an address, a relay is one
- * of this machine, and takes the tokens that say so.
+ * of this machine, and takes the tokens that say so. That keeps out a token made for another relay,
+ * and not a client from elsewhere, which can write one: the address it is served on does.
  */
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { Result } from "effect";
@@ -58,6 +59,8 @@ export const read = (
   now: number,
   /** The address of this relay, when it was given one. */
   url: string | undefined,
+  /** How long a token is good for at most, in seconds. */
+  life: number,
 ): Result.Result<string, Refusal> => {
   if (token === null || token === "") return refuse("JWT is missing");
   const invalid = (why: string) => refuse(`JWT validation error: ${why}`);
@@ -71,6 +74,8 @@ export const read = (
   if (!isFor(Read.text(aud), url)) return Result.fail(elsewhere);
   const until = Read.count(exp) ?? 0;
   if (until <= now - SKEW) return invalid(`JWT Token is expired: ${until}`);
+  if (until > now + life + SKEW)
+    return invalid(`The token lasts too long: ${life} seconds at most`);
   if ((Read.count(iat) ?? 0) > now + SKEW) return invalid("JWT Token is not yet valid");
   return Result.succeed(id);
 };
