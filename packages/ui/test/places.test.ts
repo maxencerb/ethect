@@ -2,21 +2,17 @@
 /** What is open, and what has to be pressed, is where the person can see it and press it. */
 import { afterEach, assert, describe, it, vi } from "@effect/vitest";
 import { Effect, Exit, Fiber, Scope } from "effect";
-import { TestClock } from "effect/testing";
 import { Connection, Signer } from "@ethect/core";
 import { WalletButton, type WalletButtonProps } from "../src/WalletButton.ts";
 import { WalletRequest } from "../src/WalletRequest.ts";
 import * as WalletUi from "../src/WalletUi.ts";
-import { page, place, showing, state, turn, wallet } from "./app.ts";
+import { after, page, place, showing, state, turn, wallet } from "./app.ts";
 import { draw } from "./drawn.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
   document.body.replaceChildren();
 });
-
-const after = (time: Parameters<typeof TestClock.adjust>[0]) =>
-  Effect.andThen(TestClock.adjust(time), turn);
 
 /** A part of the page, which its app hides and shows. */
 const section = () => {

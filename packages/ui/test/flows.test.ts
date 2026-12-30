@@ -1,15 +1,27 @@
 // @vitest-environment happy-dom
 /** Whole flows of a person and their wallet, over the real service, up to what is drawn. */
 import { afterEach, assert, describe, it, vi } from "@effect/vitest";
-import { Cause, Effect, Exit, Fiber, Scope } from "effect";
-import { TestClock } from "effect/testing";
+import { Effect, Exit, Fiber, Scope } from "effect";
 import { Connection, Signer } from "@ethect/core";
 import { fr } from "../src/locales.ts";
 import { WalletAccount } from "../src/WalletAccount.ts";
 import { WalletButton, type WalletButtonProps } from "../src/WalletButton.ts";
 import { WalletList } from "../src/WalletList.ts";
 import * as WalletUi from "../src/WalletUi.ts";
-import { alice, bob, nodes, page, reaches, sees, showing, turn, wallet } from "./app.ts";
+import {
+  after,
+  alice,
+  bob,
+  nodes,
+  page,
+  reaches,
+  sees,
+  showing,
+  told,
+  turn,
+  waiting,
+  wallet,
+} from "./app.ts";
 import { draw } from "./drawn.ts";
 
 afterEach(() => {
@@ -18,24 +30,6 @@ afterEach(() => {
 });
 
 const button = (props: WalletButtonProps = {}) => draw(WalletButton, props);
-const after = (time: Parameters<typeof TestClock.adjust>[0]) =>
-  Effect.andThen(TestClock.adjust(time), turn);
-
-/** A program that waits for the connection. */
-const waiting = Effect.gen(function* () {
-  const fiber = yield* Effect.forkScoped(WalletUi.connect);
-  yield* turn;
-  return fiber;
-});
-/** What a program that waited was told: nothing yet, a wallet, or a refusal. */
-const told = (fiber: Fiber.Fiber<Connection.Connected, Signer.Rejected>) => {
-  const exit = fiber.pollUnsafe();
-  if (exit === undefined) return "waits";
-  if (Exit.isSuccess(exit)) return exit.value.wallet;
-  return Cause.hasInterruptsOnly(exit.cause)
-    ? "interrupted"
-    : (Cause.squash(exit.cause) as Signer.Rejected)._tag;
-};
 
 describe("a balance", () => {
   it.effect("is shown for its own account and its own network, and for no other", () => {

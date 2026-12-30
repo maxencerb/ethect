@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 /** What a program asks of the page: the connection, and the panels of its buttons. */
 import { afterEach, assert, describe, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Fiber, Layer, Queue, Scope, Stream } from "effect";
+import { Effect, Exit, Fiber, Layer, Queue, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { Connection, type Signer, Wallets } from "@ethect/core";
+import { Connection, Wallets } from "@ethect/core";
 import * as WalletUi from "../src/WalletUi.ts";
-import { alice, page, place, showing, state, turn, wallet } from "./app.ts";
+import { alice, page, place, showing, state, told, turn, waiting, wallet } from "./app.ts";
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -17,22 +17,7 @@ const pick = (id: string) =>
     turn,
   );
 
-/** A program that waits for the connection. */
-const waiting = Effect.gen(function* () {
-  const fiber = yield* Effect.forkScoped(WalletUi.connect);
-  yield* turn;
-  return fiber;
-});
-
-/** What a program that waited was told: nothing yet, a wallet, or a refusal. */
-const told = (fiber: Fiber.Fiber<Connection.Connected, Signer.Rejected>) => {
-  const exit = fiber.pollUnsafe();
-  if (exit === undefined) return "waits";
-  if (Exit.isSuccess(exit)) return exit.value.wallet;
-  return Cause.hasInterruptsOnly(exit.cause) ? "interrupted" : Cause.squash(exit.cause);
-};
-const isRefusal = (what: unknown) =>
-  assert.strictEqual((what as Signer.Rejected)._tag, "SignerRejected");
+const isRefusal = (what: string) => assert.strictEqual(what, "SignerRejected");
 
 describe("WalletUi.connect", () => {
   it.effect("is the connection there is, and opens nothing", () => {
@@ -635,7 +620,7 @@ describe("a server", () => {
         Effect.sync(() => Reflect.deleteProperty(globalThis, "document")),
         () => Effect.sync(() => Object.assign(globalThis, { document: page_ })),
       );
-      isRefusal(yield* Effect.flip(WalletUi.connect));
+      isRefusal((yield* Effect.flip(WalletUi.connect))._tag);
       yield* WalletUi.open("wallets");
       yield* Effect.scoped(Layer.build(WalletUi.element()));
     }).pipe(page({ wallets: Wallets.of([]) }));
