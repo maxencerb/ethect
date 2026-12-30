@@ -1,4 +1,5 @@
 /** Why a request was not answered, and what a failure keeps of the error that says it. */
+
 /**
  * What a failure keeps of an error met on the way to a URL: its tag, its code, and what it says
  * without the URL. The error itself is left behind, since it holds the request it was for.
