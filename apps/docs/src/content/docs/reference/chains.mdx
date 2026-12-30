@@ -76,6 +76,26 @@ program ships the chains it imports and no other.
 | `megaeth` | 4326 | ETH | 1 s |
 | `ronin` | 2020 | RON | 2 s |
 
+### Smaller main networks
+
+| Export | Id | Currency | Block time |
+| --- | --- | --- | --- |
+| `pulsechain` | 369 | PLS | 10 s |
+| `injective` | 1776 | INJ | 600 ms |
+| `etherlink` | 42793 | XTZ | 1.5 s |
+| `immutableZkEvm` | 13371 | IMX | 2 s |
+| `manta` | 169 | ETH | 10 s |
+| `taiko` | 167000 | ETH | 2 s |
+| `opBNB` | 204 | BNB | 250 ms |
+| `kaia` | 8217 | KAIA | 1 s |
+| `apeChain` | 33139 | APE | 800 ms |
+| `coreDao` | 1116 | CORE | 3 s |
+| `kava` | 2222 | KAVA | 5.7 s |
+| `flowMainnet` | 747 | FLOW | 800 ms |
+| `citrea` | 4114 | cBTC | 2 s |
+| `fluent` | 25363 | ETH | 1 s |
+| `aurora` | 1313161554 | ETH | 590 ms |
+
 ### Test networks
 
 | Export | Id | Currency | Block time |
@@ -106,7 +126,7 @@ program ships the chains it imports and no other.
 | `stableTestnet` | 2201 | USDT0 | 700 ms |
 | `anvil` | 31337 | ETH | |
 
-Every chain but `anvil` has Multicall3 at `0xcA11bde05977b3631167028862bE2a173976CA11`, with
+Every chain but `citrea` and `anvil` has Multicall3 at `0xcA11bde05977b3631167028862bE2a173976CA11`, with
 the block it was deployed in: block 0 on the chains that started with it. `mainnet` and
 `sepolia` also have the ENS universal resolver.
 
@@ -114,8 +134,8 @@ A rollup names the chain it settles on in `sourceId`: `mainnet` for `base`, `sep
 `baseSepolia`.
 
 [`Block.watch`](/reference/block/) uses the block time for its first pause, then follows the
-real pace. On `arbitrum`, `arbitrumSepolia`, `avalanche`, `avalancheFuji`, `linea`,
-`lineaSepolia`, `robinhood`, `robinhoodTestnet`, `sonic` and `sonicTestnet` the pace changes with
+real pace. On `apeChain`, `arbitrum`, `arbitrumSepolia`, `avalanche`, `avalancheFuji`, `etherlink`,
+`linea`, `lineaSepolia`, `robinhood`, `robinhoodTestnet`, `sonic` and `sonicTestnet` the pace changes with
 the traffic: the table has an average.
 
 ### A local node
@@ -196,7 +216,10 @@ Some keep little history:
 | `avalanche` | state older than about two minutes: it does not answer at all. Logs without an address |
 | `avalancheFuji` | logs without an address |
 | `bsc` | anything older than about 75 minutes, and logs without an address |
+| `coreDao` | state older than about six minutes |
 | `flare` | state older than about two minutes: it does not answer at all |
+| `kava` | state older than about 12 minutes |
+| `opBNB` | state older than about half a minute |
 | `rootstock` | every `eth_getLogs` |
 | `sei` | anything older than about six weeks |
 | `bscTestnet` | state older than about 75 minutes, old receipts, and logs without an address |

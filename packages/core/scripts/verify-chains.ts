@@ -45,10 +45,12 @@ import { type Answer, ask, hex, hostOf, nodesOf } from "./nodes.ts";
 /** The chains whose pace follows the traffic: a day of blocks is half, or twice, as long as another. */
 const MOVING: ReadonlySet<number> = new Set(
   [
+    chains.apeChain,
     chains.arbitrum,
     chains.arbitrumSepolia,
     chains.avalanche,
     chains.avalancheFuji,
+    chains.etherlink,
     chains.linea,
     chains.lineaSepolia,
     chains.robinhood,

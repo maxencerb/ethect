@@ -68,6 +68,21 @@ const names = [
   "fraxtal",
   "megaeth",
   "ronin",
+  "pulsechain",
+  "injective",
+  "etherlink",
+  "immutableZkEvm",
+  "manta",
+  "taiko",
+  "opBNB",
+  "kaia",
+  "apeChain",
+  "coreDao",
+  "kava",
+  "flowMainnet",
+  "citrea",
+  "fluent",
+  "aurora",
   "anvil",
 ] as const;
 
@@ -432,6 +447,99 @@ const beside: Partial<
     explorers: [{ name: "Blockscout", url: "https://megaeth.blockscout.com" }],
   },
   ronin: { blockTime: Duration.seconds(2), sourceId: 1 },
+  pulsechain: {
+    // the WebSocket viem names does not open
+    rpc: {
+      http: ["https://rpc.pulsechain.com"],
+      webSocket: ["wss://pulsechain-rpc.publicnode.com"],
+    },
+    explorers: [{ name: "PulseScan", url: "https://scan.pulsechain.com" }],
+  },
+  injective: {
+    blockTime: Duration.millis(600),
+    // viem has no Multicall3 there, nor on Fluent
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 127_255_206n } },
+  },
+  etherlink: {
+    rpc: {
+      http: ["https://node.mainnet.etherlink.com"],
+      webSocket: ["wss://node.mainnet.etherlink.com"],
+    },
+    explorers: [{ name: "Etherlink Explorer", url: "https://explorer.etherlink.com" }],
+    blockTime: Duration.millis(1500),
+  },
+  immutableZkEvm: {
+    blockTime: Duration.seconds(2),
+    // viem names another one, deployed later. The usual one is there too
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 3_680_945n } },
+  },
+  manta: {
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+    rpc: {
+      http: ["https://pacific-rpc.manta.network/http"],
+      webSocket: ["wss://pacific-rpc.manta.network/ws"],
+    },
+    blockTime: Duration.seconds(10),
+    sourceId: 1,
+  },
+  taiko: {
+    // the WebSocket viem names does not open
+    rpc: {
+      http: ["https://rpc.mainnet.taiko.xyz"],
+      webSocket: ["wss://taiko-rpc.publicnode.com"],
+    },
+    explorers: [{ name: "Taikoscan", url: "https://taikoscan.io" }],
+    blockTime: Duration.seconds(2),
+    sourceId: 1,
+  },
+  opBNB: {
+    rpc: {
+      http: ["https://opbnb-mainnet-rpc.bnbchain.org"],
+      webSocket: ["wss://opbnb-rpc.publicnode.com"],
+    },
+    // Etherscan no longer has this chain
+    explorers: [{ name: "opBNBScan", url: "https://opbnbscan.com" }],
+    blockTime: Duration.millis(250),
+    // viem has its portal, on BNB Chain. Gas is paid in BNB there, and `Deposit` is for ether
+    opStack: undefined,
+  },
+  kaia: {
+    rpc: {
+      http: ["https://public-en.node.kaia.io"],
+      webSocket: ["wss://public-en.node.kaia.io/ws"],
+    },
+    blockTime: Duration.seconds(1),
+  },
+  apeChain: { blockTime: Duration.millis(800) },
+  coreDao: {
+    rpc: { http: ["https://rpc.coredao.org"], webSocket: ["wss://ws.coredao.org"] },
+    explorers: [{ name: "CoreScan", url: "https://scan.coredao.org" }],
+    blockTime: Duration.seconds(3),
+  },
+  kava: {
+    rpc: { http: ["https://evm.kava.io"], webSocket: ["wss://wevm.kava.io"] },
+    explorers: [{ name: "KavaScan", url: "https://kavascan.com" }],
+    blockTime: Duration.millis(5700),
+  },
+  flowMainnet: {
+    rpc: {
+      http: ["https://mainnet.evm.nodes.onflow.org"],
+      webSocket: ["wss://mainnet.evm.nodes.onflow.org"],
+    },
+    explorers: [{ name: "Flowscan", url: "https://evm.flowscan.io" }],
+  },
+  citrea: { blockTime: Duration.seconds(2) },
+  fluent: {
+    rpc: { http: ["https://rpc.fluent.xyz"], webSocket: ["wss://rpc.fluent.xyz"] },
+    blockTime: Duration.seconds(1),
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 754_598n } },
+    sourceId: 1,
+  },
+  aurora: {
+    rpc: { http: ["https://mainnet.aurora.dev"], webSocket: ["wss://mainnet.aurora.dev"] },
+    explorers: [{ name: "Aurora Explorer", url: "https://explorer.aurora.dev" }],
+    blockTime: Duration.millis(590),
+  },
   // every anvil is chain 31337, and starts from nothing: its answers are kept per transport
   anvil: { local: true },
 };
@@ -512,9 +620,9 @@ describe("the chains of @ethect/core/chains", () => {
     },
   );
 
-  it("have Multicall3 at its usual address, but for a local node, which has none", () => {
+  it("have Multicall3 at its usual address, but where there is none", () => {
     for (const chain of Object.values(chains)) {
-      if (chain === chains.anvil) {
+      if (chain === chains.anvil || chain === chains.citrea) {
         assert.isUndefined(chain.contracts, chain.name);
         continue;
       }
