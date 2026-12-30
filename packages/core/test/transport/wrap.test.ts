@@ -23,6 +23,7 @@ import { reads } from "../call/reads.ts";
 import { askedOnce } from "../harness/askedOnce.ts";
 import { chain, multicall3 } from "../harness/chains.ts";
 import { marker, written } from "../harness/leaks.ts";
+import { pushed } from "../harness/pushed.ts";
 import * as MockFetch from "../harness/mockFetch.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import { canPush, pusher, repeating, until, watching } from "../harness/pushers.ts";
@@ -737,9 +738,8 @@ describe("the subscriptions of a wrapped transport", () => {
             : next(request),
       });
       yield* Effect.gen(function* () {
-        const { subscribe } = yield* Transport.Subscriptions;
-        yield* Effect.forkChild(Stream.runDrain(subscribe(["logs", { topics: [] }])));
-        yield* Effect.forkChild(Stream.runDrain(subscribe(["newHeads"])));
+        yield* Effect.forkChild(Stream.runDrain(pushed(["logs", { topics: [] }])));
+        yield* Effect.forkChild(Stream.runDrain(pushed(["newHeads"])));
         yield* until(() => a.subscribed() === 2);
         assert.deepStrictEqual(
           a.sent("eth_subscribe").map((message) => message.params),

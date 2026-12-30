@@ -19,9 +19,8 @@ import * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
 import * as Quantity from "../primitives/Quantity.ts";
-import { bytesOf } from "./hash.ts";
 import type * as Safe from "./Safe.ts";
-import { byKey } from "./signatures.ts";
+import { ofOwners } from "./signatures.ts";
 import { of } from "./transaction.ts";
 
 /** What a queue holds of a transaction, as JSON. */
@@ -89,17 +88,8 @@ export const fromJson = (text: string): Effect.Effect<Safe.Transaction, SafeErro
               ),
             );
           }
-          const bytes = yield* bytesOf(transaction);
-          const wrong = transaction.confirmations.find(
-            (one) => one.contract !== true && byKey(bytes, one) === undefined,
-          );
-          if (wrong === undefined) return transaction;
-          return yield* Result.fail(
-            refused(
-              { _tag: "Signature" },
-              `The signature of ${wrong.owner} is not one of ${safeTxHash}`,
-            ),
-          );
+          yield* ofOwners(transaction);
+          return transaction;
         }),
       ),
     ),

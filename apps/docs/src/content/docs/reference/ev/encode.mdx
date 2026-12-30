@@ -65,7 +65,7 @@ const transferLog = (
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `topics` | `ReadonlyArray<Hex.Hex>` | the hash of the signature, then one word for each indexed field |
+| `topics` | `ReadonlyArray<Hex.Hex>` | the hash of the signature, unless the event is anonymous, then one word for each indexed field |
 | `data` | `Hex.Hex` | the other fields, encoded together |
 
 It needs no service: no node is asked.

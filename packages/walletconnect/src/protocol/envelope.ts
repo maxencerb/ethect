@@ -9,8 +9,8 @@
  * session needs. Type 2 is not sealed at all, and is for links between two apps of a phone: one
  * that comes through the relay is from anybody, and is not read.
  */
-import { randomBytes } from "@noble/hashes/utils.js";
 import { Effect, Redacted, Result } from "effect";
+import { randomBytesUnsafe } from "effect/crypto/SecureRandom";
 import * as Base64 from "effect/encoding/Base64";
 import * as Cipher from "./cipher.ts";
 import type { Key } from "./keys.ts";
@@ -29,7 +29,7 @@ export const sealWith = (key: Key, iv: Uint8Array, text: string): string => {
 
 /** Seals a text, with an `iv` drawn now. */
 export const seal = (key: Key, text: string): Effect.Effect<string> =>
-  Effect.sync(() => sealWith(key, randomBytes(Cipher.NONCE), text));
+  Effect.sync(() => sealWith(key, randomBytesUnsafe(Cipher.NONCE), text));
 
 const bytesOf = (message: string): Uint8Array | undefined =>
   Result.getOrUndefined(Base64.decodeLenient(message));

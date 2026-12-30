@@ -136,6 +136,7 @@ A receipt here is always a success: a transaction that reverts is a failure.
 | `sendTransaction`, then `waitForTransactionReceipt` | [`Tx.send`](/reference/tx/send/)<br />One step. [`Tx.submit`](/reference/tx/submit/) is the first half alone |
 | `sendTransactionSync`, `writeContractSync` | [`Tx.send(call).pipe(Tx.sync())`](/reference/tx/sync/)<br />For a key in your program. Said once, it holds for every send of a program |
 | `waitForTransactionReceipt({ hash })` | [`Tx.wait(hash)`](/reference/tx/wait/)<br />A reverted transaction is a failure, `TxReverted`, with its reason. viem gives a receipt with `status: "reverted"`, and leaves the reason to you |
+| `experimental_preconfirmationTime` on a chain | [`Tx.preconfirmed(pending)`](/reference/tx/preconfirmed/), [`Call.block("pending")`](/reference/call/options/#block)<br />Asked for by name, and no default changes. What it gives is no receipt |
 | `getTransactionReceipt({ hash })` | [`Tx.receipt(hash)`](/reference/tx/receipt/)<br />An `Option`: none when it is in no block, where viem throws. A reverted transaction is `TxReverted` |
 | its `timeout`, 180 seconds by default | `Tx.wait(hash, { timeout: "3 minutes" })`, and the same on `Tx.send`<br />There is none by default |
 | its `onReplaced` | [how the wait ends](/reference/tx/wait/#when-another-transaction-takes-the-nonce)<br />Sped up: the receipt of the new one. Cancelled or replaced: a failure, `TxDropped` |
@@ -146,8 +147,10 @@ A receipt here is always a success: a transaction that reverts is a failure.
 | `signTransaction` | [`Signer.signTransaction`](/reference/signer/sign-transaction/)<br />Send its `raw` when you want, and wait for [`Tx.fromSigned(signed)`](/reference/tx/storing/#txfromsigned) |
 | `signMessage`, `signTypedData` | [`Signer.signMessage`](/reference/signer/sign-message/), [`Signer.signTypedData`](/reference/signer/sign-typed-data/) |
 | `types: { … } as const`, `primaryType` | [`TypedData.make("Order", { … })`](/reference/signer/typed-data/)<br />A struct is a value. It writes the data to sign, and encodes the same struct for a contract |
-| `client.verifyMessage`, `client.verifyTypedData`, `client.verifyHash` | [`Signature.verifyMessage`](/reference/signature/verify-message/), [`Signature.verifyTypedData`](/reference/signature/verify-typed-data/), [`Signature.verify`](/reference/signature/verify/)<br />A key's signature takes no request: viem asks the node first. A node that does not answer is a failure, never `false`. The call that comes with an ERC-6492 signature runs only for an account with no code: viem also runs it for one that is there |
+| `getEip712Domain` | [`TypedData.domainOf`](/reference/signer/typed-data/#domainof)<br />Only the fields the contract says it has: viem gives the five. The domain of another contract, or of another chain, is a failure |
+| `client.verifyMessage`, `client.verifyTypedData`, `client.verifyHash` | [`Signature.verifyMessage`](/reference/signature/verify-message/), [`Signature.verifyTypedData`](/reference/signature/verify-typed-data/), [`Signature.verify`](/reference/signature/verify/)<br />A key's signature takes no request: viem asks the node first. A node that does not answer is a failure, never `false`. The call that comes with an ERC-6492 or an ERC-8010 signature runs only for an account with no code: viem also runs it for one that is there |
 | `recoverMessageAddress`, `recoverTypedDataAddress`, `recoverAddress` | [`Signature.recoverMessage`](/reference/signature/recover-message/), [`Signature.recoverTypedData`](/reference/signature/recover-typed-data/), [`Signature.recover`](/reference/signature/recover/)<br />The address is lowercase. A failure is a `Signature.Error`, not a throw |
+| `recoverPublicKey` | [`Signature.recoverPublicKey`](/reference/signature/recover/#recoverpublickey) |
 | `verifyMessage`, `verifyTypedData`, `verifyHash` imported from `viem`, with no client | `Signature.recover*`, then [`Address.equals`](/reference/primitives/address/#equals)<br />Right for a key only, as in viem |
 | `createSiweMessage` | [`Siwe.signIn`](/reference/siwe/sign-in/), [`Siwe.make`](/reference/siwe/make/)<br />`signIn` has it signed too. Times are `DateTime`. `version` is always 1, so you do not give it |
 | `parseSiweMessage` | [`Siwe.parse`](/reference/siwe/parse/)<br />Strict. viem gives the fields it finds, whatever the text is |
@@ -155,9 +158,11 @@ A receipt here is always a success: a transaction that reverts is a failure.
 | `verifySiweMessage`, `validateSiweMessage` | [`Siwe.verify`](/reference/siwe/verify/)<br />The `domain` is required, the nonce works once, and a refusal says which rule failed. viem gives `false` |
 | `parseSignature`, `serializeSignature` | [`Signature.fromHex`](/reference/signature/from-hex/), [`Signature.toHex`](/reference/signature/from-hex/#tohex)<br />`r` and `s` are `bigint` |
 | `signatureToCompactSignature`, `serializeCompactSignature`, `parseCompactSignature` | [`Signature.toCompact`](/reference/signature/to-compact/), [`Signature.fromCompact`](/reference/signature/to-compact/#fromcompact)<br />One step: between the parts and the 64 bytes |
+| `isErc6492Signature`, `parseErc6492Signature` | [`Signature.unwrap`](/reference/signature/unwrap/)<br />One call: there is a `factory`, or there is none. Bytes that are cut do not throw |
 | `parseTransaction`, `serializeTransaction` | [`Transaction.parse`](/reference/transaction/parse/), [`Transaction.serialize`](/reference/transaction/serialize/)<br />`parse` gives `{ transaction, signature }`. Fields that are zero are kept. Bytes with blobs beside them go through [`Blob.detach`](/reference/blob/attach/#detach) first |
 | `recoverTransactionAddress` | [`Transaction.sender(raw)`](/reference/transaction/sender/) |
 | `hashMessage`, `hashTypedData` | [`Signature.hashMessage`](/reference/signature/hash-message/), [`Signature.hashTypedData`](/reference/signature/hash-message/#hashtypeddata)<br />Only for a digest you pass on: `verify*` and `recover*` hash what they are given |
+| `hashStruct`, `domainSeparator`, `hashDomain` | [`Order.hash(message)`](/reference/signer/typed-data/#hash) on a struct of `TypedData.make`, [`TypedData.separator(domain)`](/reference/signer/typed-data/#separator)<br />`Order.typeHash` and `Order.encodedType` are there too. A value that cannot be hashed is a failure, not a throw |
 | `dataSuffix` | [`Call.suffix(bytes)`](/reference/call/suffix/) on a call<br />No client holds it. [A few lines](/reference/call/suffix/#for-all-an-app-sends) say it for all an app sends. `ox`'s `Attribution.toDataSuffix` is [`Call.attribution(codes)`](/reference/call/suffix/#attribution) |
 | `sendCalls`, `waitForCallsStatus` | `Tx.send([a, b])`<br />The same line with a key, a wallet that batches, and one that does not |
 | `execute` of `viem/experimental/erc7821` | `Tx.send([a, b])`, on a signer with [`Delegation.batching`](/reference/delegation/batching/)<br />The calls are encoded for you, and the first batch delegates. See [Batch calls](/guides/batch-from-a-key/) |
@@ -388,6 +393,7 @@ A transport is a layer, given once: see [Choose a node](/guides/transports/).
 | `buildDepositTransaction`, `depositTransaction` | [`Deposit.ether(base, { to, value })`](/reference/op-stack/deposit/#ether), then `Tx.send`<br />`to` is asked for. The gas of the L2 has a default, except for a call |
 | an ABI of the bridge, written by hand | [`Deposit.erc20`](/reference/op-stack/deposit/#erc20), [`Withdrawal.erc20`](/reference/op-stack/withdrawal/#erc20) |
 | `getL2TransactionHashes` | [`Deposit.of(base, receipt)`](/reference/op-stack/deposit/#of)<br />It keeps the logs of the portal of that chain only |
+| `parseTransaction` of `viem/op-stack`, for a deposit | [`Deposit.parse(raw)`](/reference/op-stack/deposit/#parse)<br />Fields that are zero are kept |
 | `buildInitiateWithdrawal`, `initiateWithdrawal` | [`Withdrawal.ether({ to, value })`](/reference/op-stack/withdrawal/#ether) |
 | `getWithdrawals` | [`Withdrawal.of(base, receipt)`](/reference/op-stack/withdrawal/#of)<br />Data that holds all the later steps need, and that can be stored |
 | `getWithdrawalStatus`, `waitToProve`, `waitToFinalize`, `getTimeToProve`, `getTimeToFinalize`, `getGame`, `getGames` | [`Withdrawal.status`](/reference/op-stack/withdrawal/status/), [`Withdrawal.changes`](/reference/op-stack/withdrawal/status/#changes)<br />One answer, with the games, the proof or the moment to come back |
@@ -410,7 +416,7 @@ nothing in.
 | `getStorageAt`, `getProof` | [`Eth.getStorageAt`](/rpc/eth/get-storage-at/), [`Eth.getProof`](/rpc/eth/get-proof/). [`Proof.verify`](/rpc/types/proof/#verify) checks it |
 | `getTransaction`, `getTransactionReceipt` | [`Eth.getTransactionByHash`](/rpc/eth/get-transaction-by-hash/), [`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/) |
 | `call`, `estimateGas`, `createAccessList` | [`Eth.call`](/rpc/eth/call/), [`Eth.estimateGas`](/rpc/eth/estimate-gas/), [`Eth.createAccessList`](/rpc/eth/create-access-list/) |
-| `simulateBlocks` | [`Eth.simulateV1`](/rpc/eth/simulate-v1/) |
+| `simulateBlocks` | [`Tx.simulateBlocks`](/reference/tx/simulate-blocks/), or [`Eth.simulateV1`](/rpc/eth/simulate-v1/) for the blocks as the node gives them |
 | `getGasPrice`, `getFeeHistory`, `getBlobBaseFee` | [`Eth.gasPrice`](/rpc/eth/fees/#gasprice), [`Eth.feeHistory`](/rpc/eth/fee-history/), [`Eth.blobBaseFee`](/rpc/eth/fees/#blobbasefee) |
 | `getLogs`, `createEventFilter`, `getFilterChanges` | [`Eth.getLogs`](/rpc/eth/get-logs/), the [filter methods](/rpc/eth/filters/) |
 | `sendRawTransaction` | [`Eth.sendRawTransaction`](/rpc/eth/send-raw-transaction/) |
@@ -446,10 +452,10 @@ What to do in the meantime is beside each.
 | the formatters, serializers and fee hooks of a chain | none: a chain is plain data |
 | `hdKeyToAccount`, extended keys (`xprv`, `xpub`) | none: [`Mnemonic.privateKey`](/reference/mnemonic/private-key/) derives a key from a phrase or a seed |
 | ZKsync extensions, and the interop actions of `viem/op-stack` | none |
-| `getEip712Domain` | none: read `eip712Domain` as any function of a contract |
 | `defineToken`, and the tokens viem ships | none: a token is [`Erc20(address)`](/reference/standards/erc20/#at-an-address) |
 | `ripemd160` | none |
-| `serializeErc6492Signature`, and ERC-7739 | none. [`Signature.verify`](/reference/signature/verify/) reads an ERC-6492 signature |
+| `serializeErc6492Signature`, and ERC-7739 | none. [`Signature.verify`](/reference/signature/verify/) reads an ERC-6492 signature, and [`Signature.unwrap`](/reference/signature/unwrap/) takes it apart |
+| `isErc8010Signature`, `parseErc8010Signature`, `serializeErc8010Signature` | none. [`Signature.verify`](/reference/signature/verify/) reads an ERC-8010 signature |
 | wagmi's hooks, and its connectors for the SDK of a wallet | none: [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 
 ## Next

@@ -42,7 +42,7 @@ import type { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
 import * as Now from "../../internal/now.ts";
 import { reworded } from "../../internal/reworded.ts";
-import { type Place, together } from "../../internal/together.ts";
+import { shared } from "../../internal/shared.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { sendRawTransaction } from "../../rpc/namespaces/eth/sending.ts";
@@ -179,56 +179,53 @@ const search = Effect.fnUntraced(function* (
   return gaps;
 });
 
+/** The look of an account: those who look at once share one. */
+const lookOf = (counter: Counter.Counter): NonNullable<Counter.Counter["looking"]> =>
+  (counter.looking ??= shared(
+    search(counter).pipe(
+      // the node did not say: what it refused at the look before says nothing any more
+      Effect.onExit((exit) =>
+        Effect.sync(() => {
+          if (Exit.isSuccess(exit) || counter.missing === undefined) return;
+          counter.missing = Counter.unexplained(counter.missing);
+        }),
+      ),
+      Effect.timeoutOrElse({ duration: GOOD_FOR, orElse: () => Effect.succeed([]) }),
+    ),
+    () => false,
+    GOOD_FOR,
+  ));
+
 /**
- * How long the look that runs still has, in milliseconds. None when none runs. Who began it may have
- * been stopped with the request it was in, and its timers too: that one never ends, and is left.
+ * The look that runs, and `otherwise` when none does. Who began it may have been stopped with the
+ * request it was in, and its timers too: that one never ends, and is left once its time is over.
  */
-const rest = (counter: Counter.Counter): Effect.Effect<number | undefined> =>
-  Effect.map(Now.now, (now) => {
-    const left = counter.looked + GOOD_FOR - now;
-    if (left <= 0) counter.looking = undefined;
-    return counter.looking && left;
+const running = (
+  counter: Counter.Counter,
+  otherwise: Effect.Effect<ReadonlyArray<Counter.Gap>, Error, Transport>,
+): Effect.Effect<ReadonlyArray<Counter.Gap>, Error, Transport> =>
+  Effect.flatMap(Now.now, (now) => {
+    const duration = lookOf(counter).left(now);
+    return duration === undefined
+      ? otherwise
+      : Effect.timeoutOrElse(lookOf(counter).answer, {
+          duration,
+          orElse: () => Effect.succeed([]),
+        });
   });
 
-/**
- * The gaps of an account, once what can be sent again was. Those who look at once share one look.
- */
+/** The gaps of an account, once what can be sent again was. */
 export const look = (
   counter: Counter.Counter,
-): Effect.Effect<ReadonlyArray<Counter.Gap>, Error, Transport> => {
-  const place: Place<ReadonlyArray<Counter.Gap>, Error> = {
-    get: () => counter.looking as ReturnType<Place<ReadonlyArray<Counter.Gap>, Error>["get"]>,
-    set: (looking) => {
-      counter.looking = looking;
-    },
-  };
-  const inTime = search(counter).pipe(
-    // the node did not say: what it refused at the look before says nothing any more
-    Effect.onExit((exit) =>
-      Effect.sync(() => {
-        if (Exit.isSuccess(exit) || counter.missing === undefined) return;
-        counter.missing = Counter.unexplained(counter.missing);
-      }),
-    ),
-    Effect.timeoutOrElse({ duration: GOOD_FOR, orElse: () => Effect.succeed([]) }),
+): Effect.Effect<ReadonlyArray<Counter.Gap>, Error, Transport> =>
+  running(
+    counter,
+    Effect.suspend(() => lookOf(counter).answer),
   );
-  const looking = together(place, inTime, () => false);
-  return Effect.flatMap(rest(counter), (duration) =>
-    duration === undefined
-      ? looking
-      : Effect.timeoutOrElse(looking, { duration, orElse: () => Effect.succeed([]) }),
-  );
-};
 
 /** Ends with the look that runs, whatever it finds. */
-export const quiet = (counter: Counter.Counter): Effect.Effect<void> =>
-  Effect.flatMap(rest(counter), (duration) =>
-    duration === undefined
-      ? Effect.void
-      : Effect.ignore(
-          Effect.timeoutOrElse(counter.looking!, { duration, orElse: () => Effect.succeed([]) }),
-        ),
-  );
+export const quiet = (counter: Counter.Counter): Effect.Effect<void, never, Transport> =>
+  Effect.ignore(running(counter, Effect.succeed([])));
 
 /** What a gap means, and what to do. */
 const failure = (

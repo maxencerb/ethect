@@ -2,10 +2,11 @@
  * What a wallet is asked with. `provider.ts` adds what it pushes, its subscriptions: a signer and
  * a connection need none, and ship none.
  */
-import { Cause, Clock, Effect, Exit, LogLevel, Option } from "effect";
+import { Cause, Effect, Exit, LogLevel, Option } from "effect";
 import * as RpcError from "../errors/RpcError.ts";
 import { mark } from "../internal/chain.ts";
 import { isWire } from "../internal/isWire.ts";
+import { now } from "../internal/now.ts";
 import type * as Eip1193 from "./Eip1193.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import type { Error, Transport } from "./service.ts";
@@ -28,10 +29,10 @@ const isRpcError = (error: unknown): error is typeof RpcError.Wire.Type => {
  * a message to sign, a signature.
  */
 const logged = (method: string, started: number) => (exit: Exit.Exit<unknown, Error>) =>
-  Effect.flatMap(Clock.currentTimeMillis, (now) =>
+  Effect.flatMap(now, (ended) =>
     Effect.logDebug(method).pipe(
       Effect.annotateLogs({
-        ms: now - started,
+        ms: ended - started,
         ...(Exit.isSuccess(exit)
           ? { outcome: "answered" }
           : Option.match(Cause.findErrorOption(exit.cause), {
@@ -62,7 +63,7 @@ export const requests = (provider: Eip1193.Provider): Transport["Service"] => {
     request: (method, params) =>
       Effect.flatMap(debugging, (debug) =>
         debug
-          ? Effect.flatMap(Clock.currentTimeMillis, (started) =>
+          ? Effect.flatMap(now, (started) =>
               Effect.onExit(sent(method, params), logged(method, started)),
             )
           : sent(method, params),

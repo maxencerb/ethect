@@ -5,7 +5,8 @@ import * as Call from "../call/Call.ts";
 import type * as Fn from "../contract/Fn.ts";
 import { Data as Bound, Write } from "../contract/internal/bound.ts";
 import { nothing, type Outputs, TypeId } from "../contract/internal/function.ts";
-import { AbiError } from "../errors/AbiError.ts";
+import type { AbiError } from "../errors/AbiError.ts";
+import { failed } from "../internal/abiError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { functionOf, type Payability } from "./define.ts";
@@ -34,10 +35,9 @@ const address20: Outputs = {
   decode: (data) =>
     data.length === 42
       ? Result.succeed(data)
-      : Result.fail(
-          new AbiError({
-            message: `The factory of deterministic deployments gave no address: this chain may not have it at ${factory}`,
-          }),
+      : failed(
+          "NoData",
+          `The factory of deterministic deployments gave no address: this chain may not have it at ${factory}`,
         ),
 };
 

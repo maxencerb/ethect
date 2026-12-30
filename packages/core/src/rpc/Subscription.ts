@@ -66,9 +66,10 @@ export const make =
         Effect.gen(function* () {
           const subscriptions = yield* Subscriptions;
           const params = yield* encode(args);
-          return subscriptions
-            .subscribe([kind, ...params])
-            .pipe(onceHere(hereOf(subscriptions)), Stream.mapEffect(decode));
+          return subscriptions.opened([kind, ...params]).pipe(
+            onceHere(hereOf(subscriptions)),
+            Stream.switchMap(({ items }) => Stream.mapEffect(items, decode)),
+          );
         }),
       );
     return Object.assign(open, { kind, params: schema, item }) as Subscription<

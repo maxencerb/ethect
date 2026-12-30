@@ -51,7 +51,7 @@ interface Lookout {
   /** The hashes the node may have at a nonce, as far as it knows: of a raise, when it sent one. */
   readonly at: (nonce: number) => ReadonlyArray<Hash.Hash>;
   /** Ends when no look runs. */
-  readonly quiet: Effect.Effect<void>;
+  readonly quiet: Effect.Effect<void, never, Transport>;
   /** Gives the nonce of the transaction, when it is one of the account. */
   readonly over: (over: Over) => number | undefined;
 }

@@ -12,8 +12,9 @@
 import { x25519 } from "@noble/curves/ed25519.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, randomBytes } from "@noble/hashes/utils.js";
 import { Effect, Redacted } from "effect";
+import { randomBytesUnsafe } from "effect/crypto/SecureRandom";
+import * as Hex from "effect/encoding/Hex";
 
 /** 32 bytes nobody is shown. */
 export type Key = Redacted.Redacted<Uint8Array>;
@@ -27,11 +28,11 @@ export interface KeyPair {
 export const make = (bytes: Uint8Array): Key => Redacted.make(bytes, { label: "key" });
 
 /** A key drawn now. */
-export const random: Effect.Effect<Key> = Effect.sync(() => make(randomBytes(32)));
+export const random: Effect.Effect<Key> = Effect.sync(() => make(randomBytesUnsafe(32)));
 
 export const pairOf = (secret: Key): KeyPair => ({
   secret,
-  public: bytesToHex(x25519.getPublicKey(Redacted.value(secret))),
+  public: Hex.encode(x25519.getPublicKey(Redacted.value(secret))),
 });
 
 /** A key pair drawn now: a new one for each connection, on each side. */
@@ -52,4 +53,4 @@ export const agree = (secret: Key, publicKey: Uint8Array): Key | undefined => {
 };
 
 /** Where the messages sealed with a key are left. */
-export const topicOf = (key: Key): string => bytesToHex(sha256(Redacted.value(key)));
+export const topicOf = (key: Key): string => Hex.encode(sha256(Redacted.value(key)));

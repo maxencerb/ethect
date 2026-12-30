@@ -135,21 +135,25 @@ describe("the signature validator", () => {
     }),
   );
 
-  it.effect.each<Hex.Hex>(["0x", "0x02", "0x0001", `0x${"00".repeat(31)}01`, Compiled.runtime])(
-    "fails on the answer %s, which says nothing of the signature",
-    (answer) =>
-      Effect.gen(function* () {
-        const failure = yield* Validator.ask(account, digest, signature).pipe(
-          asked(Effect.succeed(answer)).provide,
-          Effect.flip,
-        );
-        assert.strictEqual(failure._tag, "TransportError");
-        assert.deepStrictEqual((failure as TransportError.TransportError).reason, {
-          _tag: "MalformedResponse",
-          body: answer,
-        });
-        assert.include(failure.message, "0x00 or 0x01");
-      }),
+  it.effect.each<Hex.Hex>([
+    "0x",
+    "0x02",
+    "0x0001",
+    `0x${"00".repeat(31)}01`,
+    "0x6080604052600080fd",
+  ])("fails on the answer %s, which says nothing of the signature", (answer) =>
+    Effect.gen(function* () {
+      const failure = yield* Validator.ask(account, digest, signature).pipe(
+        asked(Effect.succeed(answer)).provide,
+        Effect.flip,
+      );
+      assert.strictEqual(failure._tag, "TransportError");
+      assert.deepStrictEqual((failure as TransportError.TransportError).reason, {
+        _tag: "MalformedResponse",
+        body: answer,
+      });
+      assert.include(failure.message, "0x00 or 0x01");
+    }),
   );
 
   it.effect("fails with the node's first error, when nothing says that the account crashed", () =>

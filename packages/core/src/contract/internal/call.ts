@@ -5,7 +5,7 @@
 import { Result } from "effect";
 import type { Failed } from "../../abi/codec/parameters.ts";
 import type * as Call from "../../call/Call.ts";
-import { AbiError } from "../../errors/AbiError.ts";
+import { failed } from "../../internal/abiError.ts";
 import { typed } from "../../internal/quoted.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
@@ -37,10 +37,9 @@ export const encode = (call: Any): Result.Result<Call.Encoded, Failed> => {
     (bytes): Result.Result<Call.Encoded, Failed> =>
       bytes.length % 2 === 0
         ? Result.succeed({ to: call.to, data: bytes, value: call.value ?? 0n })
-        : Result.fail(
-            new AbiError({
-              message: `Expected data with two hex digits for each byte, got ${typed(bytes)}`,
-            }),
+        : failed(
+            "InvalidData",
+            `Expected data with two hex digits for each byte, got ${typed(bytes)}`,
           ),
   );
 };

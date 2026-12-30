@@ -1,7 +1,19 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Layer, Option, PubSub, Schedule, Stream } from "effect";
+import {
+  Deferred,
+  Effect,
+  Fiber,
+  Latch,
+  Layer,
+  Logger,
+  Option,
+  PubSub,
+  Schedule,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { Transport } from "../../src/index.ts";
+import { pushed } from "../harness/pushed.ts";
 import * as MockSocket from "../harness/mockSocket.ts";
 import { alone } from "../harness/transports.ts";
 
@@ -265,12 +277,13 @@ describe("the subscriptions a node took", () => {
     }),
   );
 
-  it.effect("are what subscribe gives the items of, one connection after the other", () =>
+  it.effect("are read one after the other, over the connections", () =>
     Effect.gen(function* () {
       const { socket, sent, answer, push } = node();
       yield* Effect.gen(function* () {
-        const { subscribe } = yield* Transport.Subscriptions;
-        const items = yield* subscribe(["newHeads"]).pipe(
+        let read = 0;
+        const items = yield* pushed(["newHeads"]).pipe(
+          Stream.tap(() => Effect.sync(() => read++)),
           Stream.take(2),
           Stream.runCollect,
           Effect.forkChild,
@@ -278,12 +291,103 @@ describe("the subscriptions a node took", () => {
         yield* until(() => sent("eth_subscribe").length === 1);
         answer();
         push("a");
+        yield* until(() => read === 1);
         yield* TestClock.adjust("5 seconds");
         socket.drop();
         yield* until(() => sent("eth_subscribe").length === 2);
         answer();
         push("b");
         assert.deepStrictEqual(yield* Fiber.join(items), ["a", "b"]);
+      }).pipe(over(socket));
+    }),
+  );
+
+  /** A reader that is busy with its first item until it is told to go on. */
+  const slowly = Effect.gen(function* () {
+    const { opened } = yield* Transport.Subscriptions;
+    const ids: Array<string> = [];
+    const items: Array<unknown> = [];
+    const goesOn = Latch.makeUnsafe(false);
+    yield* opened(["newHeads"]).pipe(
+      Stream.switchMap((subscription) => {
+        ids.push(subscription.id);
+        // the next one interrupts this: what is in hand has to be done with by then
+        return Stream.mapEffect(subscription.items, (item) =>
+          goesOn.whenOpen(Effect.sync(() => items.push(item))),
+        );
+      }),
+      Stream.runDrain,
+      Effect.forkChild,
+    );
+    return { ids, items, goesOn };
+  });
+
+  it.effect("are taken again for a reader behind which 10,000 items wait", () =>
+    Effect.gen(function* () {
+      const { socket, sent, answer, push } = node();
+      const logged: Array<unknown> = [];
+      yield* Effect.gen(function* () {
+        const reader = yield* slowly;
+        yield* until(() => sent("eth_subscribe").length === 1);
+        answer();
+        yield* until(() => reader.ids.length === 1);
+        for (let block = 0; block < 25_000; block++) push(block);
+        // answered after what was pushed before it
+        yield* (yield* Transport.Transport).request("eth_gasPrice", []);
+        // nobody read yet: the node is asked for nothing more
+        assert.lengthOf(sent("eth_subscribe"), 1);
+        assert.deepStrictEqual(logged, []);
+
+        reader.goesOn.openUnsafe();
+        yield* until(() => sent("eth_subscribe").length === 2);
+        yield* until(() => sent("eth_unsubscribe").length === 1);
+        assert.deepStrictEqual(sent("eth_unsubscribe")[0].params, ["0xsub1"]);
+        assert.deepStrictEqual(logged, [
+          [
+            "The reader of a subscription to newHeads was more than 10000 items behind. What came after them is missed, and the subscription is taken again",
+          ],
+        ]);
+
+        // it is told, as after a lost connection: it reads what it missed
+        answer();
+        yield* until(() => reader.ids.length === 2);
+        push("next");
+        yield* until(() => reader.items.at(-1) === "next");
+        // what waited was read, in order, and what the reader had in hand before it. What came
+        // after was not kept
+        const before = reader.items.slice(0, -1);
+        assert.isTrue(before.every((item, index) => item === index));
+        assert.isAtLeast(before.length, 10_000);
+        assert.isAtMost(before.length, 20_000);
+        assert.strictEqual(socket.connections(), 1);
+      }).pipe(
+        over(socket),
+        Effect.provide(Logger.layer([Logger.make(({ message }) => void logged.push(message))])),
+      );
+    }),
+  );
+
+  it.effect("of a reader that is slow take nothing from another one", () =>
+    Effect.gen(function* () {
+      const { socket, sent, answer, push } = node();
+      yield* Effect.gen(function* () {
+        const slow = yield* slowly;
+        yield* until(() => sent("eth_subscribe").length === 1);
+        answer();
+        yield* until(() => slow.ids.length === 1);
+        const { ids, items } = yield* noting;
+        yield* until(() => sent("eth_subscribe").length === 2);
+        answer();
+        yield* until(() => ids.length === 1);
+        for (let block = 0; block < 12_000; block++) {
+          push(block, "0xsub1");
+          push(block, "0xsub2");
+          if (block % 1_000 === 0) yield* settled;
+        }
+        yield* until(() => items.length === 12_000);
+        assert.deepStrictEqual(ids, ["0xsub2"]);
+        assert.deepStrictEqual(slow.ids, ["0xsub1"]);
+        assert.strictEqual(sent("eth_subscribe").length, 2);
       }).pipe(over(socket));
     }),
   );

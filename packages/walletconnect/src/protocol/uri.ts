@@ -8,8 +8,8 @@
  * It holds the key of the pairing: whoever reads it can answer in the place of the wallet, for
  * the five minutes it lasts.
  */
-import { bytesToHex } from "@noble/hashes/utils.js";
 import { Redacted, Result } from "effect";
+import * as Hex from "effect/encoding/Hex";
 import { WalletConnectError } from "./errors.ts";
 import { keyOf } from "./hex.ts";
 import * as Keys from "./keys.ts";
@@ -23,7 +23,7 @@ export interface Pairing {
 }
 
 export const write = ({ topic, key, expiry }: Pairing): string =>
-  `wc:${topic}@2?expiryTimestamp=${expiry}&relay-protocol=irn&symKey=${bytesToHex(Redacted.value(key))}`;
+  `wc:${topic}@2?expiryTimestamp=${expiry}&relay-protocol=irn&symKey=${Hex.encode(Redacted.value(key))}`;
 
 const invalid = (message: string) =>
   Result.fail(new WalletConnectError({ reason: { _tag: "InvalidUri" }, message }));

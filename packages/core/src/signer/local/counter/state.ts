@@ -6,6 +6,7 @@ import { Effect } from "effect";
 import type { RpcError } from "../../../errors/RpcError.ts";
 import { type Turns, turns } from "../../../internal/alive.ts";
 import { perTransport } from "../../../internal/perTransport.ts";
+import type { Shared } from "../../../internal/shared.ts";
 import type * as Address from "../../../primitives/Address.ts";
 import type * as Hash from "../../../primitives/Hash.ts";
 import type * as Hex from "../../../primitives/Hex.ts";
@@ -131,9 +132,9 @@ export interface Counter {
   counted: { readonly next: number; readonly at: number };
   /** Held while the count is read for a nonce: one asks, the others wait for the answer. */
   readonly lock: Turns;
-  /** When the last look began, in milliseconds, and the one that is running: `look.ts`. */
+  /** When the last look began, in milliseconds, and the question it is: `look.ts`. */
   looked: number;
-  looking: Effect.Effect<ReadonlyArray<unknown>, Error> | undefined;
+  looking: Shared<ReadonlyArray<Gap>, Error, Transport> | undefined;
   /** The first gap of the last look, and when a warning said so. */
   missing: (Gap & { warned: number }) | undefined;
 }

@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { encodeFunctionData, parseAbi } from "viem";
-import { type Address, type Hash, type Hex, Transport, Tx } from "../../src/index.ts";
+import { type Address, type Hash, type Hex, RpcError, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import { placeMulticall3 } from "../../src/testing/multicall3.ts";
@@ -44,6 +44,16 @@ const withoutLogsBefore = (first: bigint) =>
         ),
     }),
   );
+
+/** A node that keeps the state of its last block alone. */
+const withoutStates = Effect.updateService(Transport.Transport, (inner) =>
+  Transport.Transport.of({
+    request: (method, params) =>
+      method === "eth_call" && String((params as ReadonlyArray<unknown>)[1]).startsWith("0x")
+        ? Effect.fail(RpcError.fromWire({ code: -32000, message: "missing trie node" }))
+        : inner.request(method, params),
+  }),
+);
 
 const ran = (transaction: Safe.Transaction, options?: Parameters<typeof Safe.execute>[1]) =>
   Effect.flatMap(Safe.execute(transaction, options), (sent) => Tx.wait(sent));
@@ -200,6 +210,48 @@ anvil("The transaction of a hash", (it) => {
       expect(dead.since.block).toBeGreaterThan(0n);
       expect((yield* Safe.status(dead))._tag).toBe("Replaced");
     }).pipe(quickly, as(alice), Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("is over for a node that has no state of before, once another took its place", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      yield* Anvil.mine(100);
+      const waits = yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n)]));
+      yield* Safe.propose(waits);
+      yield* ran(yield* Safe.sign(yield* Safe.prepare(safe, [pay(2n)])));
+      yield* Anvil.mine(200);
+      const dead = yield* Safe.get(safe, waits.safeTxHash).pipe(withoutStates);
+      // each of its executions is looked at: none is this one
+      expect(dead.since).toEqual({ block: 0n, nonce: 0 });
+      expect((yield* Safe.status(dead))._tag).toBe("Replaced");
+    }).pipe(quickly, as(alice), Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("is found after bytes that begin as an execution and are none", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const signed = yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n)]));
+      const other = yield* Safe.sign(yield* Safe.prepare(safe, [pay(2n)]));
+      const execution = (yield* bytesOf(signed)).slice(2);
+      // a contract that hands on to the Safe what follows the first 512 bytes
+      const relay = `0x${"ac".repeat(20)}` as Address.Address;
+      const skip = "610200";
+      const code = `${skip}360380${skip}5f375f5f915f5f73${safe.slice(2)}5af100`;
+      yield* Anvil.setCode(relay, `0x${code}`);
+      // the selector alone, between two bytes, and the whole of another transaction that did not run
+      const junk = `6a761202${"0".repeat(7)}6a7612020${(yield* bytesOf(other)).slice(2)}`;
+      const data = `0x${junk.slice(0, 1024).padEnd(1024, "0")}${execution}` as Hex.Hex;
+      yield* Eth.sendTransactionSync({
+        from: Safes.stranger.address,
+        to: relay,
+        data,
+        gas: 500_000n,
+      });
+      expect((yield* Safe.info(safe)).nonce).toBe(1);
+      const found = yield* Safe.get(safe, signed.safeTxHash);
+      expect(found.fields).toEqual(signed.fields);
+      expect(found.confirmations).toEqual(signed.confirmations);
+    }).pipe(quickly, as(alice), empty),
   );
 
   it.effect("is looked for from the last block back, and no further than it takes", () =>

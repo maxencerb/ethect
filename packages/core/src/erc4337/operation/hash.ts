@@ -21,13 +21,14 @@ import { uint256 } from "../../abi/types/integers.ts";
 import { bytesOf } from "../../abi/codec/hex.ts";
 import { encodeParameters } from "../../abi/codec/parameters.ts";
 import * as Bytes from "../../crypto/bytes.ts";
-import { AbiError } from "../../errors/AbiError.ts";
+import type { AbiError } from "../../errors/AbiError.ts";
+import { about, failed } from "../../internal/abiError.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { DELEGATED } from "../../rpc/shapes/bundler/UserOperation.ts";
 import type { TypedData } from "../../signer/service.ts";
 import type { On, Packed, Unsigned } from "../UserOperation.ts";
-import { fail, isDelegated, toPacked, toV06, undelegated } from "./forms.ts";
+import { isDelegated, toPacked, toV06, undelegated } from "./forms.ts";
 
 type Hashed<A> = Result.Result<A, AbiError>;
 
@@ -59,7 +60,7 @@ const encoded = (
 
 const bytesHash = (name: string, hex: Hex.Hex): Hashed<Hash.Hash> =>
   Result.mapBoth(bytesOf(hex), {
-    onFailure: ({ message }) => new AbiError({ message: `Cannot hash ${name}: ${message}` }),
+    onFailure: (error) => about(`Cannot hash ${name}`, error),
     onSuccess: Hash.keccak256,
   });
 
@@ -78,7 +79,10 @@ const signedByAccount = (paymasterAndData: Hex.Hex): Hashed<Hex.Hex> => {
   }
   const signature = Number(`0x${paymasterAndData.slice(length - 20, length - 16)}`) * 2;
   if (signature > length - SHORTEST) {
-    return fail("The signature in paymasterData is said to be longer than paymasterData");
+    return failed(
+      "InvalidData",
+      "The signature in paymasterData is said to be longer than paymasterData",
+    );
   }
   // an empty signature is none: the entry point then hashes the bytes as they are
   const signed: Hex.Hex = `0x${paymasterAndData.slice(2, length - 20 - signature)}`;
@@ -97,7 +101,10 @@ const toSign = (operation: Unsigned, { version }: On["entryPoint"]): Hashed<Pack
     if (!isDelegated(factory)) return { ...packed, paymasterAndData };
     if (version === "0.7") return yield* undelegated(version);
     if (eip7702Auth === undefined) {
-      return yield* fail(`An operation with the factory ${DELEGATED} needs its eip7702Auth`);
+      return yield* failed(
+        "InvalidValue",
+        `An operation with the factory ${DELEGATED} needs its eip7702Auth`,
+      );
     }
     return {
       ...packed,
@@ -193,7 +200,10 @@ export const typedData = (operation: Unsigned, on: On): Effect.Effect<TypedData,
     const { entryPoint, chainId } = on;
     if (entryPoint.version === "0.6" || entryPoint.version === "0.7") {
       return Effect.fromResult(
-        fail(`Entry point ${entryPoint.version} hashes no typed data: sign the hash`),
+        failed(
+          "InvalidValue",
+          `Entry point ${entryPoint.version} hashes no typed data: sign the hash`,
+        ),
       );
     }
     return Effect.fromResult(

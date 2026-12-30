@@ -145,6 +145,11 @@ describe("a value its type refuses is a failure of encoding", () => {
         yield* refused(Pair, { count: 1 }),
         'Cannot encode (uint8,bool): Missing key\n  at ["done"]',
       );
+      // a key that is there and holds nothing has a value of the wrong type
+      assert.strictEqual(
+        yield* refused(Pair, { count: 1, done: undefined }),
+        'Cannot encode (uint8,bool): Expected boolean\n  at ["done"]',
+      );
       // an object, never a list: the fields are read by name
       assert.strictEqual(
         yield* refused(Pair, [1, true]),

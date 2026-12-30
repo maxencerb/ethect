@@ -44,7 +44,7 @@ import * as Messages from "./messages.ts";
 import { Metadata } from "./metadata.ts";
 import { Grant } from "./namespaces.ts";
 import { noted } from "./noted.ts";
-import * as Read from "./read.ts";
+import * as Params from "./params.ts";
 import { seconds } from "./seconds.ts";
 import * as Store from "./store.ts";
 
@@ -300,8 +300,7 @@ export const make = <A extends Kept>(options: {
               return yield* reply(session, request, Result.fail(Messages.unordered.extend));
             }
             const latest = (yield* seconds) + Messages.SESSION_TTL;
-            // the specification has the new expiry in it, and the SDK leaves each side to count
-            const asked = Read.count(Read.fields(request.params)["expiry"]) ?? latest;
+            const { expiry: asked = latest } = Params.extend(request.params);
             // one that was applied is given again by a relay, and answered again
             yield* change(session, (now) =>
               isLate(now, "extend", order)

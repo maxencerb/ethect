@@ -336,8 +336,7 @@ describe("Abi.fromJson: what each item becomes", () => {
     }),
   );
 
-  it("a contract is one record of its functions, events and errors: a constructor, fallback, receive and an anonymous event declare nothing", () => {
-    // an anonymous event has no topic that says which event a log is
+  it("a contract is one record of its functions, events and errors: a constructor, fallback and receive declare nothing", () => {
     assert.sameMembers(Object.keys(contract), [
       "balanceOf",
       "version",
@@ -347,9 +346,11 @@ describe("Abi.fromJson: what each item becomes", () => {
       "pair",
       "fill",
       "Filled",
+      "Hidden",
       "TooLate",
       "Paused",
     ]);
+    assert.isUndefined(contract.Hidden.topic);
   });
 
   it("an item that is there twice declares one definition", () => {

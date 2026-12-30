@@ -319,6 +319,17 @@ Calls that read, `Erc20(token).balanceOf(owner)`, [raw bytes](/reference/call/ra
 and the [state of the chain](/reference/call/state/). A call of a function that writes is not
 read: it does not compile.
 
+### options
+
+The keys below, and no other. One it does not know does not compile, in options kept in a variable
+too:
+
+```ts
+const atStart = { batch: false, blockNumber: 0n };
+// @ts-expect-error the key is `block`
+Call.all(calls, atStart);
+```
+
 ### options.mode (optional)
 
 - **Type:** `"result"`

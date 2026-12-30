@@ -225,7 +225,7 @@ stays where it is. A server [repeats the status](/guides/bridge/#withdraw).
 
 | Error | When |
 | --- | --- |
-| `WithdrawalUnsupported` | the portal is older than version 4. The withdrawal may be finalised or not: what was finalised is still said |
+| `WithdrawalUnsupported`, `OldPortal` | the portal is older than version 4. The withdrawal may be finalised or not: what was finalised is still said |
 | `TransportUnknownChain` | the program is not on the chain the withdrawal goes to. Nothing was asked |
 | [`Call.Error`](/reference/call/#what-a-read-fails-with) | the node did not answer, or answered an error. Also when it is a block behind the one that counted the proofs: it would say that there is none |
 

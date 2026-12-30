@@ -1,0 +1,167 @@
+---
+title: Tx.simulateBlocks
+description: Runs calls in several blocks to come, each block after the one before it and at the time you name. Nothing is sent.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Runs calls in several blocks to come. Each block comes after the one before it, at the time you
+name, and each call sees all the calls before it. Nothing is sent.
+
+It is [`Tx.simulate`](/reference/tx/simulate/) for more than one block. It takes a node that serves
+`eth_simulateV1`.
+
+## Usage
+
+What can be taken out of a vault a month after a deposit: the first block deposits, and the second
+one asks the vault.
+
+```ts
+import { DateTime, Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Erc20, Erc4626, Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
+const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+const program = Effect.gen(function* () {
+  const amount = 100_000_000n;
+  const inAMonth = DateTime.add(yield* DateTime.now, { months: 1 });
+  const [, later] = yield* Tx.simulateBlocks(
+    [
+      {
+        calls: [
+          Erc20(USDC).approve(VAULT, amount),
+          Erc4626(VAULT).deposit(amount, USER),
+        ],
+      },
+      {
+        // in seconds, as the chain counts them
+        blockOverride: {
+          time: BigInt(Math.floor(DateTime.toEpochMillis(inAMonth) / 1000)),
+        },
+        calls: [Erc4626(VAULT).maxWithdraw(USER)],
+      },
+    ],
+    { from: USER },
+  );
+  return later.results[0]; // what `maxWithdraw` returns: a bigint
+});
+
+const assets = await program.pipe(
+  Effect.provide(Transport.layer(mainnet.pipe(Transport.http()))),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+);
+```
+
+Nobody else sends anything in that month: what depends on the others is an estimate.
+
+### A call that reverts
+
+One call that reverts fails the whole, with [`Tx.Reverted`](/reference/tx/failures/#txreverted). Its
+`call` is the place among the calls of all the blocks, counted from 0. In the example above,
+`maxWithdraw` is call 2.
+
+```ts
+import { Effect } from "effect";
+import { type Address, Erc4626, Tx } from "@ethect/core";
+
+const canLeave = (
+  vault: Address.Address,
+  user: Address.Address,
+  shares: bigint,
+  unlocked: bigint,
+) =>
+  Tx.simulateBlocks(
+    [
+      {
+        blockOverride: { time: unlocked },
+        calls: [Erc4626(vault).redeem(shares, user, user)],
+      },
+    ],
+    { from: user },
+  ).pipe(
+    Effect.as(true),
+    Effect.catchTag("TxReverted", () => Effect.succeed(false)),
+  );
+```
+
+## Returns
+
+`Effect<Blocks, Tx.Reverted<E> | Tx.Unsupported | AbiError | Transport.Error, Transport>` with
+`{ from }`. Without it, the `Signer.Sender` is needed too, and `Signer.Error` is when it gives no
+account.
+
+`Blocks` is a tuple with one entry per block, and each has its `results`: a tuple with what each call
+returned, typed by its function. `E` is the errors that the calls declare, those of every block.
+
+There is no `gas`: a limit is for a transaction you send now, and
+[`Tx.simulate`](/reference/tx/simulate/#a-gas-limit-for-each-call) gives it.
+
+## Parameters
+
+### blocks
+
+- **Type:** `ReadonlyArray<Tx.SimulatedBlock>`
+
+The blocks, in order. With no call in any of them, the node is asked nothing.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `calls` | `ReadonlyArray<Tx.Simulatable>` | the calls of the block, as [`Tx.simulate`](/reference/tx/simulate/#calls) takes them |
+| `blockOverride` | [`BlockOverride.BlockOverride`](/rpc/types/block-override/), optional | fields of the block: `time`, in seconds, `number` and others |
+| `stateOverride` | [`StateOverride.StateOverride`](/rpc/types/state-override/), optional | state to pretend before the calls of the block. The blocks after it have it too |
+
+Each block is after the one before it: an earlier `time` or `number` is an `RpcError`. Without a
+`time`, the node picks one, and nodes differ. Name it when a call depends on it.
+
+### options.from (optional)
+
+- **Type:** [`Address.Address`](/reference/primitives/address/)
+- **Default:** the sender of [`Tx.from`](/reference/tx/options/#from) piped around it, else the first
+  account of the signer
+
+The sender of every call, in every block. With this key, the program needs no signer.
+
+### options.block (optional)
+
+- **Type:** [`BlockId.BlockId`](/rpc/types/block-id/)
+- **Default:** the block of [`Call.block`](/reference/call/options/#block), else `"latest"`
+
+The block of the chain that the first one comes after.
+
+### options.authorizationList (optional)
+
+- **Type:** [`Authorization.List`](/rpc/types/authorization/)
+
+Accounts that take the code of a contract before the first call runs (EIP-7702).
+
+## Behavior
+
+- **Piped options.** `Call.stateOverride` and `Call.blockOverride` piped around it are for the first
+  block, and what that block says itself wins.
+- **A number far ahead.** The node fills the numbers before it with empty blocks. They are left out of
+  what you get. Geth takes 256 blocks at most.
+- **A node without `eth_simulateV1`** fails with [`Tx.Unsupported`](/reference/tx/failures/#txunsupported),
+  and its reason is `Simulation`. No other way of running the calls has a second block.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Tx.simulateBlocks(blocks, { from, block })`">
+    <Request to="signer" method="accounts">the first one sends. Not asked with a `from`, given or piped</Request>
+    <Request to="node" method="eth_simulateV1({ blockStateCalls: [{ blockOverrides, stateOverrides, calls }, …] }, block)">one request for all the blocks</Request>
+    <Request to="node" method="the same, with fewer calls">only to find a call that took all the gas</Request>
+    <Case when="not served" fails="`Tx.Unsupported`" />
+  </Phase>
+  <Phase when="`transfer`, `approve` or `transferFrom` of `Erc20` returned no data">
+    <Request to="node" method="eth_getCode(token, block)">once per block that has such a call. Not asked when a `stateOverride` gives its code</Request>
+    <Case when="some code" gives="`true`" />
+    <Case when="`0x`" fails="`AbiError`" />
+  </Phase>
+</Requests>

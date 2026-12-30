@@ -36,7 +36,8 @@ const MAX_DEPTH = 64;
 /** The most items an array can have: the words of one more are longer than a text can be. */
 const MAX_ITEMS = 2 ** 23 - 1;
 
-const fail = (message: string) => Result.fail(new TypedDataError({ message }));
+const fail = (tag: TypedDataError["reason"]["_tag"], message: string) =>
+  Result.fail(new TypedDataError({ reason: { _tag: tag }, message }));
 
 const refused = (problem: string, path = ""): Encoded => Result.fail({ path, problem });
 
@@ -131,8 +132,18 @@ const hasher = (types: Types) => {
   return (type: string, value: unknown): Result.Result<Elementary.Word, TypedDataError> =>
     Result.mapError(
       encode(type, value, 1),
-      ({ path, problem }) => new TypedDataError({ message: `${type}${path} ${problem}` }),
+      ({ path, problem }) =>
+        new TypedDataError({
+          reason: { _tag: "InvalidValue" },
+          message: `${type}${path} ${problem}`,
+        }),
     );
+};
+
+/** What a domain has and its type leaves out: whoever reads it takes all of it for signed. */
+const unsigned = (domain: TypedData["domain"], fields: Types[string]): string | undefined => {
+  const signed = new Set(fields.map(({ name }) => name));
+  return Object.keys(domain).find((key) => domain[key] != null && !signed.has(key));
 };
 
 /**
@@ -144,31 +155,36 @@ const hasher = (types: Types) => {
  * declare it. A field of the domain that it leaves out is refused.
  */
 export const digest = (data: TypedData): Result.Result<Hash.Hash, TypedDataError> => {
-  if (!Predicate.isReadonlyObject(data)) return fail("Typed data is not an object");
+  if (!Predicate.isReadonlyObject(data)) return fail("InvalidValue", "Typed data is not an object");
   const { domain, message, primaryType } = data;
-  if (!Predicate.isReadonlyObject(domain)) return fail("The domain is not an object");
-  if (!Predicate.isReadonlyObject(data.types)) return fail("The types are not an object");
-  if (!Predicate.isString(primaryType)) return fail("The primary type is not a name");
+  if (!Predicate.isReadonlyObject(domain)) {
+    return fail("InvalidDomain", "The domain is not an object");
+  }
+  if (!Predicate.isReadonlyObject(data.types)) {
+    return fail("InvalidDefinition", "The types are not an object");
+  }
+  if (!Predicate.isString(primaryType)) {
+    return fail("InvalidDefinition", "The primary type is not a name");
+  }
 
   const declared = Object.hasOwn(data.types, "EIP712Domain");
   const types: Types = declared ? data.types : { ...data.types, EIP712Domain: domainType(domain) };
   const unhashable = problem(types);
-  if (unhashable !== undefined) return fail(unhashable);
-  // whoever reads the domain takes all of it for signed, the chain and the contract first
-  const signed = new Set(types["EIP712Domain"]!.map(({ name }) => name));
-  const unsigned = Object.keys(domain).find((key) => domain[key] != null && !signed.has(key));
-  if (unsigned !== undefined) {
+  if (unhashable !== undefined) return fail("InvalidDefinition", unhashable);
+  const extra = unsigned(domain, types["EIP712Domain"]!);
+  if (extra !== undefined) {
     return fail(
-      `The domain has the field ${unsigned}, which ${declared ? "EIP712Domain does not declare" : "EIP-712 does not define"}: it would not be signed`,
+      "InvalidDomain",
+      `The domain has the field ${extra}, which ${declared ? "EIP712Domain does not declare" : "EIP-712 does not define"}: it would not be signed`,
     );
   }
   if (!Object.hasOwn(types, primaryType)) {
-    return fail(`The primary type ${primaryType} is not declared`);
+    return fail("InvalidDefinition", `The primary type ${primaryType} is not declared`);
   }
   // typed data whose primary type is the domain is the domain alone
   const domainOnly = primaryType === "EIP712Domain";
   if (!domainOnly && !Predicate.isReadonlyObject(message)) {
-    return fail("The message is not an object");
+    return fail("InvalidValue", "The message is not an object");
   }
 
   const hash = hasher(types);
@@ -179,4 +195,37 @@ export const digest = (data: TypedData): Result.Result<Hash.Hash, TypedDataError
     ]),
     (hashes) => Hash.keccak256(Bytes.fromDigits(`1901${hashes.join("")}`)),
   );
+};
+
+/** A struct as the standard writes it, with those it uses: what its type hash is the hash of. */
+export const typeOf = (types: Types, struct: string): Result.Result<string, TypedDataError> => {
+  const unhashable = problem(types);
+  if (unhashable !== undefined) return fail("InvalidDefinition", unhashable);
+  return Object.hasOwn(types, struct)
+    ? Result.succeed(encodeType(types, struct))
+    : fail("InvalidDefinition", `The type ${struct} is not declared`);
+};
+
+/** The hash of one struct: what the digest has after the hash of the domain. */
+export const structHash = (
+  types: Types,
+  struct: string,
+  value: unknown,
+): Result.Result<Hash.Hash, TypedDataError> =>
+  Result.flatMap(typeOf(types, struct), () =>
+    Result.map(hasher(types)(struct, value), (word) => `0x${word}` as Hash.Hash),
+  );
+
+/** The hash of a domain, whose type is the fields it has. */
+export const separator = (
+  domain: TypedData["domain"],
+): Result.Result<Hash.Hash, TypedDataError> => {
+  if (!Predicate.isReadonlyObject(domain)) {
+    return fail("InvalidDomain", "The domain is not an object");
+  }
+  const fields = domainType(domain);
+  const extra = unsigned(domain, fields);
+  return extra === undefined
+    ? structHash({ EIP712Domain: fields }, "EIP712Domain", domain)
+    : fail("InvalidDomain", `The domain has the field ${extra}, which EIP-712 does not define`);
 };

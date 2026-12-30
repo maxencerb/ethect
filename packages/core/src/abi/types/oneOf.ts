@@ -4,7 +4,7 @@
  * `symbol` (MKR, SAI) answers 32 bytes where most tokens answer a `string`.
  */
 import { invalid, layoutOf } from "../codec/layout.ts";
-import { codecOf, type Layout, make, type Type } from "../Type.ts";
+import { codecOf, type Layout, make, type Pick, type Type } from "../Type.ts";
 import { uint256 } from "./integers.ts";
 
 /** Whether a layout can be static: a static type, or `Abi.oneOf` with one among its own. */
@@ -12,6 +12,44 @@ const isStatic = (layout: Layout): boolean => !layout.dynamic || !!layout.among?
 
 /** The word an offset is read from. */
 const offset = /* @__PURE__ */ layoutOf(uint256);
+
+/**
+ * Tries each layout in turn till one fits, and gives the value with the place of the type that
+ * read it. What a try read stays spent: the decoder's bound holds.
+ */
+const pickAmong =
+  (among: ReadonlyArray<Layout>): Pick =>
+  (reading, start, head, readAt) => {
+    for (const [index, layout] of among.entries()) {
+      reading.failure = undefined;
+      // The offset of an encoding always leads past its own head. A word of zeros is then no
+      // empty string: it is the static type's.
+      if (layout.dynamic && start + Number(readAt(reading, start, head, offset)) < head + 32) {
+        reading.failure = `The offset at byte ${head} leads into the heads`;
+        continue;
+      }
+      const value = readAt(reading, start, head, layout);
+      if (reading.failure === undefined) return [index, value] as never;
+    }
+    return "";
+  };
+
+/** The layout of the first, read as any of them, or why they cannot stand for one another. */
+const layoutAmong = (among: ReadonlyArray<Layout>): Layout => {
+  const refused = among.find((one) => one.kind === "invalid");
+  if (refused !== undefined) return refused;
+  const first = among[0]!;
+  const named = among.map((one) => one.signature).join(", ");
+  if (!among.every((one) => one.headSize === first.headSize)) {
+    return invalid(`Abi.oneOf: its types must take the same room: ${named}`);
+  }
+  if (among.slice(0, -1).some(isStatic)) {
+    return invalid(
+      `Abi.oneOf: only the last may be static, as it reads a dynamic answer's offset. Put the dynamic types first: ${named}`,
+    );
+  }
+  return { ...first, among, pick: pickAmong(among) };
+};
 
 /**
  * A type that decodes with the first of `types` whose layout the bytes fit, and encodes with
@@ -69,37 +107,7 @@ export const oneOf = <const Types extends readonly [Type<any, any>, ...Array<Typ
   Types[number] extends Type<infer T, any> ? T : never,
   Types[number] extends Type<any, infer E> ? E : never
 > => {
-  const among = types.map(layoutOf);
-  const first = among[0]!;
-  const named = among.map((one) => one.signature).join(", ");
-  const layout: Layout =
-    among.find((one) => one.kind === "invalid") ??
-    (!among.every((one) => one.headSize === first.headSize)
-      ? invalid(`Abi.oneOf: its types must take the same room: ${named}`)
-      : among.some((one, index) => index < among.length - 1 && isStatic(one))
-        ? invalid(
-            `Abi.oneOf: only the last may be static, as it reads a dynamic answer's offset. Put the dynamic types first: ${named}`,
-          )
-        : {
-            ...first,
-            among,
-            // each in turn till one fits, the value given with the place of the type that
-            // read it. What a try read stays spent: the decoder's bound holds. A dynamic try
-            // stands only where its offset leads past its own head, as an encoding's always
-            // does: a word of zeros is no empty string, it is the static type's
-            pick: (reading, start, head, readAt) => {
-              for (let index = 0; ; index++) {
-                const value =
-                  among[index]!.dynamic &&
-                  start + Number(readAt(reading, start, head, offset)) < head + 32
-                    ? (reading.failure = `The offset at byte ${head} leads into the heads`)
-                    : readAt(reading, start, head, among[index]!);
-                if (reading.failure === undefined) return [index, value] as never;
-                if (index === among.length - 1) return "";
-                reading.failure = undefined;
-              }
-            },
-          });
+  const layout = layoutAmong(types.map(layoutOf));
   return make({
     layout,
     // written as the first type writes it
