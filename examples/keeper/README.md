@@ -28,10 +28,13 @@ every hash that nonce ever had, what it repays and the most it can cost. What is
 nonce, so one of them is mined at most.
 
 - **An answer is lost**: the same bytes are sent again.
-- **It waits for too long**: it is signed again with more fees, or cancelled when it would revert.
+- **The node refuses it**: nothing was sent. Its note goes, and the next block decides again.
+- **It waits for too long**: it is signed again with more fees, up to your limit, or cancelled when it
+  would revert.
 - **The program stops**, in any way: the next start sends what the notes say, and waits for the end of
   each before anything new.
 - **A note cannot be written**, or the gas budget has no room for it: nothing is sent, and you are told.
+- **The notes cannot be read**, or are of another key or chain: it ends, says so, and leaves them.
 
 ## What it leaves out
 
@@ -45,6 +48,8 @@ Read this before you run it with real money.
   a market nobody touches.
 - **Morpho may take any amount of the loan token from its wallet**, once and for good. Whoever has its
   key has the rest: give it a wallet of its own, with what a few liquidations need, and `chmod 600 .env`.
+- **It reads every account that ever borrowed**, at each block, also one that has paid back. In a market
+  with thousands of them, drop those that owe nothing for a while.
 - **One key, one keeper.** Another program that sends with the same key takes its nonces.
 - **Everyone sees what it sends.** Others can copy a liquidation out of the public pool.
 

@@ -14,15 +14,3 @@ export const feesFor = (baseFee: bigint, { maxFeePerGas, tip }: FeePolicy): Fees
   baseFee + tip > maxFeePerGas
     ? undefined
     : { maxFeePerGas: min(2n * baseFee + tip, maxFeePerGas), maxPriorityFeePerGas: tip };
-
-/** A quarter more: a node takes a replacement when both fees are an eighth higher at least. */
-const raised = (fee: bigint) => (fee * 5n) / 4n + 1n;
-
-/** What takes the place of a transaction that is stuck. Nothing when that is more than we pay. */
-export const raise = (sent: Fees, { maxFeePerGas }: FeePolicy): Fees | undefined => {
-  const next = {
-    maxFeePerGas: raised(sent.maxFeePerGas),
-    maxPriorityFeePerGas: raised(sent.maxPriorityFeePerGas),
-  };
-  return next.maxFeePerGas > maxFeePerGas ? undefined : next;
-};

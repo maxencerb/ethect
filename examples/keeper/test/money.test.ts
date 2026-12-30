@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { assert, describe, layer } from "@effect/vitest";
 import { Cause, Effect, Exit, Fiber, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Amount, type Hex, Transport, TransportError } from "@ethect/core";
+import { Address, Amount, type Hex, RpcError, Transport, TransportError } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
@@ -14,6 +14,7 @@ import {
   atRisk,
   BOB,
   debtOf,
+  feeOf,
   holdBlocks,
   isGone,
   keep,
@@ -102,6 +103,17 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("the money", (
 
 describe.runIf(process.env["NIGHT"])("at night", () => {
   layer(local(), { buildPerTest: true, excludeTestServices: true })("the money", (it) => {
+    it.effect("ends when it cannot read its notes, and leaves them", () =>
+      Effect.gen(function* () {
+        const world = yield* setUp();
+        const cut = '{"day":"2026-01-31","spent":"0","notes":[{"nonce":1,"wh';
+        yield* Effect.promise(() => writeFile(world.file, cut));
+        const error = yield* Effect.flip(keep(world));
+        assert.include(error.message, `${world.file} cannot be read`);
+        assert.strictEqual(readFileSync(world.file, "utf8"), cut);
+      }),
+    );
+
     it.effect("does not start with the notes of another key", () =>
       Effect.gen(function* () {
         const world = yield* setUp();
@@ -251,6 +263,97 @@ describe.runIf(process.env["NIGHT"])("at night", () => {
           yield* debtOf(world, ALICE).pipe(isGone);
           assert.strictEqual(yield* minedBy(KEEPER), 2);
         }).pipe(Effect.provide(keeping(world, { patience: "2 seconds" })));
+      }),
+    );
+
+    it.effect("fills after a restart a nonce that a reorg left unused", () =>
+      Effect.gen(function* () {
+        const world = yield* setUp();
+        yield* atRisk(world, ALICE);
+        yield* Effect.gen(function* () {
+          yield* holdBlocks;
+          yield* mineAtPrice(world, 2_800);
+          yield* pooledBecome(1);
+        }).pipe(Effect.provide(keeping(world, { stopWithin: "0 millis" })));
+        // the approval is taken back: its bytes are in no note any more
+        yield* Anvil.setNonce(KEEPER, 0);
+        yield* Anvil.setAutomine(true);
+        yield* debtOf(world, ALICE).pipe(
+          isGone,
+          Effect.provide(keeping(world, { patience: "2 seconds" })),
+        );
+        assert.strictEqual(yield* minedBy(KEEPER), 2);
+      }),
+    );
+
+    it.effect("forgets what the node refused, and sends it again with the next block", () =>
+      Effect.gen(function* () {
+        const world = yield* setUp();
+        const alerts = yield* makeAlerts;
+        yield* atRisk(world, ALICE);
+        let isPoor = false;
+        const { httpUrl } = yield* AnvilNode.AnvilNode;
+        const poor = RpcError.fromWire({
+          code: -32003,
+          message: "Insufficient funds for gas * price + value",
+        });
+        const network = Transport.layer(
+          anvil.pipe(
+            Transport.http(httpUrl),
+            Transport.wrap({
+              request: (request, next) =>
+                isPoor && request.method === "eth_sendRawTransaction"
+                  ? Effect.fail(poor)
+                  : next(request),
+            }),
+          ),
+        ).pipe(Layer.provide(FetchHttpClient.layer));
+        yield* Effect.gen(function* () {
+          yield* holdBlocks;
+          isPoor = true;
+          yield* mineAtPrice(world, 2_800);
+          const [alert] = yield* alerts.sent.pipe(eventually((sent) => sent.length > 0));
+          assert.include(alert, "failed");
+          yield* saved(world).pipe(eventually(({ notes }) => notes.length === 0));
+          isPoor = false;
+          yield* emptyBlock;
+          yield* pooledBecome(1);
+          yield* Anvil.setAutomine(true);
+          yield* Anvil.mine();
+          yield* debtOf(world, ALICE).pipe(isGone);
+          assert.strictEqual(yield* minedBy(KEEPER), 2);
+        }).pipe(
+          Effect.provide(keeping(world, { alerts: alerts.layer }).pipe(Layer.provide(network))),
+        );
+      }),
+    );
+
+    it.effect("raises its fees up to the limit, then says that it is stuck", () =>
+      Effect.gen(function* () {
+        const world = yield* setUp();
+        const alerts = yield* makeAlerts;
+        const maxFeePerGas = 4n * Amount.gwei;
+        yield* atRisk(world, ALICE);
+        yield* Effect.gen(function* () {
+          yield* holdBlocks;
+          yield* mineAtPrice(world, 2_800);
+          const [alert] = yield* alerts.sent.pipe(eventually((sent) => sent.length > 0));
+          assert.include(alert, "is stuck");
+          const [sent] = yield* pooled;
+          const fee = Number(sent && feeOf(sent));
+          // a node takes a tenth more, and that is over the limit
+          assert.isAtMost(fee, Number(maxFeePerGas));
+          assert.isAbove(1.1 * fee, Number(maxFeePerGas));
+        }).pipe(
+          Effect.provide(
+            keeping(world, {
+              alerts: alerts.layer,
+              maxFeePerGas,
+              patience: "500 millis",
+              stopWithin: "0 millis",
+            }),
+          ),
+        );
       }),
     );
 

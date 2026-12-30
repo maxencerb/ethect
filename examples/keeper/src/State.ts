@@ -19,15 +19,9 @@ export const Note = Schema.Struct({
   nonce: Schema.Number,
   /** In words, such as `The liquidation of 0x…`: there is one note of a name at a time. */
   what: Schema.String,
-  /** The call, to sign it again with more fees. */
-  to: Address.schema,
-  data: Hex.schema,
   /** What it takes from the wallet, in the smallest unit of the loan token. */
   repays: Integer,
-  gas: Integer,
-  maxFeePerGas: Integer,
-  maxPriorityFeePerGas: Integer,
-  /** The signed transaction, to send the same one again. */
+  /** The last version, signed: to send it again, and to sign it with more fees. */
   raw: Hex.schema,
   /** Who signed it, and for which chain. A note of an earlier version does not say. */
   from: Schema.optionalKey(Address.schema),
@@ -56,6 +50,9 @@ export class NotSent extends Data.TaggedError("NotSent")<{
   readonly message: string;
 }> {}
 
+/** What was sent may still be on its way: nothing starts without it, and the file stays. */
+export class Unreadable extends Data.TaggedError("Unreadable")<{ readonly message: string }> {}
+
 const make = Effect.fn("State.make")(function* (file: string, gasPerDay: bigint) {
   const files = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -64,7 +61,12 @@ const make = Effect.fn("State.make")(function* (file: string, gasPerDay: bigint)
   const today = Effect.map(DateTime.now, DateTime.formatIsoDateUtc);
   const current = yield* SynchronizedRef.make<Saved>(
     (yield* files.exists(file))
-      ? yield* Effect.flatMap(files.readFileString(file), Schema.decodeEffect(Json))
+      ? yield* Effect.flatMap(files.readFileString(file), Schema.decodeEffect(Json)).pipe(
+          Effect.mapError(({ message }) => {
+            const advice = "Look up what its account has sent before you remove it";
+            return new Unreadable({ message: `${file} cannot be read. ${advice}. ${message}` });
+          }),
+        )
       : { day: yield* today, spent: 0n, notes: [] },
   );
 
@@ -78,13 +80,13 @@ const make = Effect.fn("State.make")(function* (file: string, gasPerDay: bigint)
     return next;
   }, Effect.scoped);
 
-  /** The notes other than the one of a nonce, and what was spent today. */
-  const without = Effect.fnUntraced(function* (saved: Saved, nonce: number) {
+  /** The notes without some of them, and what was spent today. */
+  const without = Effect.fnUntraced(function* (saved: Saved, isOut: (note: Note) => boolean) {
     const day = yield* today;
     return {
       day,
       spent: saved.day === day ? saved.spent : 0n,
-      notes: saved.notes.filter((note) => note.nonce !== nonce),
+      notes: saved.notes.filter((note) => !isOut(note)),
     };
   });
 
@@ -95,7 +97,11 @@ const make = Effect.fn("State.make")(function* (file: string, gasPerDay: bigint)
       SynchronizedRef.updateEffect(
         current,
         Effect.fnUntraced(function* (saved) {
-          const { day, spent, notes } = yield* without(saved, note.nonce);
+          // Signed again at another nonce, when somebody else used the first one: one of a name.
+          const { day, spent, notes } = yield* without(
+            saved,
+            ({ nonce, what }) => nonce === note.nonce || what === note.what,
+          );
           const next = { day, spent, notes: [...notes, note] };
           if (next.notes.reduce((sum, each) => sum + each.costs, spent) > gasPerDay) {
             const message = "the gas budget of the day is spent";
@@ -111,7 +117,7 @@ const make = Effect.fn("State.make")(function* (file: string, gasPerDay: bigint)
       SynchronizedRef.updateEffect(
         current,
         Effect.fnUntraced(function* (saved) {
-          const { day, spent, notes } = yield* without(saved, nonce);
+          const { day, spent, notes } = yield* without(saved, (note) => note.nonce === nonce);
           return yield* write({ day, spent: spent + cost, notes });
         }),
       ),
@@ -126,7 +132,7 @@ export class State extends Context.Service<
   State,
   {
     readonly notes: Effect.Effect<ReadonlyArray<Note>>;
-    /** Saves a note, in place of the one of its nonce. Fails when the budget has no room for it. */
+    /** Saves a note, in place of the one of its nonce or of its name. Fails when the budget has no room for it. */
     readonly put: (note: Note) => Effect.Effect<void, NotSent>;
     /** The nonce is used, and cost this much, in wei. */
     readonly end: (nonce: number, cost: bigint) => Effect.Effect<void, PlatformError.PlatformError>;

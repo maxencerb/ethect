@@ -34,9 +34,8 @@ export class Alerts extends Context.Service<
             yield* Effect.logWarning(text);
             const now = yield* Clock.currentTimeMillis;
             const isNew = yield* Ref.modify(sent, (all) => {
-              const last = all.get(topic);
-              if (last !== undefined && now - last < QUIET) return [false, all];
-              return [true, new Map(all).set(topic, now)];
+              const recent = new Map([...all].filter(([, at]) => now - at < QUIET));
+              return [!recent.has(topic), recent.has(topic) ? recent : recent.set(topic, now)];
             });
             if (isNew && webhook !== undefined) yield* post(Redacted.value(webhook), text);
           }),
