@@ -52,11 +52,11 @@ import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import { WebSocketConstructor, type WebSocketLike } from "effect/socket/Socket";
 import * as Ids from "../protocol/ids.ts";
 import { lasting } from "../protocol/lasting.ts";
-import { visible } from "../protocol/visible.ts";
 import * as Read from "../protocol/read.ts";
 import { audienceOf, dialed, nameOf, type Url, withoutSecrets } from "./address.ts";
 import { BATCH, endOf, FRAME, LONGEST, UNWANTED } from "./bounds.ts";
 import { RelayError } from "./errors.ts";
+import * as Failures from "./failures.ts";
 import * as Identity from "./identity.ts";
 import { pauses } from "./pauses.ts";
 import * as Inboxes from "./inbox.ts";
@@ -170,17 +170,13 @@ export const make = (
     const clock = yield* Clock.clockWith(Effect.succeed);
     const subject = bytesToHex(randomBytes(32));
     const name = nameOf(options.url);
-    const hide = withoutSecrets(options.url, options.projectId);
+    const failures = Failures.make(name, withoutSecrets(options.url, options.projectId));
+    const { unconfirmed, unreachable } = failures;
     const states = yield* States.make;
     const id = Effect.map(identity, ({ id }) => id);
     const lasts = lasting("requestTimeout", options.requestTimeout ?? "30 seconds", "30 seconds");
     if (Result.isFailure(lasts)) {
-      const invalid = Effect.fail(
-        new RelayError({
-          reason: { _tag: "InvalidOption" },
-          message: `${lasts.failure}: the relay ${name} is not used, and nothing was sent`,
-        }),
-      );
+      const invalid = Effect.fail(failures.invalid(lasts.failure));
       return {
         id,
         changes: states.stream,
@@ -220,21 +216,6 @@ export const make = (
       busy.closeUnsafe();
       idle.openUnsafe();
     };
-
-    const unreachable = (why: string) =>
-      new RelayError({
-        reason: { _tag: "Unreachable" },
-        message: `The relay ${name} cannot be reached: ${why}`,
-      });
-    const unconfirmed = (why: string) =>
-      new RelayError({
-        reason: { _tag: "Unconfirmed" },
-        message: `The relay ${name} did not say that it has this message: ${why}. It went out, and the other side may have it`,
-      });
-    const over = new RelayError({
-      reason: { _tag: "Closed" },
-      message: `The relay ${name} is closed: use it inside the program its layer is given to, or keep the layer open with a ManagedRuntime`,
-    });
 
     const late = () => {
       const error =
@@ -278,7 +259,7 @@ export const make = (
       until = Infinity,
     ): Effect.Effect<unknown, RelayError> =>
       Effect.gen(function* () {
-        if (closed) return yield* over;
+        if (closed) return yield* failures.closed;
         const id = yield* nextId;
         const call: Call = {
           id: String(id),
@@ -450,29 +431,6 @@ export const make = (
         }
       });
 
-    const refused = (to: Link, { first, method }: Call, error: unknown) => {
-      const { message, data } = Read.fields(error);
-      const said = hide(
-        [Read.text(message), Read.text(data)].filter((text) => text !== "").join(", "),
-      );
-      // refused each time it comes: it was never taken
-      if (/PayloadSize/.test(said)) {
-        return new RelayError({
-          reason: { _tag: "TooLong" },
-          message: `This message is too long for the relay ${name}, which says ${visible(said)}`,
-        });
-      }
-      // The relay may have taken it on the connection that was lost, and refuse what comes twice.
-      if (method === "irn_publish" && first !== to)
-        return unconfirmed(`it was sent twice, and refused the second time, ${visible(said)}`);
-      return new RelayError({
-        reason: { _tag: "Refused" },
-        message: said.includes("NotParticipant")
-          ? `The relay ${name} refused ${method}: this topic already has its two sides. A session goes on under the identity it was made with, which is kept in the same KeyValueStore. Connect again`
-          : `The relay ${name} refused ${method}: ${said === "" ? "it gave no reason" : visible(said)}`,
-      });
-    };
-
     const answered = (to: Link, id: unknown, frame: { readonly [key: string]: unknown }) => {
       const read = Read.outcomeOf(frame, (error) => ({ error }));
       if (read === undefined) return Effect.void;
@@ -491,7 +449,9 @@ export const make = (
       return Deferred.done(
         call.answer,
         Result.match(outcome, {
-          onFailure: ({ error }) => Exit.fail(refused(to, call, error)),
+          onFailure: ({ error }) =>
+            // The relay may have taken it on the connection that was lost, and refuse what comes twice.
+            Exit.fail(failures.refused(call.method, error, call.first !== to)),
           onSuccess: Exit.succeed,
         }),
       );
@@ -519,21 +479,10 @@ export const make = (
       return dialed(options.url, { auth, projectId: options.projectId });
     });
 
-    const unwanted = (reason: string): Ending => ({
-      unwanted: true,
-      error: /jwt|token/i.test(reason)
-        ? new RelayError({
-            reason: { _tag: "Refused" },
-            message: `The relay ${name} refused the token of this program: ${reason}. A token is good for a day: the clock of this machine may be wrong`,
-          })
-        : new RelayError({
-            reason: { _tag: "ProjectId" },
-            message: `The relay ${name} refused the project id: ${reason === "" ? "it gave no reason" : reason}. Check the id, and that its project allows this site`,
-          }),
-    });
-
     const ending = ({ code, reason = "", why }: Platform.End): Ending =>
-      code === UNWANTED ? unwanted(hide(reason)) : { error: unreachable(why) };
+      code === UNWANTED
+        ? { unwanted: true, error: failures.unwanted(reason) }
+        : { error: unreachable(why) };
 
     /**
      * Whether the clock was set back: how long ago something was is not known any more, and a socket
@@ -724,10 +673,10 @@ export const make = (
       Effect.sync(() => {
         closed = true;
         for (const { answer, first } of calls.values()) {
-          const why = first === undefined ? over : unconfirmed("it was closed first");
+          const why = first === undefined ? failures.closed : unconfirmed("it was closed first");
           Deferred.doneUnsafe(answer, Exit.fail(why));
         }
-        heard([...topics.keys()], Exit.fail(over));
+        heard([...topics.keys()], Exit.fail(failures.closed));
       }),
     );
 
@@ -739,12 +688,7 @@ export const make = (
       publish: (outgoing) => {
         const { topic, message, tag, ttl, prompt = false } = outgoing;
         return message.length > LONGEST
-          ? Effect.fail(
-              new RelayError({
-                reason: { _tag: "TooLong" },
-                message: `This message is too long for a relay: ${message.length} characters once sealed, and ${LONGEST} at most`,
-              }),
-            )
+          ? Effect.fail(Failures.tooLong(message.length))
           : Effect.flatMap(Clock.currentTimeMillis, (now) =>
               Effect.asVoid(
                 ask("irn_publish", { topic, message, ttl, tag, prompt }, endOf(outgoing, now)),
@@ -754,7 +698,7 @@ export const make = (
       refresh: (topic) => within(refresh(topic)),
       subscribe: (topic, receive) =>
         Effect.gen(function* () {
-          if (closed) return yield* over;
+          if (closed) return yield* failures.closed;
           const inbox: Inbox = { queue: yield* Inboxes.make<Delivery>(), unread: new Set() };
           const followed = yield* Effect.acquireRelease(
             Effect.gen(function* () {
