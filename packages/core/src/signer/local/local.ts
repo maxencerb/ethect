@@ -259,9 +259,9 @@ export const sender = (
             .use(
               address,
               chainId,
+              count,
               // a strategy may send from a fiber of its own, that has nothing of this one
               (nonce) => Effect.provideService(send(nonce), Limit, limit),
-              count,
             )
             .pipe(Effect.provideService(Filler, (nonce) => filling(chainId, nonce, most))),
         )

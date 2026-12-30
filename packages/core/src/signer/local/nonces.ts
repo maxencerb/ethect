@@ -127,8 +127,8 @@ const strategy = (inFlight: number, gap: "fill" | "leave"): Nonces => {
     use: Effect.fnUntraced(function* <A, E, R>(
       account: Address.Address,
       chainId: number,
+      count: number,
       send: (nonce: number) => Effect.Effect<A, E, R>,
-      count = 1,
     ) {
       const counter = yield* Counter.of(account, chainId);
       const flight = flightOf(counter);

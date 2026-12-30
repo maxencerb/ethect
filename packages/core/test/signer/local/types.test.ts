@@ -117,7 +117,7 @@ describe("types of the local signers", () => {
   });
 
   it("a strategy for nonces is one function, which adds a node's failures to those of the send", () => {
-    const used = Signer.Nonces.serial.use(Address.zero, 1, (nonce) =>
+    const used = Signer.Nonces.serial.use(Address.zero, 1, 1, (nonce) =>
       nonce > 0 ? Effect.succeed("sent" as const) : Effect.fail("refused" as const),
     );
     expectTypeOf(used).toEqualTypeOf<
@@ -133,9 +133,12 @@ describe("types of the local signers", () => {
     void Signer.Nonces.pipelined({ inFlight: 16 });
     // @ts-expect-error a hole is filled or left
     void Signer.Nonces.pipelined({ inFlight: 16, gap: "skip" });
-    // a strategy that does not look at how many nonces a transaction takes is still one
-    const own: Signer.Nonces = { use: (_account, _chainId, send) => send(0) };
-    expectTypeOf(own.use).parameter(3).toEqualTypeOf<number | undefined>();
+    const own: Signer.Nonces = { use: (_account, _chainId, _count, send) => send(0) };
+    expectTypeOf(own.use).parameter(2).toEqualTypeOf<number>();
+    // @ts-expect-error a strategy cannot pass over how many nonces a transaction takes
+    const blind: Signer.Nonces = { use: (_account, _chainId, send) => send(0) };
+    // @ts-expect-error nor can who takes one
+    void blind.use(Address.zero, 1, () => Effect.void);
     expectTypeOf<Signer.LocalOptions>().toEqualTypeOf<{ readonly nonces?: Signer.Nonces }>();
     expectTypeOf(Signer.make).toBeCallableWith(account, { nonces: own });
   });

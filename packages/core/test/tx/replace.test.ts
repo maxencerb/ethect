@@ -240,7 +240,7 @@ describe("a nonce has one send at a time", { concurrent: true }, () => {
   for (const [name, taking] of [
     ["the next send", () => send(set, 3n)],
     ["a send that chose it", () => send({ ...set, nonce: 0 }, 3n)],
-    ["a send of the program's own", () => Signer.Nonces.serial.use(alice.address, ANVIL, own)],
+    ["a send of the program's own", () => Signer.Nonces.serial.use(alice.address, ANVIL, 1, own)],
   ] as const) {
     it.effect(`${name} is taking it: a raise of the lost one sends nothing`, () =>
       on((node) =>
@@ -266,7 +266,7 @@ describe("a nonce has one send at a time", { concurrent: true }, () => {
       Effect.gen(function* () {
         const first = yield* lost(node);
         yield* Effect.all(
-          [Signer.Nonces.serial.use(alice.address, ANVIL, own), TestClock.adjust(100)],
+          [Signer.Nonces.serial.use(alice.address, ANVIL, 1, own), TestClock.adjust(100)],
           {
             concurrency: 2,
           },

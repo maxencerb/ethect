@@ -142,7 +142,7 @@ describe("nobody has it: the wait ends in two minutes", { concurrent: true }, ()
         // the signer is known on this transport
         yield* submit();
         const hash = `0x${"ab".repeat(32)}` as const;
-        yield* Signer.Nonces.serial.use(alice.address, 31337, () => Effect.succeed(hash));
+        yield* Signer.Nonces.serial.use(alice.address, 31337, 1, () => Effect.succeed(hash));
         const pending = { hashes: [hash], nonces: [1], from: alice.address, chainId: 31337 };
         yield* lost(node, Tx.wait({ _tag: "Transactions", ...pending }));
       }),

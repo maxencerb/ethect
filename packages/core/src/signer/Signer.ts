@@ -109,15 +109,16 @@ export interface AuthorizingAccount extends Account {
  * it ends well, the nonce is used, by this signer or by the program itself: when nothing was sent,
  * `send` has to fail.
  *
- * `count` is how many nonces the transaction takes, 1 when it is not given: an account that
- * delegates in it takes the nonce after it too, with its authorization (EIP-7702).
+ * `count` is how many nonces the transaction takes, and the next one is given what comes after
+ * them. It is 1, or more when the account delegates in it: each authorization of the account takes
+ * the nonce after (EIP-7702).
  */
 export interface Nonces {
   readonly use: <A, E, R>(
     account: Address.Address,
     chainId: number,
+    count: number,
     send: (nonce: number) => Effect.Effect<A, E, R>,
-    count?: number,
   ) => Effect.Effect<A, E | Transport.Error, R | Transport.Transport>;
 }
 

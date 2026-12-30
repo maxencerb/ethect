@@ -142,7 +142,7 @@ const nextNonces = new Map<string, number>();
 
 /** One count for a key on a chain, whichever transport sends. */
 export const oneCount: Signer.Nonces = {
-  use: (account, chainId, send, count = 1) =>
+  use: (account, chainId, count, send) =>
     Effect.gen(function* () {
       const key = `${chainId}:${account}`;
       const onNode = yield* Eth.getTransactionCount(account, "pending").pipe(

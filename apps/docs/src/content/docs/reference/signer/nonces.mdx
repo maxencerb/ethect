@@ -383,14 +383,14 @@ interface Nonces {
   readonly use: <A, E, R>(
     account: Address.Address,
     chainId: number,
+    count: number,
     send: (nonce: number) => Effect.Effect<A, E, R>,
-    count?: number,
   ) => Effect.Effect<A, E | Transport.Error, R | Transport.Transport>;
 }
 ```
 
-`count` is how many nonces the transaction takes: 1 when it is left out, 2 when the account
-[delegates](#an-account-that-delegates) in it.
+`count` is how many nonces the transaction takes: 1, or 2 when the account
+[delegates](#an-account-that-delegates) in it. The next send gets the nonce after all of them.
 
 `send` fails with what the node answered: an `RpcError` for a refusal, a `TransportError` when
 it did not answer for two minutes. A strategy of your own decides what to do with each. The
@@ -422,7 +422,7 @@ const one = Semaphore.makeUnsafe(1);
 const next = new Map<string, number>();
 
 export const oneCounter: Signer.Nonces = {
-  use: (account, chainId, send, count = 1) =>
+  use: (account, chainId, count, send) =>
     Effect.gen(function* () {
       const key = `${chainId}:${account}`;
       const counted = yield* Eth.getTransactionCount(account, "pending").pipe(
@@ -454,7 +454,7 @@ declare const withRow: <A, E, R>(
 ) => Effect.Effect<A, E, R>;
 
 const shared: Signer.Nonces = {
-  use: (account, chainId, send, count = 1) =>
+  use: (account, chainId, count, send) =>
     withRow(`${chainId}:${account}`, count, send),
 };
 
@@ -489,7 +489,8 @@ const throughBuilder = (
   me: Address.Address,
   chainId: number,
 ) =>
-  Signer.Nonces.serial.use(me, chainId, (nonce) =>
+  // it takes one nonce
+  Signer.Nonces.serial.use(me, chainId, 1, (nonce) =>
     Effect.gen(function* () {
       const { raw, hash } = yield* Signer.signTransaction(call, {
         fields: { nonce },
@@ -555,11 +556,11 @@ The options of [`Signer.privateKey`](/reference/signer/private-key/),
 Only the `Transport` in context is asked.
 
 <Requests>
-  <Phase when="`use(account, chainId, send)`, the first time for this transport, chain and account">
+  <Phase when="`use(account, chainId, count, send)`, the first time for this transport, chain and account">
     <Request to="node" method='eth_getTransactionCount(account, "pending")'>where the account stands</Request>
     <Request to="program" method="send(nonce)" />
   </Phase>
-  <Phase when="`use(account, chainId, send)`, every other time">
+  <Phase when="`use(account, chainId, count, send)`, every other time">
     <Request to="program" method="send(nonce)">nothing is asked</Request>
   </Phase>
   <Phase when="a look at what the node forgot: beside the fees and the gas of a send. After a send that asks for neither, and beside a wait for a transaction in no block, every ten seconds at most">
