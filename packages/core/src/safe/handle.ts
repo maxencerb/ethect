@@ -85,7 +85,7 @@ export const read = (pending: Tx.Pending): Option.Option<Sent> => {
 
 /**
  * What the pending of a submit says when it is of a Safe: the hash its owners sign, its nonce, and
- * what the owner sent when it was executed at once. None for the pending of another signer.
+ * what the payer sent when it was executed at once. None for the pending of another signer.
  *
  * It is read from the id of the handle: nothing is asked. The nonce is left out when sending it was
  * the approval: another transaction may get in before it, and it runs at the nonce after then.

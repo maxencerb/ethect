@@ -78,7 +78,8 @@ const follow = (pending: Tx.Pending, show: (text: string) => void) =>
 ## Behavior
 
 - **One bad moment loses nothing.** A question that is refused or not answered is asked again.
-  `status` asks four times more, over 7.5 seconds, before it fails.
+  `status` retries four times. The pauses total 7.5 seconds, plus the time for each answer.
+  A question that goes unanswered takes 10 seconds.
 - **`changes` goes on through an outage.** It asks less and less often, down to once a minute, and
   says the next state when there is one. It fails when the page is in no Safe, when another account
   sent it, or when an answer cannot be read.

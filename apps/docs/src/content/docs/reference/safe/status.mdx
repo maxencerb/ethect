@@ -39,8 +39,8 @@ The queue does not have the transaction, and the Safe did not run it. It never a
 proposed, or an owner deleted it. It has the fields of a [`Safe.Progress`](/reference/safe/#safeprogress),
 and the `_tag` `"Missing"`.
 
-**Propose the same transaction again.** With the same calls and the same nonce it has the same hash, so
-it runs once, whether the first one arrived or not.
+**Propose the same transaction again.** With the same fields, including the nonce, it has the same
+hash. Only one transaction can run at that nonce, whether the first one arrived or not.
 
 ```ts
 import { Effect } from "effect";

@@ -132,7 +132,7 @@ After `"Failed"` you can submit the same calls again: the two can never both run
 | Field | Type | Holds |
 | --- | --- | --- |
 | `safeTxHash` | `Hash.Hash` | What the owners sign. It is no transaction hash: no node knows it. |
-| `nonce` | `number` | Its place in the queue. A Safe executes its transactions in this order. One sent at once may run at a later one. |
+| `nonce` | `number` | Its place in the queue. A Safe executes its transactions in this order. When sending was the approval, it may run at a later one. |
 | `required` | `number` | How many owners have to sign it. |
 | `confirmedBy` | `ReadonlyArray<Address.Address>` | The owners who have. |
 | `notYet` | `ReadonlyArray<Address.Address>` | The owners who have not. Only some of them may have to. |
