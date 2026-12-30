@@ -31,10 +31,12 @@ export const rundlerFees: Fees = Effect.map(
  * that tip. For a bundler that has no method of its own.
  */
 export const nodeFees: Fees = Effect.gen(function* () {
-  const fees = yield* Market.of({}, yield* Market.market);
+  const { base, tip, price } = yield* Market.market;
+  const now = yield* base;
+  if (now !== undefined) return Market.twice({ base: now, tip: yield* tip });
   // a chain without a base fee has one price, which is both the cap and the tip
-  const { gasPrice = 0n, maxFeePerGas = gasPrice, maxPriorityFeePerGas = gasPrice } = fees;
-  return { maxFeePerGas, maxPriorityFeePerGas };
+  const gasPrice = yield* price;
+  return { maxFeePerGas: gasPrice, maxPriorityFeePerGas: gasPrice };
 });
 
 /** A bundler that has too many requests now is not one that lacks the method. */

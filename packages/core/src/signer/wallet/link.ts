@@ -2,7 +2,8 @@ import { Effect, type Scope } from "effect";
 import { addListener } from "../../internal/provider.ts";
 import type { Address } from "../../primitives/Address.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
-import type { Transport } from "../../transport/service.ts";
+import { requests } from "../../transport/requests.ts";
+import { Transport } from "../../transport/service.ts";
 import type { SignerError, SignerRejected } from "../errors.ts";
 
 /**
@@ -11,6 +12,10 @@ import type { SignerError, SignerRejected } from "../errors.ts";
  * application is its node, and is never that one.
  */
 export type Link = <A, E>(request: Effect.Effect<A, E, Transport>) => Effect.Effect<A, E>;
+
+/** Sends requests to the wallet of a provider. */
+export const over = (provider: Eip1193.Provider): Link =>
+  Effect.provideService(Transport, requests(provider));
 
 /**
  * Asks for a signature of an account, once the wallet is on the chain it is for. That may take a

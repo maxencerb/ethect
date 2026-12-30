@@ -10,13 +10,15 @@ import {
   type Hash,
   type Revert,
   type RpcError,
-  type Signer,
+  Signer,
   Transport,
   type TransportError,
   Tx,
   type _,
 } from "@ethect/core";
+import { type SmartAccount, UserOperation } from "@ethect/core/erc4337";
 import type { Receipt } from "@ethect/core/rpc";
+import { Safe } from "@ethect/core/safe";
 import { Effect, type Option } from "effect";
 import { expectType, type Same } from "./assert.js";
 
@@ -24,6 +26,7 @@ declare const USDC: Address.Address;
 declare const VAULT: Address.Address;
 declare const me: Address.Address;
 declare const hash: Hash.Hash;
+declare const account: SmartAccount.SmartAccount;
 
 class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
   receiver: Abi.address,
@@ -309,10 +312,11 @@ expectType<
   Same<Extract<Effect.Error<typeof byHash>, { readonly _tag: "TransportUnknownChain" }>, never>
 >();
 
-// what was stored comes back as plain data: written as text, and read as a pending or none
+// what was stored comes back as plain data: written as text, and read as a pending or none.
+// A text that is no pending is a failure: it may have been sent
 export const written: string = Tx.toJson(transactions);
 export const stored = Tx.fromJson(localStorage.getItem("transfer"));
-expectType<Same<typeof stored, Option.Option<Tx.Pending>>>();
+expectType<Same<typeof stored, Effect.Effect<Option.Option<Tx.Pending>, Tx.Lost>>>();
 expectType<Same<Tx.Pending, Tx.Transactions | Tx.Handle>>();
 // what each transaction went out with is the fields of a submit: given back with no cast
 expectType<Same<Tx.Transactions["fields"], ReadonlyArray<Tx.Fields> | undefined>>();
@@ -337,7 +341,10 @@ expectType<
 >();
 expectType<Same<typeof Tx.cancel, typeof Tx.speedUp>>();
 // what was stored, whoever sent it: a pending of a wallet is refused as it runs
-export const button = Effect.flatMap(Effect.fromOption(stored), (pending) => Tx.cancel(pending));
+export const button = stored.pipe(
+  Effect.flatMap(Effect.fromOption),
+  Effect.flatMap((pending) => Tx.cancel(pending)),
+);
 Tx.speedUp(transactions, { limit: 200n * 10n ** 9n });
 Tx.speedUp(transactions, { fees: { maxFeePerGas: 90n, maxPriorityFeePerGas: 5n } });
 // @ts-expect-error the gas stays: only what is paid for it changes
@@ -372,3 +379,75 @@ Tx.wait(hash, { confirmations: "latest" });
 Tx.wait(deposit);
 // @ts-expect-error a receipt is of one hash, and waits for no depth
 Tx.receipt(hash, { confirmations: 3 });
+
+/** Ether goes to somebody: without a `to`, a call has code to deploy. */
+export const lost = (maybe: Address.Address | undefined) => [
+  // @ts-expect-error no `to`: the ether would be lost
+  Tx.send({ value: 1n }),
+  // @ts-expect-error `to` is the name of the field
+  Tx.send({ address: me, value: 1n }),
+  // @ts-expect-error an address that may not be there
+  Tx.send({ to: maybe, value: 1n }),
+  // @ts-expect-error in a list too
+  Tx.send([{ to: me, value: 1n }, { value: 1n }]),
+  Tx.send({ to: maybe, data: "0x6000" }),
+];
+
+/** The two capabilities that have a standard are typed. Any other is open. */
+export const asked = [
+  Tx.send(deposit, {
+    capabilities: {
+      paymasterService: { url: "https://paymaster.example", context: { policyId: "7" } },
+      dataSuffix: { value: "0x07", optional: true },
+      flowControl: { optional: true, onFailure: ["halt"] },
+    },
+  }),
+  // @ts-expect-error `url`, and not `uri`: a wallet drops it
+  Tx.send(deposit, { capabilities: { paymasterService: { uri: "https://paymaster.example" } } }),
+  // @ts-expect-error a misspelt key beside the right one
+  Tx.capabilities({ paymasterService: { url: "https://a.example", option: true } }),
+  // @ts-expect-error bytes, and no text
+  Tx.capabilities({ dataSuffix: { value: "bc_b7k3p9da" } }),
+  // @ts-expect-error `optional` is a boolean, whatever the name
+  Tx.capabilities({ flowControl: { optional: "yes" } }),
+];
+
+/** How a call is sent goes beside it, never on it. */
+export const misplaced = [
+  // @ts-expect-error Give it in the options: { from }
+  Tx.send({ from: me, to: me, value: 1n }),
+  // @ts-expect-error Give it in the options: { fields: { gas } }
+  Tx.send({ to: me, value: 1n, gas: 21_000n }),
+  // @ts-expect-error The transport says the chain: Transport.on(chain)
+  Tx.send({ to: me, value: 1n, chainId: 1 }),
+  Tx.send({ to: me, value: 1n }, { from: me, fields: { gas: 21_000n } }),
+];
+
+/** The same of a call that is prepared or signed elsewhere, in the same words. */
+export const elsewhere = [
+  // @ts-expect-error Give it in the options: { from }
+  Safe.prepare(me, [{ from: me, to: me, value: 1n }]),
+  // @ts-expect-error no `to`: the ether would be lost
+  Safe.prepare(me, [{ value: 1n }]),
+  // @ts-expect-error Give it in the options: { from }
+  UserOperation.prepare(account, [{ from: me, to: me, value: 1n }]),
+  // @ts-expect-error no `to`: the ether would be lost
+  UserOperation.prepare(account, [{ value: 1n }]),
+  // @ts-expect-error Give it in the options: { from }
+  UserOperation.prepareSponsored(account, [{ from: me, to: me, value: 1n }]),
+  // @ts-expect-error Give it in the options: { from }
+  Signer.signTransaction({ from: me, to: me, value: 1n }),
+  // @ts-expect-error no `to`: the ether would be lost
+  Signer.signTransaction({ value: 1n }),
+  // @ts-expect-error This call only reads: owners would sign what does nothing
+  Safe.prepare(me, [Erc20(me).balanceOf(me)]),
+  // @ts-expect-error This call only reads
+  UserOperation.prepare(account, [Erc20(me).balanceOf(me)]),
+  // @ts-expect-error This call only reads
+  UserOperation.prepareSponsored(account, [Erc20(me).balanceOf(me)]),
+  // @ts-expect-error This call only reads
+  Signer.signTransaction(Erc20(me).balanceOf(me)),
+  Safe.prepare(me, [{ to: me, value: 1n }, deposit]),
+  UserOperation.prepare(account, [{ to: me, value: 1n }, deposit]),
+  Signer.signTransaction({ to: me, value: 1n }, { from: me }),
+];

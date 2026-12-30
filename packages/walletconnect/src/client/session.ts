@@ -43,6 +43,7 @@ import * as Channel from "../protocol/channel.ts";
 import { WalletConnectError } from "../protocol/errors.ts";
 import * as Messages from "../protocol/messages.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
+import { quantity } from "../protocol/quantity.ts";
 import * as Read from "../protocol/read.ts";
 import type * as Sessions from "../protocol/sessions.ts";
 import { codes, failure, make as provided, type Rejection, unsent } from "./provider.ts";
@@ -73,9 +74,6 @@ export interface Asked {
  * link to what waits on the phone.
  */
 export const asked = new WeakMap<Session, Asked>();
-
-/** A number as JSON-RPC writes it. */
-export const quantity = (value: number) => `0x${value.toString(16)}`;
 
 /** What the listeners of `disconnect` are given: an `Error`, as EIP-1193 has it. */
 const over = () =>

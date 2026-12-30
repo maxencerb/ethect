@@ -1,8 +1,5 @@
 import { runs, seconds } from "./cache";
-
-function write(element: Element, value: string) {
-  if (element.textContent !== value) element.textContent = value;
-}
+import { write } from "./timeline";
 
 export function cacheScene(host: HTMLElement) {
   const scene = host.querySelector<HTMLElement>(".cache")!;

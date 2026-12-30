@@ -1,7 +1,7 @@
-# Cloudflare reads this for every file of the site. Nobody else shows a page in a frame. What a page may
-# run is not said here: Starlight writes scripts in each one.
+# Cloudflare reads this for every file of the site. Nobody else shows a page in a frame. A page runs the
+# files of the site, the WebAssembly of its search, and the scripts whose hashes `policy.mjs` adds here.
 /*
-  Content-Security-Policy: base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'
+  Content-Security-Policy: base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'
   Referrer-Policy: strict-origin-when-cross-origin
   X-Content-Type-Options: nosniff
 

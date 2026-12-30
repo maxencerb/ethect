@@ -182,8 +182,9 @@ A `Transport.Opened` is the answer of the node, and what follows it.
   the stream starts, or when a connection is established, can be followed by something that is
   neither read nor pushed.
 - **The items wait for you.** They are listened to from before the request is sent. Those pushed
-  while your read is under way come after it. Up to 10,000 wait. A reader further behind reads those,
-  and then the next `Opened` comes: it reads the node again.
+  while your read is under way come after it. Up to 10,000 wait, and over a socket no more characters
+  than `maxAnswerBytes`. A reader further behind reads those, and then the next `Opened` comes: it
+  reads the node again.
 - **Some of them you have already read.** What the node pushes between its answer and your
   read is in both: tell an item you have by its hash, or by its place in its block.
 - **The items of one end with it.** Read them inside the stream, with `Stream.switchMap`: when

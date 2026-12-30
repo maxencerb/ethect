@@ -13,6 +13,7 @@
  * ```
  */
 import { type Duration, Effect, Option, Result, Schedule, Stream } from "effect";
+import { staying } from "../internal/onChain.ts";
 import { SafeError, type SafeQueueError } from "../internal/safeError.ts";
 import type * as Transport from "../transport/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
@@ -79,7 +80,7 @@ const stated = (
 };
 
 /** Where a transaction stands, and what the Safe was when it was read. */
-const looked: (
+const looking: (
   followed: Followed,
 ) => Effect.Effect<
   { readonly status: Safe.Status | Safe.Missing; readonly now: Standing },
@@ -137,6 +138,9 @@ const looked: (
   const status = stated(progress, found, isMissing);
   return { status, now };
 });
+
+/** The same Safe is on many chains, and a wallet can be moved while it is asked. */
+const looked = (followed: Followed) => staying(followed.of.chainId)(looking(followed));
 
 /** Where a transaction stands. */
 export const status = (

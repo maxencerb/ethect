@@ -28,7 +28,7 @@ import { getCode, getTransactionCount } from "../../rpc/namespaces/eth/state.ts"
 import type { StateOverride } from "../../rpc/shapes/execution/StateOverride.ts";
 import type { SignerError } from "../../signer/errors.ts";
 import { Reverted } from "../../signer/Estimate.ts";
-import { TxUnsupported } from "../../tx/errors.ts";
+import { TxUnsupported, unsendable } from "../../tx/errors.ts";
 import { measured } from "../../tx/why.ts";
 import * as Address from "../../primitives/Address.ts";
 import type * as Transport from "../../transport/service.ts";
@@ -41,7 +41,7 @@ import { asked } from "./asked.ts";
 import { heldBy, isDeployed, nonceOf } from "./reads.ts";
 import { UserOperationRefused } from "./refused.ts";
 import { signed } from "./wire.ts";
-import type { Reverted as TxReverted } from "../../tx/Tx.ts";
+import type { Reverted as TxReverted, Sendable } from "../../tx/Tx.ts";
 
 /** What preparing fails with. A node and a bundler that are on two chains are a `SignerError`. */
 type Failure = UserOperationRefused | Reverted | SignerError | AbiError | Transport.Error;
@@ -276,6 +276,8 @@ const ofCalls = Effect.fnUntraced(function* (
   { nonceKey, fees, gas }: PrepareOptions,
   paymaster?: Paymaster["Service"],
 ) {
+  const refused = unsendable(calls);
+  if (refused !== undefined) return yield* refused;
   const { address, entryPoint } = account;
   const bundler = yield* Bundler;
   yield* nodeOnChain(bundler);
@@ -309,7 +311,7 @@ const ofCalls = Effect.fnUntraced(function* (
  *           to the bundler: its fees, eth_estimateUserOperationGas
  * ```
  */
-export const prepare: <const C extends ReadonlyArray<Call.Call<any, any, any>>>(
+export const prepare: <const C extends ReadonlyArray<Sendable>>(
   account: SmartAccount,
   calls: C,
   options?: PrepareOptions,
@@ -349,7 +351,7 @@ export const prepare: <const C extends ReadonlyArray<Call.Call<any, any, any>>>(
  *           pm_getPaymasterData
  * ```
  */
-export const prepareSponsored: <const C extends ReadonlyArray<Call.Call<any, any, any>>>(
+export const prepareSponsored: <const C extends ReadonlyArray<Sendable>>(
   account: SmartAccount,
   calls: C,
   options?: PrepareOptions,

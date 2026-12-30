@@ -290,6 +290,18 @@ describe("Tx.submit: optional capabilities", () => {
     }),
   );
 
+  it.effect("one that is `undefined` is not asked for", () =>
+    Effect.gen(function* () {
+      const signer = taking();
+      yield* Tx.submit(transfer, { capabilities: { auxiliaryFunds: undefined } }).pipe(
+        signer.provide,
+        onChain(1),
+      );
+      assert.isFalse("capabilities" in signer.asked.submits[0]!);
+      assert.isEmpty(signer.asked.capabilities);
+    }),
+  );
+
   it.effect("one the signer reports as unsupported is one it does not have", () =>
     Effect.gen(function* () {
       const signer = taking({

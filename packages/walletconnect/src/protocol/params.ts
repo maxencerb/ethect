@@ -40,3 +40,35 @@ export const event = reading(
     chainId: field(Schema.Unknown),
   }),
 );
+
+/** `wc_sessionPropose`: what an app asks for, and the key it asks with. */
+export const propose = reading(
+  Schema.Struct({
+    proposer: field(
+      Schema.Struct({ publicKey: field(Schema.String), metadata: field(Schema.Unknown) }),
+    ),
+    /** Both for `Namespaces.asked`. */
+    requiredNamespaces: field(Schema.Unknown),
+    optionalNamespaces: field(Schema.Unknown),
+  }),
+);
+
+/** `wc_sessionRequest`: a request of EIP-1193, on a chain. */
+export const request = reading(
+  Schema.Struct({
+    request: field(
+      Schema.Struct({
+        method: field(Schema.String),
+        params: field(Schema.Unknown),
+        /** Seconds since 1970, under the name of the specification, and under one that apps write. */
+        expiryTimestamp: field(Schema.Int),
+        expiry: field(Schema.Int),
+      }),
+    ),
+    /** For `Namespaces.chainOf`: each app writes it in its own way. */
+    chainId: field(Schema.Unknown),
+  }),
+);
+
+/** `wc_sessionDelete`: why the session is over. */
+export const end = reading(Schema.Struct({ message: field(Schema.String) }));

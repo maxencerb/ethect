@@ -9,7 +9,7 @@
  * and not a client from elsewhere, which can write one: the address it is served on does.
  */
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { Result } from "effect";
+import { Result, Schema } from "effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Read from "../protocol/read.ts";
 import { audienceOf } from "../relay/address.ts";
@@ -53,6 +53,16 @@ const isFor = (audience: string, own: string | undefined): boolean => {
   return own === undefined ? HERE.test(named) : named === audienceOf(own);
 };
 
+/** What a token says: who made it, for which relay, and from when until when, in seconds. */
+const claimsOf = Read.reading(
+  Schema.Struct({
+    iss: Read.field(Schema.String),
+    aud: Read.field(Schema.String),
+    iat: Read.field(Schema.Int),
+    exp: Read.field(Schema.Int),
+  }),
+);
+
 /** The id of the client a token is of, at a time in seconds. */
 export const read = (
   token: string | null,
@@ -66,16 +76,14 @@ export const read = (
   const invalid = (why: string) => refuse(`JWT validation error: ${why}`);
   const [header = "", claims = "", signature = "", ...more] = token.split(".");
   const text = Result.getOrElse(Base64Url.decodeString(claims), () => "");
-  const { aud, exp, iat, iss } = Read.fields(Read.json(text));
-  const id = Read.text(iss);
+  const { aud = "", exp: until = 0, iat = 0, iss: id = "" } = claimsOf(Read.json(text));
   const key = keyOf(id);
   if (more.length > 0 || key === undefined) return invalid("Invalid format");
   if (!isSigned(key, `${header}.${claims}`, signature)) return invalid("Invalid signature");
-  if (!isFor(Read.text(aud), url)) return Result.fail(elsewhere);
-  const until = Read.count(exp) ?? 0;
+  if (!isFor(aud, url)) return Result.fail(elsewhere);
   if (until <= now - SKEW) return invalid(`JWT Token is expired: ${until}`);
   if (until > now + life + SKEW)
     return invalid(`The token lasts too long: ${life} seconds at most`);
-  if ((Read.count(iat) ?? 0) > now + SKEW) return invalid("JWT Token is not yet valid");
+  if (iat > now + SKEW) return invalid("JWT Token is not yet valid");
   return Result.succeed(id);
 };

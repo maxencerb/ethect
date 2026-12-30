@@ -85,7 +85,7 @@ It is no layer by itself: [`Transport.layer`](/reference/transport/layer/) and
 | `reconnect` | a `Schedule` | exponential backoff from 500 ms, capped at 5 s, forever | The pauses between attempts to connect, after one fails or a connection ends within 5 seconds of opening. When the schedule ends, the transport gives up. |
 | `keepAlive` | a `Duration` input, or `false` | off | How often `net_version` is called to check the connection. |
 | `timeout` | a `Duration` input | `"30 seconds"` | How long the node has to answer one request. `"Infinity"` is no limit. The wait for a connection counts. |
-| `maxAnswerBytes` | `number` | `268435456`, 256 MiB | The most characters that are read of one message of the node. A longer one ends the connection, and another one is made. `Infinity` is no limit. |
+| `maxAnswerBytes` | `number` | `268435456`, 256 MiB | The most characters that are read of one message of the node. A longer one ends the connection, and another one is made. No more than these wait for [a slow reader](/reference/transport/reconnecting/#the-gap) of a subscription. `Infinity` is no limit. |
 
 ```ts
 import { NodeSocket } from "@effect/platform-node";

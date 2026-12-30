@@ -325,7 +325,7 @@ anvil("Tx.wait: what a wallet sent, waited for after a reload", (it) => {
     const pending = yield* Tx.submit({ to: bob, value: 1n }, { fields: fees }).pipe(
       Effect.provide(Signer.wallet(wallet.provider)),
     );
-    const read = Option.getOrThrow(Tx.fromJson(Tx.toJson(pending)));
+    const read = Option.getOrThrow(yield* Tx.fromJson(Tx.toJson(pending)));
     assert(read._tag === "Transactions");
     assert.deepStrictEqual(read, pending);
     return { alice, bob, pending: read, request: { from: alice, nonce, ...more } };
@@ -482,7 +482,7 @@ anvil("Tx.wait: a transaction that reverted", (it) => {
         Effect.flip,
         quickly,
       );
-      const kept = Option.getOrThrow(Tx.fromJson(Tx.toJson(pending)));
+      const kept = Option.getOrThrow(yield* Tx.fromJson(Tx.toJson(pending)));
       const waits = [
         Effect.flip(Tx.wait(kept as Tx.Transactions, { calls: call })),
         Effect.flip(Tx.wait(kept as Tx.Transactions, { calls: [call] })),
@@ -650,7 +650,7 @@ anvil("Tx.wait: what was submitted", (it) => {
         { to: token, data: Token.transfer(bob, 1n) },
         { to: token, data: Token.transfer(bob, 2n) },
       ]);
-      const stored: Tx.Pending = Option.getOrThrow(Tx.fromJson(Tx.toJson(submitted)));
+      const stored: Tx.Pending = Option.getOrThrow(yield* Tx.fromJson(Tx.toJson(submitted)));
       const receipts = yield* Tx.wait(stored).pipe(quickly);
       assert.deepStrictEqual(
         receipts.map((receipt) => receipt.transactionHash),

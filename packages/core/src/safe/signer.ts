@@ -33,6 +33,7 @@ import { chainId as transportChainId } from "../internal/chainId.ts";
 import { ask } from "../internal/ask.ts";
 import { setIn } from "../internal/fields.ts";
 import { leaves, own, relaying } from "../internal/limit.ts";
+import { staying } from "../internal/onChain.ts";
 import { Runs } from "../internal/runs.ts";
 import type { SafeError, SafeQueueError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -346,7 +347,7 @@ const build = Effect.fnUntraced(function* (
     }
     // a wallet may be on another chain by now, where the same Safe has used this nonce for its own
     yield* onItsChain(sent.value);
-    const found = yield* outcome(sent.value);
+    const found = yield* staying(sent.value.chainId)(outcome(sent.value));
     // what was sent did come to nothing, also when someone can execute it again
     const ended = found._tag === "Open" ? found.sent : found;
     const isUsed = found._tag === "Open" && found.isUsed === true;

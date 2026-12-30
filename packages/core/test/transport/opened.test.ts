@@ -344,7 +344,7 @@ describe("the subscriptions a node took", () => {
         assert.deepStrictEqual(sent("eth_unsubscribe")[0].params, ["0xsub1"]);
         assert.deepStrictEqual(logged, [
           [
-            "The reader of a subscription to newHeads was more than 10000 items behind. What came after them is missed, and the subscription is taken again",
+            "The reader of a subscription to newHeads was too far behind: 10000 items wait for it at most, and no more characters than one message may have. What came after them is missed, and the subscription is taken again",
           ],
         ]);
 
@@ -364,6 +364,33 @@ describe("the subscriptions a node took", () => {
         over(socket),
         Effect.provide(Logger.layer([Logger.make(({ message }) => void logged.push(message))])),
       );
+    }),
+  );
+
+  it.effect("are taken again for a reader behind which more waits than one message may have", () =>
+    Effect.gen(function* () {
+      const { socket, sent, answer, push } = node();
+      yield* Effect.gen(function* () {
+        const reader = yield* slowly;
+        yield* until(() => sent("eth_subscribe").length === 1);
+        answer();
+        yield* until(() => reader.ids.length === 1);
+        const long = "0".repeat(10_000);
+        for (let block = 0; block < 100; block++) push(long);
+        yield* (yield* Transport.Transport).request("eth_gasPrice", []);
+        reader.goesOn.openUnsafe();
+        yield* until(() => sent("eth_subscribe").length === 2);
+        answer();
+        yield* until(() => reader.ids.length === 2);
+        assert.isAtMost(reader.items.length, 20);
+
+        // what was read counts no more
+        for (let block = 0; block < 100; block++) {
+          push(block + long);
+          yield* until(() => reader.items.at(-1) === block + long);
+        }
+        assert.lengthOf(sent("eth_subscribe"), 2);
+      }).pipe(over(socket, { maxAnswerBytes: 100_000 }));
     }),
   );
 

@@ -168,8 +168,9 @@ export interface SocketOptions {
    */
   readonly timeout?: Duration.Input;
   /**
-   * The most characters that are read of one message of the node. A longer one ends the connection.
-   * 256 MiB by default, and `Infinity` for no limit.
+   * The most characters that are read of one message of the node: a longer one ends the connection.
+   * No more than these wait for a slow reader of a subscription. 256 MiB by default, and `Infinity`
+   * for no limit.
    */
   readonly maxAnswerBytes?: number;
 }

@@ -143,6 +143,7 @@
     "./rpc/TransactionPool": "./dist/rpc/shapes/node/TransactionPool.mjs",
     "./rpc/Calls": "./dist/rpc/shapes/wallet/Calls.mjs",
     "./rpc/CallsStatus": "./dist/rpc/shapes/wallet/CallsStatus.mjs",
+    "./rpc/ExecutionPermission": "./dist/rpc/shapes/wallet/ExecutionPermission.mjs",
     "./rpc/Permission": "./dist/rpc/shapes/wallet/Permission.mjs",
     "./rpc/PermissionGrant": "./dist/rpc/shapes/wallet/PermissionGrant.mjs",
     "./rpc/SubAccount": "./dist/rpc/shapes/wallet/SubAccount.mjs",

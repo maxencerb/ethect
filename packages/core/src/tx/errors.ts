@@ -15,7 +15,7 @@ import type { RpcError } from "../errors/RpcError.ts";
 import type { TransportError } from "../errors/TransportError.ts";
 import * as Beside from "../internal/beside.ts";
 import { callAt, placeOf } from "../internal/place.ts";
-import { unended } from "../internal/quoted.ts";
+import { idIn, unended } from "../internal/quoted.ts";
 import type { DepositMissing, DepositUndelivered } from "../op-stack/deposit/errors.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -191,7 +191,7 @@ export class TxDropped extends Data.TaggedError("TxDropped")<{
         this.replacedBy === undefined
           ? "something else took its place, or its time is over"
           : `another one took its place, in the transaction ${this.replacedBy}`;
-      return `What was submitted (${this.handle.kind} ${this.handle.id}) will not be mined: ${why}`;
+      return `What was submitted (${this.handle.kind} ${idIn(this.handle.id)}) will not be mined: ${why}`;
     }
     return this.reason._tag === "Cancelled"
       ? `The transaction ${this.transaction} was cancelled: ${this.replacedBy} took its nonce, and does nothing`
@@ -206,7 +206,7 @@ const isOperation = (pending: Pending | undefined): boolean =>
 /** What a wait was given, in a sentence. */
 const sentAs = (pending: Pending): string =>
   pending._tag === "Handle"
-    ? `the ${isOperation(pending) ? "operation" : "batch"} ${pending.id}`
+    ? `the ${isOperation(pending) ? "operation" : "batch"} ${idIn(pending.id)}`
     : pending.hashes.length === 1
       ? `the transaction ${pending.hashes[0]}`
       : `the ${pending.hashes.length} transactions`;
@@ -296,6 +296,9 @@ const outOfTime = ({ pending, transaction, receipts }: TxLost): string => {
  * - `TimedOut`: the `timeout` was over. Giving up took nothing back. With a `pending`, wait for it
  *   again, and what `receipts` holds is in a block already. Without one, the prompt of the wallet is
  *   still open, and may be approved later.
+ * - `Unreadable`: {@link fromJson} was given a text that is no pending, or {@link sendOnce} found one
+ *   under its key. Something was stored there, so something may have been sent: the text is what is
+ *   wrong.
  *
  * It is no Schema: `Err.schema(Tx.Lost)` is its Schema, which writes the receipts as a node
  * writes them. `new` checks nothing, and never throws.
@@ -324,7 +327,12 @@ export class TxLost extends Data.TaggedError("TxLost")<{
         readonly sameCalls?: false;
       }
     | { readonly _tag: "UnknownBatch" }
-    | { readonly _tag: "TimedOut" };
+    | { readonly _tag: "TimedOut" }
+    | {
+        readonly _tag: "Unreadable";
+        /** The first characters of the text, and never the whole of it: it may hold what was signed. */
+        readonly begins: string;
+      };
   /**
    * What was waited for: `Tx.wait` takes it again. For a batch the wallet did not answer about, the
    * id it was given. Absent when a hash alone was waited for, and when a wallet did not say whether
@@ -341,6 +349,11 @@ export class TxLost extends Data.TaggedError("TxLost")<{
   override get message(): string {
     const { reason } = this;
     if (reason._tag === "TimedOut") return outOfTime(this);
+    if (reason._tag === "Unreadable") {
+      const begins = reason.begins === "" ? "It is empty" : `It begins with "${reason.begins}"`;
+      if (this.cause !== undefined) return `${unended(this.cause.message)}. ${begins}`;
+      return `What was stored is no pending that can be read here. ${begins}. What it was stored for may have been sent: look for it before you send again. A newer version of ethect may have written it, or it was cut, or it is a hash alone, which \`Tx.wait\` takes`;
+    }
     if (reason._tag === "Unanswered") {
       // for whoever is at the wallet, who has one thing to do. `cause` says why
       return this.pending === undefined
@@ -397,7 +410,8 @@ export const isOutcome = <E>(
  *   `Safe.execute`: the gas limit is too low for the calls of the Safe.
  * - `Signing`: it does not sign this: a field it decides itself, or one it cannot send.
  * - `Simulation`: the node cannot simulate these calls.
- * - `Creation`: a deployment, which goes in no batch and takes no capability.
+ * - `Creation`: a deployment, which goes in no batch and takes no capability. Or a call with no `to`
+ *   and no code to deploy, whose ether nobody could take back.
  * - `Replacement`: what was sent cannot be sped up or cancelled here: a batch, or a transaction that
  *   a wallet sent.
  * - `Read`: a call that only reads was given to be sent. Nobody was asked.
@@ -433,7 +447,7 @@ export class TxUnsupported extends Data.TaggedError("TxUnsupported")<{
  * A call that only reads, among those to send. The types refuse one too, but not where a parameter
  * is typed as any `Call.Call`. It is an effect, as the types tell it.
  */
-export const readAmong = (calls: ReadonlyArray<Any>): TxUnsupported | undefined => {
+const readAmong = (calls: ReadonlyArray<Any>): TxUnsupported | undefined => {
   const read = calls.find(Effect.isEffect);
   return (
     read &&
@@ -443,6 +457,31 @@ export const readAmong = (calls: ReadonlyArray<Any>): TxUnsupported | undefined 
     })
   );
 };
+
+/** Whether there may be code to deploy in the data of a call: bytes, or what a constructor makes. */
+const hasCode = (data: Any["data"]): boolean =>
+  typeof data === "object" && data !== null
+    ? "bytecode" in data
+    : data !== undefined && data !== null && data !== "0x";
+
+/**
+ * A call that goes nowhere, among those given: no address, and no code to deploy. A chain takes it, makes
+ * a contract with no code, and leaves the ether there for good. The types refuse one too, but not
+ * what JavaScript gives, nor an address that a wider type says is there.
+ */
+export const nowhereAmong = (calls: ReadonlyArray<Any>): TxUnsupported | undefined => {
+  const index = calls.findIndex(({ to = null, data }) => to === null && !hasCode(data));
+  return index === -1
+    ? undefined
+    : new TxUnsupported({
+        reason: { _tag: "Creation" },
+        message: `${calls.length === 1 ? "The call" : `Call ${index + 1} of ${calls.length}`} has no \`to\` and no code to deploy: its ether would be lost at a new address. Give who it goes to, as { to, value }`,
+      });
+};
+
+/** A call that no send takes: one that only reads, or that goes nowhere. */
+export const unsendable = (calls: ReadonlyArray<Any>): TxUnsupported | undefined =>
+  readAmong(calls) ?? nowhereAmong(calls);
 
 /** An option that is not what it should be, from a configuration for one. It `is` said what it is. */
 export const invalidOption = (option: string, is: string, given: unknown): TxUnsupported =>

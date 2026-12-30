@@ -163,6 +163,11 @@ const written: ReadonlyArray<readonly [string, Tx.Pending, string]> = [
   ],
 ];
 
+/** What a text holds: a pending, or none. */
+const read = (text: string | null | undefined) => Effect.runSync(Tx.fromJson(text));
+/** The failure of a text that holds something else. */
+const refused = (text: string) => Effect.runSync(Effect.flip(Tx.fromJson(text)));
+
 describe("Tx.toJson and Tx.fromJson", () => {
   for (const [name, pending] of [
     ["of a key, with what each transaction went out with", ofAKey],
@@ -174,7 +179,7 @@ describe("Tx.toJson and Tx.fromJson", () => {
     ["that is a handle with its transactions", named],
   ] as const) {
     it(`a pending ${name} is read back as it was written`, () => {
-      assert.deepStrictEqual(Tx.fromJson(Tx.toJson(pending)), Option.some(pending));
+      assert.deepStrictEqual(read(Tx.toJson(pending)), Option.some(pending));
     });
   }
 
@@ -210,8 +215,8 @@ describe("Tx.toJson and Tx.fromJson", () => {
     // what is not one does not say it
     assert.notInclude(Tx.toJson(ofAKey), "atomic");
     assert.deepStrictEqual(
-      Tx.fromJson(Tx.toJson(ofABatch).replace('"atomic":true', '"atomic":false')),
-      Option.none(),
+      refused(Tx.toJson(ofABatch).replace('"atomic":true', '"atomic":false')).reason._tag,
+      "Unreadable",
     );
   });
 
@@ -221,7 +226,7 @@ describe("Tx.toJson and Tx.fromJson", () => {
     const pending: Tx.Transactions = { ...ofAKeyOnce, fields: [{ ...sent, ...blobs }] };
     const written = JSON.parse(Tx.toJson(pending));
     assert.deepInclude(written.fields[0], { ...blobs, maxFeePerBlobGas: "0x2" });
-    assert.deepStrictEqual(Tx.fromJson(Tx.toJson(pending)), Option.some(pending));
+    assert.deepStrictEqual(read(Tx.toJson(pending)), Option.some(pending));
   });
 
   it("the addresses are written in EIP-55: the sender, and those of an access list", () => {
@@ -248,7 +253,7 @@ describe("Tx.toJson and Tx.fromJson", () => {
     // written with `JSON.stringify(pending)`, as the pages said until now
     const transactions = `{"_tag":"Transactions","hashes":["${hashOf("aa")}"],"nonces":[7],"from":"${alice}","chainId":1}`;
     assert.deepStrictEqual(
-      Tx.fromJson(transactions),
+      read(transactions),
       Option.some({
         _tag: "Transactions" as const,
         hashes: [hashOf("aa")],
@@ -258,7 +263,7 @@ describe("Tx.toJson and Tx.fromJson", () => {
       }),
     );
     const stored = `{"_tag":"Handle","kind":"eip5792","id":"0xb47c","from":"${alice}","chainId":10}`;
-    assert.deepStrictEqual(Tx.fromJson(stored), Option.some(handle));
+    assert.deepStrictEqual(read(stored), Option.some(handle));
   });
 
   it("an address in lower case, as it was stored before, is read as the address it is", () => {
@@ -266,20 +271,35 @@ describe("Tx.toJson and Tx.fromJson", () => {
     for (const pending of [ofAKey, ofAWallet, handle]) {
       const stored = Tx.toJson(pending).replaceAll(checksummed, alice);
       assert.include(stored, alice);
-      assert.deepStrictEqual(Tx.fromJson(stored), Option.some(pending));
+      assert.deepStrictEqual(read(stored), Option.some(pending));
     }
     // and in upper case, which no one wrote: the case is not read as a checksum
     const upper = `0x${alice.slice(2).toUpperCase()}`;
     const shouted = Tx.toJson(ofAWallet).replace(checksummed, upper);
-    assert.deepStrictEqual(Tx.fromJson(shouted), Option.some(ofAWallet));
+    assert.deepStrictEqual(read(shouted), Option.some(ofAWallet));
   });
 
-  it("nothing stored, and what is no pending, are none: it never throws", () => {
+  it("null, nothing in the local storage, is none", () => {
+    assert.deepStrictEqual(read(null), Option.none());
+  });
+
+  it("undefined, no such cookie, is none", () => {
+    assert.deepStrictEqual(read(undefined), Option.none());
+  });
+
+  it("an empty text was cut, and is lost: it is not nothing", () => {
+    const lost = refused("");
+    assert.deepStrictEqual(lost.reason, { _tag: "Unreadable", begins: "" });
+    assert.include(lost.message, "is no pending that can be read here. It is empty.");
+  });
+
+  it("what is stored and is no pending is lost, and never none: it may have been sent", () => {
     const not = [
-      null,
-      undefined,
-      "",
       "not json",
+      // a hash alone, a text that was cut, and one that lost its first characters
+      hashOf("cc"),
+      Tx.toJson(ofAKey).slice(0, 200),
+      Tx.toJson(ofAKey).slice(1),
       "null",
       "[]",
       "{}",
@@ -293,12 +313,41 @@ describe("Tx.toJson and Tx.fromJson", () => {
       Tx.toJson(ofAKey).replace('"0x5208"', "21000.5"),
       Tx.toJson(handle).replace('"0xb47c"', "7"),
     ];
-    for (const text of not) assert.deepStrictEqual(Tx.fromJson(text), Option.none(), String(text));
+    for (const text of not) {
+      const lost = refused(text);
+      assert.instanceOf(lost, Tx.Lost, text);
+      assert.deepStrictEqual(lost.reason._tag, "Unreadable", text);
+      assert.isUndefined(lost.pending);
+      assert.isEmpty(lost.receipts);
+      // so nothing is signed again, and nothing is said to be over
+      assert.isFalse(Tx.isUnsent(lost));
+      assert.isFalse(Tx.isOutcome(lost));
+    }
+  });
+
+  it("says how the text begins, and never all of it", () => {
+    assert.strictEqual(
+      refused(hashOf("cc")).message,
+      `What was stored is no pending that can be read here. It begins with "0x${"cc".repeat(11)}…". What it was stored for may have been sent: look for it before you send again. A newer version of ethect may have written it, or it was cut, or it is a hash alone, which \`Tx.wait\` takes`,
+    );
+    const signed = `0x${"5e".repeat(65)}`;
+    const cut = Tx.toJson({ ...handle, kind: "erc4337", signed } as Tx.Handle).slice(0, -1);
+    const lost = refused(cut);
+    assert.deepStrictEqual(lost.reason, {
+      _tag: "Unreadable",
+      begins: `${cut.slice(0, 24)}…`,
+    });
+    for (const text of [lost.message, JSON.stringify(lost), String(lost)]) {
+      assert.notInclude(text, "5e5e");
+    }
+    // what would turn a line of a log around
+    const turned = refused(`${String.fromCharCode(0x202e)}abc`);
+    assert.deepStrictEqual(turned.reason, { _tag: "Unreadable", begins: "<U+202E>abc" });
   });
 
   it("what it does not know of is left out, and the rest is read", () => {
     const stored = JSON.stringify({ ...ofAWallet, later: "a field of a later version" });
-    assert.deepStrictEqual(Tx.fromJson(stored), Option.some(ofAWallet));
+    assert.deepStrictEqual(read(stored), Option.some(ofAWallet));
   });
 
   it("a key set to undefined is written as an absent key, as JSON.stringify leaves it out", () => {
@@ -312,7 +361,7 @@ describe("Tx.toJson and Tx.fromJson", () => {
     assert.strictEqual(Tx.toJson(unset), Tx.toJson(ofAKeyOnce));
   });
 
-  it("what no signer gives is written all the same, and read as none: it never throws", () => {
+  it("what no signer gives is written all the same, and read as no pending: it never throws", () => {
     const odd: ReadonlyArray<Tx.Pending> = [
       { ...ofAWallet, chainId: 1.5 },
       { ...ofAWallet, chainId: -1 },
@@ -323,7 +372,7 @@ describe("Tx.toJson and Tx.fromJson", () => {
     for (const pending of odd) {
       const text = Tx.toJson(pending);
       assert.isString(text);
-      assert.deepStrictEqual(Tx.fromJson(text), Option.none(), text);
+      assert.strictEqual(refused(text).reason._tag, "Unreadable", text);
     }
   });
 });

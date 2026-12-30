@@ -1,3 +1,11 @@
+// What the scenes draw with. They are here because each page with a scene has this file already.
+export const ease = (step: number) => step * step * (3 - 2 * step);
+export const arc = (step: number) => Math.sin(Math.PI * step);
+
+export function write(element: Element, value: string) {
+  if (element.textContent !== value) element.textContent = value;
+}
+
 export function createTimeline(
   element: HTMLElement,
   duration: number,
@@ -59,7 +67,6 @@ export function createTimeline(
   });
   observer.observe(element);
   document.addEventListener("visibilitychange", sync, options);
-  document.addEventListener("astro:before-swap", destroy, options);
   reduced.addEventListener("change", () => reduced.matches && seek(duration), options);
   draw();
 

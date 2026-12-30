@@ -456,6 +456,39 @@ describe("Wallet", () => {
     ),
   );
 
+  it.effect("a count that a wallet writes as a number, and that is no integer, is a failure", () =>
+    Effect.gen(function* () {
+      const read = (gasUsed: number) =>
+        Wallet.getCallsStatus("0x1").pipe(
+          Effect.provideService(Transport.Transport, {
+            request: () =>
+              Effect.succeed({
+                version: "2.0.0",
+                id: "0x1",
+                chainId: "0x1",
+                status: 200,
+                atomic: true,
+                receipts: [
+                  {
+                    logs: [],
+                    status: "0x1",
+                    blockHash: hash,
+                    blockNumber: "0x1",
+                    gasUsed,
+                    transactionHash: hash,
+                  },
+                ],
+              }),
+          }),
+        );
+      assert.strictEqual((yield* read(21_000)).receipts[0]!.gasUsed, 21_000n);
+      for (const gasUsed of [0.5, -1, Number.POSITIVE_INFINITY, 2 ** 60]) {
+        const failure = yield* Effect.flip(read(gasUsed));
+        assert.strictEqual(failure._tag, "CodecError", String(gasUsed));
+      }
+    }),
+  );
+
   it.effect("recovers from a rejection by its reason", () =>
     Wallet.requestAccounts().pipe(
       Effect.catchReason("RpcError", "UserRejectedRequest", () => Effect.succeed([])),

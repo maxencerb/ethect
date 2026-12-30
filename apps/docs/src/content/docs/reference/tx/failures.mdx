@@ -499,6 +499,9 @@ another hash, sped up in the wallet.
   for it again, or cancel it. Without one, the signer had not answered: a wallet may still show its
   prompt.
 - **`UnknownTransaction`, with a `nonce`:** a local key sent it. [Send it again at that nonce](#sent-again-at-its-nonce).
+- **`Unreadable`:** [`Tx.fromJson`](/reference/tx/storing/#txfromjson) was given a text that is no pending, or
+  [`Tx.sendOnce`](/reference/tx/send-once/) found one under its key. What is wrong is the text, and what it was
+  stored for may have been sent.
 - **Anything else:** only the person who signed can tell. Ask them to look in their wallet, and
   sign again when they say so.
 
@@ -536,6 +539,7 @@ says nothing of the payment. For a list, some calls may not have left: [What is 
 | `UnknownTransaction` | [nobody has it](/reference/tx/wait/#who-keeps-a-wait-going): the node never heard of the hash, or forgot it, for two minutes and three blocks. When it refuses what a local key sends it again, `cause` is the refusal | `nonce`, when a local key sent it: [send it again there](#sent-again-at-its-nonce) |
 | `NonceTaken` | another transaction took its nonce, and it was not found, or nothing says what one of the two carries. Or a transaction of a batch lost its nonce, and the wallet names no other | `replacedBy`, when what took it was found. `sameCalls: false`, when that one does something else than the batch |
 | `TimedOut` | the `timeout` of a send, a submit, a wait or a replacement was over, and something may have left. There is no `pending` when a wallet was asked for one transaction, or a [signer of your own](/reference/signer/#a-sender-of-your-own) for anything, and had not answered | |
+| `Unreadable` | [`Tx.fromJson`](/reference/tx/storing/#txfromjson) read a text that is there and is no pending: a hash alone, a text that was cut, or one of a later version. Or [`Tx.sendOnce`](/reference/tx/send-once/) cannot read what is under its key: nothing is signed, and `cause` says what to do | `begins`: its first 24 characters |
 | `UnknownBatch` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it. Or it says that the calls reverted, and the transactions it names are successes. For a [smart account](/reference/erc4337/smart-account/signer/#behavior): the bundler has not known the operation for two minutes. [Send the same one again](/reference/erc4337/user-operation/prepare/#send) | |
 
 ```text wrap
@@ -597,6 +601,7 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `Signing` | the signer cannot sign this: a transaction type, a signature without sending, an authorization the chain would pass over, [blobs](/reference/tx/submit/#blobs) that cannot go out, or transaction fields that the wallet decides itself, as one of a [smart account](/reference/erc4337/smart-account/) does. Or a [`limit`](/reference/tx/options/#limit) is given to a signer that does not pick its fees. Or [`fields`](/reference/tx/submit/#txfields) do not match the calls | read the message. Leave the fields out, use another signer, sign the authorization again, or give one set of `fields` for each call |
 | `Simulation` | the node can simulate the calls neither way, or cannot [preview](/reference/tx/preview/#errors) them | use another node, or [`Tx.simulate`](/reference/tx/simulate/) in place of a preview |
 | `Creation` | a deployment, a call with no `to`, is asked to go in a batch, with a capability, an authorization or blobs, or of a signer that creates no contract, such as a [smart account](/reference/erc4337/smart-account/) | [`Deploy.deterministic`](/reference/deploy/#deterministic) makes it a call like any other |
+| `Creation`, "has no `to` and no code to deploy" | a call says no address, by a misspelt field or an address that is `undefined`. A chain would take it, and nobody could take the ether back. No call of the list was sent | give the address: `{ to, value }` |
 | `Replacement` | this cannot be [sped up or cancelled](/reference/tx/speed-up/#errors) here: a wallet sent it, a wallet is asked to, it carries blobs, it was stored without its `calls`, or its account delegates in it, which only `Tx.speedUp` can send again | read the `message`: it says which. `Tx.wait` still follows it |
 | `Read` | a call that only reads was given to be sent, through a type that does not say so. Nobody was asked | run it with `yield*`, or give it to [`Tx.simulate`](/reference/tx/simulate/). To send it all the same, send what [`Call.encode`](/reference/call/encode/) gives |
 | `InvalidOption` | a `timeout` is no duration, as `"120"` from a configuration, or `confirmations` is no whole number of at least 1. Nothing was asked | correct it: the `message` says which option, and what it was given |

@@ -610,7 +610,7 @@ anvil("Safe.signer", (it) => {
         return Tx.toJson(pending);
       }).pipe(Effect.provide(safeOf(safe, alice)), Effect.provide(SafeQueue.memory));
 
-      const pending = Option.getOrThrow(Tx.fromJson(kept));
+      const pending = Option.getOrThrow(yield* Tx.fromJson(kept));
       expect(said(pending).nonce).toBe(0);
       yield* Effect.gen(function* () {
         const [receipt] = yield* Tx.wait(pending).pipe(Effect.provide(safeOf(safe, carol)));
@@ -773,7 +773,11 @@ anvil("Safe.signer", (it) => {
         const nonces = yield* refused(two.pipe(Tx.fields(fields)));
         expect(nonces).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: "Atomic" } });
       }
-      expect(yield* refused(one.pipe(Tx.capabilities({ paymasterService: {} })))).toMatchObject({
+      expect(
+        yield* refused(
+          one.pipe(Tx.capabilities({ paymasterService: { url: "https://example.com" } })),
+        ),
+      ).toMatchObject({
         _tag: "TxUnsupported",
         reason: { _tag: "Capability" },
       });

@@ -258,10 +258,17 @@ const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
  *
  * ```text
  * service   Sender (a signer), Transport
- * RPC       what the signer sends (eth_sendRawTransaction, or wallet_sendCalls), then
- *           eth_getTransactionReceipt until each is in a block. With `Tx.sync`, the last one goes
- *           with eth_sendRawTransactionSync, and its receipt is in the answer. Then
- *           eth_getBlockByNumber: does the chain have their blocks?
+ * RPC       eth_chainId, once per transport
+ *           eth_getCode of the first call, once per contract
+ *   a key     eth_getBlockByNumber, eth_maxPriorityFeePerGas, eth_estimateGas,
+ *             eth_getTransactionCount, eth_sendRawTransaction. Several calls: eth_simulateV1
+ *             in place of the estimate. A field that is given is not asked for
+ *   a wallet  eth_accounts, eth_chainId, eth_sendTransaction. Several calls:
+ *             wallet_getCapabilities, wallet_sendCalls, wallet_getCallsStatus
+ *   the wait  what Tx.wait asks: eth_getTransactionReceipt, then at each head until it is in a
+ *             block. With `Tx.sync`, the last one of a key goes with eth_sendRawTransactionSync,
+ *             and its receipt is in the answer. Then
+ *             eth_getBlockByNumber: does the chain have their blocks?
  * ```
  */
 export const send: <

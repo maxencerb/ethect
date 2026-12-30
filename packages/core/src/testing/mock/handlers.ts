@@ -1,5 +1,5 @@
 /** How a mock answers a method: `MockProvider.handler`, and what one is. */
-import { Effect, Result, Schema } from "effect";
+import { Effect, Result, Schema, SchemaAST } from "effect";
 import type * as RpcError from "../../errors/RpcError.ts";
 import type * as Method from "../../rpc/Method.ts";
 
@@ -78,6 +78,12 @@ type Mockable =
   | Method.Any
   | { readonly method: string; readonly variants: ReadonlyArray<Method.Any> };
 
+/** Whether the params are one list of any length, which is one argument: see `Method.Args`. */
+const isList = ({ params }: Method.Any): boolean => {
+  const { ast } = params as Schema.Top;
+  return SchemaAST.isArrays(ast) && ast.rest.length > 0;
+};
+
 /** The definitions a handler answers for: the method itself, or each of its variants. */
 type Variant<M extends Mockable> = M extends { readonly variants: ReadonlyArray<infer V> } ? V : M;
 
@@ -97,12 +103,14 @@ export const handler = <M extends Mockable>(
   const variants = methods.map((variant) => ({
     decode: Schema.decodeUnknownResult(variant.params as Schema.Codec<unknown, unknown>),
     encode: Schema.encodeEffect(variant.result as Schema.Codec<unknown, unknown>),
+    spread: (args: unknown) =>
+      (Array.isArray(args) && !isList(variant) ? args : [args]) as Parameters<Variant<M>>,
   }));
   // The variant called is the first whose params read the request's. When
   // none does, the first one's refusal is the answer.
   const read = (params: unknown) => {
-    const attempts = variants.map(({ decode, encode }) =>
-      Result.map(decode(params), (args) => ({ args, encode })),
+    const attempts = variants.map(({ decode, encode, spread }) =>
+      Result.map(decode(params), (args) => ({ args: spread(args), encode })),
     );
     return attempts.find(Result.isSuccess) ?? attempts[0]!;
   };
@@ -112,11 +120,7 @@ export const handler = <M extends Mockable>(
     respond: (params) =>
       Effect.fromResult(read(params)).pipe(
         Effect.mapError((cause): Failure => ({ code: -32602, message: cause.message })),
-        Effect.flatMap(({ args, encode }) =>
-          respond(...((Array.isArray(args) ? args : [args]) as Parameters<Variant<M>>)).pipe(
-            Effect.flatMap(encode),
-          ),
-        ),
+        Effect.flatMap(({ args, encode }) => Effect.flatMap(respond(...args), encode)),
       ),
   };
   return scoped(made, { methods });

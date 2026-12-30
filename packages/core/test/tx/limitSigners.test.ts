@@ -262,7 +262,9 @@ describe("a time limit, with a signer of a program", () => {
             })) as Service["submit"],
         })),
       ).pipe(Layer.provide(Alice));
-      const optional = { capabilities: { paymasterService: { optional: true } } } as const;
+      const optional = {
+        capabilities: { paymasterService: { url: "https://example.com", optional: true } },
+      } as const;
       const fiber = yield* Tx.send(two, { timeout, ...optional }).pipe(
         Effect.provide(refusing),
         provide,

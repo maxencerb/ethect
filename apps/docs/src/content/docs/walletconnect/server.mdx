@@ -227,7 +227,7 @@ otherwise. The official SDK counts on several of them. This relay does what Reow
 | About | Reown's relay, and this one |
 | --- | --- |
 | ids | The SDK sends 19 digits, as a text. The answer has the same digits as a number, more than JavaScript can hold. Fewer than 16 are refused: `InvalidRequestId`. |
-| what cannot be read | An unknown method, or a field that is missing, is answered under the id `0`: `Serialization`. |
+| what cannot be read | An unknown method, or a field that is missing or of another type, is answered under the id `0`: `Serialization`. |
 | `wc_proposeSession`, `wc_approveSession` | Two methods of the SDK. They follow the topic and leave the messages, with the tags 1100, 1101 and 1102. |
 | `irn_fetchMessages` | Gives an empty list, also when a message waits. It comes to who follows the topic. |
 | `irn_unsubscribe` | Goes by the topic. The id is not looked at. |

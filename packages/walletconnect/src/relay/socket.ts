@@ -33,7 +33,6 @@
  * What comes for a topic that nobody listens to any more is not answered: the relay keeps it, for
  * who listens to it later.
  */
-import { bytesToHex, randomBytes } from "@noble/hashes/utils.js";
 import {
   Clock,
   DateTime,
@@ -42,23 +41,27 @@ import {
   Effect,
   Exit,
   Latch,
+  Option,
   Queue,
   Result,
+  Schema,
   type Scope,
 } from "effect";
+import { randomHexUnsafe } from "effect/crypto/SecureRandom";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
-import { WebSocketConstructor, type WebSocketLike } from "effect/socket/Socket";
+import * as Socket from "effect/socket/Socket";
 import * as Ids from "../protocol/ids.ts";
 import { lasting } from "../protocol/lasting.ts";
-import { visible } from "../protocol/visible.ts";
 import * as Read from "../protocol/read.ts";
+import { seconds } from "../protocol/seconds.ts";
+import { visible } from "../protocol/visible.ts";
 import { audienceOf, dialed, nameOf, type Url, withoutSecrets } from "./address.ts";
 import { BATCH, endOf, FRAME, LONGEST, UNWANTED } from "./bounds.ts";
 import { RelayError } from "./errors.ts";
+import * as Failures from "./failures.ts";
 import * as Identity from "./identity.ts";
 import { pauses } from "./pauses.ts";
 import * as Inboxes from "./inbox.ts";
-import * as Platform from "./platform.ts";
 import type { Options } from "./Relay.ts";
 import type { Incoming, Relay } from "./service.ts";
 import * as States from "./states.ts";
@@ -75,6 +78,21 @@ const DEAD = 10_000;
  */
 const UNREAD = 2_000_000;
 const EACH = 1000;
+
+/**
+ * What a relay gives with `irn_subscription`. A tag or a time that it writes in another way is left out,
+ * and the message is still read.
+ */
+const givenIn = Schema.decodeUnknownOption(
+  Schema.Struct({
+    data: Schema.Struct({
+      topic: Schema.String,
+      message: Schema.String,
+      tag: Read.field(Schema.Int),
+      publishedAt: Read.field(Schema.Int),
+    }),
+  }),
+);
 
 /** A question that waits for its answer. */
 interface Call {
@@ -146,25 +164,25 @@ export const make = (
     readonly url: Url;
     readonly keptAs: string;
   },
-): Effect.Effect<Relay["Service"], never, KeyValueStore | WebSocketConstructor | Scope.Scope> =>
+): Effect.Effect<
+  Relay["Service"],
+  never,
+  KeyValueStore | Socket.WebSocketConstructor | Scope.Scope
+> =>
   Effect.gen(function* () {
-    const makeSocket = yield* WebSocketConstructor;
+    const makeSocket = yield* Socket.WebSocketConstructor;
     const identity = yield* Identity.make(options.keptAs);
     const nextId = yield* Ids.make;
     const clock = yield* Clock.clockWith(Effect.succeed);
-    const subject = bytesToHex(randomBytes(32));
+    const subject = randomHexUnsafe(32);
     const name = nameOf(options.url);
-    const hide = withoutSecrets(options.url, options.projectId);
+    const failures = Failures.make(name, withoutSecrets(options.url, options.projectId));
+    const { unconfirmed, unreachable } = failures;
     const states = yield* States.make;
     const id = Effect.map(identity, ({ id }) => id);
     const lasts = lasting("requestTimeout", options.requestTimeout ?? "30 seconds", "30 seconds");
     if (Result.isFailure(lasts)) {
-      const invalid = Effect.fail(
-        new RelayError({
-          reason: { _tag: "InvalidOption" },
-          message: `${lasts.failure}: the relay ${name} is not used, and nothing was sent`,
-        }),
-      );
+      const invalid = Effect.fail(failures.invalid(lasts.failure));
       return {
         id,
         changes: states.stream,
@@ -180,7 +198,7 @@ export const make = (
     let closed = false;
     let link: Link | undefined;
     /** The socket itself, the last one that was made. */
-    let platform: WebSocketLike | undefined;
+    let platform: Socket.WebSocketLike | undefined;
     /** The one that was opened last, once it is lost too. */
     let latest: Link | undefined;
     const hasServed = () => latest?.served === true;
@@ -204,21 +222,6 @@ export const make = (
       busy.closeUnsafe();
       idle.openUnsafe();
     };
-
-    const unreachable = (why: string) =>
-      new RelayError({
-        reason: { _tag: "Unreachable" },
-        message: `The relay ${name} cannot be reached: ${why}`,
-      });
-    const unconfirmed = (why: string) =>
-      new RelayError({
-        reason: { _tag: "Unconfirmed" },
-        message: `The relay ${name} did not say that it has this message: ${why}. It went out, and the other side may have it`,
-      });
-    const over = new RelayError({
-      reason: { _tag: "Closed" },
-      message: `The relay ${name} is closed: use it inside the program its layer is given to, or keep the layer open with a ManagedRuntime`,
-    });
 
     const late = () => {
       const error =
@@ -262,7 +265,7 @@ export const make = (
       until = Infinity,
     ): Effect.Effect<unknown, RelayError> =>
       Effect.gen(function* () {
-        if (closed) return yield* over;
+        if (closed) return yield* failures.closed;
         const id = yield* nextId;
         const call: Call = {
           id: String(id),
@@ -366,22 +369,15 @@ export const make = (
     const sizeOf = ({ message }: Incoming) => message.length + EACH;
 
     const deliver = (to: Link, id: unknown, params: unknown) => {
-      const {
-        topic: name,
-        message: text,
-        tag,
-        publishedAt,
-      } = Read.fields(Read.fields(params)["data"]);
       const acknowledge = to.write(JSON.stringify({ id, jsonrpc: "2.0", result: true }));
-      const topic = topics.get(Read.text(name));
+      const given = Option.getOrUndefined(givenIn(params));
+      // nobody can read it: answered, it does not come again
+      if (given === undefined) return acknowledge;
+      const { message: text, publishedAt = 0, tag = 0, topic: name } = given.data;
+      const topic = topics.get(name);
       // Not listened to any more, and not answered either: it is still there for who comes back.
       if (topic === undefined) return Effect.void;
-      const message: Incoming = {
-        topic: Read.text(name),
-        message: Read.text(text),
-        tag: Read.count(tag) ?? 0,
-        publishedAt: Read.count(publishedAt) ?? 0,
-      };
+      const message: Incoming = { topic: name, message: text, tag, publishedAt };
       // Nor is what there is no room for, and what follows it: they come again, in their order.
       if (topic.isBehind || topic.size + sizeOf(message) > UNREAD) {
         topic.isBehind = true;
@@ -441,29 +437,6 @@ export const make = (
         }
       });
 
-    const refused = (to: Link, { first, method }: Call, error: unknown) => {
-      const { message, data } = Read.fields(error);
-      const said = hide(
-        [Read.text(message), Read.text(data)].filter((text) => text !== "").join(", "),
-      );
-      // refused each time it comes: it was never taken
-      if (/PayloadSize/.test(said)) {
-        return new RelayError({
-          reason: { _tag: "TooLong" },
-          message: `This message is too long for the relay ${name}, which says ${visible(said)}`,
-        });
-      }
-      // The relay may have taken it on the connection that was lost, and refuse what comes twice.
-      if (method === "irn_publish" && first !== to)
-        return unconfirmed(`it was sent twice, and refused the second time, ${visible(said)}`);
-      return new RelayError({
-        reason: { _tag: "Refused" },
-        message: said.includes("NotParticipant")
-          ? `The relay ${name} refused ${method}: this topic already has its two sides. A session goes on under the identity it was made with, which is kept in the same KeyValueStore. Connect again`
-          : `The relay ${name} refused ${method}: ${said === "" ? "it gave no reason" : visible(said)}`,
-      });
-    };
-
     const answered = (to: Link, id: unknown, frame: { readonly [key: string]: unknown }) => {
       const read = Read.outcomeOf(frame, (error) => ({ error }));
       if (read === undefined) return Effect.void;
@@ -482,7 +455,9 @@ export const make = (
       return Deferred.done(
         call.answer,
         Result.match(outcome, {
-          onFailure: ({ error }) => Exit.fail(refused(to, call, error)),
+          onFailure: ({ error }) =>
+            // The relay may have taken it on the connection that was lost, and refuse what comes twice.
+            Exit.fail(failures.refused(call.method, error, call.first !== to)),
           onSuccess: Exit.succeed,
         }),
       );
@@ -505,26 +480,38 @@ export const make = (
       const { seed } = yield* identity;
       const audience = audienceOf(options.url);
       if (audience === undefined) return yield* unreachable("this is not a URL");
-      const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+      const now = yield* seconds;
       const auth = Token.sign(seed, { audience, subject, now });
       return dialed(options.url, { auth, projectId: options.projectId });
     });
 
-    const unwanted = (reason: string): Ending => ({
-      unwanted: true,
-      error: /jwt|token/i.test(reason)
-        ? new RelayError({
-            reason: { _tag: "Refused" },
-            message: `The relay ${name} refused the token of this program: ${reason}. A token is good for a day: the clock of this machine may be wrong`,
-          })
-        : new RelayError({
-            reason: { _tag: "ProjectId" },
-            message: `The relay ${name} refused the project id: ${reason === "" ? "it gave no reason" : reason}. Check the id, and that its project allows this site`,
-          }),
-    });
+    const ending = ({ reason }: Socket.SocketError): Ending => {
+      switch (reason._tag) {
+        case "SocketCloseError":
+          return reason.code === UNWANTED
+            ? { unwanted: true, error: failures.unwanted(visible(reason.closeReason ?? "")) }
+            : { error: unreachable(`the socket closed with code ${reason.code}`) };
+        case "SocketOpenError":
+          return {
+            error: unreachable(
+              reason.kind === "Timeout" ? "the socket did not open in time" : "the socket failed",
+            ),
+          };
+        default:
+          return { error: unreachable("the socket failed") };
+      }
+    };
 
-    const ending = ({ code, reason = "", why }: Platform.End): Ending =>
-      code === UNWANTED ? unwanted(hide(reason)) : { error: unreachable(why) };
+    /** A socket at a URL, closed with the scope. */
+    const dialing = (url: string) =>
+      Effect.acquireRelease(
+        Effect.try({
+          try: () => (platform = makeSocket(url)),
+          // the constructor of a socket throws on a URL it cannot use
+          catch: (): Ending => ({ error: unreachable("no socket can be opened at this URL") }),
+        }),
+        (socket) => Effect.sync(() => socket.close(1000)),
+      );
 
     /**
      * Whether the clock was set back: how long ago something was is not known any more, and a socket
@@ -567,15 +554,20 @@ export const make = (
      */
     const connection = Effect.gen(function* () {
       const url = yield* Effect.mapError(dial, (error): Ending => ({ error }));
-      const socket = yield* Effect.mapError(
-        Platform.open(() => (platform = makeSocket(url))),
-        ending,
-      );
+      const made = yield* dialing(url);
+      const socket = yield* Socket.fromWebSocket(Effect.succeed(made));
+      const pull = yield* Effect.mapError(Socket.readerString(socket), ending);
+      const writer = yield* socket.writer;
+      const scope = yield* Effect.scope;
       let heard = yield* Clock.currentTimeMillis;
       const open: Link = {
-        scope: yield* Effect.scope,
-        // one that fails is of a socket that is closing: what was written goes on the next
-        write: socket.write,
+        scope,
+        // One that fails is of a socket that is closing: what was written goes on the next. Nor is it
+        // waited for: a network that takes nothing more would keep this from reading, or giving up.
+        write: (text) =>
+          writer
+            .write(text)
+            .pipe(Effect.ignore, Effect.forkIn(scope, { startImmediately: true }), Effect.asVoid),
         unanswered: new Set(),
         served: false,
       };
@@ -601,7 +593,7 @@ export const make = (
 
       const read = Effect.gen(function* () {
         while (true) {
-          const frames = yield* Effect.mapError(socket.pull, ending);
+          const frames = yield* Effect.mapError(pull, ending);
           heard = yield* Clock.currentTimeMillis;
           for (const frame of frames) {
             // No relay gives one so long. It is not answered, like any that is not read.
@@ -715,10 +707,10 @@ export const make = (
       Effect.sync(() => {
         closed = true;
         for (const { answer, first } of calls.values()) {
-          const why = first === undefined ? over : unconfirmed("it was closed first");
+          const why = first === undefined ? failures.closed : unconfirmed("it was closed first");
           Deferred.doneUnsafe(answer, Exit.fail(why));
         }
-        heard([...topics.keys()], Exit.fail(over));
+        heard([...topics.keys()], Exit.fail(failures.closed));
       }),
     );
 
@@ -730,12 +722,7 @@ export const make = (
       publish: (outgoing) => {
         const { topic, message, tag, ttl, prompt = false } = outgoing;
         return message.length > LONGEST
-          ? Effect.fail(
-              new RelayError({
-                reason: { _tag: "TooLong" },
-                message: `This message is too long for a relay: ${message.length} characters once sealed, and ${LONGEST} at most`,
-              }),
-            )
+          ? Effect.fail(Failures.tooLong(message.length))
           : Effect.flatMap(Clock.currentTimeMillis, (now) =>
               Effect.asVoid(
                 ask("irn_publish", { topic, message, ttl, tag, prompt }, endOf(outgoing, now)),
@@ -745,7 +732,7 @@ export const make = (
       refresh: (topic) => within(refresh(topic)),
       subscribe: (topic, receive) =>
         Effect.gen(function* () {
-          if (closed) return yield* over;
+          if (closed) return yield* failures.closed;
           const inbox: Inbox = { queue: yield* Inboxes.make<Delivery>(), unread: new Set() };
           const followed = yield* Effect.acquireRelease(
             Effect.gen(function* () {

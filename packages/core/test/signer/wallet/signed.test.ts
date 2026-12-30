@@ -54,16 +54,25 @@ const sign = (transaction: TransactionSerializable) =>
 
 const read = (raw: Hex.Hex) => Signed.read(hexToBytes(raw));
 
+/** The same without the call: where a transaction keeps its nonce and its chain. */
+const placed = (raw: Hex.Hex) => {
+  const signed = read(raw);
+  if (signed === undefined || signed === "unsigned") return signed;
+  const { call: _, ...rest } = signed;
+  return rest;
+};
+
 describe("reading what a wallet signed", () => {
   it.effect.prop(
-    "finds the nonce and the chain viem finds, in a transaction of any type",
+    "finds the nonce, the chain and the call viem finds, in a transaction of any type",
     [Fields],
     ([fields]) =>
       Effect.gen(function* () {
         for (const transaction of ofEachType(fields)) {
           const raw = yield* sign(transaction);
-          const { chainId, nonce } = parseTransaction(raw);
-          assert.deepStrictEqual(read(raw), { nonce: nonce!, chainId }, transaction.type);
+          const { chainId, data = "0x", nonce, to, value = 0n } = parseTransaction(raw);
+          const call = { to: (to ?? "0x").toLowerCase() as Hex.Hex, value, data };
+          assert.deepStrictEqual(read(raw), { nonce: nonce!, chainId, call }, transaction.type);
           // the same without its signature is not what was asked of the wallet
           assert.strictEqual(read(serializeTransaction(transaction)), "unsigned");
         }
@@ -76,7 +85,11 @@ describe("reading what a wallet signed", () => {
       for (const size of [0, 1, 55, 56, 255, 256, 65_535, 65_536]) {
         const data = `0x${"ab".repeat(size)}` as Hex.Hex;
         const legacy = { type: "legacy", chainId: 31337, nonce: 0, gasPrice: 1n, data } as const;
-        assert.deepStrictEqual(read(yield* sign(legacy)), { nonce: 0, chainId: 31337 }, `${size}`);
+        assert.deepStrictEqual(
+          placed(yield* sign(legacy)),
+          { nonce: 0, chainId: 31337 },
+          `${size}`,
+        );
       }
     }),
   );
@@ -86,13 +99,16 @@ describe("reading what a wallet signed", () => {
       // before EIP-155: `v` is 27 or 28, and says no chain
       const raw = yield* sign({ type: "legacy", nonce: 9, gasPrice: 1n });
       assert.strictEqual(parseTransaction(raw).chainId, undefined);
-      assert.deepStrictEqual(read(raw), { nonce: 9, chainId: undefined });
+      assert.deepStrictEqual(placed(raw), { nonce: 9, chainId: undefined });
     }),
   );
 
   it("reads a type only one chain has, as one that starts with its chain and its nonce", () => {
     // Celo's 0x7b: nothing is known of what follows, its signature included
     assert.deepStrictEqual(read("0x7bc482a4ec05"), { nonce: 5, chainId: 42220 });
+    // a list in the place of either is neither
+    assert.strictEqual(read("0x7bc2c105"), undefined);
+    assert.strictEqual(read("0x7bc401c20505"), undefined);
   });
 
   it("says unsigned of a transaction whose signature is empty, or was never there", () => {
@@ -100,10 +116,14 @@ describe("reading what a wallet signed", () => {
     assert.strictEqual(read(serializeTransaction({ ...legacy, chainId: 1 })), "unsigned");
     assert.strictEqual(read(serializeTransaction(legacy)), "unsigned");
     // the fields of an EIP-1559 one, then its parity, its r and its s
-    const ending = (end: string) => read(`0x02cc0105808080808080c0${end}` as Hex.Hex);
+    const ending = (end: string) => placed(`0x02cc0105808080808080c0${end}` as Hex.Hex);
     assert.strictEqual(ending("800180"), "unsigned");
     assert.strictEqual(ending("808001"), "unsigned");
     assert.deepStrictEqual(ending("800101"), { nonce: 5, chainId: 1 });
+    // a list where the address, the amount or the data should be
+    for (const call of ["c08080", "80c080", "8080c0"]) {
+      assert.strictEqual(read(`0x02cc0105808080${call}c0800101`), undefined, call);
+    }
     // one item is neither
     assert.strictEqual(read("0x02ca0105808080808080c080"), undefined);
   });
@@ -112,7 +132,7 @@ describe("reading what a wallet signed", () => {
     Effect.gen(function* () {
       const raw = yield* sign({ type: "eip1559", chainId: 1, nonce: 5, maxFeePerGas: 1n });
       const bytes = hexToBytes(raw);
-      assert.deepStrictEqual(Signed.read(bytes), { nonce: 5, chainId: 1 });
+      assert.deepStrictEqual(placed(raw), { nonce: 5, chainId: 1 });
       // cut anywhere, it ends before its list does
       for (let length = 0; length < bytes.length; length++) {
         assert.strictEqual(Signed.read(bytes.subarray(0, length)), undefined, `${length} bytes`);

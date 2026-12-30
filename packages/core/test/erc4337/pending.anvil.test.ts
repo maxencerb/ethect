@@ -19,7 +19,7 @@ const Manual = TestBundler.layer({ manual: true });
 
 /** What a page that is opened again reads of what it stored: text, and nothing else. */
 const reloaded = (pending: Tx.Pending): Tx.Pending =>
-  Option.getOrThrow(Tx.fromJson(Tx.toJson(pending)));
+  Option.getOrThrow(Effect.runSync(Tx.fromJson(Tx.toJson(pending))));
 
 /** Signs calls with the functions, one at a time. */
 const signed = Effect.fnUntraced(

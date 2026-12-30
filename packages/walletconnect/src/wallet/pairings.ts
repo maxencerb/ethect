@@ -46,6 +46,7 @@ import * as Messages from "../protocol/messages.ts";
 import type { Metadata } from "../protocol/metadata.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
 import { noted } from "../protocol/noted.ts";
+import * as Params from "../protocol/params.ts";
 import * as Read from "../protocol/read.ts";
 import { seconds } from "../protocol/seconds.ts";
 import { closed, type Session as KeptSession, type Sessions } from "../protocol/sessions.ts";
@@ -194,7 +195,8 @@ export const make = ({
           schedule: pauses,
         }),
         Effect.timeoutOption(Messages.PROPOSAL_TTL * 1000),
-        Effect.catch((error) => Effect.logWarning(error.message, error)),
+        Effect.asVoid,
+        noted,
       );
       yield* Effect.timeoutOption(Fiber.await(yield* Effect.forkIn(sending, scope)), "5 seconds");
     });
@@ -229,9 +231,7 @@ export const make = ({
       offer: Offer,
     ) {
       const own = yield* Keys.pair;
-      const theirs = bytes32(
-        Read.text(Read.fields(Read.fields(request.params)["proposer"])["publicKey"]),
-      );
+      const theirs = bytes32(Params.propose(request.params).proposer?.publicKey ?? "");
       const key = theirs === undefined ? undefined : Keys.agree(own.secret, theirs);
       if (key === undefined) {
         const why = "The app proposed no public key a session can be made with";
@@ -242,6 +242,19 @@ export const make = ({
         );
         yield* close(code);
         return yield* unsupported(why);
+      }
+      const { scopedProperties, sessionProperties } = offer;
+      // of CAIP-25: the specification does not name them, and the SDK sends and reads them
+      const properties = {
+        ...(sessionProperties === undefined ? {} : { sessionProperties }),
+        ...(scopedProperties === undefined ? {} : { scopedProperties }),
+      };
+      // Before anything is kept: the store writes them as JSON too.
+      if (Messages.request(0, "wc_sessionSettle", properties) === undefined) {
+        return yield* new Messages.Refusal({
+          message:
+            "The properties of this session hold what JSON cannot write, such as a bigint. Write it as text",
+        });
       }
       const since = yield* Clock.currentTimeMillis;
       const expiry = Math.floor(since / 1000) + Messages.SESSION_TTL;
@@ -254,13 +267,7 @@ export const make = ({
           controller: { publicKey: own.public, metadata },
           namespaces: Namespaces.written(grant),
           expiry,
-          // of CAIP-25: the specification does not name them, and the SDK sends and reads them
-          ...(offer.sessionProperties === undefined
-            ? {}
-            : { sessionProperties: offer.sessionProperties }),
-          ...(offer.scopedProperties === undefined
-            ? {}
-            : { scopedProperties: offer.scopedProperties }),
+          ...properties,
         },
       };
       const settled = yield* Effect.gen(function* () {
@@ -339,14 +346,14 @@ export const make = ({
       kept: Code,
       request: Messages.Request,
     ) {
-      const { optionalNamespaces, proposer, requiredNamespaces } = Read.fields(request.params);
+      const { optionalNamespaces, proposer, requiredNamespaces } = Params.propose(request.params);
       const asked = Namespaces.asked(requiredNamespaces, optionalNamespaces);
       if (Result.isFailure(asked)) {
         yield* Deferred.fail(code.proposed, unsupported(asked.failure.message));
         yield* answer(code.room, request, Result.fail(new Messages.Refusal(asked.failure)));
         return yield* close(code);
       }
-      const app = Read.metadata(Read.fields(proposer)["metadata"]);
+      const app = Read.metadata(proposer?.metadata);
       const { chains, methods, required } = asked.success;
       /** Why the last offer that was looked at makes no session. */
       let unfit: Namespaces.Problem | undefined;

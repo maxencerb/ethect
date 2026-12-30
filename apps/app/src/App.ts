@@ -27,7 +27,7 @@ const Message = UiSchema.TaggedEnum({
 const Keep = Command.make("Keep", { args: { look: Look } }, ({ look }) =>
   Effect.sync(() => {
     const text = encodeURIComponent(JSON.stringify(look));
-    document.cookie = `look=${text}; path=/; max-age=31536000; samesite=lax`;
+    document.cookie = `look=${text}; path=/; max-age=31536000; samesite=lax; secure`;
     return Component.noop;
   }),
 );

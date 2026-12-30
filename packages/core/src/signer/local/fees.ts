@@ -2,7 +2,7 @@
  * The fees of a transaction a local signer sends: what its fields set is used
  * as it is, and the node suggests the rest.
  */
-import { BigInt as BigInts, Effect } from "effect";
+import { BigInt as BigInts, Context, Effect } from "effect";
 import { ask } from "../../internal/ask.ts";
 import { smaller } from "../../internal/bigint.ts";
 import { headerByNumber } from "../../internal/blockAt.ts";
@@ -17,7 +17,18 @@ import type { BlockGas } from "./gasMargin.ts";
 /** The fields that price a transaction. */
 export type Fees = Pick<Tx.Fields, "gasPrice" | "maxFeePerGas" | "maxPriorityFeePerGas">;
 
-type Asked<A> = Effect.Effect<A, Error, Transport>;
+type Asked<A, E = Error> = Effect.Effect<A, E, Transport>;
+
+/** Twice the base fee and the tip: the cap holds while the base fee rises for five full blocks. */
+export const twice: Tx.Fees = ({ base, tip }) => ({
+  maxFeePerGas: 2n * base + tip,
+  maxPriorityFeePerGas: tip,
+});
+
+// Its type is declared in the file of its module, `Tx`, which gives the value under that name.
+export const Rule: Context.Reference<Tx.Fees> = Context.Reference<Tx.Fees>("@ethect/core/Tx/Fees", {
+  defaultValue: () => twice,
+});
 
 /** What a node suggests. Each is asked the first time it is needed, and once for all the calls. */
 export interface Market {
@@ -32,6 +43,8 @@ export interface Market {
    * its gas price instead: what it suggests above the base fee is the tip.
    */
   readonly tip: Asked<bigint>;
+  /** What makes the fees of the base fee and the tip: `Tx.Fees`, as the program that asks has it. */
+  readonly rule: Tx.Fees;
 }
 
 /** The suggestions of the node in context, none of them asked yet. */
@@ -46,7 +59,7 @@ export const market: Effect.Effect<Market> = Effect.gen(function* () {
   const tip = yield* Effect.cached(
     Effect.catchIf(ask(maxPriorityFeePerGas()), unserved, () => aboveBase),
   );
-  return { price, base, blockGas, tip };
+  return { price, base, blockGas, tip, rule: yield* Rule };
 });
 
 /**
@@ -58,42 +71,73 @@ export const nothing: Market = {
   base: Effect.succeed(0n),
   blockGas: Effect.succeed(undefined),
   tip: Effect.succeed(0n),
+  // one of a program may give a tip of its own over nothing, and no cap to go with it
+  rule: twice,
 };
+
+/** In gwei, and in wei below a thousandth of one: `1e-9 gwei` tells nobody anything. */
+const gwei = (wei: bigint) => (wei < 1_000_000n ? `${wei} wei` : `${Number(wei) / 1e9} gwei`);
+
+/**
+ * What the rule gives for the base fee of now and a tip, the one of the node when none was set. A
+ * rule that no block takes, or no node, is said here: the node would say less.
+ */
+export const ruled: (
+  market: Market,
+  set?: bigint,
+) => Asked<ReturnType<Tx.Fees>, Error | SignerError> = Effect.fnUntraced(function* (market, set) {
+  const [base = 0n, tip] = yield* Effect.all(
+    [market.base, set === undefined ? market.tip : Effect.succeed(set)],
+    { concurrency: "unbounded" },
+  );
+  const { maxFeePerGas, maxPriorityFeePerGas: ruled } = market.rule({ base, tip });
+  const maxPriorityFeePerGas = set ?? ruled;
+  const gives = `Tx.Fees gives a maxFeePerGas of ${gwei(maxFeePerGas)}`;
+  if (maxFeePerGas < base) {
+    return yield* new SignerError({
+      reason: { _tag: "FeeTooLow" },
+      message: `${gives}, and the base fee is ${gwei(base)}: nothing was signed`,
+    });
+  }
+  if (maxPriorityFeePerGas > maxFeePerGas || maxPriorityFeePerGas < 0n) {
+    return yield* new SignerError({
+      reason: { _tag: "Unknown" },
+      message: `${gives}, and the tip is ${gwei(maxPriorityFeePerGas)}. A tip is between 0 and that: nothing was signed`,
+    });
+  }
+  return { maxFeePerGas, maxPriorityFeePerGas };
+});
 
 /** Whether the fields are those of a transaction priced by `gasPrice`. */
 const byGasPrice = ({ gasPrice, type }: Tx.Fields) =>
   gasPrice !== undefined || type === "legacy" || type === "eip2930";
 
 /**
- * The fees of a transaction with these fields.
+ * The fees of a transaction with these fields. The rule is `Tx.Fees`: twice the base fee and the tip.
  *
  * | The fields have           | The fees are                                           |
  * | ------------------------- | ------------------------------------------------------ |
  * | `gasPrice`, or its type   | `gasPrice`, set or suggested                           |
  * | `maxFeePerGas`            | that cap, and the tip set or suggested, never above it |
- * | neither, with a base fee  | the tip, and a cap of twice the base fee plus the tip  |
+ * | neither, with a base fee  | those of the rule, with the tip that was set           |
  * | neither, and no base fee  | the suggested `gasPrice`                               |
  */
-export const of: (fields: Tx.Fields, market: Market) => Asked<Fees> = Effect.fnUntraced(
-  function* (fields, market) {
+export const of: (fields: Tx.Fields, market: Market) => Asked<Fees, Error | SignerError> =
+  Effect.fnUntraced(function* (fields, market) {
     if (byGasPrice(fields)) return { gasPrice: fields.gasPrice ?? (yield* market.price) };
     const { maxFeePerGas: cap, maxPriorityFeePerGas: tip } = fields;
     if (cap !== undefined) {
-      return {
-        maxFeePerGas: cap,
-        maxPriorityFeePerGas: tip ?? BigInts.min(yield* market.tip, cap),
-      };
+      if (tip !== undefined) return { maxFeePerGas: cap, maxPriorityFeePerGas: tip };
+      // the tip of the usual rule is that of the node, and takes no base fee
+      const suggested =
+        market.rule === twice ? yield* market.tip : (yield* ruled(market)).maxPriorityFeePerGas;
+      return { maxFeePerGas: cap, maxPriorityFeePerGas: BigInts.min(suggested, cap) };
     }
-    const base = yield* market.base;
-    if (base === undefined && tip === undefined) return { gasPrice: yield* market.price };
-    const paid = tip ?? (yield* market.tip);
-    // twice the base fee: the cap holds while the base fee rises for five full blocks in a row
-    return { maxFeePerGas: 2n * (base ?? 0n) + paid, maxPriorityFeePerGas: paid };
-  },
-);
-
-/** In gwei, and in wei below a thousandth of one: `1e-9 gwei` tells nobody anything. */
-const gwei = (wei: bigint) => (wei < 1_000_000n ? `${wei} wei` : `${Number(wei) / 1e9} gwei`);
+    if (tip === undefined && (yield* market.base) === undefined) {
+      return { gasPrice: yield* market.price };
+    }
+    return yield* ruled(market, tip);
+  });
 
 /** What to do about a fee above the limit, by what is in the way. */
 const advice = {

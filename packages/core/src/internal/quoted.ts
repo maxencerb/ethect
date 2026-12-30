@@ -32,6 +32,12 @@ export const quoted = (given: unknown, most = 100): string => {
 };
 
 /**
+ * The id that a wallet gave to what it took, as a message names it: any text, of 4,096 bytes at most
+ * by EIP-5792, and most are of two hashes or fewer.
+ */
+export const idIn = (id: string): string => quoted(id, 200);
+
+/**
  * The words of a node or of a wallet, whole and on their lines, as a message repeats them. A
  * contract writes some of them: what a terminal would obey, or what turns a text around, is
  * written as its code.

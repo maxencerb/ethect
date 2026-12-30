@@ -4,6 +4,8 @@
  *
  * ```text
  * what a signer answered   is on a chain: on a transport of another one → TransportUnknownChain
+ *                       through a wallet given for no chain, that its user moves meanwhile
+ *                       → TransportError, WrongChain: the next chain says nothing of it
  * transaction hashes    the node: the receipts first, then the heads of Block.watch for what
  *                       is in no block yet, or not deep enough                  wait/follow.ts
  * a handle              the signer: Sender.status(handle) first, then at every head
@@ -42,7 +44,8 @@ import * as Err from "../contract/Err.ts";
 import { type Constructors, type Input, isCalls } from "../internal/calls.ts";
 import { merge } from "../internal/merge.ts";
 import * as Now from "../internal/now.ts";
-import { onChain } from "../internal/onChain.ts";
+import { onChain, staying, stayingHere } from "../internal/onChain.ts";
+import { idIn } from "../internal/quoted.ts";
 import { Synced } from "../internal/synced.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -185,13 +188,13 @@ interface Heard {
 const notNamed = ({ id }: Handle) =>
   new SignerError({
     reason: { _tag: "Unknown" },
-    message: `The signer says the calls of ${id} are in a block, and names no transaction: there is no receipt to read`,
+    message: `The signer says the calls of ${idIn(id)} are in a block, and names no transaction: there is no receipt to read`,
   });
 
 const notThere = ({ id }: Handle, by: Hash.Hash) =>
   new SignerError({
     reason: { _tag: "Unknown" },
-    message: `The signer says that the transaction ${by} took the place of the calls of ${id}, and the node has no receipt of it`,
+    message: `The signer says that the transaction ${by} took the place of the calls of ${idIn(id)}, and the node has no receipt of it`,
   });
 
 /**
@@ -462,7 +465,7 @@ export const settled = (
       ? ofHandle(pending, source, confirmations)
       : ofHashes(pending, source, confirmations);
   // what is lost can be waited for again
-  return Effect.catchTag(ended, "TxLost", (lost) =>
+  return Effect.catchTag(staying(pending.chainId)(ended), "TxLost", (lost) =>
     Effect.fail(changed(lost, { pending, ...withNonce(pending, lost) })),
   );
 };
@@ -572,6 +575,7 @@ export const wait: {
     const waiting = follow([{ hash: pending }], options.confirmations).pipe(
       Effect.flatMap((ended) => judged(ended, sourceOf(pending, options), () => ({}))),
       Effect.map(([receipt]) => receipt),
+      stayingHere,
     );
     const waited = limited(waiting, options.timeout, ({ receipts }) =>
       Effect.fail(new TxLost({ reason: { _tag: "TimedOut" }, transaction: pending, receipts })),

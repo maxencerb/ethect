@@ -33,7 +33,9 @@ describe.concurrent("make it yours", () => {
     await expect(code).toContainText("--ethect-accent: #0f766e;");
     await expect(code).toContainText('<ethect-wallet network-button="false"></ethect-wallet>');
 
-    // The server draws the next visit with it.
+    // The server draws the next visit with it, and the cookie never goes over http.
+    const cookies = await page.context().cookies();
+    expect(cookies.find(({ name }) => name === "look")).toMatchObject({ secure: true });
     const runScript = await reloadWithoutScript(page);
     await expect(button).toHaveCSS("background-color", "rgb(15, 118, 110)");
     await expect(radio("Teal")).toBeChecked();

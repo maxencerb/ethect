@@ -1209,6 +1209,41 @@ describe("a relay that refuses", () => {
   );
 });
 
+describe("a message as a relay writes it", () => {
+  it.effect(
+    "is read without the numbers it writes in another way, and answered when it is none",
+    () =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        const relay = yield* client(live);
+        const heard: Array<Relay.Incoming> = [];
+        yield* relay.subscribe(topic, (incoming) => Effect.sync(() => void heard.push(incoming)));
+        const [socket] = live.sockets;
+        const give = (id: number, data: unknown) =>
+          socket!.say({
+            id,
+            jsonrpc: "2.0",
+            method: "irn_subscription",
+            params: { id: "x", data },
+          });
+        give(1, { topic, message: "one", tag: "1108", publishedAt: null });
+        give(2, { topic, message: 5, tag: 1108, publishedAt: 1 });
+        give(3, null);
+        // of a topic nobody listens to: it is left for who comes back
+        give(4, { topic: other, message: "four", tag: 1108, publishedAt: 1 });
+        give(5, { topic, message: "five", tag: 1108, publishedAt: 1 });
+        yield* until(() => heard.length === 2);
+        yield* settled;
+        assert.deepStrictEqual(heard, [
+          { topic, message: "one", tag: 0, publishedAt: 0 },
+          { topic, message: "five", tag: 1108, publishedAt: 1 },
+        ]);
+        const answers = live.frames.flatMap(({ id, result }) => (result === true ? [id] : []));
+        assert.sameMembers(answers, [1, 2, 3, 5]);
+      }),
+  );
+});
+
 describe("the identity", () => {
   it.effect("is drawn once, and kept in the store", () =>
     Effect.gen(function* () {
@@ -1219,6 +1254,30 @@ describe("the identity", () => {
       assert.strictEqual(yield* (yield* client(live, { store: kept })).id, id);
       assert.notStrictEqual(yield* (yield* client(live)).id, id);
       assert.lengthOf(yield* Effect.orDie(kept.keys), 1);
+    }),
+  );
+
+  // React Native has no Web Locks, and neither has a page over plain http.
+  it.effect("is one for two calls that come together, whatever time the store takes", () =>
+    Effect.gen(function* () {
+      yield* Page.unlocked;
+      const live = yield* LiveRelay.make;
+      const memory = yield* store;
+      const kept: KeyValueStore.KeyValueStore = {
+        ...memory,
+        get: (name) => Effect.delay(memory.get(name), "5 millis"),
+        // as most stores, it is slower to write than to read
+        set: (name, value) => Effect.delay(memory.set(name, value), "50 millis"),
+      };
+      const relay = yield* client(live, { store: kept });
+      const one = yield* Effect.forkChild(relay.id);
+      yield* TestClock.adjust("20 millis");
+      const two = yield* Effect.forkChild(relay.id);
+      yield* TestClock.adjust("1 second");
+      const id = yield* Fiber.join(one);
+      assert.strictEqual(yield* Fiber.join(two), id);
+      // and it is the one that is kept
+      assert.strictEqual(yield* (yield* client(live, { store: memory })).id, id);
     }),
   );
 
@@ -1257,10 +1316,17 @@ describe("the identity", () => {
   it.effect("that cannot be kept fails what needs it with `Storage`", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;
-      const refused = Effect.fail(
-        new KeyValueStore.KeyValueStoreError({ method: "get", message: "no" }),
-      );
-      const kept = { ...(yield* store), get: () => refused };
+      const memory = yield* store;
+      let broken = true;
+      const kept: KeyValueStore.KeyValueStore = {
+        ...memory,
+        get: (name) =>
+          Effect.suspend(() =>
+            broken
+              ? Effect.fail(new KeyValueStore.KeyValueStoreError({ method: "get", message: "no" }))
+              : memory.get(name),
+          ),
+      };
       const relay = yield* client(live, { store: kept });
       assert.strictEqual((yield* Effect.flip(relay.id)).reason._tag, "Storage");
       const publishing = yield* Effect.forkChild(Effect.flip(relay.publish(message("one"))));
@@ -1268,6 +1334,10 @@ describe("the identity", () => {
       yield* TestClock.adjust("30 seconds");
       assert.strictEqual((yield* Fiber.join(publishing)).reason._tag, "Storage");
       assert.strictEqual(live.dialed.length, 0);
+      // it is asked again once the store works, with the clock set back in the meantime
+      broken = false;
+      yield* TestClock.setTime(0);
+      yield* relay.id;
     }),
   );
 });
@@ -1302,5 +1372,19 @@ describe("a URL", () => {
       assert.notInclude(`${error.message}${JSON.stringify(error)}`, "marker");
       assert.include(error.message, "The relay <redacted> cannot be reached");
     }),
+  );
+
+  it.effect(
+    "that is secret is not repeated after a relay that says it, however it is written",
+    () =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        // a sign of percent with no digits after it is good in a path, and decodes to nothing
+        live.refusal = (url) => `Project not found at ${url.pathname}`;
+        const url = Redacted.make("wss://relay.example.com/100%marker");
+        const error = yield* Effect.flip((yield* client(live, { url })).publish(message("one")));
+        assert.strictEqual(error.reason._tag, "ProjectId");
+        assert.include(error.message, "Project not found at <redacted>");
+      }),
   );
 });

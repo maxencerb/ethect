@@ -699,7 +699,9 @@ describe("Tx.timeout, with a signer of a program", () => {
             return { _tag: "Transactions", hashes: [hashOf(0)], from, chainId: 31337 } as const;
           }),
       });
-      const optional = { capabilities: { paymasterService: { optional: true } } } as const;
+      const optional = {
+        capabilities: { paymasterService: { url: "https://example.com", optional: true } },
+      } as const;
       const error = yield* after(
         Tx.send([call, call], { timeout, ...optional }).pipe(signed, provide),
       );

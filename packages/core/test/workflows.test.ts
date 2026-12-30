@@ -52,6 +52,14 @@ describe("the workflows", () => {
     assert.deepEqual([...linesWith("pull_request_target"), ...linesWith("workflow_run:")], []);
   });
 
+  // The night runs other tasks under the same names, and a pull request restores the newest results.
+  it("keep nothing of the night, which would leave a pull request nothing to replay", () => {
+    const { text } = files.find(({ path }) => path === "workflows/checks.yml")!;
+    for (const [name, job] of jobsOf(text)) {
+      if (job.includes("tasks:")) assert.include(job, "keep: ${{ !inputs.night }}", name);
+    }
+  });
+
   it("give the right to publish to one job, in its environment, which restores no cache", () => {
     const able = files.flatMap(({ path, text }) =>
       jobsOf(text)

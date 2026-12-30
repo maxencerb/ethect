@@ -6,7 +6,7 @@
  * Nethermind. Besu asks for a tenth on what is paid, base fee included: `raiseMore`
  *
  * the fees given       as they are. One that is not is an eighth higher than it was
- * none given           each an eighth higher and 1 wei, or what the node suggests if that is more
+ * none given           each an eighth higher and 1 wei, or what `Tx.Fees` gives now if that is more
  * one given is over the limit     `FeeTooHigh`: what was given is never changed
  * one picked here is over it      the limit. When it is no tenth more, nothing is sent
  * ```
@@ -14,7 +14,7 @@
  * The mark of a payment under a key stays in the fees that are picked here, `internal/mark.ts`, unless
  * the limit leaves no room for one a node takes.
  */
-import { Effect } from "effect";
+import { BigInt as BigInts, Effect } from "effect";
 import * as Mark from "../../internal/mark.ts";
 import { SignerError } from "../../signer/errors.ts";
 import * as Market from "../../signer/local/fees.ts";
@@ -27,9 +27,6 @@ interface Fees {
   readonly tip: bigint;
 }
 
-const most = (a: bigint, b: bigint) => (a > b ? a : b);
-const least = (a: bigint, b: bigint) => (a < b ? a : b);
-
 /**
  * What a fee is raised to when nobody says: an eighth more, and 1 wei. Above {@link lowest},
  * always.
@@ -40,29 +37,29 @@ export const higher = (fee: bigint): bigint => fee + fee / 8n + 1n;
  * What a `limit` has to allow: the least a node takes in the place of a fee, a tenth more, rounded
  * up.
  */
-export const lowest = (fee: bigint): bigint => most((fee * 11n + 9n) / 10n, fee + 1n);
+export const lowest = (fee: bigint): bigint => BigInts.max((fee * 11n + 9n) / 10n, fee + 1n);
 
-/** What the node suggests for a transaction of the same kind. */
+/** What a new transaction of the same kind would pay. */
 const suggested = Effect.fnUntraced(function* (
   isLegacy: boolean,
   market: Market.Market,
-): Effect.fn.Return<Fees, Error, Transport> {
+): Effect.fn.Return<Fees, Error | SignerError, Transport> {
   if (isLegacy) {
     const price = yield* market.price;
     return { cap: price, tip: price };
   }
-  const [base = 0n, tip] = yield* Effect.all([market.base, market.tip], {
-    concurrency: "unbounded",
-  });
-  return { cap: 2n * base + tip, tip };
+  const { maxFeePerGas: cap, maxPriorityFeePerGas: tip } = yield* Market.ruled(market);
+  return { cap, tip };
 });
 
 /** The fees given. A `gasPrice` is both the cap and the tip, as a node reads it. */
 const given = (old: Fees, fees: NonNullable<ReplaceOptions["fees"]>): Fees => {
   const cap = fees.maxFeePerGas ?? fees.gasPrice;
   const tip =
-    fees.maxPriorityFeePerGas ?? fees.gasPrice ?? least(higher(old.tip), cap ?? higher(old.cap));
-  return { cap: cap ?? most(higher(old.cap), tip), tip };
+    fees.maxPriorityFeePerGas ??
+    fees.gasPrice ??
+    BigInts.min(higher(old.tip), cap ?? higher(old.cap));
+  return { cap: cap ?? BigInts.max(higher(old.cap), tip), tip };
 };
 
 /** Fees that were picked here, with the mark of those they replace, when a node takes them so. */
@@ -95,7 +92,10 @@ export const raise: (
   if (fees !== undefined) next = given(old, fees);
   else {
     const now = yield* suggested(isLegacy, market);
-    next = { cap: most(higher(old.cap), now.cap), tip: most(higher(old.tip), now.tip) };
+    next = {
+      cap: BigInts.max(higher(old.cap), now.cap),
+      tip: BigInts.max(higher(old.tip), now.tip),
+    };
   }
   const own = fees?.maxFeePerGas ?? fees?.gasPrice ?? fees?.maxPriorityFeePerGas;
   if (limit !== undefined && own !== undefined && own > limit) {
@@ -108,7 +108,7 @@ export const raise: (
         message: `A node takes a replacement for ${lowest(old.cap)} wei a unit of gas or more, and the limit is ${limit}: nothing was sent, and what was sent before still stands`,
       });
     }
-    next = { cap: limit, tip: least(next.tip, limit) };
+    next = { cap: limit, tip: BigInts.min(next.tip, limit) };
   }
   if (isLegacy) return { gasPrice: next.cap };
   const raised = { maxFeePerGas: next.cap, maxPriorityFeePerGas: next.tip };
@@ -129,7 +129,7 @@ export const raiseMore = Effect.fnUntraced(function* (
   if (fees !== undefined || cap === undefined) return undefined;
   const base = (yield* market.base) ?? 0n;
   const tip = maxPriorityFeePerGas + (base + 9n) / 10n;
-  const next = most(cap, base + tip);
+  const next = BigInts.max(cap, base + tip);
   return limit !== undefined && next > limit
     ? undefined
     : kept(refused, { maxFeePerGas: next, maxPriorityFeePerGas: tip }, { cap: next, tip }, limit);

@@ -638,6 +638,16 @@ describe("two tabs of an app", () => {
       ),
     );
 
+    it.effect("says that it may have been sent, when the second time it is refused", () =>
+      Effect.gen(function* () {
+        const { publishing, say } = yield* waking({}, pause);
+        say({ _tag: "Done", why: { reason: { _tag: "Refused" }, message: "Too many" } });
+        const error = yield* Effect.flip(Effect.flatten(Fiber.join(publishing)));
+        assert.strictEqual(error.reason._tag, "Unconfirmed");
+        assert.include(error.message, "Too many");
+      }),
+    );
+
     it.effect("does not take what was said of it before for the end of it: it asked again", () =>
       Effect.gen(function* () {
         const { asked, publishing, say } = yield* waking({}, pause);
@@ -885,6 +895,24 @@ describe("two tabs of an app", () => {
       );
       assert.isAtLeast(ends.length, 3);
       assert.deepStrictEqual([...new Set(ends)], [LiveRelay.START + 300_000]);
+    }),
+  );
+
+  it.effect("a message that a first tab took and says nothing of may have been sent", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const layer = over(live, yield* store);
+      const id = yield* (yield* tab(layer)).relay.id;
+      yield* stopped(id);
+      const { on, say } = yield* speaking(nameOf(id));
+      on.ask = ({ call, from }) => say({ _tag: "Heard", to: from, call, by: "first" });
+      const { relay } = yield* tab(Relay.acrossTabs(layer));
+      const pay = { ...message("pay"), until: LiveRelay.START + 10_000 };
+      const waiting = yield* Effect.forkChild(Effect.flip(relay.publish(pay)));
+      yield* pass(9);
+      assert.isUndefined(waiting.pollUnsafe());
+      yield* pass(2);
+      assert.strictEqual((yield* Fiber.join(waiting)).reason._tag, "Unconfirmed");
     }),
   );
 

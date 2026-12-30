@@ -9,7 +9,7 @@ import { unwritable } from "../internal/unwritable.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/service.ts";
-import { TxUnsupported } from "../tx/errors.ts";
+import { TxUnsupported, unsendable } from "../tx/errors.ts";
 import { type Reads, type Standing, standing } from "./account.ts";
 import { callsOf, encode, isBatch } from "./batch.ts";
 import { isThere } from "./code.ts";
@@ -245,12 +245,15 @@ export const prepare = (
   safe: Address.Address,
   calls: ReadonlyArray<Call.Call<any, any, any>>,
   options: { readonly nonce?: number; readonly note?: string } = {},
-): Effect.Effect<Safe.Transaction, unknown, Reads> =>
-  Effect.flatMap(Effect.forEach(calls, Call.encode), (encoded) =>
+): Effect.Effect<Safe.Transaction, unknown, Reads> => {
+  const refused = unsendable(calls);
+  if (refused !== undefined) return Effect.fail(refused);
+  return Effect.flatMap(Effect.forEach(calls, Call.encode), (encoded) =>
     Effect.flatMap(standing(safe), (standing) =>
       make(safe, encoded, { standing, nonce: options.nonce ?? standing.nonce, note: options.note }),
     ),
   );
+};
 
 /** An empty call of the Safe to itself with the nonce of a transaction. */
 export const rejection = (

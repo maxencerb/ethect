@@ -228,9 +228,10 @@ const early = (call: Call.Call<unknown>, nonce: number) =>
 
 ### call
 
-- **Type:** [`Call.Call`](/reference/call/#what-a-call-is)
+- **Type:** [`Tx.Sendable`](/reference/tx/send/#txsendable)
 
-The call to sign: of a function, a raw one, or a deployment.
+The call to sign: of a function that writes, a raw one, or a deployment. A `from` or a `gas` on it
+does not compile: they go in the options.
 
 ### options.from (optional)
 
@@ -286,7 +287,7 @@ Signs for an address that has [no contract yet](#a-contract-that-the-bundle-depl
 | `Tx.Unsupported` | `Creation` | a deployment, with `Tx.delegate` or an `authorizationList` |
 | `Signer.Rejected` | | the user refused in the wallet, or on the device |
 | `Signer.Error` | `Unauthorized` | the signer does not hold `from`, or holds no account |
-| `Signer.Error` | `Unknown` | a field cannot be serialised, such as a tip above its cap |
+| `Signer.Error` | `Unknown` | a field cannot be serialised, such as a tip above its cap. Or a wallet signed another call than it was asked |
 | `Signer.Error` | `FeeTooHigh` | a unit of gas costs more than the limit of `Tx.limit` |
 | `Signer.Error` | `InsufficientFunds` | the account cannot pay, found while the gas is estimated |
 | `AbiError` | | the call cannot be encoded |

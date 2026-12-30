@@ -368,7 +368,7 @@ const batchReload = Scenario.reloading(
     const { vault } = yield* Setting;
     const from = yield* returned;
     const store = yield* KeyValueStore.KeyValueStore;
-    const pending = yield* Effect.fromOption(Tx.fromJson(yield* store.get(PENDING)));
+    const pending = yield* Effect.fromOption(yield* Tx.fromJson(yield* store.get(PENDING)));
     return {
       ended: yield* outcome(Effect.timeout(Tx.wait(pending), "30 seconds"), "included"),
       deposited: Number(yield* Vault(vault).balanceOf(from)),

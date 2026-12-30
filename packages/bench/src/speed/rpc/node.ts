@@ -6,24 +6,23 @@
  * Answers are the saved mainnet fixtures. `eth_call` answers any call with one
  * word (1e18), and a call to Multicall3's `aggregate3` with that word for each
  * call it carries. The HTTP `fetch` pre-serializes each answer once, so what is
- * measured is the client's JSON work, not the mock's. `counts` records what
- * each library sends.
+ * measured is the client's JSON work, not the mock's.
  */
 import { decodeFunctionData, encodeFunctionResult, keccak256, multicall3Abi } from "viem";
 import { wire } from "../../fixtures/index.ts";
 
-export const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11";
-export const WORD = `0x${(10n ** 18n).toString(16).padStart(64, "0")}`;
-export const BALANCE = "0x1bc16d674ec80000"; // 2 ether
+const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11";
+const WORD = `0x${(10n ** 18n).toString(16).padStart(64, "0")}`;
+const BALANCE = "0x1bc16d674ec80000"; // 2 ether
 
 const block = wire.block();
 const receipt = wire.receipt();
 const transaction = wire.transaction();
 /** The 5,000 logs `eth_getLogs` answers with. */
-export const LOGS = wire.logs();
+const LOGS = wire.logs();
 const blockHashes = { ...block, transactions: block.transactions.map((tx: any) => tx.hash) };
 
-export const fixtures = { block, blockHashes, receipt, transaction, logs: LOGS };
+export const fixtures = { block, receipt, logs: LOGS };
 
 const aggregates = new Map<string, string>();
 /** The answer of `aggregate3`: one successful word per call, kept by calldata. */
@@ -46,7 +45,7 @@ const aggregate = (data: string): string => {
 let sent = 5;
 
 /** What `method` is answered with. Unknown methods are a JSON-RPC error. */
-export const answer = (method: string, params: ReadonlyArray<any>): unknown => {
+const answer = (method: string, params: ReadonlyArray<any>): unknown => {
   switch (method) {
     case "eth_chainId":
       return "0x1";
@@ -85,27 +84,9 @@ export const answer = (method: string, params: ReadonlyArray<any>): unknown => {
   }
 };
 
-/** How many times each method was asked since the last `reset`. */
-export const counts: Record<string, number> = {};
-let counting = false;
-/** Starts counting the requests, from zero. */
-export const reset = () => {
-  for (const key of Object.keys(counts)) delete counts[key];
-  counting = true;
-};
-/** Stops counting and gives what was counted. */
-export const counted = () => {
-  counting = false;
-  return { ...counts };
-};
-const count = (method: string, by = 1) => {
-  if (counting) counts[method] = (counts[method] ?? 0) + by;
-};
-
 /** An EIP-1193 provider over {@link answer}: what viem's `custom` and ethect's `eip1193` take. */
 export const provider = {
   request: async ({ method, params }: { method: string; params?: unknown }) => {
-    count(method);
     return answer(method, (params ?? []) as ReadonlyArray<unknown>);
   },
   on: () => undefined,
@@ -135,21 +116,11 @@ const answerText = (method: string, params: ReadonlyArray<unknown>): string => {
 };
 
 const one = (call: { id: unknown; method: string; params?: ReadonlyArray<unknown> }) => {
-  count(call.method);
   return `{"jsonrpc":"2.0","id":${JSON.stringify(call.id)},${answerText(call.method, call.params ?? [])}}`;
-};
-
-let posts = 0;
-/** How many HTTP requests were made since the last call. */
-export const takePosts = () => {
-  const made = posts;
-  posts = 0;
-  return made;
 };
 
 /** A `fetch` serving JSON-RPC from memory: what viem's `http({ fetchFn })` and Effect's `FetchHttpClient.Fetch` take. */
 export const fetch = async (_url: unknown, init?: { body?: unknown }): Promise<Response> => {
-  if (counting) posts++;
   const body = JSON.parse(String(init?.body));
   const text = Array.isArray(body) ? `[${body.map(one).join(",")}]` : one(body);
   return new Response(text, { status: 200, headers: { "content-type": "application/json" } });

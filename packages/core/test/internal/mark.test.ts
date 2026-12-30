@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import * as Mark from "../../src/internal/mark.ts";
 import { raise, raiseMore } from "../../src/tx/replace/raise.ts";
-import type { Market } from "../../src/signer/local/fees.ts";
+import { type Market, twice } from "../../src/signer/local/fees.ts";
 import { onChain } from "../tx/kit.ts";
 
 /** A base fee, and a tip. */
@@ -83,6 +83,7 @@ describe("the mark of a key in the fees", () => {
     tip: Effect.succeed(tip),
     price: Effect.succeed(base + tip),
     blockGas: Effect.succeed(undefined),
+    rule: twice,
   });
   const sent = Mark.write(Mark.of("payout-7"), {
     maxFeePerGas: 41n * 10n ** 9n,

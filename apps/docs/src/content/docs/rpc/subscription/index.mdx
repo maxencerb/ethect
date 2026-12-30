@@ -66,7 +66,8 @@ When the stream runs:
   [Connection lifecycle](/reference/transport/reconnecting/).
 - **A refused subscription fails the stream** with the node's `RpcError`.
 - **An item of the wrong shape fails the stream** with a `CodecError`.
-- **A slow consumer.** Up to 10,000 items wait in memory until the consumer takes them. A consumer
+- **A slow consumer.** Up to 10,000 items wait in memory until the consumer takes them, and over a
+  socket no more characters than `maxAnswerBytes`, 256 MiB when nothing is said. A consumer
   that is further behind is given those, then the subscription is issued again, as on a new
   connection, and the log has a warning. What came in between is not replayed.
   [`Block.watch`](/reference/block/#watch) and [`Ev.watch`](/reference/ev/watch/) read it from the

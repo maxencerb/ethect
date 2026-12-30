@@ -18,6 +18,7 @@ import * as Access from "./access.ts";
 import * as Connection from "./connection.ts";
 import * as Exchange from "./exchange.ts";
 import { complete, type Limits } from "./limits.ts";
+import { seconds } from "../protocol/seconds.ts";
 import * as Wire from "./wire.ts";
 
 export type { Limits } from "./limits.ts";
@@ -127,7 +128,7 @@ export const layer = ({
 
     /** The id of a client that may connect, or why it may not. */
     const admitted = Effect.fnUntraced(function* (query: URLSearchParams, origin?: string) {
-      const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+      const now = yield* seconds;
       const read = Access.read(query.get("auth"), now, url, limits.tokenLife);
       if (Result.isFailure(read)) {
         if (read.failure === Access.elsewhere && url === undefined && !isWarned) {

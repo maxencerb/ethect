@@ -602,6 +602,11 @@ describe("Tx.preview: what a node answers", () => {
         yield* said({ reader: { returnData: "0x" } }),
         "the node did not run the code that reads the balances",
       );
+      // it answers in the form of that code, with no balance in it
+      assert.strictEqual(
+        yield* said({ finds: ({ data }) => (data === `0x${word(alice)}` ? "" : undefined) }),
+        "the node did not run the code that reads the balances",
+      );
       assert.strictEqual(
         yield* said({ call: { logs: undefined } }),
         "the node gives no logs, which say what moves",

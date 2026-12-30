@@ -39,8 +39,8 @@ with `effect`.
 
 - **`effect`** is version 4, from 4.2.2.
 - **ES modules** only: `npm pkg set type=module` writes it in your `package.json`.
-- **It runs** in browsers, Node, Bun, Deno and Cloudflare Workers. Its tests run on Node, and each night a program that reads, signs,
-  sends and listens runs on the last four.
+- **It runs** in browsers, Node, Bun, Deno and Cloudflare Workers. Tested on
+  Node, and each night on the others.
 
 ## 2. Set TypeScript up
 
@@ -121,6 +121,12 @@ itself. Sign with one copy only.
 
 If you publish a library, put `@ethect/core` and `effect` in its `peerDependencies`.
 `@ethect/walletconnect` and `@ethect/ui` do.
+
+## Update
+
+[The releases](https://github.com/maxencerb/ethect/releases) say what each version changes. One may add a reason to a
+failure, or a kind to a list, and that is no breaking change:
+[a `switch` keeps a last case](/guides/errors/#variations).
 
 ## Bundle size
 

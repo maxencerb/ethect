@@ -24,6 +24,39 @@ describe("what a message of the other side holds", () => {
     }
   });
 
+  it("is of an app too: what it proposes, asks, and says at the end", () => {
+    const publicKey = "0a".repeat(32);
+    assert.deepStrictEqual(
+      Params.propose({
+        relays: [{ protocol: "irn" }],
+        proposer: { publicKey, metadata: { name: "App" } },
+        requiredNamespaces: {},
+        optionalNamespaces: 7,
+      }),
+      {
+        proposer: { publicKey, metadata: { name: "App" } },
+        requiredNamespaces: {},
+        optionalNamespaces: 7,
+      },
+    );
+    assert.deepStrictEqual(Params.propose({ proposer: { publicKey: 1 }, requiredNamespaces: {} }), {
+      proposer: {},
+      requiredNamespaces: {},
+    });
+    assert.deepStrictEqual(
+      Params.request({
+        chainId: 1,
+        request: { method: "personal_sign", params: ["0x"], expiryTimestamp: "soon", expiry: 9 },
+      }),
+      { chainId: 1, request: { method: "personal_sign", params: ["0x"], expiry: 9 } },
+    );
+    assert.deepStrictEqual(Params.request({ chainId: "eip155:1", request: "personal_sign" }), {
+      chainId: "eip155:1",
+    });
+    assert.deepStrictEqual(Params.end({ code: 6000, message: "bye" }), { message: "bye" });
+    assert.deepStrictEqual(Params.end({ code: 6000, message: { text: "bye" } }), {});
+  });
+
   it("is nothing for what is no object", () => {
     for (const other of [undefined, null, 7, "text", [], [{ expiry: 1 }]]) {
       assert.deepStrictEqual(Params.extend(other), {}, JSON.stringify(other));

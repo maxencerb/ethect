@@ -3,6 +3,8 @@ import { Effect, Exit, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { type Address, Call, Err, Signer, Transport, Tx } from "../../src/index.ts";
+import { type SmartAccount, UserOperation } from "../../src/erc4337.ts";
+import { Safe } from "../../src/safe.ts";
 import { TestSigner } from "../../src/testing.ts";
 import {
   InsufficientAllowance,
@@ -149,6 +151,9 @@ describe("a call that only reads, through a type that does not say so", () => {
         Tx.submit(read),
         Tx.submit(step),
         Tx.sendOnce(read, { key: "an order" }),
+        Signer.signTransaction(read, { from: alice }),
+        Safe.prepare(alice, [approve, read]),
+        UserOperation.prepare({} as SmartAccount.SmartAccount, [approve, read]),
       ];
       const nobody = {
         accounts: Effect.die("asked"),
