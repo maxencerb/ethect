@@ -31,6 +31,10 @@ export const invalid = (reason: MnemonicError["reason"], message: string) =>
 
 /** The indexes of a path, a hardened one 2^31 higher. */
 export const indexesOf = (path: string): Result.Result<ReadonlyArray<number>, MnemonicError> => {
+  if (typeof path !== "string")
+    return Result.fail(
+      invalid({ _tag: "InvalidPath" }, "Expected a path such as m/44'/60'/0'/0/0, got no text"),
+    );
   const indexes = path
     .split("/")
     .slice(1)
