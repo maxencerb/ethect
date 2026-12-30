@@ -372,3 +372,16 @@ Tx.wait(hash, { confirmations: "latest" });
 Tx.wait(deposit);
 // @ts-expect-error a receipt is of one hash, and waits for no depth
 Tx.receipt(hash, { confirmations: 3 });
+
+/** Ether goes to somebody: without a `to`, a call has code to deploy. */
+export const lost = (maybe: Address.Address | undefined) => [
+  // @ts-expect-error no `to`: the ether would be lost
+  Tx.send({ value: 1n }),
+  // @ts-expect-error `to` is the name of the field
+  Tx.send({ address: me, value: 1n }),
+  // @ts-expect-error an address that may not be there
+  Tx.send({ to: maybe, value: 1n }),
+  // @ts-expect-error in a list too
+  Tx.send([{ to: me, value: 1n }, { value: 1n }]),
+  Tx.send({ to: maybe, data: "0x6000" }),
+];

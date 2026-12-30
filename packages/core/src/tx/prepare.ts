@@ -24,7 +24,7 @@ import type { SignerError } from "../signer/errors.ts";
 import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { there } from "./contract.ts";
-import { type TxNoContract, TxUnsupported } from "./errors.ts";
+import { type TxNoContract, TxUnsupported, unsendable } from "./errors.ts";
 import { costs } from "./estimate.ts";
 import { Delegating, Options } from "./options.ts";
 import { origin } from "./simulate/origin.ts";
@@ -100,6 +100,8 @@ export const prepare: <
     });
   }
   const calls = Array.isArray(input) ? input : [input];
+  const refused = unsendable(calls);
+  if (refused !== undefined) return yield* refused;
   const options: EstimateOptions = merge(yield* Options, given);
   const from = yield* origin(options.from, calls);
   const chain = yield* chainId;

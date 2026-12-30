@@ -780,9 +780,9 @@ describe("the types of Err", () => {
       ExceededMaxDeposit | NonexistentToken | Revert.Revert
     >();
     // raw data and ether alone declare none
-    expectTypeOf(Err.of([{ to: VAULT, data: wrap() }, { to: VAULT, data }, {}])).toEqualTypeOf<
-      ReadonlyArray<Err.Declared<never>>
-    >();
+    expectTypeOf(
+      Err.of([{ to: VAULT, data: wrap() }, { to: VAULT, data }, { to: VAULT }]),
+    ).toEqualTypeOf<ReadonlyArray<Err.Declared<never>>>();
   });
 
   it("the errors of calls that are only known by what they fail with are those", () => {
@@ -891,7 +891,14 @@ describe("the types of Call", () => {
     const raw = { to: VAULT, data, value: 1n };
     expectTypeOf(raw).toExtend<Call.Call<unknown, never>>();
     expectTypeOf(raw).not.toExtend<Effect.Effect<any, any, any>>();
-    expectTypeOf({}).toExtend<Call.Call<unknown, never>>();
+    expectTypeOf({ to: VAULT }).toExtend<Call.Call<unknown, never>>();
+    expectTypeOf({ data }).toExtend<Call.Call<unknown, never>>();
+    // ether alone goes to somebody: without `to`, there is code to deploy
+    expectTypeOf({ value: 1n }).not.toExtend<Call.Call<any, any, any>>();
+    expectTypeOf({ to: undefined, value: 1n }).not.toExtend<Call.Call<any, any, any>>();
+    expectTypeOf<{ to?: Address.Address; value: bigint }>().not.toExtend<
+      Call.Call<any, any, any>
+    >();
     const read = Call.raw({ to: VAULT, data });
     expectTypeOf(read).toEqualTypeOf<Call.RawRead>();
     expectTypeOf<Run<typeof read>>().toEqualTypeOf<Effect.Effect<Hex.Hex, ReadError, Needs>>();
@@ -902,7 +909,7 @@ describe("the types of Call", () => {
       Effect.Effect<Call.Encoded, Abi.Error>
     >();
     expectTypeOf(Call.key({ to: VAULT, data: maxWithdraw(user) })).toEqualTypeOf<string>();
-    expectTypeOf(Call.key({})).toEqualTypeOf<string>();
+    expectTypeOf(Call.key({ to: VAULT })).toEqualTypeOf<string>();
   });
 
   it("a block for a whole program leaves the program as it is typed", () => {

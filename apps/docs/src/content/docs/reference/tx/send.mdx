@@ -327,7 +327,8 @@ It is `Receipt.Receipt` of `@ethect/core/rpc`: [its fields](/rpc/types/receipt/#
 One [call](/reference/call/), or several. The call of a contract at an address,
 `Erc20(usdc).transfer(to, n)`, or of a function at one, `transfer(to, n).at(usdc)`. Written
 out: [raw bytes](/reference/call/raw/#bytes-to-send), `{ to, data }`, ether alone,
-`{ to, value }`, or a [deployment](/reference/deploy/), with no `to`. A value goes with a payable function
+`{ to, value }`, or a [deployment](/reference/deploy/), with no `to`. With no `to` and nothing to deploy, the
+ether would be lost: it does not compile, and [no call of the list is sent](/reference/tx/failures/#txunsupported). A value goes with a payable function
 ([`Tx.value`](/reference/tx/options/#value)), beside raw bytes, or alone.
 
 #### Tx.Sendable

@@ -397,7 +397,8 @@ export const isOutcome = <E>(
  *   `Safe.execute`: the gas limit is too low for the calls of the Safe.
  * - `Signing`: it does not sign this: a field it decides itself, or one it cannot send.
  * - `Simulation`: the node cannot simulate these calls.
- * - `Creation`: a deployment, which goes in no batch and takes no capability.
+ * - `Creation`: a deployment, which goes in no batch and takes no capability. Or a call with no `to`
+ *   and no code to deploy, whose ether nobody could take back.
  * - `Replacement`: what was sent cannot be sped up or cancelled here: a batch, or a transaction that
  *   a wallet sent.
  * - `Read`: a call that only reads was given to be sent. Nobody was asked.
@@ -433,7 +434,7 @@ export class TxUnsupported extends Data.TaggedError("TxUnsupported")<{
  * A call that only reads, among those to send. The types refuse one too, but not where a parameter
  * is typed as any `Call.Call`. It is an effect, as the types tell it.
  */
-export const readAmong = (calls: ReadonlyArray<Any>): TxUnsupported | undefined => {
+const readAmong = (calls: ReadonlyArray<Any>): TxUnsupported | undefined => {
   const read = calls.find(Effect.isEffect);
   return (
     read &&
@@ -443,6 +444,31 @@ export const readAmong = (calls: ReadonlyArray<Any>): TxUnsupported | undefined 
     })
   );
 };
+
+/** Whether there may be code to deploy in the data of a call: bytes, or what a constructor makes. */
+const hasCode = (data: Any["data"]): boolean =>
+  typeof data === "object" && data !== null
+    ? "bytecode" in data
+    : data !== undefined && data !== null && data !== "0x";
+
+/**
+ * A call that goes nowhere, among those given: no address, and no code to deploy. A chain takes it, makes
+ * a contract with no code, and leaves the ether there for good. The types refuse one too, but not
+ * what JavaScript gives, nor an address that a wider type says is there.
+ */
+export const nowhereAmong = (calls: ReadonlyArray<Any>): TxUnsupported | undefined => {
+  const index = calls.findIndex(({ to = null, data }) => to === null && !hasCode(data));
+  return index === -1
+    ? undefined
+    : new TxUnsupported({
+        reason: { _tag: "Creation" },
+        message: `${calls.length === 1 ? "The call" : `Call ${index + 1} of ${calls.length}`} has no \`to\` and no code to deploy: its ether would be lost at a new address. Give who it goes to, as { to, value }`,
+      });
+};
+
+/** A call that no send takes: one that only reads, or that goes nowhere. */
+export const unsendable = (calls: ReadonlyArray<Any>): TxUnsupported | undefined =>
+  readAmong(calls) ?? nowhereAmong(calls);
 
 /** An option that is not what it should be, from a configuration for one. It `is` said what it is. */
 export const invalidOption = (option: string, is: string, given: unknown): TxUnsupported =>

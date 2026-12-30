@@ -27,11 +27,11 @@ import type * as Transport from "../transport/service.ts";
 import { deployed } from "./contract.ts";
 import {
   creation,
-  readAmong,
   type TxLost,
   type TxNoContract,
   type TxPartial,
   TxUnsupported,
+  unsendable,
 } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
 import { sender } from "../signer/local/sender.ts";
@@ -118,7 +118,7 @@ export const submitting = Effect.fnUntraced(function* (
   const { id, fields, limit } = options;
   // calls that do not go as one are a transaction each
   const refused =
-    readAmong(calls) ??
+    unsendable(calls) ??
     miscounted(fields, calls.length) ??
     shared(fields, atomic ? 1 : calls.length);
   if (refused !== undefined) return yield* refused;

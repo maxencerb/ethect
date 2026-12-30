@@ -46,7 +46,7 @@ import * as Gas from "../signer/local/gas.ts";
 import type { Sender } from "../signer/service.ts";
 import { explained } from "../signer/unsent.ts";
 import * as Transport from "../transport/service.ts";
-import type { TxUnsupported } from "./errors.ts";
+import { nowhereAmong, type TxUnsupported } from "./errors.ts";
 import { Delegating, Options } from "./options.ts";
 import type {
   Reverted,
@@ -136,6 +136,8 @@ export const costs = Effect.fnUntraced(function* <A>(
   const calls: ReadonlyArray<Call.Call<unknown, unknown, unknown>> = Array.isArray(input)
     ? input
     : [input];
+  const nowhere = nowhereAmong(calls);
+  if (nowhere !== undefined) return yield* nowhere;
   const from = yield* origin(said, calls);
   const misplaced = miscounted(asked, calls.length) ?? shared(asked, calls.length);
   if (misplaced !== undefined) return yield* misplaced;

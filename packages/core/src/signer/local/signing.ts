@@ -17,7 +17,7 @@ import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
 import type * as Authorization from "../../rpc/shapes/chain/Authorization.ts";
 import type * as Transport from "../../transport/service.ts";
 import { delegable, deployed } from "../../tx/contract.ts";
-import { type TxNoContract, TxUnsupported } from "../../tx/errors.ts";
+import { nowhereAmong, type TxNoContract, TxUnsupported } from "../../tx/errors.ts";
 import { checked } from "../../tx/onSigned.ts";
 import { Delegating, Options } from "../../tx/options.ts";
 import type * as Tx from "../../tx/Tx.ts";
@@ -205,7 +205,7 @@ export const signTransaction: <const C extends Call.Call<any, any, any>>(
   const from = yield* sender(signer, options.from);
   yield* checked(signer, options, Effect.succeed(from));
   const { fields: set, limit } = options;
-  const refused = miscounted(set, 1);
+  const refused = nowhereAmong([call]) ?? miscounted(set, 1);
   if (refused !== undefined) return yield* refused;
   const fields = (Array.isArray(set) ? set[0] : set) ?? {};
   const calls = [call];
