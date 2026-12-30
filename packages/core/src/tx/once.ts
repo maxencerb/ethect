@@ -340,9 +340,12 @@ const asking = Effect.fnUntraced(function* (
         rest = found;
         signsHere = false;
         options = { ...given, from: pending.from, fields: { nonce: now } };
-      } else if (!(yield* Effect.onError(patiently(put(mark)), () => free))) {
-        return yield* new Overtaken();
       }
+    }
+    // A wallet taking over from a key must replace "Unsigned" before it is asked. Otherwise
+    // whoever finds it while the prompt is open, or after a lost answer, can pay again.
+    if (rest === undefined && (sent !== undefined || !signsHere)) {
+      if (!(yield* Effect.onError(patiently(put(mark)), () => free))) return yield* new Overtaken();
     }
   }
   /** Whoever wrote that they are about to sign may still do: that this one sent nothing says little. */

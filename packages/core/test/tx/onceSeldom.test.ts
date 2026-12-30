@@ -78,6 +78,20 @@ describe("Tx.sendOnce, what seldom happens", () => {
     }),
   );
 
+  it.effect("a wallet takes over from a key that stopped before signing, and does not answer", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* keptOf(pending);
+      const { rows, asked, ended } = program({
+        submit: () => Effect.fail(new Tx.Lost({ reason: { _tag: "Unanswered" }, receipts: [] })),
+      });
+      rows.set(key, JSON.stringify({ _tag: "Unsigned", id: other, calls }));
+      assert.strictEqual((yield* Effect.flip(ended))._tag, "TxLost");
+      assert.strictEqual((yield* Effect.flip(ended))._tag, "TxLost");
+      assert.lengthOf(asked.submits, 1);
+      assert.strictEqual(JSON.parse(rows.get(key)!)._tag, "Asked");
+    }),
+  );
+
   it.effect("a signer that cannot say whether it signs here is asked as a wallet is", () =>
     Effect.gen(function* () {
       const seen: Array<string | undefined> = [];
