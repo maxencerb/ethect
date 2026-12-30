@@ -146,7 +146,14 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.deepStrictEqual(await over("Transport.eip1193(globalThis.ethereum)"), []);
     assert.deepStrictEqual(await over(`Transport.webSocket("wss://node.example")`), []);
     // and of it what asks: nothing of its servers, and nothing that reads a body as a Schema says
-    const asks = ["FetchHttpClient", "HttpClient", "HttpClientRequest", "HttpTraceContext"];
+    const asks = [
+      "FetchHttpClient",
+      "HttpClient",
+      "HttpClientRequest",
+      "HttpTraceContext",
+      // which headers are a secret: a request of Effect's has it already
+      "Headers",
+    ];
     assert.sameMembers(await over(`Transport.http("https://node.example")`), asks);
     assert.sameMembers(await over("Transport.http()"), asks);
   });
