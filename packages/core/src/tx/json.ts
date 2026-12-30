@@ -119,11 +119,12 @@ export const id = (pending: Pending): string =>
 const SAID = 24;
 
 /**
- * Reads the pending that a text holds. Nothing stored is none: `null`, `undefined`, or an empty text.
+ * Reads the pending that a text holds. Nothing stored is none: `null` or `undefined`.
  *
  * A text that is there and is no pending is a {@link TxLost} `Unreadable`, and never none: it was
- * stored because something was sent. It may be a hash alone, a text that was cut, or the pending of a
- * later version. A program that waits for what was stored, or else pays, would pay twice.
+ * stored because something was sent. It may be a hash alone, a text that was cut, an empty one too, or
+ * the pending of a later version. A program that waits for what was stored, or else pays, would pay
+ * twice.
  *
  * It reads what {@link toJson} wrote, what it wrote before addresses were checksummed, and what
  * `JSON.stringify` wrote of a pending before one held its fees. Its addresses are lowercase, read
@@ -132,7 +133,7 @@ const SAID = 24;
 export const fromJson = (
   stored: string | null | undefined,
 ): Effect.Effect<Option.Option<Pending>, TxLost> => {
-  if (stored === null || stored === undefined || stored === "") return Effect.succeedNone;
+  if (stored === null || stored === undefined) return Effect.succeedNone;
   const pending = text.fromJson(stored);
   if (Option.isSome(pending)) return Effect.succeed(pending);
   const reason = { _tag: "Unreadable", begins: quoted(stored, SAID) } as const;

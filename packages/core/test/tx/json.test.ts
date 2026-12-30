@@ -279,10 +279,18 @@ describe("Tx.toJson and Tx.fromJson", () => {
     assert.deepStrictEqual(read(shouted), Option.some(ofAWallet));
   });
 
-  it("nothing stored is none", () => {
-    for (const nothing of [null, undefined, ""]) {
-      assert.deepStrictEqual(read(nothing), Option.none());
-    }
+  it("null, nothing in the local storage, is none", () => {
+    assert.deepStrictEqual(read(null), Option.none());
+  });
+
+  it("undefined, no such cookie, is none", () => {
+    assert.deepStrictEqual(read(undefined), Option.none());
+  });
+
+  it("an empty text was cut, and is lost: it is not nothing", () => {
+    const lost = refused("");
+    assert.deepStrictEqual(lost.reason, { _tag: "Unreadable", begins: "" });
+    assert.include(lost.message, "is no pending that can be read here. It is empty.");
   });
 
   it("what is stored and is no pending is lost, and never none: it may have been sent", () => {

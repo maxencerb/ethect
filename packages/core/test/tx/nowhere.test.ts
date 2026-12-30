@@ -40,6 +40,8 @@ type Verb = (
   calls: Tx.Sendable | ReadonlyArray<Tx.Sendable>,
 ) => Effect.Effect<unknown, unknown, Signer.Sender | Transport.Transport | Tx.Once>;
 
+const isList = Array.isArray as (calls: unknown) => calls is ReadonlyArray<Tx.Sendable>;
+
 const verbs: Readonly<Record<string, Verb>> = {
   plan: (calls) => Tx.plan(calls),
   submit: (calls) => Tx.submit(calls),
@@ -50,6 +52,7 @@ const verbs: Readonly<Record<string, Verb>> = {
   prepare: (calls) => Tx.prepare(calls),
   estimate: (calls) => Tx.estimate(calls),
   simulate: (calls) => Tx.simulate(calls),
+  simulateBlocks: (calls) => Tx.simulateBlocks([{ calls: isList(calls) ? calls : [calls] }]),
   "the fee of a rollup": (calls) => Fee.estimate(calls) as never,
 };
 

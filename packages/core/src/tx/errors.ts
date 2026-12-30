@@ -349,7 +349,7 @@ export class TxLost extends Data.TaggedError("TxLost")<{
     const { reason } = this;
     if (reason._tag === "TimedOut") return outOfTime(this);
     if (reason._tag === "Unreadable") {
-      return `What was stored is no pending that can be read here. It begins with "${reason.begins}". What it was stored for may have been sent: look for it before you send again. A newer version of ethect may have written it, or it was cut, or it is a hash alone, which \`Tx.wait\` takes`;
+      return `What was stored is no pending that can be read here. ${reason.begins === "" ? "It is empty" : `It begins with "${reason.begins}"`}. What it was stored for may have been sent: look for it before you send again. A newer version of ethect may have written it, or it was cut, or it is a hash alone, which \`Tx.wait\` takes`;
     }
     if (reason._tag === "Unanswered") {
       // for whoever is at the wallet, who has one thing to do. `cause` says why

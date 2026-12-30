@@ -158,15 +158,16 @@ form, as every address ethect writes. The text is on one line. With line breaks 
 
 - **Type:** `(text: string | null | undefined) => Effect<Option<Tx.Pending>, Tx.Lost>`
 
-The pending that a text holds, or none when nothing is stored: `null`, `undefined`, or an empty text. A
-field it does not know is left out.
+The pending that a text holds, or none when nothing is stored: `null` or `undefined`. A field it does not know
+is left out.
 
 **A text that is there and cannot be read is a failure, and never none.** It was stored because something
 was sent, so a program that waits for it "or else pays" would pay twice. It is a
 [`Tx.Lost`](/reference/tx/failures/#txlost), reason `Unreadable`. Three texts do that:
 
 - **A hash alone.** [`Tx.wait`](/reference/tx/wait/) takes one as it is.
-- **A text that was cut**, by a column or a cookie that is too short.
+- **A text that was cut**, by a column or a cookie that is too short. An empty one is cut too: a column whose
+  default is `""` needs `NULL` in its place.
 - **A pending of a later version of ethect**, read by a page that was open before a deploy. Load the page again.
 
 ```ts
