@@ -42,8 +42,8 @@ How it is shown depends on what there is to press:
 | is an app on the phone that shows the page | a dialog, at once, with a button that opens the app |
 | has a window that the browser refused | a dialog, at once, with a button that opens the window |
 
-To close it does nothing to the request: it still waits in the wallet, and each button of the page keeps its mark. A press
-on one of them shows it again.
+Closing a reminder leaves the request in the wallet. A press on a marked wallet button shows it again.
+If the browser blocked the window and there is no wallet button to open it, closing the dialog gives up the request.
 
 ## WalletRequestProps
 

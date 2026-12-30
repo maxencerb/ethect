@@ -63,7 +63,7 @@ const opened = (state: State) =>
     return state.picked?.failure ? next.run(Tell.make({ what: "leave" })) : next;
   });
 
-/** One that comes later is the last: nothing moves under a finger. */
+/** A new id goes last. One that comes back keeps its place. */
 const follow = (state: State) =>
   WalletListDef.update(($) => {
     const { order } = $.model;

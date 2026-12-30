@@ -10,7 +10,7 @@ export const WalletRequestProps: Schema.Codec<WalletRequestProps> = Schema.Struc
 
 /** What `WalletRequest` reports. */
 export const WalletRequestEvents = UiSchema.TaggedEnum({
-  /** The person closed it. The request still waits in the wallet. */
+  /** The person closed it. A blocked window with no button to open it is given up. */
   Closed: {},
 });
 export type WalletRequestEvents = typeof WalletRequestEvents.Type;

@@ -6,7 +6,7 @@
  * WalletUi.element()     <ethect-wallet>, for any page: HTML, React, Vue
  * WalletUi.layer()       what the components of an effect/ui app need: WalletButton, WalletList, …
  *
- * WalletUi.connect       the connection, made in the list when there is none
+ * WalletUi.connect       the connection, from the host or the list when there is none
  * WalletUi.open(panel)   "wallets", "account" or "networks"
  * WalletUi.close
  * ```
@@ -89,7 +89,7 @@ export type Services = WalletUi | GetBalance | GetCapabilities | CopyCode | Move
 
 /**
  * Layer: what the components of this package need, for an app made with effect/ui. A program can
- * open the list with nothing drawn on the page: it is then added at the end of the page.
+ * open the list with nothing drawn on the page: it is added at the end of the page or its open modal dialog.
  */
 export const layer: <R = never>(options?: Options<R>) => Layer.Layer<Services, never, Needs | R> =
   Built.layer;
@@ -111,8 +111,8 @@ export const layer: <R = never>(options?: Options<R>) => Layer.Layer<Services, n
  * requests         false
  * ```
  *
- * It draws in a shadow root: the CSS of the page changes nothing in it but the variables
- * `--ethect-…`, the font and the colour scheme.
+ * It draws in a shadow root. The page can set `--ethect-…` variables. The font, colour scheme,
+ * visibility and pointer events come from the page too.
  *
  * What the button reports is an event of the tag, with a name in small letters: `connected`,
  * `disconnected` and `switchednetwork`. Its `detail` has the rest.
@@ -128,21 +128,22 @@ export const element: <R = never>(
 ) => Layer.Layer<Services | Query.Cache, never, Needs | R> = Built.element;
 
 /**
- * The connection. With nobody connected, it opens the list, and waits for the person to connect.
+ * The connection. With nobody connected, it asks the wallet that hosts the page, or opens the
+ * list and waits for the person to connect.
  *
  * ```ts
  * const { accounts } = yield* WalletUi.connect;
  * const signature = yield* Signer.signMessage("Hello");
  * ```
  *
- * Closing the list with no wallet asked is `Signer.Rejected`. Closed while a wallet is asked, it goes
- * on waiting for the answer. Interrupted, it closes the list that it opened.
+ * Closing the list is `Signer.Rejected` unless a wallet can still answer. An interruption closes
+ * the list it opened unless another program waits for it.
  */
 export const connect: Effect.Effect<Connection.Connected, Signer.Rejected, WalletUi> = WalletUi.use(
   (ui) => ui.connect,
 );
 
-/** Opens a panel. With nobody connected, it is the list of wallets, whichever was asked. */
+/** Opens a panel. With no account to show, it asks the host or opens the list of wallets. */
 export const open = (panel: Panel): Effect.Effect<void, never, WalletUi> =>
   WalletUi.use((ui) => ui.open(panel));
 

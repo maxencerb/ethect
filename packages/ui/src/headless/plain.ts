@@ -34,7 +34,7 @@ const seenOf = (state: State, { language, system = "other" }: For): Seen => ({
   pressed: null,
 });
 
-/** The account that is connected. None: there is nobody. */
+/** The account to show, with `isUnsure` while its wallet reconnects. None when there is no account. */
 export const accountOf = (state: State, options: For = {}): ShownAccount | undefined =>
   shownOf(textsOf(options.language), state);
 
@@ -50,7 +50,7 @@ export const networksOf = (state: State, options: For = {}): ReadonlyArray<Shown
 
 /**
  * What a list of wallets shows: those to pick from, or, with the `id` of the one that was picked, how it goes
- * with that one. Once it is not asked any more, those to pick from are there again.
+ * with that one. A failure stays until the choice is cleared.
  *
  * ```ts
  * const screen = Headless.screenOf(state, picked);
@@ -66,7 +66,7 @@ export const screenOf = (state: State, wallet?: string, options: For = {}): Scre
 
 /**
  * What a list of networks shows: those to pick from, or, with the `id` of the one that was picked, how the
- * change goes. Once it is over, those to pick from are there again.
+ * change goes. A failure stays until the choice is cleared.
  */
 export const networkScreenOf = (
   state: State,
@@ -80,8 +80,8 @@ export const networkScreenOf = (
 };
 
 /**
- * What waits in the wallet: a message, a payment, another network. Some wallets answer at once: show one that
- * is a `"Wait"` after half a second.
+ * What waits in the wallet: a message, a payment, another network. This gives a `"Wait"` at once.
+ * `WalletRequest` waits a second before it shows one for a new request.
  */
 export const requestOf = (state: State, options: For = {}): RequestScreen | undefined => {
   const request = waitsIn(state);
