@@ -286,7 +286,7 @@ Signs for an address that has [no contract yet](#a-contract-that-the-bundle-depl
 | `Tx.Unsupported` | `Creation` | a deployment, with `Tx.delegate` or an `authorizationList` |
 | `Signer.Rejected` | | the user refused in the wallet, or on the device |
 | `Signer.Error` | `Unauthorized` | the signer does not hold `from`, or holds no account |
-| `Signer.Error` | `Unknown` | a field cannot be serialised, such as a tip above its cap |
+| `Signer.Error` | `Unknown` | a field cannot be serialised, such as a tip above its cap. Or a wallet signed another call than it was asked |
 | `Signer.Error` | `FeeTooHigh` | a unit of gas costs more than the limit of `Tx.limit` |
 | `Signer.Error` | `InsufficientFunds` | the account cannot pay, found while the gas is estimated |
 | `AbiError` | | the call cannot be encoded |

@@ -209,7 +209,9 @@ wallet is on mainnet, [brings the wallet to Base first](#a-wallet-on-another-cha
 with `ChainMismatch` under `"fail"`.
 
 `signTransaction` asks for `eth_signTransaction`, which most browser wallets do not have: it
-then fails with `TxUnsupported` `Signing`.
+then fails with `TxUnsupported` `Signing`. What the wallet signed is read back. For another chain it is
+`ChainMismatch`. With another address, amount or data it is `Unknown`. Who signed it is not checked:
+[`Transaction.senderResult`](/reference/transaction/sender/) says it.
 
 ## Returns
 

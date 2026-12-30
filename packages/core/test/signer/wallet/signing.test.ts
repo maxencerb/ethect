@@ -31,6 +31,7 @@ const rows = [
   [4100, "SignerError Unauthorized"],
   [4900, "SignerError Disconnected"],
   [4901, "SignerError Disconnected"],
+  [4902, "SignerError UnknownChain"],
   [-32603, "SignerError Unknown"],
 ] as const;
 
@@ -286,7 +287,15 @@ describe("Signer.wallet: signing a transaction", () => {
       eth_signTransaction: () => Effect.promise(() => viem.signTransaction(transaction)),
     });
 
-  const eip1559 = { type: "eip1559", chainId: 1, nonce: 12, maxFeePerGas: 9n, to: bob } as const;
+  /** The transaction of `transfer`: 1 wei to bob. */
+  const eip1559 = {
+    type: "eip1559",
+    chainId: 1,
+    nonce: 12,
+    maxFeePerGas: 9n,
+    to: bob,
+    value: 1n,
+  } as const;
 
   it.effect("is eth_signTransaction for the chain of the caller's transport", () =>
     Effect.gen(function* () {
@@ -376,9 +385,46 @@ describe("Signer.wallet: signing a transaction", () => {
     }).pipe(node(1)),
   );
 
+  for (const [what, changed] of [
+    ["address", { to: alice }],
+    ["call, a deployment,", { to: undefined }],
+    ["amount", { value: 2n }],
+    ["data", { data: "0xa9059cbb" }],
+  ] as const) {
+    it.effect(`fails when the wallet signed another ${what} than it was asked`, () =>
+      Effect.gen(function* () {
+        for (const type of ["eip1559", "legacy"] as const) {
+          const fee = type === "legacy" ? { gasPrice: 9n } : { maxFeePerGas: 9n };
+          const { chainId, nonce, to, value } = eip1559;
+          const signer = yield* over(
+            signing({ type, chainId, nonce, to, value, ...fee, ...changed } as never),
+          );
+          const error = yield* Effect.flip(signer.signTransaction(alice, transfer, {}));
+          assert.strictEqual(tagged(error), "SignerError Unknown");
+          assert.strictEqual(
+            error.message,
+            "The wallet signed another call than it was asked: another address, amount or data",
+          );
+        }
+      }).pipe(node(1)),
+    );
+  }
+
+  it.effect("takes a deployment, and data asked for in uppercase", () =>
+    Effect.gen(function* () {
+      const data = "0x60FE" as Hex.Hex;
+      const { type, chainId, nonce, maxFeePerGas } = eip1559;
+      const made = { type, chainId, nonce, maxFeePerGas };
+      const deploys = yield* over(signing({ ...made, data }));
+      const creation = { to: undefined, data, value: 0n };
+      assert.strictEqual((yield* deploys.signTransaction(alice, creation, {})).nonce, 12);
+    }).pipe(node(1)),
+  );
+
   it.effect("takes a legacy transaction signed for no chain as it is", () =>
     Effect.gen(function* () {
-      const signer = yield* over(signing({ type: "legacy", nonce: 3, gasPrice: 1n }));
+      const legacy = { type: "legacy", nonce: 3, gasPrice: 1n, to: bob, value: 1n } as const;
+      const signer = yield* over(signing(legacy));
       const signed = yield* signer.signTransaction(alice, transfer, {});
       assert.strictEqual(signed.nonce, 3);
       assert.strictEqual(signed.chainId, 1);
