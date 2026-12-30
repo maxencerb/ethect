@@ -68,7 +68,7 @@ import { expiryOf, LATE, nameOf, withAnswer, type Written } from "./records.ts";
 import type { Ask, Request, Session, Wallet } from "./service.ts";
 import * as Waiting from "./waiting.ts";
 
-type Kept = Sessions.Session<Sessions.Kept>;
+type Kept = Sessions.Session<Sessions.Record>;
 type Outcome = Result.Result<unknown, Messages.Refusal>;
 
 /** A request that waits for its answer in this program. */
@@ -139,7 +139,7 @@ export const make = ({
 }: {
   readonly batches: Wallet["Service"]["batches"];
   readonly channel: Channel;
-  readonly sessions: Sessions.Sessions<Sessions.Kept>;
+  readonly sessions: Sessions.Sessions<Sessions.Record>;
   readonly store: KeyValueStore;
   /** A session as the wallet sees it. */
   readonly seen: (session: Kept) => Session;

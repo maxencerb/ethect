@@ -65,16 +65,19 @@ export const fields = {
   applied: Schema.Record(Schema.String, Schema.Number),
 };
 
-export const Kept = Schema.Struct(fields);
-export type Kept = typeof Kept.Type;
+export const Record = Schema.Struct(fields);
+export type Record = typeof Record.Type;
 
 /** Whether a message comes after the last one of its kind, by the ids of both. */
-export const isLate = ({ applied }: Pick<Kept, "applied">, kind: string, order: number): boolean =>
-  order <= (applied[kind] ?? 0);
+export const isLate = (
+  { applied }: Pick<Record, "applied">,
+  kind: string,
+  order: number,
+): boolean => order <= (applied[kind] ?? 0);
 
 /** What a session allows, as either side gives it. Nothing, once it is over. */
 export const approvedOf = (
-  { expiry, grants }: Pick<Kept, "expiry" | "grants"> = { grants: [], expiry: 0 },
+  { expiry, grants }: Pick<Record, "expiry" | "grants"> = { grants: [], expiry: 0 },
 ) => ({
   ...Namespaces.whole(grants),
   expiresAt: DateTime.makeUnsafe(expiry * 1000),
@@ -185,7 +188,7 @@ export const closed = new WalletConnectError({
     "This WalletConnect layer is closed: use the session inside the program the layer is given to, or keep the layer open with a ManagedRuntime",
 });
 
-export const make = <A extends Kept>(options: {
+export const make = <A extends Record>(options: {
   readonly channel: Channel;
   readonly relay: Relay["Service"];
   readonly store: KeyValueStore;

@@ -40,7 +40,7 @@ import * as Requests from "./requests.ts";
 import { disconnected } from "./codes.ts";
 import type { Ended, Session, Wallet } from "./service.ts";
 
-type Kept = Sessions.Session<Sessions.Kept>;
+type Kept = Sessions.Session<Sessions.Record>;
 
 const addressesOf = (grants: ReadonlyArray<Namespaces.Grant>) => [
   ...new Set(Namespaces.accountsOf(grants).map(({ address }) => address)),
@@ -59,7 +59,7 @@ export const make = ({
     /** The sessions that ended, as they were: what was kept for them goes. */
     const ended = yield* Queue.unbounded<{
       readonly session: Kept;
-      readonly last: Sessions.Kept;
+      readonly last: Sessions.Record;
     }>();
     /** The same, told to who renders them. */
     const over = yield* PubSub.unbounded<Ended>({ replay: 100 });
@@ -71,12 +71,12 @@ export const make = ({
     const requested = (tell: (requests: Requests.Requests) => Effect.Effect<void>) =>
       Effect.flatMap(Deferred.await(asked), tell);
 
-    const sessions: Sessions.Sessions<Sessions.Kept> = yield* Sessions.make<Sessions.Kept>({
+    const sessions: Sessions.Sessions<Sessions.Record> = yield* Sessions.make<Sessions.Record>({
       channel,
       relay,
       store,
       folder: "walletconnect/wallet/",
-      schema: Sessions.Kept,
+      schema: Sessions.Record,
       farewell: disconnected,
       receive: (session, request) => {
         switch (request.method) {
@@ -123,7 +123,7 @@ export const make = ({
       session: Kept,
       kind: "update" | "extend",
       params: object,
-      to: (now: Sessions.Kept) => Sessions.Kept,
+      to: (now: Sessions.Record) => Sessions.Record,
     ) {
       yield* sessions.current(session);
       const id = yield* channel.nextId;
@@ -167,7 +167,7 @@ export const make = ({
     /** The sessions as a wallet sees them: the same object each time it asks. */
     const lives = new WeakMap<Kept, Session>();
 
-    const seen = (session: Kept, last?: Sessions.Kept): Session => {
+    const seen = (session: Kept, last?: Sessions.Record): Session => {
       const known = lives.get(session);
       if (known !== undefined) return known;
       const { peer } = last ?? SubscriptionRef.getUnsafe(session.record)!;

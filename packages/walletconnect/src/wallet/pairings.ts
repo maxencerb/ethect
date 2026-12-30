@@ -52,10 +52,10 @@ import { seconds } from "../protocol/seconds.ts";
 import {
   approvedOf,
   closed,
+  type Record,
   type Session as KeptSession,
   type Sessions,
 } from "../protocol/sessions.ts";
-import type { Kept as Record } from "../protocol/sessions.ts";
 import * as Store from "../protocol/store.ts";
 import * as Uri from "../protocol/uri.ts";
 import { RelayError } from "../relay/errors.ts";
