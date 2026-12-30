@@ -3,6 +3,7 @@ import { Effect, Fiber, Layer, Option, Schedule, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Address, Connection, Wallets } from "../../src/index.ts";
 import { CoinbaseWallet } from "../../src/coinbase.ts";
+import { dated } from "../harness/dated.ts";
 import { alice, bob, HASH, wire } from "../signer/wallet/scripted.ts";
 import { codeOf, page, SIGNATURE, store, until, wallet, watched } from "./app.ts";
 import { connects, scripted } from "./scripted.ts";
@@ -117,6 +118,23 @@ describe("CoinbaseWallet: where a request is answered", () => {
         assert.strictEqual(yield* app.ask(method, params), answer);
         assert.strictEqual(yield* coinbase.opened, opened + 1);
         assert.strictEqual(yield* times(coinbase, method), 1);
+      }
+    }),
+  );
+
+  it.effect("a popup that has just answered is asked again, whatever becomes of the date", () =>
+    Effect.gen(function* () {
+      for (const moved of [3_600_000, -3_600_000]) {
+        let by = 0;
+        const { app, coinbase } = yield* leaving().pipe(dated(() => by));
+        by = moved;
+        // the wallet keeps its popup for a moment, and the browser would refuse another one
+        assert.strictEqual(yield* app.ask("personal_sign", hello), SIGNATURE);
+        assert.strictEqual(yield* coinbase.opened, 1);
+        // and once that moment is over it is not asked any more
+        yield* TestClock.adjust(200);
+        assert.strictEqual(yield* app.ask("personal_sign", hello), SIGNATURE);
+        assert.strictEqual(yield* coinbase.opened, 2);
       }
     }),
   );
