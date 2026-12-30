@@ -408,18 +408,20 @@ const asking = (
   };
 };
 
+/** The text under a name of what the service answered, in lowercase. None when it is no text. */
+const textIn = (body: unknown, name: string): string | undefined => {
+  const value = Predicate.hasProperty(body, name) ? body[name] : undefined;
+  return Predicate.isString(value) ? value.toLowerCase() : undefined;
+};
+
 /** Whether the service says that it keeps a transaction: it answers with it. */
 const keeps = ({ body }: Answer, safeTxHash: Hash.Hash): boolean =>
-  Predicate.hasProperty(body, "safeTxHash") && String(body.safeTxHash).toLowerCase() === safeTxHash;
+  textIn(body, "safeTxHash") === safeTxHash;
 
 /** Whether it says that it keeps the signatures of these owners: it answers with each of them. */
 const keepsAll = ({ body }: Answer, added: ReadonlyArray<Safe.Confirmation>): boolean => {
   const owners = new Set(
-    Array.isArray(body)
-      ? body.map((one: unknown) =>
-          Predicate.hasProperty(one, "owner") ? String(one.owner).toLowerCase() : "",
-        )
-      : [],
+    Array.isArray(body) ? body.map((one: unknown) => textIn(one, "owner")) : [],
   );
   return added.every(({ owner }) => owners.has(owner));
 };
