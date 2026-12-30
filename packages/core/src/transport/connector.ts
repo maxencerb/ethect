@@ -31,7 +31,8 @@ export const connect = <R, Provided>(
 ): Connected<R, Provided> => ({ ...chain, transport });
 
 /** A chain as a message says it: `Ethereum (chain 1)`. */
-export const called = (chain: Chain.Chain): string => `${chain.name} (chain ${chain.id})`;
+export const called = ({ id, name }: Pick<Chain.Chain, "id" | "name">): string =>
+  `${name} (chain ${id})`;
 
 /** The failure of a chain that has no node, with what to do about it. */
 export const nowhereFor = (chain: Chain.Chain, message: string): TransportUnknownChain =>

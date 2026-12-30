@@ -103,6 +103,11 @@ another one, the wait fails with `TransportUnknownChain` and asks nothing: a nod
 would say the transaction does not exist. A hash alone says no chain, and is waited for where
 the program is.
 
+Through [a wallet given for no chain](/reference/eip1193/#layer), the wait ends when its user moves
+the wallet: it fails with a `TransportError`, reason `WrongChain`. The account has another nonce on
+the next chain, and that one says nothing of this payment. Do not sign again: wait again once the
+wallet is back. Through a node of the chain, the wait goes on wherever the wallet is.
+
 ```ts
 import { Effect } from "effect";
 import { Transport, Tx } from "@ethect/core";
@@ -468,7 +473,7 @@ block the others do not ask again. With more than eight transactions waited for,
 | [`Tx.Lost`](/reference/tx/failures/#txlost) | nobody has the transaction, or the node refuses it, what took its nonce was not found, or the wallet does not know the batch, gave up on it, or says that it reverted when the chain says that it did not |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what a signer answered is on another chain than the transport in context. Nothing was asked |
 | [`Signer.Error`](/reference/signer/#failures) | a batch, and the signer could not say where it stands, for a minute |
-| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | the node refused, or could not be reached |
+| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | the node refused, or could not be reached. With the reason `WrongChain`, the user moved the wallet it is asked through: the transaction can still be mined |
 
 ## Under the hood
 
@@ -478,7 +483,7 @@ For transaction hashes, only the `Transport` is asked.
 
 <Requests>
   <Phase when="`Tx.wait(pending, { confirmations, errors })`: what a signer answered">
-    <Request to="node" method="eth_chainId">for a transport provided without a chain, once, and each time for a wallet given for no chain. The transport of a chain is not asked</Request>
+    <Request to="node" method="eth_chainId">for a transport provided without a chain, once. A wallet given for no chain is asked beside each request of the wait, and one its user moved fails it. The transport of a chain is not asked</Request>
     <Case when="another chain" fails="`TransportUnknownChain`" />
   </Phase>
   <Phase when="first, before any head">

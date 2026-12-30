@@ -15,7 +15,7 @@ import {
   Stream,
   Tracer,
 } from "effect";
-import { chainOf } from "../internal/chain.ts";
+import { chainOf, moving } from "../internal/chain.ts";
 import { now } from "../internal/now.ts";
 import { perTransport } from "../internal/perTransport.ts";
 import * as Pushed from "../internal/pushed.ts";
@@ -23,6 +23,7 @@ import { LATE } from "../internal/shared.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import { newHeads } from "../rpc/namespaces/eth/subscribe.ts";
 import { type Error, Subscriptions, Transport } from "../transport/service.ts";
+import { Staying } from "../transport/staying.ts";
 import { inContext } from "../transport/streamContext.ts";
 import { advance, type Chain } from "./follow.ts";
 import { byHash, fromBlock, latest } from "./heads.ts";
@@ -237,8 +238,16 @@ const expected = (run: Run, wait: Duration.Input) =>
     run.due = at + Duration.toMillis(wait) + LATE;
   });
 
-/** The run of each transport, while one watches. Gone with the transport. */
-const hubOf = perTransport((): { current: Run | undefined } => ({ current: undefined }));
+/** The run of the moment, while one watches. */
+interface Hub {
+  current: Run | undefined;
+}
+
+/**
+ * The runs of each transport: one, or one for each chain that a wallet given for no chain is asked about,
+ * beside the one of who follows it wherever its user moves it. Gone with the transport.
+ */
+const hubsOf = perTransport(() => new Map<number | undefined, Hub>());
 
 /**
  * Joins the run of the moment, or starts one. A run is the one stream of a transport, run once
@@ -250,7 +259,7 @@ const hubOf = perTransport((): { current: Run | undefined } => ({ current: undef
  * was only slow goes on for the watchers it has.
  */
 const join = (
-  hub: { current: Run | undefined },
+  hub: Hub,
   watcher: Watcher,
   every: boolean,
   heads: (run: Run) => Stream.Stream<Head, Error>,
@@ -293,7 +302,7 @@ const join = (
   });
 
 /** Leaves a run. The last watcher to leave stops it: its requests, or its subscription. */
-const leave = (hub: { current: Run | undefined }, run: Run, watcher: Watcher) =>
+const leave = (hub: Hub, run: Run, watcher: Watcher) =>
   Effect.suspend(() => {
     run.watchers.delete(watcher);
     if (run.watchers.size > 0) return Effect.void;
@@ -305,7 +314,10 @@ const leave = (hub: { current: Run | undefined }, run: Run, watcher: Watcher) =>
 const watching = (every: boolean) =>
   Effect.gen(function* () {
     const transport = yield* Transport;
-    const hub = hubOf(transport);
+    const hubs = hubsOf(transport);
+    const chainId = moving(transport) ? (yield* Staying)?.id : undefined;
+    const hub = hubs.get(chainId) ?? { current: undefined };
+    hubs.set(chainId, hub);
     const given = (run: Run) =>
       heads(run).pipe(
         Stream.provideService(Transport, transport),
