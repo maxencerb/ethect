@@ -25,6 +25,7 @@ import type * as Call from "../call/Call.ts";
 import type * as Chain from "../chain/Chain.ts";
 import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
+import { TransportError } from "../errors/TransportError.ts";
 import type { _ } from "../internal/names.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -47,6 +48,7 @@ import { pointAt } from "./withdrawal/blocks.ts";
 import { delays as delaysOf } from "./withdrawal/delays.ts";
 import { describe as described } from "./withdrawal/describe.ts";
 import { WithdrawalNoGame, WithdrawalUndone, WithdrawalUnsupported } from "./withdrawal/errors.ts";
+import { isItsHash } from "./withdrawal/hashed.ts";
 import { schema as stored, text } from "./withdrawal/json.ts";
 import { ProofInvalid } from "../rpc/shapes/chain/proof/errors.ts";
 import { prove as proveWith } from "./withdrawal/prove.ts";
@@ -294,7 +296,8 @@ export const erc20 = ({
 
 /**
  * The withdrawals that logs of the L2 started: those of a receipt, or of `eth_getLogs`. The
- * transport is the one of `chain`: on another one it fails.
+ * transport is the one of `chain`: on another one it fails. It fails too when a node says one
+ * under a hash that is not the one of its message.
  *
  * ```text
  * service   Transport, of the L2
@@ -312,7 +315,7 @@ export const of: (
 > = Effect.fnUntraced(function* (chain, { logs }) {
   yield* onChain(chain.id, "The withdrawal", "read it");
   const started = Ev.decode(MessagePassed, logsOf(logs, MESSAGE_PASSER));
-  return yield* Effect.forEach(started, ({ log, withdrawalHash, ...message }) =>
+  const withdrawals = yield* Effect.forEach(started, ({ log, withdrawalHash, ...message }) =>
     Effect.map(
       log.blockTimestamp === undefined
         ? Effect.map(pointAt(log.blockNumber), ({ timestamp }) => timestamp)
@@ -334,6 +337,14 @@ export const of: (
       }),
     ),
   );
+  if (!withdrawals.every(isItsHash)) {
+    return yield* new TransportError({
+      reason: { _tag: "MalformedResponse", body: null },
+      message:
+        "The node says a withdrawal under a hash that is not the one of its message: ask another node of the L2",
+    });
+  }
+  return withdrawals;
 });
 
 /**
