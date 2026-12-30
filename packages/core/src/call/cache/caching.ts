@@ -23,6 +23,7 @@ import type * as Revert from "../../contract/Revert.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { merge } from "../../internal/merge.ts";
 import type * as Address from "../../primitives/Address.ts";
+import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import { Keeping } from "../../transport/keeping.ts";
@@ -306,7 +307,7 @@ const requestOf = (blockless: boolean, key: string, weight: bigint | undefined):
       ? BigInt(block)
       : block.startsWith("0x")
         ? {
-            blockHash: block.replace("!", "") as never,
+            blockHash: block.replace("!", "") as Hash.Hash,
             ...(block.endsWith("!") && { requireCanonical: true }),
           }
         : (block as BlockId.Tag),
