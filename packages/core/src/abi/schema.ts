@@ -32,6 +32,7 @@ import {
   Refusal,
   type Type,
 } from "./Type.ts";
+import { bounds } from "./types/integer.ts";
 import { refused } from "./types/make.ts";
 
 /** The annotation of a type's Schema at its encoded end: the type it was built of. */
@@ -122,11 +123,7 @@ const elementary = (type: Type<any, any>, layout: Layout): Schema.Top => {
   switch (layout.kind) {
     case "uint":
     case "int": {
-      const signed = layout.kind === "int";
-      const bits = BigInt(layout.bits);
-      const [minimum, maximum] = signed
-        ? [-(2n ** (bits - 1n)), 2n ** (bits - 1n) - 1n]
-        : [0n, 2n ** bits - 1n];
+      const [minimum, maximum] = bounds(layout.kind === "int", layout.bits);
       const stored = Schema.BigInt.annotate(at).check(
         fits(layout.signature, Order.BigInt, minimum, maximum),
       );

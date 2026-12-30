@@ -26,10 +26,9 @@ import type { Request } from "../Reader.ts";
 import { aggregateOf, type Failure, refusalAt, unreached } from "./aggregate.ts";
 import * as Memory from "./memory.ts";
 import * as Multicall3 from "./multicall3.ts";
-import type { Outcome } from "./outcome.ts";
+import type { Outcomes } from "./outcome.ts";
 
 type Requests = ReadonlyArray<Request>;
-type Outcomes = Effect.Effect<ReadonlyArray<Outcome>, never, Transport.Transport>;
 
 /** Runs calls at a block, in one `eth_call` where the node allows. */
 export type Piece = (requests: Requests, block: BlockId.BlockId) => Outcomes;

@@ -18,7 +18,6 @@
  */
 import {
   Cache,
-  Cause,
   Clock,
   Context,
   Duration,
@@ -31,9 +30,9 @@ import {
 import { fromCodec } from "../../abi/codec/parameters.ts";
 import { decode as revertOf } from "../../contract/internal/error.ts";
 import { asked, decodeOutput, type Rules, TypeId } from "../../contract/internal/function.ts";
+import { revertIn } from "../../contract/internal/revert.ts";
 import type * as Err from "../../contract/Err.ts";
 import type * as Fn from "../../contract/Fn.ts";
-import type * as Revert from "../../contract/Revert.ts";
 import { chainOf, moving } from "../../internal/chain.ts";
 import { nowIn } from "../../internal/now.ts";
 import { perTransport } from "../../internal/perTransport.ts";
@@ -80,10 +79,7 @@ export const lifeOf = (rule: TimeToLive | undefined, value: unknown): number =>
   Duration.toMillis(Duration.fromInputUnsafe(ruled(rule, Exit.succeed(value))));
 
 /** What the rule gives an exit: a duration keeps an answer, never a failure. */
-export const ruled = (
-  rule: TimeToLive | undefined,
-  exit: Exit.Exit<unknown, unknown>,
-): Duration.Input =>
+const ruled = (rule: TimeToLive | undefined, exit: Exit.Exit<unknown, unknown>): Duration.Input =>
   rule === undefined
     ? zero
     : typeof rule === "function"
@@ -128,11 +124,8 @@ export const transportOf = (fiber: Fiber.Fiber<unknown, unknown>): Node["Service
   Context.getUnsafe(fiber.context as Context.Context<Node>, Transport);
 
 /** Whether a contract asked for an offchain lookup that has no answer: the next read asks again. */
-const unanswered = (exit: Exit.Exit<unknown, unknown>): boolean => {
-  if (Exit.isSuccess(exit)) return false;
-  const failed = exit.cause.reasons.find(Cause.isFailReason)?.error as Revert.Unknown | undefined;
-  return failed?._tag === "RevertUnknown" && failed.cause !== undefined;
-};
+const unanswered = (exit: Exit.Exit<unknown, unknown>): boolean =>
+  revertIn(exit)?.cause !== undefined;
 
 /** The block of a key: a tag as its word, a number in decimal, a hash as the hash. */
 const blockKey = (block: BlockId.BlockId): string =>
@@ -203,9 +196,8 @@ const decodedWith = (
   errors: ReadonlyArray<Err.Any>,
   exit: Exit.Exit<unknown, unknown>,
 ): Exit.Exit<unknown, unknown> => {
-  if (Exit.isSuccess(exit)) return exit;
-  const failed = exit.cause.reasons.find(Cause.isFailReason)?.error as Revert.Unknown | undefined;
-  return failed?._tag === "RevertUnknown" ? Exit.fail(revertOf(errors, failed.data)) : exit;
+  const reverted = revertIn(exit);
+  return reverted === undefined ? exit : Exit.fail(revertOf(errors, reverted.data));
 };
 
 type Reads = Cache.Cache<string, unknown, unknown, Node | Reader>;

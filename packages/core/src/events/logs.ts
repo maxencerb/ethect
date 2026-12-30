@@ -7,7 +7,7 @@ import type * as Hash from "../primitives/Hash.ts";
 import type * as Transport from "../transport/service.ts";
 import { bound } from "./blocks.ts";
 import { type Criteria, criteriaFor, logsIn } from "./criteria.ts";
-import * as Range from "./range.ts";
+import * as Pace from "./range.ts";
 
 /** The hash of the block a filter is about, when both of its ends name that one by its hash. */
 const hashOf = ({ fromBlock, toBlock }: Ev.Filter<Ev.Events>): Hash.Hash | undefined =>
@@ -55,8 +55,8 @@ export const logs: <
   const hash = hashOf(filter);
   if (hash !== undefined) return Ev.decode(events, yield* logsOf(criteria, hash));
   const [fromBlock, toBlock] = yield* Effect.all([bound(filter.fromBlock), bound(filter.toBlock)]);
-  const logs = yield* Range.between(criteria, fromBlock, toBlock).pipe(
-    Effect.provideService(Range.Most, Range.mostOf(filter.maxRange)),
+  const logs = yield* Pace.between(criteria, fromBlock, toBlock).pipe(
+    Effect.provideService(Pace.Most, Pace.mostOf(filter.maxRange)),
   );
   return Ev.decode(events, logs);
 }, stayingHere);

@@ -8,7 +8,7 @@ import * as Err from "../../contract/Err.ts";
 import * as Ev from "../../contract/Ev.ts";
 import type * as Fn from "../../contract/Fn.ts";
 import { define } from "../../contract/internal/define.ts";
-import { nothing, one, type Outputs, several } from "../../contract/internal/function.ts";
+import { listed, nothing, one, type Outputs, several } from "../../contract/internal/function.ts";
 import { written } from "../../contract/internal/text.ts";
 import { abiError } from "../../internal/abiError.ts";
 import { refused } from "../types/make.ts";
@@ -55,17 +55,9 @@ const mutabilityOf = (item: object): Fn.Mutability | undefined => {
  */
 const outputsOf = (outputs: ReadonlyArray<unknown>): Outputs => {
   const types = outputs.map(typeOf);
-  if (types.length === 0) return nothing;
   if (types.length === 1) return one(types[0]!);
   const fields = byName(outputs, types);
-  return fields === undefined
-    ? {
-        types,
-        result: (values) => values,
-        values: (result) => (Array.isArray(result) ? result : []),
-        refused: undefined,
-      }
-    : several(fields);
+  return fields === undefined ? listed(types) : several(fields);
 };
 
 /**
@@ -102,12 +94,7 @@ const declare = {
  * whatever is done with it fails, and nothing throws.
  */
 export const failingFunction = (name: string, reason: string): Define => {
-  const outputs: Outputs = {
-    types: [],
-    result: () => undefined,
-    values: () => [],
-    refused: abiError("InvalidDefinition", reason),
-  };
+  const outputs: Outputs = { ...nothing, refused: abiError("InvalidDefinition", reason) };
   return (errors) => define("view", name, { inputs: [refused(reason)], outputs, errors });
 };
 

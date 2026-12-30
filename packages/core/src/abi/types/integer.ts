@@ -14,7 +14,7 @@ const layoutOf = (signed: boolean, bits: number): Layout => ({
 });
 
 /** The smallest and the largest value of the type. */
-const bounds = (signed: boolean, bits: number): readonly [bigint, bigint] =>
+export const bounds = (signed: boolean, bits: number): readonly [bigint, bigint] =>
   signed ? [-(2n ** BigInt(bits - 1)), 2n ** BigInt(bits - 1) - 1n] : [0n, 2n ** BigInt(bits) - 1n];
 
 /** An integer wider than 48 bits: a `bigint`. */

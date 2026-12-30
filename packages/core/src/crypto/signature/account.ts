@@ -11,14 +11,14 @@ import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as Transport from "../../transport/Transport.ts";
 
-/** A number or an address as one ABI word. */
-export const word = (digits: string) => digits.padStart(64, "0");
+/** The digits of a number or of an address, as those of one ABI word. */
+export const padded = (digits: string) => digits.padStart(64, "0");
 
 /** Whole bytes as the ABI encodes `bytes`: how many they are, then the bytes up to a whole word. */
 export const tail = (signature: Hex.Hex) => {
   const bytes = signature.slice(2);
-  const padded = bytes.padEnd(Math.ceil(bytes.length / 64) * 64, "0");
-  return `${word((bytes.length / 2).toString(16))}${padded}`;
+  const words = bytes.padEnd(Math.ceil(bytes.length / 64) * 64, "0");
+  return `${padded((bytes.length / 2).toString(16))}${words}`;
 };
 
 /** The selector of `isValidSignature(bytes32,bytes)` (ERC-1271). */
@@ -32,7 +32,7 @@ const YES = SELECTOR.padEnd(66, "0");
 
 /** `isValidSignature(digest, signature)`, as the ABI encodes the call. */
 export const question = (digest: Hash.Hash, signature: Hex.Hex): Hex.Hex =>
-  `${SELECTOR}${digest.slice(2)}${word("40")}${tail(signature)}`;
+  `${SELECTOR}${digest.slice(2)}${padded("40")}${tail(signature)}`;
 
 /**
  * What a contract that is never made answers a node: the byte `01` when a call to `address` with

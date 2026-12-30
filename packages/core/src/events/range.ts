@@ -80,7 +80,7 @@ const widened = (width: bigint, { most, learned }: Pace): Pace => {
  *   the next pieces. This one is narrower, and the next ones grow back.
  * - Any other refusal is taken as too many logs in these blocks: the same.
  */
-export const narrowed = (pace: Pace, asked: bigint, refusal: RpcError): Pace => {
+const narrowed = (pace: Pace, asked: bigint, refusal: RpcError): Pace => {
   const half = asked / 2n;
   const blocks = Refusals.of(refusal);
   if (blocks === undefined) return { ...pace, width: half };

@@ -30,13 +30,11 @@ import type { Error, Transport } from "../../transport/service.ts";
 import { Staying } from "../../transport/staying.ts";
 import { alike, patienceOf } from "../patience.ts";
 import type { Request as Read } from "../Reader.ts";
-import type { Outcome } from "./outcome.ts";
+import type { Outcomes } from "./outcome.ts";
 import { ofReaders } from "./spans.ts";
 
 /** Answers the reads of a batch: an outcome for each, in order. */
-export type Answer = (
-  reads: ReadonlyArray<Read>,
-) => Effect.Effect<ReadonlyArray<Outcome>, never, Transport>;
+export type Answer = (reads: ReadonlyArray<Read>) => Outcomes;
 
 /** A read in a batch, and how the fiber that waits for it goes on. */
 interface Waiting {

@@ -1,5 +1,6 @@
-/** What a wallet made here rejects with: the error object of a JSON-RPC answer. */
+/** What a wallet or a bundler made here rejects with: the error object of a JSON-RPC answer. */
 import { Cause, Option } from "effect";
+import type { AbiError } from "../errors/AbiError.ts";
 import type { CodecError } from "../errors/CodecError.ts";
 import type * as RpcError from "../errors/RpcError.ts";
 import type * as Transport from "../transport/service.ts";
@@ -19,10 +20,10 @@ export const failureOf = <E>(cause: Cause.Cause<E>, failed: string): E | Failure
   });
 
 /**
- * What the node answered, as a wallet passes it on. A node that did not answer is the wallet's own
- * failure.
+ * What the node answered, as a wallet or a bundler passes it on. A node that did not answer is its
+ * own failure, and so is a call that does not encode.
  */
-export const passedOn = (error: Transport.Error | CodecError): Failure =>
+export const passedOn = (error: Transport.Error | CodecError | AbiError): Failure =>
   error._tag === "RpcError"
     ? { code: error.code, message: error.message, data: error.data }
     : { code: codes.InternalError, message: error.message };

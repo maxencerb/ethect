@@ -34,7 +34,7 @@ const isEmptyList = (value: unknown) => Array.isArray(value) && value.length ===
  * fails where a value is not one its field takes, and where an anonymous event is asked of no
  * contract in particular.
  */
-export const criteriaOf = (
+const criteriaOf = (
   events: Ev.Events,
   { address, args = {} }: Matching,
 ): Result.Result<Criteria | undefined, Failed> =>
