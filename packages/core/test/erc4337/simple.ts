@@ -7,9 +7,8 @@ import { decodeAbiParameters, toFunctionSelector } from "viem";
 import { EntryPoint, type SmartAccount } from "../../src/erc4337.ts";
 import { type _, Abi, type Address, Contract, Fn, type Hex, Signer } from "../../src/index.ts";
 import * as Message from "../../src/crypto/Message.ts";
-import { TestBundler } from "../../src/testing.ts";
 import { deploy } from "../harness/deploy.ts";
-import { initCode } from "../harness/entryPoints.ts";
+import { initCode, place } from "../harness/entryPoints.ts";
 
 const Factory = Contract.make({
   createAccount: Fn.nonpayable<[owner: _, salt: _]>()("createAccount", {
@@ -34,7 +33,7 @@ export type Version = Exclude<EntryPoint.Version, "0.6">;
 
 /** Deploys an entry point and the factory of its accounts. */
 export const deploySimple = Effect.fnUntraced(function* (version: Version) {
-  const entryPoint = yield* TestBundler.deployEntryPoint(version, initCode(version));
+  const entryPoint = yield* place(version);
   const factory = yield* deploy(
     { creation: initCode(version, "SimpleAccountFactory") },
     entryPoint.address,

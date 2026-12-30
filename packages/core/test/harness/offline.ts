@@ -34,6 +34,7 @@ const hostOf = ([first, second]: ReadonlyArray<unknown>): string => {
   return typeof second === "string" ? second : "localhost";
 };
 
+// oxlint-disable-next-line typescript/unbound-method
 const { connect } = Socket.prototype;
 if (connect.name !== "connectHere") {
   Socket.prototype.connect = function connectHere(this: Socket, ...args: Array<never>) {
