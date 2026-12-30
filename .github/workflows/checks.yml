@@ -146,18 +146,34 @@ jobs:
 
   # The wallet button and connect.ethect.dev, in a browser too: every state on a page (what is read, what is
   # pressed, a code that a camera reads), whole visits with wallets that stand in for the real ones,
-  # and the live page.
+  # and the live page. Together they run what `vp run test:button` runs.
   button:
-    name: Wallet button and live page
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Wallet button, every state (1 of 2)
+            tasks: gallery-1
+            run: "@ethect/ui#check:gallery --shard=1/2"
+          - name: Wallet button, every state (2 of 2)
+            tasks: gallery-2
+            run: "@ethect/ui#check:gallery --shard=2/2"
+          - name: Wallet button, whole visits
+            tasks: button
+            run: "@ethect/ui#test:browser"
+          - name: Live page
+            tasks: app
+            run: "@ethect/app#test"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          tasks: button
+          tasks: ${{ matrix.tasks }}
           replay: ${{ inputs.replay }}
           keep: ${{ !inputs.night }}
       - uses: ./.github/actions/foundry
@@ -167,4 +183,4 @@ jobs:
       - name: Build the packages
         run: vp run build:packages
       - name: Tests
-        run: vp run test:button
+        run: vp run ${{ matrix.run }}
