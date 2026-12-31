@@ -231,9 +231,10 @@ describe("a page that takes the focus once somebody is connected", () => {
     await page.getByRole("button", { name: "Pay" }).focus();
     await hand((hand) =>
       hand.connect(() => {
-        document.getElementById("amount")!.focus();
         const { shadowRoot } = document.querySelector("ethect-wallet")!;
-        setTimeout(() => shadowRoot!.querySelector<HTMLElement>("[data-final-focus]")!.focus(), 60);
+        const button = shadowRoot!.querySelector<HTMLElement>("[data-final-focus]")!;
+        document.getElementById("amount")!.focus();
+        setTimeout(() => button.focus(), 60);
       }),
     );
     await yes(page, hand);
