@@ -5,7 +5,7 @@
 
 **Breaking:** the reason `FeeTooHigh` means something else. It says that a whole send costs more than its new `maxFee`. For a unit of gas, the option `limit` is `maxGasPrice` now, and its reason `GasPriceTooHigh`. Update both packages together: an older `@ethect/walletconnect` passes over a maximum said around its wallet.
 
-A send takes no more in fees than its `maxFee`. Show a person what `Tx.estimate` says, then hold the send to it:
+A send takes no more in fees than its `maxFee`. With a key, the `fields` of `Tx.estimate` held it already. Nothing held a smart account. Show a person what `Tx.estimate` says, then hold the send to it:
 
 ```ts
 const { maxFee } = yield* Tx.estimate(call); // in wei: show it
@@ -20,6 +20,7 @@ It counts the gas limit at the cap, the blobs, and all the calls of a list toget
 | `Tx.limit(wei)` | `Tx.maxGasPrice(wei)` |
 | `Effect.catchReason("SignerError", "FeeTooHigh", ({ fee, limit }) => …)` | `Effect.catchReason("SignerError", "GasPriceTooHigh", ({ gasPrice, maxGasPrice }) => …)` |
 | `Tx.Options` has a `limit` | it has a `maxGasPrice` and a `maxFee` |
+| `UserOperation.prepare` takes no `limit` | it takes a `maxGasPrice` and a `maxFee` |
 
 An options object with a `limit` does not compile, in a variable too. In JavaScript it fails with `Tx.Unsupported`, reason `InvalidOption`, before anything is asked.
 

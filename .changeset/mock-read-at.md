@@ -2,7 +2,7 @@
 "@ethect/core": minor
 ---
 
-**Breaking:** `MockProvider.read` is told which contract answers, with `at`. It answered for every contract that has the function, so a test of a program that read the wrong token passed.
+**Breaking:** `MockProvider.read` is always told which contract answers, with `at`. Without this option it answered for every contract that has the function, so a test of a program that read the wrong token passed.
 
 ```ts
 MockProvider.read(Erc20.balanceOf, () => Effect.succeed(7n)); // before
