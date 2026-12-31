@@ -2,6 +2,7 @@
 /** What is read, and what is pressed, in every state of the gallery. */
 import { afterEach, assert, describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+import type { Wallets } from "@ethect/core";
 import type { View } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
@@ -623,6 +624,19 @@ describe("beside what the gallery shows", () => {
     expect(new Set(rows(["Rabby Wallet", "Rabby  Wallet"]))).toEqual(
       new Set([`Rabby Wallet org.wallet0 ${recent}`, `Rabby Wallet org.wallet1 ${installed}`]),
     );
+    // letters that are drawn alike: two capital i's, a one, a bar, a zero, and an "r" before an "n"
+    for (const [name, other] of [
+      ["Rabby Wallet", "Rabby WaIIet"],
+      ["Rabby Wallet", "Rabby Wa1|et"],
+      ["OKX Wallet", "0KX Wallet"],
+      ["MetaMask", "Metarnask"],
+    ] as const)
+      expect(new Set(rows([name, other])), other).toEqual(
+        new Set([`${name} org.wallet0 ${recent}`, `${other} org.wallet1 ${installed}`]),
+      );
+    expect(rows(["Wallet", "Pallet"])).toEqual(
+      expect.arrayContaining([`Wallet ${recent}`, `Pallet ${installed}`]),
+    );
   });
 
   describe("a name with a letter of another alphabet", () => {
@@ -631,8 +645,12 @@ describe("beside what the gallery shows", () => {
       states({}, { lists: { list: { about: "", on: "computer", model } } })["list"]!;
 
     it("has the id of its wallet under it, where that says something", () => {
-      const rowOf = (name: string, id = "com.example.wallet") => {
-        const state = data.changed(data.away, { wallets: [{ id, name, kind: "extension" }] });
+      const rowOf = (
+        name: string,
+        id = "com.example.wallet",
+        kind: Wallets.Info["kind"] = "extension",
+      ) => {
+        const state = data.changed(data.away, { wallets: [{ id, name, kind }] });
         return controlsOf(listOf({ state }))[1];
       };
       for (const name of [fake, "\u{5E01}\u{5B89}\u{94B1}\u{5305}", "Wallet \u{1F98A}"])
@@ -643,6 +661,10 @@ describe("beside what the gallery shows", () => {
       // the id of `window.ethereum` names no wallet, and one with no name is called by its id
       expect(rowOf(fake, "injected")).toBe(`${fake} Installed`);
       expect(rowOf("", `com.${fake}`)).toBe(`com.${fake} Installed`);
+      // an extension writes its own name: those of the others are in a list of the app, or of a directory
+      expect(rowOf("\u{5E01}\u{5B89}", "8a0ee50d1f22f6651afcae7eb4253e52", "phone")).toBe(
+        "\u{5E01}\u{5B89} QR code",
+      );
     });
 
     it("is alone in a sentence", () => {

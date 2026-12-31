@@ -64,6 +64,13 @@ export const plain = (name: string): string =>
     .replace(/\s+/g, " ")
     .toLowerCase();
 
+/**
+ * A name as an eye takes it. "WaIIet" with two capital i's is read as "Wallet": Unicode lists the letters of
+ * ASCII that are taken for one another (UTS 39).
+ */
+export const lookOf = (name: string): string =>
+  plain(name).replace(/[1i|]/g, "l").replaceAll("0", "o").replaceAll("rn", "m");
+
 /** An extension may give a name of any length. A sentence that has it keeps its button on the screen. */
 const LONGEST = 64;
 const cut = (name: string) => {
@@ -81,12 +88,14 @@ export const nameOf = ({ id, kind, name }: Wallets.Info): string => {
 };
 
 /**
- * Whether the `id` has to say which wallet it is, whatever else is in the list. A letter that ASCII does
- * not have may look like one that it has, as the "a" of the Cyrillic alphabet does in "MetaMask".
+ * Whether the `id` has to say which wallet it is, whatever else is in the list. An extension writes its own
+ * name, and a letter that ASCII does not have may look like one that it has, as the "a" of the Cyrillic
+ * alphabet does in "MetaMask". The names of the others are in a list of the app, or of a directory.
  */
 export const isUnclear = (wallet: Wallets.Info): boolean => {
+  const { id, kind } = wallet;
   const name = nameOf(wallet);
-  return name !== wallet.id && wallet.id !== INJECTED && /[^ -~]/.test(plain(name));
+  return kind === "extension" && id !== INJECTED && name !== id && /[^ -~]/.test(plain(name));
 };
 
 /** The page that gives a wallet to somebody who has this device. */

@@ -9,7 +9,7 @@ import { accountOf } from "./account.ts";
 import { hasLeft, labelled } from "./chain.ts";
 import { addressOf } from "./icons.ts";
 import { landscape } from "./landscape.ts";
-import { isUnclear, nameOf, plain, storeOf, type Tag, tagOf, textOf } from "./wallets.ts";
+import { isUnclear, lookOf, nameOf, storeOf, type Tag, tagOf, textOf } from "./wallets.ts";
 
 /** A network, as the app calls it. */
 export interface ShownNetwork {
@@ -165,7 +165,7 @@ export const walletsOf = (
   wallets: ReadonlyArray<Wallets.Info>,
   pressed: string | null = null,
 ): ReadonlyArray<ShownWallet> => {
-  const looks = wallets.map((wallet) => `${plain(nameOf(wallet))} ${wallet.kind}`);
+  const looks = wallets.map((wallet) => `${lookOf(nameOf(wallet))} ${wallet.kind}`);
   const count = new Map<string, number>();
   for (const look of looks) count.set(look, (count.get(look) ?? 0) + 1);
   return wallets.map((wallet, at) => {
