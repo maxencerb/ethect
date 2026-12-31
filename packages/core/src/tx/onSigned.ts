@@ -87,16 +87,20 @@ export const checked = Effect.fnUntraced(function* (
   const selected = Effect.gen(function* () {
     return (from ??= yield* account);
   });
-  let lacks: string | undefined;
+  let lacks: readonly [what: string, says: string] | undefined;
   if (onSigned !== undefined && !(yield* signer.signsHere?.(yield* selected) ?? no)) {
-    lacks = "it sends what it signs by itself, and `onSigned` would never run";
+    lacks = [
+      "it sends what it signs by itself, and `onSigned` would never run",
+      "`signsHere` that it runs it",
+    ];
   } else if (most && !(yield* signer.capsFees?.(yield* selected) ?? no)) {
-    lacks = `it holds no ${most}`;
+    lacks = [`it holds no ${most}`, "`capsFees` that it holds both maxima"];
   }
   if (lacks !== undefined) {
+    const [what, says] = lacks;
     return yield* new TxUnsupported({
       reason: { _tag: "Signing" },
-      message: `This signer works as a wallet does: ${lacks}. Nothing was sent. Use a signer with a key`,
+      message: `This signer works as a wallet does: ${what}. Nothing was sent. Use a signer with a key. One of your own says with ${says}`,
     });
   }
   const delegating = verb && (yield* Delegating);

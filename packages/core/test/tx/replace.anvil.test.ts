@@ -473,7 +473,7 @@ anvil("Tx.speedUp and Tx.cancel of what a wallet sent", (it) => {
       };
       const cases = [
         [hash, "does not hold the call that was sent"],
-        [batch, "it has no nonce that this program can take"],
+        [batch, "has no nonce that this program can take"],
       ] as const;
       for (const [pending, says] of cases) {
         for (const how of [Tx.speedUp, Tx.cancel]) {

@@ -42,7 +42,7 @@ import { type Both, both, Sender, Signer, type TypedData as Typed } from "../sig
 import { onChain } from "../signer/onChain.ts";
 import { signsOn } from "../signer/signsOn.ts";
 import { unanswered } from "../signer/unanswered.ts";
-import { never } from "../signer/undelegated.ts";
+import { never, wanted } from "../signer/undelegated.ts";
 import * as Transport from "../transport/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import { changed, type TxLost, TxUnsupported } from "../tx/errors.ts";
@@ -170,11 +170,13 @@ const build = Effect.fnUntraced(function* (
       ),
     );
 
-  const undelegated = (delegate: Address.Address) =>
-    new TxUnsupported({
+  const undelegated = (delegate: Address.Address) => {
+    const [what, by] = wanted(delegate);
+    return new TxUnsupported({
       reason: { _tag: "Signing" },
-      message: `The Safe ${safe} is a contract, and cannot take the code of ${delegate}: Tx.delegate is for the account of a key`,
+      message: `The Safe ${safe} is a contract, and cannot ${what}: ${by} is for the account of a key`,
     });
+  };
 
   const unsigned = () =>
     new TxUnsupported({

@@ -14,7 +14,7 @@
  * that asks another one.
  */
 import { Context, Effect } from "effect";
-import type * as Address from "../primitives/Address.ts";
+import * as Address from "../primitives/Address.ts";
 import { TxUnsupported } from "../tx/errors.ts";
 import type { SignerError } from "./errors.ts";
 import type { Sender } from "./service.ts";
@@ -40,10 +40,16 @@ export const delegates = (
   account: Address.Address,
 ): Effect.Effect<boolean, SignerError> => signer.delegates?.(account) ?? Effect.succeed(false);
 
+/** What an account would do, and what asks it to: the zero address takes its code away. */
+export const wanted = (delegate: Address.Address): readonly [what: string, by: string] =>
+  delegate === Address.zero
+    ? ["give up its code", "Delegation.revoke"]
+    : [`take the code of ${delegate}`, "Tx.delegate"];
+
 const unheard: Why = (delegate, verb) =>
   new TxUnsupported({
     reason: { _tag: "Signing" },
-    message: `This signer does not say that its account can take the code of ${delegate} (EIP-7702), so nothing was ${verb}: it may pass over that in silence. Use a signer with a key. One of your own says so with \`delegates\``,
+    message: `This signer does not say that its account can ${wanted(delegate)[0]} (EIP-7702), so nothing was ${verb}: it may pass over that in silence. Use a signer with a key. One of your own says so with \`delegates\``,
   });
 
 /** Fails when the signer cannot have the account take the code of a contract. */

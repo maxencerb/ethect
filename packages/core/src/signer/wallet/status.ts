@@ -53,7 +53,7 @@ import { KIND } from "./submit.ts";
 const unknownBatch = (id: string, why: string, cause?: RpcError) =>
   new SignerError({
     reason: { _tag: "UnknownBatch" },
-    message: `The wallet does not know the batch ${idIn(id)}: ${why}. The batch may still be mined: only the wallet that took it can say`,
+    message: `The wallet does not know the send ${idIn(id)}: ${why}. It may still be mined: only the wallet that took it can say`,
     ...(cause !== undefined && { cause }),
   });
 
@@ -70,7 +70,7 @@ const hashesOf = (
 const gaveUp = (id: string, status: number) =>
   new SignerError({
     reason: { _tag: "UnknownBatch" },
-    message: `The wallet says it gave up on the batch ${idIn(id)} (status ${status}). Some wallets say so of one that is still on its way`,
+    message: `The wallet says it gave up on the send ${idIn(id)} (status ${status}). Some wallets say so of one that is still on its way`,
   });
 
 /** What a wallet that gives no status answered: it does not know the batch, or could not say. */
@@ -129,7 +129,7 @@ export const make =
             id && spelled(id) !== spelled(handle.id)
               ? Effect.fail(
                   unknown(
-                    `The wallet was asked about the batch ${idIn(handle.id)}, and it answered about another one`,
+                    `The wallet was asked about the send ${idIn(handle.id)}, and it answered about another one`,
                   ),
                 )
               : standing(handle.id, status, hashesOf(receipts)),

@@ -278,7 +278,7 @@ waited for. `Tx.wait` follows what cannot be replaced, too.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Replacement` | it is a batch or an operation: it has no nonce that your program can take. Do it in the wallet |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Replacement` | it is a batch, an operation, or a payment of a contract account: it has no nonce that your program can take. Do it in the wallet |
 | `Tx.Unsupported` | `Replacement` | the pending does not hold the call that was sent: a wallet sent it, or it was stored without its `calls` |
 | `Tx.Unsupported` | `Replacement` | the transaction carries [blobs](#blobs): a node takes only blobs in its place, and a pending does not hold them. Send the call again with its `sidecar` |
 | `Tx.Unsupported` | `Replacement` | `Tx.cancel` alone, when [the account delegates](/reference/tx/submit/#authorizations) in the transaction: it takes two nonces, and an empty one takes one. `Tx.speedUp` can send it again |

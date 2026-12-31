@@ -27,7 +27,7 @@ import { required } from "../../internal/capability.ts";
 import { set, setIn } from "../../internal/fields.ts";
 import { leaves, own } from "../../internal/limit.ts";
 import { quoted } from "../../internal/quoted.ts";
-import type * as Address from "../../primitives/Address.ts";
+import * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
@@ -38,7 +38,7 @@ import { failed, holds } from "../../signer/local/signs.ts";
 import { type Both, both, type Capabilities, Sender, type Signer } from "../../signer/service.ts";
 import { signsOn } from "../../signer/signsOn.ts";
 import { unanswered } from "../../signer/unanswered.ts";
-import { never } from "../../signer/undelegated.ts";
+import { never, wanted } from "../../signer/undelegated.ts";
 import * as Transport from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
@@ -82,11 +82,17 @@ const capabilities: Capabilities = {
 const unsupported = (reason: TxUnsupported["reason"], message: string) =>
   Effect.fail(new TxUnsupported({ reason, message }));
 
-const undelegated = (delegate: Address.Address) =>
-  new TxUnsupported({
+const undelegated = (delegate: Address.Address) => {
+  const [what, by] = wanted(delegate);
+  const other =
+    delegate === Address.zero
+      ? ""
+      : ", and SmartAccount.simple7702 delegates in its first operation";
+  return new TxUnsupported({
     reason: { _tag: "Signing" },
-    message: `A smart account does not take the code of ${delegate} as it sends: Tx.delegate is for a signer with a key, and SmartAccount.simple7702 delegates in its first operation`,
+    message: `A smart account does not ${what} as it sends: ${by} is for a signer with a key${other}`,
   });
+};
 
 const unsigned = () =>
   new TxUnsupported({

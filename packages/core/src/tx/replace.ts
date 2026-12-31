@@ -217,7 +217,7 @@ const replacing = (
     const signer = yield* Sender;
     if (pending._tag === "Handle") {
       return yield* unsupported(
-        "This is a batch or an operation: it has no nonce that this program can take. Speed it up or cancel it in the wallet. `Tx.wait` follows it",
+        "This pending has no nonce that this program can take: speed it up or cancel it in the wallet. `Tx.wait` follows it",
       );
     }
     const places = placesOf(pending);

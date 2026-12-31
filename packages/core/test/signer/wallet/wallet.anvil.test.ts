@@ -265,7 +265,7 @@ anvil("Signer.wallet: several calls", (it) => {
       // the wallet gave up on it, which proves nothing: it may still be mined
       const gaveUp = yield* Effect.flip(signer.status(pending));
       assert.strictEqual(tagged(gaveUp), "SignerError UnknownBatch");
-      assert.include(gaveUp.message, "gave up on the batch");
+      assert.include(gaveUp.message, "gave up on the send");
       // nor can it say where a batch it never had stands
       const unknown = yield* Effect.flip(signer.status({ ...pending, id: "0x00" }));
       assert.strictEqual(tagged(unknown), "SignerError UnknownBatch");

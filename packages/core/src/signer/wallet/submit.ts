@@ -333,7 +333,8 @@ export const make = (
   });
 
   return own((request) => {
-    if (request.delegate !== undefined) return Effect.fail(Request.unauthorized());
+    const { delegate } = request;
+    if (delegate !== undefined) return Effect.fail(Request.unauthorized(delegate.address));
     const refused = fieldsOf(request).map(Request.refused).find(Predicate.isNotUndefined);
     if (refused !== undefined) return Effect.fail(refused);
     return isPlain(request) ? single(request) : batch(request);
