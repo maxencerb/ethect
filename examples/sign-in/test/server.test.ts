@@ -329,7 +329,9 @@ layer(Local.chain(mainnet), { excludeTestServices: true })("in production", (it)
             headers: { origin: site.origin },
             ...(body !== undefined && { body: JSON.stringify(body) }),
           });
+        // It listens a moment before its routes are there, and answers 503 until then.
         yield* Effect.tryPromise(() => ask("GET", "session")).pipe(
+          Effect.filterOrFail(({ status }) => status !== 503),
           Effect.retry(Schedule.spaced("50 millis")),
         );
         return ask;
