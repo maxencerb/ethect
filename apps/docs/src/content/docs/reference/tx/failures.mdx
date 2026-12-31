@@ -146,9 +146,11 @@ export const patiently = (call: Call.Call) =>
 - **It is the word of who refused it.** A node or a bundler that says no, and keeps what it was given, can
   still have it mined. Use one you trust with a program that sends again by itself.
 - **Put it on the send alone.** A read that fails after the send, in the same program, fails with the
-  `TransportError` of a send that never left.
-- **A failure of `Tx.wait`, `Tx.speedUp` or `Tx.cancel` is `false`.** What they follow was sent, also when
-  the failure looks the same.
+  `TransportError` of a send that never left. So does a request of your own for what was sent, such as
+  [`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/).
+- **It is `false` for what follows a send.** `Tx.wait`, `Tx.receipt`, `Tx.preconfirmed`, `Tx.speedUp` and
+  `Tx.cancel` can fail as a send that never left. So can `Safe.status`, `Safe.changes`, `Safe.get`,
+  `UserOperation.send`, and the questions about a `Deposit` or a `Withdrawal` that was sent.
 - **Around `Tx.sendOnce`, nobody has to ask.** For one transaction, use the same key again after any
   failure that `Transport.isTransient` tells. `Tx.isUnsent` is `false` there while another program may be
   signing under the key, or sends what this one signed.

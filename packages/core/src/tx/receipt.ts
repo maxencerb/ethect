@@ -17,6 +17,7 @@ import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as Transport from "../transport/service.ts";
 import type { Reverted, ReceiptOptions } from "./Tx.ts";
+import { besideSend } from "./unsent.ts";
 import { succeeded } from "./wait/reason.ts";
 
 /**
@@ -45,4 +46,4 @@ export const receipt: <
           succeeded([found], { errors }, () => ({})),
           Option.some(found),
         ),
-  ) as never;
+  ).pipe(besideSend) as never;

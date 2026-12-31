@@ -125,7 +125,8 @@ what `pending` made, or what `Tx.submit` gave for a smart account. It fails with
 - **Send the same one as often as you like.** It has one hash, so it runs once: after a reload, or
   after a [`TxLost`](#after-a-txlost).
 - **A failure says that this did not send it.** When the bundler refuses, the node is asked whether
-  this very operation ran before. If so, it succeeds.
+  this very operation ran before. If so, it succeeds. An earlier send may have given it all the same:
+  [`Tx.isUnsent`](/reference/tx/failures/#txisunsent) is `false`.
 - **No answer is not a failure.** After 30 seconds the bundler is given the same bytes again, for two
   minutes in all. If nobody can say in the end, it succeeds, with a warning in the log.
 - **HTTP 401 or 403 ends the send at once.** A server that lets nobody in did nothing. If an answer

@@ -31,6 +31,7 @@ import type * as Transport from "../transport/Transport.ts";
 import { limited, timedOut } from "../tx/limited.ts";
 import { Options, value as sending } from "../tx/options.ts";
 import type * as Tx from "../tx/Tx.ts";
+import { besideSend } from "../tx/unsent.ts";
 import { waitedFor } from "../tx/wait.ts";
 import { bridgeERC20To, TOKEN_GAS, TRANSFER_GAS } from "./bridge.ts";
 import { describe as described } from "./deposit/describe.ts";
@@ -276,7 +277,7 @@ export const wait = <const Errors extends ReadonlyArray<new (value: any) => unkn
     return limited(waiting, asked.timeout, ({ receipts }) =>
       Effect.fail(timedOut({ left: deposits, receipts })),
     );
-  });
+  }).pipe(besideSend);
 };
 
 /**
@@ -315,4 +316,4 @@ export const retry: (
     });
   }
   return again(L2_MESSENGER, found.input, found.gas);
-});
+}, besideSend);
