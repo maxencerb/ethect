@@ -111,6 +111,10 @@ jobs:
           key: wallet-handlers-${{ hashFiles('packages/wallet-tests/handlers/**', 'packages/wallet-tests/src/node/handlers.ts') }}
       - name: Tests of the packages beside the core
         run: vp run --no-bail --filter './packages/*' --filter '!@ethect/core' test
+      # Of each package that has some: the random orders of a phone, its relay and the tabs of a page
+      - name: Their cases of the night
+        if: inputs.night
+        run: vp run --no-bail --filter './packages/*' --filter '!@ethect/core' test:night
       - name: Tests of the wallets
         run: vp run @ethect/wallet-tests#test:node
 
