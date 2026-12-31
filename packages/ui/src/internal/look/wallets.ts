@@ -7,14 +7,17 @@ import type { Key } from "../text/say.ts";
 export type Tag = "recent" | "extension" | "scan" | "app" | "passkey" | "waiting";
 export const textOf = (tag: Tag): Key => `selector.${tag}`;
 
+/** The `id` of `window.ethereum`, which names no wallet. */
+const INJECTED = "injected";
+
 /**
- * A wallet by its `id`, which is its name too until it announces itself. `"injected"` names none: it
- * leaves the list once another wallet announces itself, and may be the one that is connected.
+ * A wallet by its `id`, which is its name too until it announces itself. `"injected"` leaves the list once
+ * another wallet announces itself, and may be the one that is connected.
  */
 export const walletOf = (wallets: State["wallets"], id: string): Wallets.Info =>
   wallets.find((wallet) => wallet.id === id) ?? {
     id,
-    name: id === "injected" ? "Browser wallet" : id,
+    name: id === INJECTED ? "Browser wallet" : id,
   };
 
 /** The wallet they used last, by its `id`: it is the first of the list. */
@@ -52,12 +55,13 @@ export const tagOf = (state: State, device: Device, wallet: Wallets.Info): Tag |
 
 /**
  * A name as it is looked for, and as it is told from another one: with no accents, no capitals, and
- * nothing that is not seen.
+ * nothing that is not seen. A page draws several spaces as one.
  */
 export const plain = (name: string): string =>
   name
     .normalize("NFKD")
     .replace(/[\p{M}\p{Default_Ignorable_Code_Point}]/gu, "")
+    .replace(/\s+/g, " ")
     .toLowerCase();
 
 /** An extension may give a name of any length. A sentence that has it keeps its button on the screen. */
@@ -74,6 +78,15 @@ const cut = (name: string) => {
 export const nameOf = ({ id, kind, name }: Wallets.Info): string => {
   const said = (kind === "passkey" ? name.replace(/ *\(passkey\)$/i, "") : name).trim();
   return cut(plain(said).trim() === "" ? id : said);
+};
+
+/**
+ * Whether the `id` has to say which wallet it is, whatever else is in the list. A letter that ASCII does
+ * not have may look like one that it has, as the "a" of the Cyrillic alphabet does in "MetaMask".
+ */
+export const isUnclear = (wallet: Wallets.Info): boolean => {
+  const name = nameOf(wallet);
+  return name !== wallet.id && wallet.id !== INJECTED && /[^ -~]/.test(plain(name));
 };
 
 /** The page that gives a wallet to somebody who has this device. */

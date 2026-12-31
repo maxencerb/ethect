@@ -9,7 +9,7 @@ import { accountOf } from "./account.ts";
 import { hasLeft, labelled } from "./chain.ts";
 import { addressOf } from "./icons.ts";
 import { landscape } from "./landscape.ts";
-import { nameOf, plain, storeOf, type Tag, tagOf, textOf } from "./wallets.ts";
+import { isUnclear, nameOf, plain, storeOf, type Tag, tagOf, textOf } from "./wallets.ts";
 
 /** A network, as the app calls it. */
 export interface ShownNetwork {
@@ -61,15 +61,15 @@ export interface ShownBalance {
 /** A wallet to pick, or to get. */
 export interface ShownWallet {
   readonly id: string;
-  /** What it calls itself. Of two that look the same, each has its `id` after its name. */
+  /** What it calls itself. In a list, one that may be taken for another has its `id` after it. */
   readonly name: string;
   readonly icon?: string;
   /** How it is reached. `"any"`: a code that any wallet scans. */
   readonly kind?: NonNullable<Wallets.Info["kind"]>;
   /** The one thing to say beside its name. A later version may have others. */
   readonly tag?: { readonly _tag: Tag | (string & {}); readonly text: string };
-  /** Another one looks the same. */
-  readonly hasTwin: boolean;
+  /** Its `id` is after its name. */
+  readonly showsId: boolean;
   /** It was just pressed, and has not answered yet. */
   readonly isPressed: boolean;
   /** Where to get it, for this device. */
@@ -130,9 +130,33 @@ export const balanceOf = (
     : { _tag: "Known", text: amount(texts, wei, network), wei };
 };
 
+/** One wallet, by its name alone. */
+export const oneWallet = (
+  texts: Texts,
+  device: Device,
+  state: State,
+  wallet: Wallets.Info,
+  pressed: string | null = null,
+): ShownWallet => {
+  const { icon, id, kind } = wallet;
+  const tag = pressed === id ? undefined : tagOf(state, device, wallet);
+  const store = storeOf(wallet, device);
+  return {
+    id,
+    name: nameOf(wallet),
+    ...(icon !== undefined && { icon }),
+    ...(kind !== undefined && { kind }),
+    ...(tag !== undefined && { tag: { _tag: tag, text: texts[textOf(tag)] } }),
+    showsId: false,
+    isPressed: pressed === id,
+    ...(store !== undefined && { store }),
+  };
+};
+
 /**
  * Wallets that are shown together. Two of them that are reached in one way, and whose names look the same,
- * have their `id` after the name: that one of them was used last does not say which is which.
+ * have their `id` after the name: that one of them was used last does not say which is which. One whose name
+ * is not clear by itself has it too.
  */
 export const walletsOf = (
   texts: Texts,
@@ -145,19 +169,10 @@ export const walletsOf = (
   const count = new Map<string, number>();
   for (const look of looks) count.set(look, (count.get(look) ?? 0) + 1);
   return wallets.map((wallet, at) => {
-    const { icon, id, kind } = wallet;
-    const tag = pressed === id ? undefined : tagOf(state, device, wallet);
-    const store = storeOf(wallet, device);
+    const shown = oneWallet(texts, device, state, wallet, pressed);
     const hasTwin = count.get(looks[at]!)! > 1;
-    return {
-      id,
-      name: hasTwin ? `${nameOf(wallet)} ${id}` : nameOf(wallet),
-      ...(icon !== undefined && { icon }),
-      ...(kind !== undefined && { kind }),
-      ...(tag !== undefined && { tag: { _tag: tag, text: texts[textOf(tag)] } }),
-      hasTwin,
-      isPressed: pressed === id,
-      ...(store !== undefined && { store }),
-    };
+    return hasTwin || isUnclear(wallet)
+      ? { ...shown, name: `${shown.name} ${shown.id}`, showsId: true }
+      : shown;
   });
 };

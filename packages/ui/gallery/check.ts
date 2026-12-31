@@ -191,6 +191,11 @@ const readable = async ({
       if (row.matches("button, a") && Math.abs(on.top + on.bottom - top - bottom) > 4)
         found.push(`${figure.id}: ${what} is not in the middle of its row`);
     }
+    for (const id of root.querySelectorAll(".ethect-id")) {
+      const { bottom } = id.parentElement!.firstElementChild!.getBoundingClientRect();
+      if (id.getBoundingClientRect().top < bottom - 1)
+        found.push(`${figure.id}: the id "${id.textContent}" is not under the name`);
+    }
     for (const control of root.querySelectorAll("button, a, summary, .ethect-field")) {
       const { height, width } = control.getBoundingClientRect();
       if (matchMedia("(pointer: coarse)").matches && Math.min(height, width) < 47.9)

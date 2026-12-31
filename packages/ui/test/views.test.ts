@@ -619,6 +619,38 @@ describe("beside what the gallery shows", () => {
     expect(ids.map((id) => textsOf(id).join())).toEqual(["org.wallet0", "org.wallet1"]);
     // one with nothing to read is called by its id
     expect(rows(["One", "\u{200B}\u{3164}"])).toContain(`org.wallet1 ${installed}`);
+    // a page draws two spaces as one
+    expect(new Set(rows(["Rabby Wallet", "Rabby  Wallet"]))).toEqual(
+      new Set([`Rabby Wallet org.wallet0 ${recent}`, `Rabby Wallet org.wallet1 ${installed}`]),
+    );
+  });
+
+  describe("a name with a letter of another alphabet", () => {
+    const fake = `Met${String.fromCodePoint(0x430)}Mask`; // the Cyrillic letter that looks like an "a"
+    const listOf = (model: Frames<"list">[string]["model"]) =>
+      states({}, { lists: { list: { about: "", on: "computer", model } } })["list"]!;
+
+    it("has the id of its wallet under it, where that says something", () => {
+      const rowOf = (name: string, id = "com.example.wallet") => {
+        const state = data.changed(data.away, { wallets: [{ id, name, kind: "extension" }] });
+        return controlsOf(listOf({ state }))[1];
+      };
+      for (const name of [fake, "\u{5E01}\u{5B89}\u{94B1}\u{5305}", "Wallet \u{1F98A}"])
+        expect(rowOf(name)).toBe(`${name} com.example.wallet Installed`);
+      // an accent or a wide letter is one of our own alphabet
+      for (const name of ["MetaMask", "M\u{E9}tamask", "\u{FF2D}etaMask"])
+        expect(rowOf(name)).toBe(`${name} Installed`);
+      // the id of `window.ethereum` names no wallet, and one with no name is called by its id
+      expect(rowOf(fake, "injected")).toBe(`${fake} Installed`);
+      expect(rowOf("", `com.${fake}`)).toBe(`com.${fake} Installed`);
+    });
+
+    it("is alone in a sentence", () => {
+      const wallet = data.changed(data.metaMask, { name: fake });
+      const state = data.changed(data.asks(wallet), { wallets: [wallet] });
+      const [title] = saidIn(listOf({ ...frames.lists.W1.model, state }));
+      expect(title).toBe(`Confirm in ${fake}`);
+    });
   });
 
   it("a hint is for the wallet that it is true of", () => {

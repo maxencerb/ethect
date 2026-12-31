@@ -3,7 +3,7 @@ import type { Wallets } from "@ethect/core";
 import type { WalletCodeProps } from "../../headless/WalletCode.ts";
 import type { Device, Failure, State } from "../data.ts";
 import { type Asks, type Base, doing } from "../look/screen.ts";
-import { type ShownWallet, walletsOf } from "../look/shown.ts";
+import { oneWallet, type ShownWallet, walletsOf } from "../look/shown.ts";
 import { hasMenu, nameOf, plain, storeOf, walletOf } from "../look/wallets.ts";
 import { isKnown } from "../reading.ts";
 import type { Texts } from "../text/language.ts";
@@ -161,7 +161,7 @@ export const askedScreen = (
 ): Screen & { readonly wallet: ShownWallet } => {
   const { picked, waiting, wallets } = state;
   const info = walletOf(wallets, id);
-  const [wallet] = walletsOf(texts, device, state, [info]) as [ShownWallet];
+  const wallet = oneWallet(texts, device, state, info);
   const names = { wallet: wallet.name };
   const say = (key: Key) => textOf(texts, key, names);
   const isPhone = device.system !== "other";

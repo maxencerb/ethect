@@ -248,7 +248,7 @@ End a `switch` over `_tag` with a `default`: a later version may have another on
 | `Headless.Account` | `address`, `short`, `name`, `picture`, `landscape`, `wallet`, `network`, `explorer`, `isUnsure` until the wallet of the last visit has answered, `hasOthers`, `isHost` |
 | `Headless.Balance` | `text`, and `wei` once it is known. `_tag` is `"Known"`, `"Reading"` or `"Unread"` |
 | `Headless.Network` | `id`, `name`, `icon`, `instead`, `isTest`, `isCurrent`, `isUnsupported` |
-| `Headless.Wallet` | `id`, `name`, `icon`, `kind`, `store`, `isPressed`, `hasTwin`, and `tag`, the one thing to say beside its name: for example, "Installed" or "Recent" |
+| `Headless.Wallet` | `id`, `name`, `icon`, `kind`, `store`, `isPressed`, `showsId` when `name` ends with the `id`, and `tag`, the one thing to say beside its name: for example, "Installed" or "Recent" |
 
 A name, a picture and a link of these come from wallets and from the owners of names. Draw a picture in an `<img>`. The
 parts do more: the server of the picture of an account is not told what page shows it, and a link is followed only when

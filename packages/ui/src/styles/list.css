@@ -88,9 +88,8 @@
     background: none;
     font-size: 0.9em;
   }
-  /* Two wallets have one name: what each calls itself is under it. */
+  /* The id of a wallet, under a name that may be taken for another one. */
   & .ethect-name > .ethect-id {
-    display: block;
     color: var(--_quiet);
     font-size: 0.85em;
     font-weight: 400;
