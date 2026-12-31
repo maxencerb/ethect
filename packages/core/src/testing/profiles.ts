@@ -26,7 +26,7 @@ const RAINBOW_PROVIDER =
   "https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9";
 const SAFE =
   "https://github.com/safe-global/safe-wallet-monorepo/blob/397353869a1c698eeace1bf148e4b1dd6c971467/apps/web/src";
-const RABBY = "https://github.com/RabbyHub/Rabby/blob/69645d1262d60eb423ab24fc0701c5da60255177";
+const RABBY = "https://github.com/RabbyHub/Rabby/blob/8248c707a2535df9de676193e53046211ca76e14";
 
 /** The wallets read so far. */
 export const profiles: {
@@ -47,7 +47,7 @@ export const profiles: {
    */
   readonly rainbow: Profile;
   /**
-   * Rabby v0.94.22: no EIP-5792, -32601 for all three methods, as Brave and Frame. A chain it does
+   * Rabby v0.94.23: no EIP-5792, -32601 for all three methods, as Brave and Frame. A chain it does
    * not know is an internal error that holds the 4902, and an account it is not on is -32602.
    */
   readonly rabby: Profile;
@@ -140,12 +140,12 @@ export const profiles: {
   },
   rabby: {
     _tag: "Rabby",
-    release: "v0.94.22",
+    release: "v0.94.23",
     sources: [
       // a method with no handler, other than eth_*: -32601
-      `${RABBY}/src/background/controller/provider/rpcFlow.ts#L109-L133`,
+      `${RABBY}/src/background/controller/provider/rpcFlow.ts#L113-L137`,
       // a second request to connect, while the window of the first is open: -32001
-      `${RABBY}/src/background/controller/provider/rpcFlow.ts#L203-L221`,
+      `${RABBY}/src/background/controller/provider/rpcFlow.ts#L207-L225`,
       // the wallet_* handlers: none of EIP-5792, wallet_watchAsset answers nothing, and permissions
       // that only name their method
       `${RABBY}/src/background/controller/provider/controller.ts#L1666-L1872`,
