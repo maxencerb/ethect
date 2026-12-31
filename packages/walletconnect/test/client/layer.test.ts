@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
-import { DateTime, Effect, Layer, Stream } from "effect";
+import { Context, DateTime, Effect, Fiber, Layer, Logger, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import type * as Chain from "@ethect/core/Chain";
@@ -11,7 +11,8 @@ import { Relay } from "../../src/relay.ts";
 import { base, chains, mainnet, metadata, optimism } from "../harness/app.ts";
 import { memory, requested } from "../harness/ask.ts";
 import * as LiveRelay from "../harness/liveRelay.ts";
-import { approving, scan } from "../harness/wallet.ts";
+import * as Page from "../harness/page.ts";
+import { alice, approving, scan } from "../harness/wallet.ts";
 
 describe("WalletConnect.layer", () => {
   it.effect("gives the relay too: a page says that the network is away", () =>
@@ -44,6 +45,56 @@ describe("WalletConnect.layer", () => {
           ),
         ),
       );
+    }),
+  );
+});
+
+describe("a page whose storage is full", () => {
+  it.effect("has a phone for as long as it is open, and says so once", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const page = yield* Page.storage;
+      page.items.set("cart", "what another script of the site wrote");
+      page.fill();
+      const logged: Array<unknown> = [];
+      const logger = Logger.make(({ message }) => void logged.push(...[message].flat()));
+      const phone = Context.get(
+        yield* Layer.build(
+          Relay.webSocket("wss://relay.walletconnect.org").pipe(
+            Layer.provide([live.layer, KeyValueStore.layerMemory]),
+          ),
+        ),
+        Relay.Relay,
+      );
+      const visit = Effect.gen(function* () {
+        assert.deepStrictEqual(yield* WalletConnect.sessions, []);
+        const { approval, uri } = yield* WalletConnect.connect();
+        const proposal = yield* scan(phone, uri);
+        const wallet = yield* proposal.approve({ namespaces: approving([1]) });
+        const session = yield* approval;
+        assert.deepStrictEqual(yield* WalletConnect.sessions, [session]);
+        const signing = yield* Effect.forkChild(
+          requested(session, { method: "personal_sign", params: ["0x4869", alice] }),
+        );
+        yield* (yield* wallet.next).succeed("0x12");
+        assert.strictEqual(yield* Fiber.join(signing), "0x12");
+      }).pipe(
+        Effect.provide(
+          WalletConnect.layer({ projectId: "abc", metadata, chains }).pipe(
+            Layer.provide([live.layer, Wallets.storage]),
+          ),
+        ),
+        Effect.provide(Logger.layer([logger])),
+      );
+      for (const _ of ["the first visit", "after a reload"]) {
+        logged.length = 0;
+        yield* visit;
+        const [warning, error, ...more] = logged;
+        assert.include(String(warning), "gone at the next start");
+        assert.include(String(error), "QuotaExceededError");
+        assert.deepStrictEqual(more, []);
+        assert.deepStrictEqual([...page.items.keys()], ["cart"]);
+      }
     }),
   );
 });

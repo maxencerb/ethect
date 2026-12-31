@@ -6,6 +6,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   Context,
   Effect,
+  Exit,
   Fiber,
   Layer,
   Logger,
@@ -172,6 +173,13 @@ describe("secrets", () => {
         note(yield* Effect.exit(approval));
         const failing = yield* start(yield* relayOf(leaking), leaking);
         note(yield* Effect.exit(failing.connect()));
+        // an app goes on without its store, and a wallet says that it failed
+        const wallet = yield* Phone.open(relay, leaking);
+        yield* wallet.pair((yield* Dapp.show(relay)).uri);
+        const { approve } = yield* Phone.next(wallet.proposals);
+        const exit = yield* Effect.exit(approve({ chains, accounts: [Phone.alice] }));
+        assert.isTrue(Exit.isFailure(exit));
+        note(exit);
       }).pipe(Effect.provide(layer));
       for (const text of written) {
         // the identity, or the keys of a record: its topic is public

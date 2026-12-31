@@ -51,3 +51,36 @@ export const unlocked = Effect.acquireRelease(
   }),
   (before) => Effect.sync(() => Object.defineProperty(globalThis, "navigator", before)),
 );
+
+/** The `localStorage` of a page, as a browser gives it: it refuses what there is no room for. */
+export const storage = Effect.acquireRelease(
+  Effect.sync(() => {
+    const items = new Map<string, string>();
+    const lengthOf = (all: ReadonlyMap<string, string>) => [...all].flat().join("").length;
+    const page = {
+      items,
+      /** How many characters it takes. A browser gives a site about five million. */
+      room: Number.POSITIVE_INFINITY,
+      /** Has another script of the site take all that is left. */
+      fill: () => void (page.room = lengthOf(items)),
+    };
+    const localStorage = {
+      get length() {
+        return items.size;
+      },
+      key: (index: number) => [...items.keys()][index] ?? null,
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, text: string) => {
+        if (lengthOf(new Map(items).set(key, text)) > page.room) {
+          throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+        }
+        items.set(key, text);
+      },
+      removeItem: (key: string) => void items.delete(key),
+      clear: () => items.clear(),
+    };
+    Object.assign(globalThis, { window: { localStorage } });
+    return page;
+  }),
+  () => Effect.sync(() => void Reflect.deleteProperty(globalThis, "window")),
+);

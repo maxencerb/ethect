@@ -198,6 +198,9 @@ const Payments = Tx.Once.stored.pipe(
 Build the layer once and share the service. A `KeyValueStore` reads and writes in two steps.
 Two builds of the layer over one store could both pay, even in one process.
 
+In a page, use [`Tx.Once.page`](#txoncepage). [`Wallets.storage`](/reference/wallets/#storage) is memory where the
+browser refuses its storage: once the page is loaded again, the same key pays again.
+
 ### Tx.Once.make
 
 Two steps over a store that your servers share. Each is one step of that store.

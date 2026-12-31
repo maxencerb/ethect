@@ -845,7 +845,7 @@ export interface ShownWallet {
     readonly _tag: Tag | (string & {});
     readonly text: string;
   };
-  readonly hasTwin: boolean;
+  readonly showsId: boolean;
   readonly isPressed: boolean;
   readonly store?: string;
 }

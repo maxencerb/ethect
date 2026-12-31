@@ -18,6 +18,7 @@ import * as Relays from "../relay/Relay.ts";
 import type { App } from "./app.ts";
 import { make } from "./make.ts";
 import { Project, WalletConnect } from "./service.ts";
+import { tolerant } from "./store.ts";
 
 export { WalletConnectError as Error } from "../protocol/errors.ts";
 export type { Metadata } from "../protocol/metadata.ts";
@@ -185,38 +186,41 @@ const forChains = ({
   ) as Layer.Layer<WalletConnect, never, KeyValueStore | Relay>;
 
 /**
- * WalletConnect on the relay in context, with the sessions in the `KeyValueStore` in context. A
- * wallet is asked for `chains`, or for every chain of `Transport.chains` when it is left out.
+ * WalletConnect on the relay in context, with the sessions in the `KeyValueStore` in context. What
+ * the store refuses to keep is in memory, until the next start. The relay has an identity to keep as
+ * well, and fails with `Storage` when its store refuses it. A wallet is asked for `chains`, or for
+ * every chain of `Transport.chains` when it is left out.
  */
 export const onRelay: {
   /**
    * WalletConnect on the relay in context, for every chain of `Transport.chains`, in their order.
-   * The sessions are kept in the `KeyValueStore` in context.
+   * The sessions are kept in the `KeyValueStore` in context, or in memory when it refuses them.
    */
   (
     options: Omit<Options, "chains"> & { readonly chains?: undefined },
   ): Layer.Layer<WalletConnect, never, KeyValueStore | Relay | Chains>;
   /**
    * WalletConnect on the relay in context, for the chains it is given. The sessions are kept in the
-   * `KeyValueStore` in context.
+   * `KeyValueStore` in context, or in memory when it refuses them.
    */
   (options: Options): Layer.Layer<WalletConnect, never, KeyValueStore | Relay>;
-} = forChains;
+} = (options: Parameters<typeof forChains>[0]) => tolerant(forChains(options));
 
 /**
  * WalletConnect on Reown's relay, the one every wallet is on. Its project id is made on
- * https://dashboard.reown.com. The sessions and their keys are kept in the `KeyValueStore`. A socket
- * is open while there is something to listen to, one for all the tabs of an app: see
- * `Relay.acrossTabs`. It gives that relay too, so that a page can say with `Relay.changes` that the
- * network is away, and the project, for `directory`. A wallet is asked for `chains`, or for every
- * chain of `Transport.chains` when it is left out.
+ * https://dashboard.reown.com. The sessions and their keys are kept in the `KeyValueStore`. What it
+ * refuses to keep is in memory until the next start, with a warning in the log: a phone connects in a
+ * page whose storage is full. A socket is open while there is something to listen to, one for all the
+ * tabs of an app: see `Relay.acrossTabs`. It gives that relay too, so that a page can say with
+ * `Relay.changes` that the network is away, and the project, for `directory`. A wallet is asked for
+ * `chains`, or for every chain of `Transport.chains` when it is left out.
  */
 export const layer: {
   /**
    * WalletConnect on Reown's relay, for every chain of `Transport.chains`, in their order. Its
    * project id is made on https://dashboard.reown.com. The sessions and their keys are kept in the
-   * `KeyValueStore`. It gives the relay too: a page says with `Relay.changes` that the network is
-   * away.
+   * `KeyValueStore`, or in memory when it refuses them. It gives the relay too: a page says with
+   * `Relay.changes` that the network is away.
    */
   (
     options: Omit<Options, "chains"> & {
@@ -230,14 +234,16 @@ export const layer: {
   >;
   /**
    * WalletConnect on Reown's relay, for the chains it is given. Its project id is made on
-   * https://dashboard.reown.com. The sessions and their keys are kept in the `KeyValueStore`. It
-   * gives the relay too: a page says with `Relay.changes` that the network is away.
+   * https://dashboard.reown.com. The sessions and their keys are kept in the `KeyValueStore`, or in
+   * memory when it refuses them. It gives the relay too: a page says with `Relay.changes` that the
+   * network is away.
    */
   (
     options: Options & { readonly projectId: string },
   ): Layer.Layer<WalletConnect | Relay | Project, never, KeyValueStore | WebSocketConstructor>;
 } = (options: Parameters<typeof forChains>[0] & { readonly projectId: string }) =>
   Layer.merge(
-    Layer.provideMerge(forChains(options), Relays.acrossTabs(Relays.reown(options))),
+    // the identity at the relay is kept with the sessions: what the store refuses is in one memory
+    tolerant(Layer.provideMerge(forChains(options), Relays.acrossTabs(Relays.reown(options)))),
     Layer.succeed(Project)({ id: Redacted.make(options.projectId) }),
   );

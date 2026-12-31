@@ -41,22 +41,22 @@ const rowLogo = Def.fragment((h, icon: string | undefined, loading: "lazy" | und
   Logo(h, { icon }, loading),
 );
 
-const rowName = Def.fragment((h, name: string, twin: string | undefined) =>
+const rowName = Def.fragment((h, name: string, id: string | undefined) =>
   h.span
     .class("ethect-name")
     .children(
-      h.bdi(twin === undefined ? name : name.slice(0, -twin.length - 1)),
-      twin !== undefined && h.bdi.class("ethect-id").attr("dir", "ltr").children(twin),
+      h.bdi(id === undefined ? name : name.slice(0, -id.length - 1)),
+      id !== undefined && [h.br, h.bdi.class("ethect-id").attr("dir", "ltr").children(id)],
     ),
 );
 
 /** There may be hundreds, and a search draws them at each key: what is the same is not made again. */
 const walletRow = Def.fragment((h, parts: Parts, wallet: ShownWallet, loading?: "lazy") => {
-  const { hasTwin, id, name, tag } = wallet;
+  const { id, name, showsId, tag } = wallet;
   const icon = tag && icons[tag._tag];
   return parts.wallet(h.button.key(id).class("ethect-row"), wallet).children(
     h.lazy(rowLogo, wallet.icon, loading),
-    h.lazy(rowName, name, hasTwin ? id : undefined),
+    h.lazy(rowName, name, showsId ? id : undefined),
     tag !== undefined &&
       h.span
         .class("ethect-tag")

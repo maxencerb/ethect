@@ -78,7 +78,8 @@ const wallet = Wallet.run({ onProposal, onRequest });
 | `metadata` | [`Wallet.Metadata`](/walletconnect/#metadata) | What apps show of your wallet. Its `redirect` is how an app opens it again on a phone. |
 
 The store it needs is the one of [an app's layer](/walletconnect/#layer), for the browser and for
-Node.
+Node. What an app asks to sign or send is written there before your screens see it. When the store refuses it, they
+never do, and the app hears that nothing was done.
 
 It gives its relay beside `Wallet`: your page can say that the network is away with
 [`Relay.changes`](/walletconnect/relay/#changes).
