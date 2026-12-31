@@ -3,9 +3,21 @@
  * with. The general test, `secrets.test.ts`, looks at everything that a program writes of it.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Redacted } from "effect";
-import { Eip1193, Transport } from "../../src/index.ts";
+import { Deferred, Effect, Fiber, Layer, Redacted } from "effect";
+import { HttpClient, HttpClientRequest } from "effect/http";
+import { anvil } from "../../src/chains.ts";
+import {
+  type Address,
+  type Call,
+  type Chain,
+  type CodecError,
+  Eip1193,
+  Erc20,
+  Transport,
+} from "../../src/index.ts";
 import { Debug, Eth } from "../../src/rpc.ts";
+import { assertSealed, marker, observed } from "../harness/leaks.ts";
+import * as MockFetch from "../harness/mockFetch.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import { alone } from "../harness/transports.ts";
 
@@ -95,6 +107,85 @@ describe("an answer that a method cannot read", () => {
       assert.include(error.message, "It nests deeper than can be read");
       assert.isFalse(holds(error.value, key));
     }),
+  );
+
+  const batching = Transport.http("https://batch.test", { batch: {} });
+  const transports = {
+    "a node": http,
+    "a node that is sent batches": batching,
+    "a node of several": Transport.fallback([http, batching]),
+    "a node that a middleware asks twice, for the first answer": (chain: Chain.Chain) =>
+      chain.pipe(
+        http,
+        Transport.wrap({
+          request: (request, next) => Effect.raceFirst(next(request), next(request)),
+        }),
+      ),
+  };
+  type Question = Effect.Effect<
+    bigint,
+    Call.Error | CodecError.CodecError,
+    Call.Reader | Transport.Transport
+  >;
+  const questions: Readonly<Record<string, Question>> = {
+    "a method": Eth.blockNumber(),
+    "a read of a contract": Erc20(`0x${"70".repeat(20)}` as Address.Address).totalSupply(),
+  };
+  const each = (Object.keys(transports) as Array<keyof typeof transports>).flatMap((of) =>
+    Object.keys(questions).map((asked) => [asked, of] as const),
+  );
+  it.effect.each(each)(
+    "is kept without the token that its request was given, when another one left since: %s, %s",
+    ([asked, of]) =>
+      Effect.gen(function* () {
+        const secondIsOut = yield* Deferred.make<void>();
+        const tokens: Array<string> = [];
+        // it repeats the token of the first one, once it has the second one too
+        const node = MockFetch.make(({ body, headers }) =>
+          Effect.gen(function* () {
+            const sent = JSON.parse(body);
+            const [{ method }] = [sent].flat();
+            const token = headers["authorization"]!;
+            const answering = (result: unknown) =>
+              MockHttp.json(
+                Array.isArray(sent)
+                  ? sent.map((call) => MockHttp.result(call, result))
+                  : MockHttp.result(sent, result),
+              );
+            if (method === "eth_chainId") return answering("0x7a69");
+            if (tokens.push(token) === 2) {
+              yield* Deferred.succeed(secondIsOut, undefined);
+              return yield* Effect.never;
+            }
+            yield* Deferred.await(secondIsOut);
+            return answering(`${token} is not known`);
+          }),
+        );
+        // a client whose token is another one each time
+        let made = 0;
+        const client = Layer.effect(HttpClient.HttpClient)(
+          Effect.map(
+            HttpClient.HttpClient,
+            HttpClient.mapRequest((request) =>
+              HttpClientRequest.setHeader(request, "authorization", `Bearer ${marker}-${made++}`),
+            ),
+          ),
+        ).pipe(Layer.provide(node));
+        const seen = yield* Effect.gen(function* () {
+          const first = yield* Effect.forkChild(observed(questions[asked]!));
+          while (tokens.length === 0) yield* Effect.yieldNow;
+          yield* Effect.forkChild(Effect.exit(Eth.gasPrice()));
+          return yield* Fiber.join(first);
+        }).pipe(Effect.provide(Transport.layer(transports[of](anvil))), Effect.provide(client));
+        assert.isAtLeast(new Set(tokens).size, 2);
+        assertSealed(seen);
+        const { error } = seen;
+        const codec = error._tag === "CodecError" ? error : error.cause;
+        assert.include(codec, {
+          _tag: "CodecError",
+          value: "<redacted:authorization> is not known",
+        });
+      }),
   );
 
   it.effect("is the very object that a wallet gave, one that throws while it is read too", () =>

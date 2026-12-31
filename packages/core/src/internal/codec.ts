@@ -68,7 +68,7 @@ export const decodeResult = <S extends Codec>(method: string, schema: S) => {
       Effect.withFiber(({ context }) => {
         // the answer, without what the transport in context asked with
         const transport = Context.getOrUndefined(context, Transport);
-        const said = (transport && nodeOf(transport).clean?.(result)) ?? result;
+        const said = (transport && nodeOf(transport).clean?.(result, context)) ?? result;
         if (said === result) return failing(result, cause);
         // what is written may end where it was too deep, and be read
         if (cause.message === TOO_DEEP) return failing(said, new Error(TOO_DEEP));

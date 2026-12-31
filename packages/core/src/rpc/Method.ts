@@ -19,6 +19,7 @@ import type { Matching, Named, Unnamed } from "../internal/names.ts";
 import * as Internal from "../internal/overload.ts";
 import type { Definition, Overloads } from "../internal/overload.ts";
 import * as Service from "../transport/service.ts";
+import { withTries } from "../transport/tries.ts";
 
 /**
  * Several definitions under the name they share: what {@link overload} returns, and
@@ -105,10 +106,12 @@ const define = <Name extends string, Params extends Codec, Result extends Codec>
   const spanned = Effect.withSpan(method, { kind: "client" }, { captureStackTrace: false });
   const call = (...args: ReadonlyArray<unknown>) =>
     spanned(
-      Service.Transport.use((transport) =>
-        encode(args).pipe(
-          Effect.flatMap((params) => transport.request(method, params)),
-          Effect.flatMap(decode),
+      withTries(
+        Service.Transport.use((transport) =>
+          encode(args).pipe(
+            Effect.flatMap((params) => transport.request(method, params)),
+            Effect.flatMap(decode),
+          ),
         ),
       ),
     );

@@ -1,7 +1,7 @@
 /**
  * The calls made close to each other as one JSON-RPC batch: what `batch` of `Transport.http` asks for.
  */
-import { type Context, Duration, Effect, Exit, Option } from "effect";
+import { Context, Duration, Effect, Exit, Option } from "effect";
 import type { Sent } from "../internal/client.ts";
 import { nowIn } from "../internal/now.ts";
 import type { Answer } from "./http.ts";
@@ -9,11 +9,13 @@ import * as JsonRpc from "./jsonRpc.ts";
 import type { Error, Transport } from "./service.ts";
 import { oneAnswer } from "./together.ts";
 import type { HttpOptions } from "./Transport.ts";
+import { Tries } from "./tries.ts";
 
 /** A call of a batch, and how the fiber that waits for it goes on. */
 interface Call {
   readonly method: string;
   readonly params: JsonRpc.Params;
+  readonly tries: Array<Sent> | undefined;
   readonly resume: (outcome: JsonRpc.Outcome) => void;
 }
 
@@ -108,6 +110,7 @@ export const batched: Batching = (
     }
     if (texts.length === 0) return;
     const sent: Sent = { times: 0 };
+    for (const [, { tries }] of written) tries?.push(sent);
     const answer = yield* Effect.exit(
       Effect.map(exchange(`[${texts.join(",")}]`, sent), (answer) => outcomes(answer, sent)),
     );
@@ -154,7 +157,7 @@ export const batched: Batching = (
   return (method, params) =>
     Effect.contextWith((context: Context.Context<never>) =>
       Effect.callback<unknown, Error>((resume) => {
-        const call: Call = { method, params, resume };
+        const call: Call = { method, params, tries: Context.get(context, Tries), resume };
         const batch = join(context, call);
         return Effect.sync(() => {
           batch.calls.delete(call);

@@ -10,6 +10,7 @@ import * as Address from "../primitives/Address.ts";
 import * as Hex from "../primitives/Hex.ts";
 import { call } from "../rpc/namespaces/eth/execution.ts";
 import { Transport } from "../transport/service.ts";
+import { withTries } from "../transport/tries.ts";
 import type { Reader, Request } from "./Reader.ts";
 
 /** What a call offers for its gas, when it has to offer some. */
@@ -66,9 +67,11 @@ export const ethCall = (called: Called, fee: Fee = {}, written = false) => {
   const plain = plainParams(called, fee, written);
   if (plain !== undefined) {
     return spanned(
-      Effect.flatMap(
-        Transport.use((transport) => transport.request(call.method, plain)),
-        decodeData,
+      withTries(
+        Effect.flatMap(
+          Transport.use((transport) => transport.request(call.method, plain)),
+          decodeData,
+        ),
       ),
     );
   }
