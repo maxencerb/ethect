@@ -390,7 +390,7 @@
     },
     "packages/core": {
       "name": "@ethect/core",
-      "version": "0.1.0-alpha.13",
+      "version": "0.1.0-alpha.14",
       "dependencies": {
         "@noble/curves": "catalog:",
         "@noble/hashes": "catalog:",
@@ -458,7 +458,7 @@
     },
     "packages/ui": {
       "name": "@ethect/ui",
-      "version": "0.1.0-alpha.1",
+      "version": "0.1.0-alpha.2",
       "devDependencies": {
         "@effect/vitest": "catalog:",
         "@ethect/core": "workspace:*",
@@ -498,7 +498,7 @@
     },
     "packages/walletconnect": {
       "name": "@ethect/walletconnect",
-      "version": "0.1.0-alpha.4",
+      "version": "0.1.0-alpha.5",
       "dependencies": {
         "@noble/curves": "catalog:",
         "@noble/hashes": "catalog:",
