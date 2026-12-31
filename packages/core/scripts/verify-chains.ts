@@ -74,13 +74,27 @@ const MOVING: ReadonlySet<number> = new Set(
   ].map((chain) => chain.id),
 );
 
+/**
+ * Asks about the state of block 0, up to five times while it is refused: behind one URL there may be
+ * several nodes, and some of them keep no old state.
+ */
+const askAtGenesis = async (url: string, method: string, address: string) => {
+  let answer = await ask(url, method, [address, "0x0"]);
+  for (let asked = 1; asked < 5 && !answer.ok; asked++)
+    answer = await ask(url, method, [address, "0x0"]);
+  return answer;
+};
+
 /** Whether there is code at an address in a block, as one node says it. */
 const codeAt = async (
   url: string,
   { address }: Deployment,
   block: bigint,
 ): Promise<Answer<boolean>> => {
-  const answer = await ask(url, "eth_getCode", [address, hex(block)]);
+  const answer =
+    block === 0n
+      ? await askAtGenesis(url, "eth_getCode", address)
+      : await ask(url, "eth_getCode", [address, hex(block)]);
   if (!answer.ok) return answer;
   return typeof answer.value === "string"
     ? { ok: true, value: answer.value !== "0x" }
@@ -123,22 +137,23 @@ const createdIn = async (url: string, { address, blockCreated }: Deployment): Pr
 
 /**
  * An account that sent one of the last transactions of the chain, and more than one in all. A testnet
- * has empty blocks, and some chains put one of an address of their own in each, which counts none.
+ * has empty blocks, and some chains put one of an address of their own in each, which counts none. So
+ * up to 200 of the last 4096 blocks are read, the latest first.
  */
-const lastSender = async (url: string): Promise<string | undefined> => {
+const lastSender = async (url: string): Promise<Answer<string>> => {
   const latest = await ask(url, "eth_blockNumber", []);
-  if (!latest.ok) return undefined;
+  if (!latest.ok) return latest;
   const head = Number(latest.value);
   const still = new Set<string>();
-  for (let back = 0; back <= Math.min(head, 4096); back = back * 2 || 1) {
+  for (let back = 0; back <= Math.min(head, 4096); back += 1 + Math.floor(back / 32)) {
     const sent = await transactionsOf(url, hex(BigInt(head - back)));
     const from = sent.ok ? sent.value.at(-1)?.from : undefined;
     if (from === undefined || still.has(from)) continue;
     const count = await ask(url, "eth_getTransactionCount", [from, "latest"]);
-    if (count.ok && Number(count.value) > 1) return from;
+    if (count.ok && Number(count.value) > 1) return { ok: true, value: from };
     still.add(from);
   }
-  return undefined;
+  return { ok: false, why: "nobody sent a transaction lately, to know block 0 by" };
 };
 
 /**
@@ -146,11 +161,14 @@ const lastSender = async (url: string): Promise<string | undefined> => {
  * had sent more than one transaction there, which is that of the block itself on some chains. Who
  * sent the last one is asked, since they have sent some now.
  */
-const knowsGenesis = async (url: string): Promise<boolean> => {
+const knowsGenesis = async (url: string): Promise<Answer<true>> => {
   const from = await lastSender(url);
-  if (from === undefined) return false;
-  const then = await ask(url, "eth_getTransactionCount", [from, "0x0"]);
-  return then.ok && Number(then.value) <= 1;
+  if (!from.ok) return from;
+  const then = await askAtGenesis(url, "eth_getTransactionCount", from.value);
+  if (!then.ok) return then;
+  return Number(then.value) <= 1
+    ? { ok: true, value: true }
+    : { ok: false, why: "answers with the state of today for block 0" };
 };
 
 /** How one node proves where a contract was deployed, `false` when it proves it was not there. */
@@ -158,8 +176,8 @@ const proofOf = async (url: string, given: Deployment): Promise<Answer<string | 
   const at = await codeAt(url, given, given.blockCreated);
   if (given.blockCreated === 0n) {
     if (!at.ok) return at;
-    if (!(await knowsGenesis(url))) return { ok: false, why: "does not know block 0" };
-    return { ok: true, value: at.value && "in the state of block 0" };
+    const genesis = await knowsGenesis(url);
+    return genesis.ok ? { ok: true, value: at.value && "in the state of block 0" } : genesis;
   }
   if (at.ok && !at.value) return { ok: true, value: false };
   const before = await codeAt(url, given, given.blockCreated - 1n);
