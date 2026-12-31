@@ -3,7 +3,7 @@
 "@ethect/walletconnect": minor
 ---
 
-**Breaking:** the reason `FeeTooHigh` means something else. It says that a whole send costs more than its new `maxFee`. For a unit of gas, the option `limit` is `maxGasPrice` now, and its reason `GasPriceTooHigh`. Update both packages together.
+**Breaking:** the reason `FeeTooHigh` means something else. It says that a whole send costs more than its new `maxFee`. For a unit of gas, the option `limit` is `maxGasPrice` now, and its reason `GasPriceTooHigh`. Update both packages together: an older `@ethect/walletconnect` passes over a maximum said around its wallet.
 
 A send takes no more in fees than its `maxFee`. Show a person what `Tx.estimate` says, then hold the send to it:
 
