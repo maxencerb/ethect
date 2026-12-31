@@ -27,6 +27,6 @@ export const maximaOf = Effect.fnUntraced(function* (from: Address.Address) {
   if (capsFees !== undefined && (yield* capsFees(from))) return maxima;
   return yield* new Tx.Unsupported({
     reason: { _tag: "Signing" },
-    message: `This signer works as a wallet does: it holds no \`${name}\`. Nothing was sent. Use a signer with a key, or no \`Tx.${name}\` around the wallet`,
+    message: `This signer works as a wallet does: it holds no \`${name}\`. Nothing was sent. Use a signer with a key, or no \`Tx.${name}\` around the wallet. One of your own says with \`capsFees\` that it holds both maxima`,
   });
 }, Effect.catch(refusing));

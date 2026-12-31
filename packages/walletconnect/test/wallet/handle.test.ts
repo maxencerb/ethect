@@ -487,23 +487,33 @@ describe("a limit said around the wallet", () => {
     }),
   );
 
-  it.effect("is not dropped by a signer that cannot keep it: it is not asked", () =>
-    Effect.gen(function* () {
-      for (const [capsFees, maxima] of [
-        [undefined, both],
-        [() => Effect.succeed(false), both],
-        [undefined, Tx.maxFee(9n) as typeof both],
-        [undefined, Tx.maxGasPrice(7n) as typeof both],
-      ] as const) {
-        const { ask, batch, given } = yield* under(capsFees, maxima);
-        for (const [method, params] of ways) {
-          assert.strictEqual((yield* Effect.flip(ask(method, params))).code, 4200, method);
+  it.effect(
+    "is not dropped by a signer that cannot keep it: it is not asked, and the log says why",
+    () => {
+      const logged: Array<string> = [];
+      const logger = Logger.make(({ message }) => void logged.push(String(message)));
+      return Effect.gen(function* () {
+        for (const [capsFees, maxima, name] of [
+          [undefined, both, "maxFee"],
+          [() => Effect.succeed(false), both, "maxFee"],
+          [undefined, Tx.maxFee(9n) as typeof both, "maxFee"],
+          [undefined, Tx.maxGasPrice(7n) as typeof both, "maxGasPrice"],
+        ] as const) {
+          const { ask, batch, given } = yield* under(capsFees, maxima);
+          for (const [method, params] of ways) {
+            logged.length = 0;
+            const refused = yield* Effect.flip(ask(method, params));
+            assert.strictEqual(refused.code, 4200, method);
+            assert.deepStrictEqual(logged, [
+              `The app was told "${refused.message}". What the signer said: This signer works as a wallet does: it holds no \`${name}\`. Nothing was sent. Use a signer with a key, or no \`Tx.${name}\` around the wallet. One of your own says with \`capsFees\` that it holds both maxima`,
+            ]);
+          }
+          assert.lengthOf(given, 0);
+          // the app may ask for them again
+          assert.isUndefined(yield* batch);
         }
-        assert.lengthOf(given, 0);
-        // the app may ask for them again
-        assert.isUndefined(yield* batch);
-      }
-    }),
+      }).pipe(Effect.provide(Logger.layer([logger])));
+    },
   );
 });
 
