@@ -2,4 +2,4 @@
 "@ethect/walletconnect": patch
 ---
 
-A frame of a relay that cannot be read is passed over, and the connection goes on. Before, the client of `Relay.webSocket` could stop for good on one: it stayed `Connected`, and no message came any more until the page was loaded again.
+An answer of a relay is passed over when its `id` cannot be written as a text, and the connection goes on. Before, the client of `Relay.webSocket` stopped for good on one: it stayed `Connected`, and no message came any more until the page was loaded again.
