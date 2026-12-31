@@ -18,10 +18,10 @@ it("a page that asks another machine gets no answer, and its test is told", asyn
       return Promise.all([asked, opened.then(() => false)]);
     });
     expect(answered).toEqual([false, false]);
-    expect(refused.splice(0).map(({ message }) => message.split(",")[0])).toEqual([
-      "A test asked node.invalid",
-      "A test asked relay.invalid",
-    ]);
+    // which of the two goes out first is for the browser
+    expect(new Set(refused.splice(0).map(({ message }) => message.split(",")[0]))).toEqual(
+      new Set(["A test asked node.invalid", "A test asked relay.invalid"]),
+    );
   } finally {
     await browser.close();
   }
