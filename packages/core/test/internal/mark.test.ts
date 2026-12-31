@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import * as Mark from "../../src/internal/mark.ts";
 import { raise, raiseMore } from "../../src/tx/replace/raise.ts";
-import type { Market } from "../../src/signer/local/fees.ts";
+import { type Market, twice } from "../../src/signer/local/fees.ts";
 import { onChain } from "../tx/kit.ts";
 
 /** A base fee, and a tip. */
@@ -83,6 +83,7 @@ describe("the mark of a key in the fees", () => {
     tip: Effect.succeed(tip),
     price: Effect.succeed(base + tip),
     blockGas: Effect.succeed(undefined),
+    rule: twice,
   });
   const sent = Mark.write(Mark.of("payout-7"), {
     maxFeePerGas: 41n * 10n ** 9n,
@@ -102,13 +103,13 @@ describe("the mark of a key in the fees", () => {
       const given = { maxFeePerGas: 10n ** 11n, maxPriorityFeePerGas: 10n ** 10n };
       assert.deepStrictEqual(yield* raise(sent, { fees: given }, node), given);
       const limit = raised.maxFeePerGas! - 1n;
-      const under = yield* raise(sent, { limit }, node);
+      const under = yield* raise(sent, { maxGasPrice: limit }, node);
       assert.isTrue(under.maxFeePerGas! <= limit);
       assert.strictEqual(Mark.read(under), Mark.of("payout-7"));
       assert.isTrue(under.maxFeePerGas! * 10n >= sent.maxFeePerGas * 11n);
       // the least a node takes is the limit: no other cap is under it
       const least = (sent.maxFeePerGas * 11n + 9n) / 10n;
-      const last = yield* raise(sent, { limit: least }, node);
+      const last = yield* raise(sent, { maxGasPrice: least }, node);
       assert.strictEqual(last.maxFeePerGas, least);
     }).pipe(onChain(1)),
   );

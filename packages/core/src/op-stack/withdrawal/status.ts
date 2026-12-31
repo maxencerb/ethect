@@ -33,23 +33,18 @@ import type * as Address from "../../primitives/Address.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import type { Transport } from "../../transport/service.ts";
 import type { TransportUnknownChain } from "../../transport/unknownChain.ts";
-import { failedMessages, successfulMessages } from "../messenger.ts";
+import { failedMessages, runs, successfulMessages } from "../messenger.ts";
 import * as Definitions from "../OptimismPortal.ts";
 import { L2_MESSENGER } from "../predeploys.ts";
 import type { Status, Withdrawal } from "../Withdrawal.ts";
 import { candidates, finalizableAt, type Portal, soonest } from "./candidates.ts";
-import { WithdrawalUnsupported } from "./errors.ts";
+import type { WithdrawalUnsupported } from "./errors.ts";
 import * as Games from "./games.ts";
 import { at } from "./moments.ts";
+import { answered, gamesOf, settings } from "./portal.ts";
 
-/** What the portals before version 4 have none of, or not all. */
-export const settings = {
-  registry: Fn.optional(Definitions.anchorStateRegistry),
-  factory: Fn.optional(Definitions.disputeGameFactory),
-  maturity: Fn.optional(Definitions.proofMaturityDelaySeconds),
-  finality: Fn.optional(Definitions.disputeGameFinalityDelaySeconds),
-  proofs: Fn.optional(Definitions.numProofSubmitters),
-};
+/** How many proofs a withdrawal has. The portals before version 4 may not say. */
+const numProofs = Fn.optional(Definitions.numProofSubmitters);
 
 /** How many are read at once, of a list whose length anyone can add to. */
 const PAGE = 100;
@@ -127,8 +122,8 @@ const proofOf = Effect.fnUntraced(function* (
 const finalized = Effect.fnUntraced(function* (withdrawal: Withdrawal, readAt: DateTime.Utc) {
   const over: Status.Finalized = { _tag: "Finalized", readAt };
   const { sender, target: messenger, data, gasLimit: gas } = withdrawal;
-  if (sender !== L2_MESSENGER) return over;
   const messageHash = Hash.keccak256(Bytes.fromDigits(data, 2));
+  if (sender !== L2_MESSENGER || !runs(data, messageHash)) return over;
   const { failed, succeeded } = yield* all({
     failed: failedMessages(messageHash).at(messenger),
     succeeded: successfulMessages(messageHash).at(messenger),
@@ -151,35 +146,31 @@ export const status: (
     finalized: Definitions.finalizedWithdrawals(hash).at(address),
     paused: Definitions.paused().at(address),
     now: timestamp,
-    registry: settings.registry().at(address),
-    factory: settings.factory().at(address),
-    maturity: settings.maturity().at(address),
-    finality: settings.finality().at(address),
-    proofs: settings.proofs(hash).at(address),
+    ...settings(address),
+    proofs: numProofs(hash).at(address),
     first: firstSubmitter(hash, 0n).at(address),
   });
   const readAt = at(read.now);
   if (read.finalized) return yield* finalized(withdrawal, readAt);
   const { registry, factory, maturity, finality, proofs } = read;
-  const said = Option.all({ registry, factory, maturity, finality, proofs });
-  if (Option.isNone(said)) return yield* new WithdrawalUnsupported({ portal: address });
+  const said = yield* answered(
+    address,
+    Option.all({ registry, factory, maturity, finality, proofs }),
+  );
   if (read.paused) return { _tag: "Paused", readAt };
 
   const submitter = options?.submitter;
   const known = submitter === undefined ? Option.toArray(read.first) : [submitter];
   const proofsOf = (accounts: ReadonlyArray<Address.Address>) =>
-    Effect.forEach(accounts, (account) => proofOf(withdrawal, account, said.value.proofs), {
+    Effect.forEach(accounts, (account) => proofOf(withdrawal, account, said.proofs), {
       concurrency: PAGE,
     });
   const [games, ofKnown, after] = yield* Effect.all(
     [
-      all({
-        gameType: Games.Registry(said.value.registry).respectedGameType(),
-        count: Games.Factory(said.value.factory).gameCount(),
-      }),
+      gamesOf(said),
       proofsOf(known),
       submitter === undefined
-        ? submittersAfter(known, withdrawal, said.value.proofs)
+        ? submittersAfter(known, withdrawal, said.proofs)
         : Effect.succeed([]),
     ],
     { concurrency: "unbounded" },
@@ -188,7 +179,7 @@ export const status: (
   if (made.some((one) => one.finalized)) return yield* finalized(withdrawal, readAt);
   const taken = made.find((one) => one.taken);
   if (taken !== undefined) return { _tag: "ReadyToFinalize", readAt, proof: taken.proof };
-  const portal: Portal = { ...said.value, now: read.now };
+  const portal: Portal = { ...said, now: read.now };
   const [first] = (yield* Effect.forEach(
     made,
     ({ proof, provenAt }) =>

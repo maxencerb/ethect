@@ -8,9 +8,9 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 Read several calls together: lists and records of them, nested as you like. The answer has the
 shape of the question.
 
-What is kept is taken from memory. The other calls leave with the reads run beside them, in one
-`eth_call` to Multicall3 and at one block. On
-[`Call.direct`](/reference/call/reader/#callall-on-it), each call is a request of its own.
+What is kept is taken from memory. By default the other calls leave with the reads run beside
+them, in one `eth_call` to Multicall3 and at one block. With `from`, `gas` or an override, and on
+[`Call.direct`](/reference/call/reader/#callall-on-it), each call leaves separately.
 
 ## Usage
 
@@ -47,8 +47,17 @@ the symbol, decimals and balance reads on a chain with Multicall3. Only requests
 
 <Trace />
 
-A single call goes directly to the node. `from`, `gas`, overrides and the
-[batch limits](/reference/call/batching/#the-limits) can also change the request count.
+A single call goes directly to the node. A creation has no address to aggregate and leaves alone too.
+`from`, `gas`, overrides and the [batch limits](/reference/call/batching/#the-limits) can also change
+the request count.
+
+A [search in turn](/reference/fn/first-of/#in-turn) can ask again after that batch. At
+`"latest"` the next function may read a later block. To read them all at one block, give
+`Call.all` its number or hash.
+
+Over [a wallet given for no chain](/reference/eip1193/#layer), several calls that can leave
+separately ask `eth_chainId` first and beside each request. That includes a reader of your
+own, `Fn.firstOf` and `Fn.optional`. A move the wallet reports fails the group with `WrongChain`.
 
 <details>
 <summary>Exact requests and exceptions</summary>
@@ -69,14 +78,15 @@ A single call goes directly to the node. `from`, `gas`, overrides and the
 | some kept, or on their way | the others: a call kept is not asked, a call on its way is waited for. Only a function with a rule, or a read at a block hash, is kept or waited for |
 | two or more, same options | one `eth_call` of `aggregate3`, shared with the reads of the wave |
 | one | the `eth_call` of that call |
+| with `Fn.firstOf` in turn | the first function with the batch, then one request for each further function asked |
 | with `from`, `gas`, an override or `batch: false` | one `eth_call` per call |
 | with [the state of the chain](/reference/call/state/) among them | the same `eth_call`: each value is one more call of its `aggregate3`. At a tag that moves, every call whose key has a block is asked in it, kept or not |
-| with `Call.baseFee`, on a node that [cannot be paid inside a call](/reference/call/state/#basefee) | `eth_getBlockByNumber` first, then the `eth_call` at the hash of that block |
+| with `Call.baseFee`, on a node that [cannot be paid inside a call](/reference/call/state/#basefee) | the header first, then the `eth_call` at the hash of that block. By hash the header takes `eth_getBlockByHash`, then `eth_getBlockByNumber` with `requireCanonical: true` |
 | with `Call.blockHash` of a block [the chain no longer holds](/reference/call/state/#blockhash) | the `eth_call`, then `eth_getBlockByNumber` for that hash |
 | more than [the limits](/reference/call/batching/#the-limits) | `eth_blockNumber` first, then one `eth_call` per piece at that number |
 
-On each reader, for a `Call.all` of N calls, k of them kept and m on their way. Only a call of a
-function with a rule, or at a block hash, is among k and m:
+For N contract calls that each ask one function, k are kept and m on their way.
+Only a call of a function with a rule, or at a block hash, is among k and m.
 
 | Reader | Requests | Calls asked |
 | --- | --- | --- |
@@ -319,6 +329,18 @@ Calls that read, `Erc20(token).balanceOf(owner)`, [raw bytes](/reference/call/ra
 and the [state of the chain](/reference/call/state/). A call of a function that writes is not
 read: it does not compile.
 
+### options
+
+The keys below, and no other. One it does not know does not compile, in options kept in a variable
+too, and the message names the one to give:
+
+```ts
+const atStart = { batch: false, blockNumber: 0n };
+// @ts-expect-error `blockNumber` is no option of Call.all:
+// give `block`
+Call.all(calls, atStart);
+```
+
 ### options.mode (optional)
 
 - **Type:** `"result"`
@@ -335,7 +357,8 @@ The block every call is read at.
 ### options.from, options.gas, options.stateOverride, options.blockOverride (optional)
 
 As the [read options](/reference/call/options/#from) say. Each of them makes every
-call a request of its own: a multicall is one call, from one sender, over one state.
+call a request of its own: a multicall is one call, from one sender, over one state. At `"latest"`,
+two of them can be read at two blocks: name one with `block`.
 
 ```ts
 import { Call, Erc20, type Address } from "@ethect/core";
@@ -361,8 +384,8 @@ keeps nothing: [`Call.uncached`](/reference/call/options/#uncached).
 - **Type:** `boolean`
 - **Default:** `true`
 
-`false` sends every call as a request of its own. Piped, it is
-[`Call.unbatched`](/reference/call/options/#unbatched).
+`false` sends every call as a request of its own. At `"latest"`, two of them can be read at two
+blocks. Piped, it is [`Call.unbatched`](/reference/call/options/#unbatched).
 
 ## Behavior
 
@@ -373,10 +396,11 @@ keeps nothing: [`Call.uncached`](/reference/call/options/#uncached).
 - **It leaves with the wave.** On the reader that batches, the calls not kept join the reads
   issued with them, in one `eth_call`, and wait for the window `Call.batching` sets, as any
   read does.
-- **One block for its misses.** The calls it sends are answered from the same block, also
+- **One block for its misses.** The calls it sends in a batch are answered from the same block, also
   when they take several requests: see [the limits](/reference/call/batching/#the-limits). An
   answer taken from memory, or from a read already on its way, can be of an earlier block when
-  the block is a tag that moves, as `"latest"`. At a number or a hash everything is exact.
+  the block is a tag that moves, as `"latest"`. At a number or a hash everything is of that block,
+  but for a call [kept](/reference/call/cache/) for `"Infinity"`: its key has no block.
 - **The same call twice is asked once** for a function with a rule, and on the reader that
   batches for any function: both places get the answer. A function with no rule on
   `Call.direct` is asked twice.
@@ -396,8 +420,8 @@ keeps nothing: [`Call.uncached`](/reference/call/options/#uncached).
 - **The calls are those given.** A list changed after `Call.all(list)`, while the node answers,
   changes nothing.
 - **A reader that does not batch gets the calls concurrently.** With
-  [`Call.direct`](/reference/call/reader/#callall-on-it), each call is a request of its own,
-  each at the block said. At a tag that moves, as `"latest"`, two calls can be read at two
+  [`Call.direct`](/reference/call/reader/#callall-on-it), each call leaves separately
+  at the block said. At a tag that moves, as `"latest"`, two calls can be read at two
   blocks. A [reader](/reference/call/reader/#reader) of your own gets the calls not kept in
   one `callMany`, else one `call` each.
 - **A block named gives one block with any reader.** `Call.block(n)`, or the key `block`, with

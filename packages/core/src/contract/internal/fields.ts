@@ -5,6 +5,7 @@ import { layoutOf, type Type } from "../../abi/Type.ts";
 import { string } from "../../abi/types/elementary.ts";
 import { type Fields as Written, struct } from "../../abi/types/struct.ts";
 import { AbiError } from "../../errors/AbiError.ts";
+import { abiError, about } from "../../internal/abiError.ts";
 import { inLine, shown } from "./text.ts";
 
 /** The names of fields and their types, in the order they are written in. */
@@ -29,7 +30,7 @@ export const fieldsOf = (fields: Written): Fields => {
   return {
     names,
     types: names.map((name) => fields[name]!),
-    refused: layout?.kind === "invalid" ? new AbiError({ message: layout.reason }) : undefined,
+    refused: layout?.kind === "invalid" ? abiError("InvalidDefinition", layout.reason) : undefined,
   };
 };
 
@@ -97,12 +98,12 @@ export const refusedBy = (
       ? refusalOf(fields, valuesOf(fields.names, values), failure)
       : [undefined, fields.refused];
   const at = field === undefined ? name : `${name}: ${field}`;
-  if (why instanceof AbiError) return new AbiError({ message: `${at}: ${why.message}` });
+  if (why instanceof AbiError) return about(at, why);
   const { error } = why;
   // words are given as they are, and not between quotes
   const words = error instanceof Error ? error.message || error.name : error;
   const reason = typeof words === "string" ? inLine(words) : shown(words);
-  return new AbiError({ message: `${at}: a type of your own refused a value: ${reason}` });
+  return abiError("InvalidValue", `${at}: a type of your own refused a value: ${reason}`);
 };
 
 /** What ABI bytes hold for the fields, by name. */

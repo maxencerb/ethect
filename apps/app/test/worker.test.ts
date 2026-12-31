@@ -21,6 +21,8 @@ let url = "";
 beforeAll(async () => {
   vi.stubEnv("NODE_ENV", "production");
   vi.stubEnv("VITE_REOWN_PROJECT_ID", "of-a-test");
+  // the preview asks Cloudflare for an example of `request.cf`, which the page does not read
+  vi.stubEnv("CLOUDFLARE_CF_FETCH_ENABLED", "false");
   await (await createBuilder({ root, logLevel: "error" })).buildApp();
   const server = await preview({ root, logLevel: "error", preview: { port: 0 } });
   url = server.resolvedUrls!.local[0]!;
@@ -124,9 +126,14 @@ describe("the Worker", () => {
     expect(policy).toContain("frame-ancestors https://app.safe.global");
     expect(policy).not.toContain("unsafe");
     expect(page.headers.get("cross-origin-opener-policy")).toBe("same-origin-allow-popups");
+    const permissions = page.headers.get("permissions-policy")!;
+    for (const closed of ["camera", "microphone", "geolocation", "payment"])
+      expect(permissions).toContain(`${closed}=()`);
+    expect(permissions).not.toContain("publickey-credentials"); // the passkey needs it
 
     const manifest = await fetch(new URL("manifest.json", url));
     expect(manifest.headers.get("access-control-allow-origin")).toBe("*");
+    expect(manifest.headers.get("x-content-type-options")).toBe("nosniff");
     const { iconPath, name } = await manifest.json();
     expect(name).toBe("ethect");
     const icon = await fetch(new URL(iconPath, url));

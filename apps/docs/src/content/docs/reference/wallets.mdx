@@ -35,7 +35,7 @@ Effect.runFork(
 | [`Wallets.of(wallets)`](#of) | layer | A fixed list: none on a server, a fake in a test, a wallet of your own. |
 | [`Wallets.all(sources)`](#all) | layer | Several sources as one list. |
 | [`Wallets.map(change)`](#map) | function | The wallets of a source, each changed: another name, a host, a `disconnect`. |
-| [`Wallets.revoking`](#revoking) | function | The same wallet, which also forgets the page when the user disconnects. For `Wallets.map`. |
+| [`Wallets.revoking`](#revoking) | function | The same wallet, asked to forget the page when the user disconnects. For `Wallets.map`. |
 | [`Wallets.storage`](#storage) | layer | The `localStorage` of the page, for the wallets that keep something. Memory when the browser refuses it. |
 | [`Wallets.get`](#get) | effect | The wallets known now. |
 | [`Wallets.find(id)`](#find) | function | The wallet of an `id`, or none. |
@@ -61,9 +61,9 @@ What a picker shows, and what [`Connection.connect`](/reference/connection/conne
 | `kind` | `Wallets.Kind`, optional | How a person reaches it: [one of four](#how-a-person-reaches-a-wallet). |
 | `get` | `Wallets.Get`, optional | [Where to get it](#where-to-get-a-wallet), for a person who does not have it. |
 | `provider` | `Effect<Eip1193.Provider, Signer.Error>` | The wallet's [provider](/reference/eip1193/#provider). An effect: it runs when the user picks the wallet, and when `Connection` reconnects to it. |
-| `host` | `boolean`, optional | `true` when the page runs inside this wallet: in the browser of its app, or in a frame it opened. [`Connection.reconnect`](/reference/connection/connect/#reconnect) connects it when the page opens. `Wallets.browser` sets it for [these wallets](#the-wallet-a-page-runs-in). |
-| `disconnect` | `Effect<void>`, optional | Ends what the wallet keeps open for the app. [`Connection.disconnect`](/reference/connection/connect/#disconnect) runs it, and so does a [`connect`](/reference/connection/connect/) to another wallet. |
-| `forget` | `Effect<void>`, optional | Has the wallet forget the page, so that the user is asked again the next time. Only [`Connection.disconnect`](/reference/connection/connect/#disconnect) runs it, at the same time as `disconnect`: a wallet that another one takes the place of keeps its permission. [`Wallets.revoking`](#revoking) sets it. |
+| `host` | `boolean`, optional | `true` when the page runs inside this wallet: in the browser of its app, or in a frame it opened. [`Connection.reconnect`](/reference/connection/connect/#reconnect) can connect it when the page opens, unless the user left it. `Wallets.browser` sets it for [these wallets](#the-wallet-a-page-runs-in). |
+| `disconnect` | `Effect<void>`, optional | Ends what the wallet keeps open for the app. [`Connection.disconnect`](/reference/connection/connect/#disconnect) runs it, and so does a [`connect`](/reference/connection/connect/) to another wallet with a different provider. |
+| `forget` | `Effect<void>`, optional | Asks the wallet to forget the page. Only [`Connection.disconnect`](/reference/connection/connect/#disconnect) runs it, alongside `disconnect` or after it if it already runs. [`Wallets.revoking`](#revoking) sets it. |
 | `cancel` | `Effect<void>`, optional | Gives up what the wallet shows for a connection nobody waits for any more. [See below](#a-wallet-that-shows-something). |
 | `shows` | `Stream<Option<Wallets.Shown>>`, optional | What the page has to show for it, and none most of the time. [See below](#what-the-page-shows-for-a-wallet). |
 
@@ -164,7 +164,7 @@ const phone: Wallets.Wallet = {
   for it too, so that it opens a new session and not the one that is ending.
 - **It may run before `provider`.** The user may disconnect right after a reload, before the
   provider was asked for.
-- **It runs when another wallet is connected in its place.** Nobody waits for it then.
+- **It runs when another wallet is connected in its place.** Nobody waits for it then. Two entries with the same provider keep the connection open.
 - **It runs while the wallet is being asked too.** The user may give up just after the session was
   opened.
 
@@ -195,8 +195,8 @@ const inPopup: Wallets.Wallet = {
 - **It never runs once the wallet gave its accounts**, or refused.
   [`Siwe.connect`](/reference/siwe/connect/) asks for a signature next: there, it is once the wallet
   signed.
-- **Only a click on the same wallet waits for it**, so that the wallet shows one thing at a time. If
-  it fails, the log has a warning.
+- **A click on the same wallet waits for it**, and so does ending its session. If it fails, the
+  log has a warning.
 
 ### What the page shows for a wallet
 
@@ -268,8 +268,12 @@ const installed = Wallets.get.pipe(Effect.provide(Wallets.browser));
 - **The host is in the list at once.** Where the page is open in the browser of a wallet's app,
   that wallet has `host: true` and no `kind`, `"injected"` included. Every other one is an
   `"extension"`. [Its rules](#the-wallet-a-page-runs-in) say how a host is recognized.
-- **The same id again replaces the wallet**, in the place it had. An announcement that
-  changes nothing is not said again.
+- **A name has 200 characters at most.** A longer one is cut.
+- **The first wallet to announce an id keeps it.** The same provider again may bring another name or
+  icon, and the wallet keeps its place in the list. Another provider with that id is left out, so the
+  wallet a user picked is the one that is asked. Two builds of one wallet need two ids.
+- **A wallet writes its own name, id and icon.** Nobody has checked them: any extension can say that
+  it is another one.
 
 ### The wallet a page runs in
 
@@ -444,15 +448,14 @@ const Sources = Wallets.browser.pipe(
 
 ## revoking
 
-A wallet remembers the pages it gave its accounts to. After `Connection.disconnect`, the next
-click on it connects at once, with no prompt. With `revoking`, the wallet forgets the page, and the
-next click asks the user again. It sets the `forget` of the wallet, and leaves its `disconnect` as it
-is.
+A wallet may remember the page after `Connection.disconnect`. With `revoking`, it is asked to
+forget the page so the next click asks the user again. This sets the `forget` of the wallet and
+leaves its `disconnect` as it is.
 
 ```ts
 import { Wallets } from "@ethect/core";
 
-// `Connection.disconnect` also gives the permission back.
+// `Connection.disconnect` asks the wallet to take the permission back.
 const Sources = Wallets.browser.pipe(Wallets.map(Wallets.revoking));
 ```
 
@@ -464,11 +467,11 @@ const Sources = Wallets.browser.pipe(Wallets.map(Wallets.revoking));
   its permission, and so does one that gave its place to the wallet around the page.
 - **A prompt that is still open can still be approved.** The wallet then knows the page, and the
   page is not connected.
-- **Every tab of the site is disconnected.** The permission is the site's, and not the tab's.
+- **Revocation applies to every tab of the site.** The wallet gives permission to the site.
 
 | Wallet, in December 2026 | Forgets the page |
 | --- | --- |
-| MetaMask 13.61.1, Ambire 7.3.2, Rainbow 1.6.11 | yes, locked or not |
+| MetaMask 13.61.1, Ambire 7.3.2, Rainbow 1.6.13 | yes, locked or not |
 | Rabby 0.94.21 | yes. While it is locked it does nothing, and says it did |
 
 ## storage
@@ -493,13 +496,22 @@ const Sources = Wallets.all([Wallets.browser, Phone]).pipe(
 
 | The page | `Wallets.storage` is |
 | --- | --- |
-| has a `localStorage` | that storage |
+| has a `localStorage` | that storage. A write fails when it is full: a browser gives a site about 5 MB |
 | may not use it: the user blocks the data of sites, or the page is in a frame without storage | memory, and the log has a warning |
 | is rendered on a server | memory |
 
 With memory the wallets work as usual, and nothing is kept: the next visit asks again. Reading
 `localStorage` yourself throws where the browser refuses it. In a layer, that leaves the page with
 no wallet at all.
+
+When the storage is full, a phone and a Coinbase Wallet still connect: their sessions are in memory
+until the page is loaded again.
+
+:::caution[A payment goes in Tx.Once.page]
+Where this is memory, a reload forgets what was paid, and the same click pays again. Give
+[`Tx.sendOnce`](/reference/tx/send-once/) the layer [`Tx.Once.page`](/reference/tx/send-once/#txoncepage):
+in such a browser it sends nothing.
+:::
 
 ## get
 
@@ -651,7 +663,7 @@ Listing wallets asks them nothing. Only `Wallets.revoking` sends a request, when
     <Request to="program">dispatches `"eip6963:requestProvider"`: the wallets that are there answer at once</Request>
   </Phase>
   <Phase when="each announcement `{ info: { uuid, name, icon, rdns }, provider }`">
-    <Request to="program">a wallet `{ id: rdns, name, icon, kind: "extension", provider }`. The same id again replaces it</Request>
+    <Request to="program">a wallet `{ id: rdns, name, icon, kind: "extension", provider }`. The first to have an id keeps it</Request>
     <Request to="program">what is not an announcement is left out</Request>
   </Phase>
   <Phase when="one turn of the event loop later">

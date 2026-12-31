@@ -18,6 +18,7 @@ import * as Access from "./access.ts";
 import * as Connection from "./connection.ts";
 import * as Exchange from "./exchange.ts";
 import { complete, type Limits } from "./limits.ts";
+import { seconds } from "../protocol/seconds.ts";
 import * as Wire from "./wire.ts";
 
 export type { Limits } from "./limits.ts";
@@ -37,8 +38,9 @@ export interface Options {
   readonly path?: `/${string}`;
   /**
    * The address clients use, `"wss://relay.example.com"`: a token for any other is refused. Without
-   * it, the relay is for this machine: it only takes clients that call `localhost`, `127.0.0.1` or
-   * `[::1]`.
+   * it, the relay only takes tokens for `localhost`, an IPv4 address starting with `127.` or
+   * `[::1]`. A client says itself which address it calls, so serve it on `127.0.0.1` too: that is
+   * what keeps the others out.
    */
   readonly url?: `ws://${string}` | `wss://${string}`;
   /**
@@ -86,8 +88,9 @@ const refuse = Effect.fnUntraced(function* (
 
 /**
  * A relay, as a route of the `HttpRouter` in context: for tests, and for an app and a wallet that
- * are both yours. Without a `url` it only takes clients of this machine. What waits is in the memory
- * of this process: a restart forgets it, and the clients come back by themselves.
+ * are both yours. Without a `url` it only takes tokens for loopback addresses or `localhost`.
+ * Serving it on `127.0.0.1` keeps other machines out. What waits is in the memory of this
+ * process: a restart forgets it, and the clients come back by themselves.
  */
 export const layer = ({
   allow = () => Effect.succeed(true),
@@ -125,13 +128,13 @@ export const layer = ({
 
     /** The id of a client that may connect, or why it may not. */
     const admitted = Effect.fnUntraced(function* (query: URLSearchParams, origin?: string) {
-      const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
-      const read = Access.read(query.get("auth"), now, url);
+      const now = yield* seconds;
+      const read = Access.read(query.get("auth"), now, url, limits.tokenLife);
       if (Result.isFailure(read)) {
         if (read.failure === Access.elsewhere && url === undefined && !isWarned) {
           isWarned = true;
           yield* Effect.logWarning(
-            'This relay was given no `url`, so it only takes clients of this machine. Give it the address clients use: `url: "wss://…"`',
+            'This relay was given no `url`, so it only takes clients that call `localhost`. Give it the address clients use: `url: "wss://…"`',
           );
         }
         return read;

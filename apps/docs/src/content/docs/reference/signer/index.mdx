@@ -38,6 +38,7 @@ import { Signer } from "@ethect/core";
 | [`Signer.signTransaction(call, options?)`](/reference/signer/sign-transaction/) | function | Signs a call as a transaction, and sends nothing. |
 | [`Signer.signAuthorization(delegate, options?)`](/reference/signer/sign-authorization/) | function | Signs that an account runs the code of a contract (EIP-7702), and sends nothing. |
 | [`Signer.Nonces`](/reference/signer/nonces/) | strategies | How a local signer hands out nonces: `serial`, the default, or `pipelined`. |
+| [`Signer.BuiltInNonces`](/reference/signer/nonces/#use) | type | What `serial` and `pipelined` are: a strategy whose failures are known. |
 | [`Signer.Signer`](#the-services) | service | What signs messages and typed data. |
 | [`Signer.Sender`](#the-services) | service | What sends: [`Tx`](/reference/tx/) asks for it. |
 | [`Signer.Authorizer`](#the-services) | service | What signs an authorization. Only a key provides it. |
@@ -86,11 +87,12 @@ wallet and a smart account give neither.
 | `Signer.Sender` | `accounts` | The accounts it sends from. |
 | | `capabilities(account, chainId)` | What it can do for an account on a chain. |
 | | `signsHere(account)`, optional | Whether what it signs for an account is given to [`onSigned`](/reference/tx/submit/#optionsonsigned-optional) before it leaves. Left out: it is not, and a send that asks for it fails. |
-| | `picksFees(account)`, optional | Whether it picks the fees of an account, and keeps them under the [`limit`](/reference/tx/options/#limit) of a send. Left out: it does not, and a send with a limit fails. |
+| | `capsFees(account)`, optional | Whether it holds both maxima of a send for an account: [`maxGasPrice`](/reference/tx/options/#maxgasprice) and [`maxFee`](/reference/tx/options/#maxfee). Left out: it does not, and a send with one of them fails. |
+| | `delegates(account)`, optional | Whether an account can take the code of a contract as it sends, as [`Tx.delegate`](/reference/tx/options/#delegate) asks. Left out: it cannot, and that send fails. |
 | | `submit(request)` | Signs the calls as one and hands them to the network. Gives a `Tx.Pending`. When a call would revert, fails with `Signer.Estimate.Reverted({ call, data })`: `call` is its index from `0`, left out when it is not known. |
-| | `status(handle)` | Where a `Tx.Handle` it gave stands: a [`Tx.Handle.Status`](#where-a-handle-stands), with hashes and no receipts. Of a revert, it may say which call it was and what it reverted with. |
+| | `status(handle)` | Where a `Tx.Handle` it gave stands: a [`Tx.Handle.Status`](#where-a-handle-stands), with hashes and optional receipts. Of a revert, it may say which call it was and what it reverted with. |
 | | `replace(request)` | Sends another transaction [in the place of one that waits](#replace-a-transaction), or says that it cannot. |
-| | `signTransaction(account, call, fields, limit)` | Signs a transaction, and sends nothing. `limit` is there for a sender that has `picksFees`. |
+| | `signTransaction(account, call, fields, maxima)` | Signs a transaction, and sends nothing. `maxima` is there for a sender that has `capsFees`: a `maxGasPrice`, a `maxFee`, or both. |
 | `Signer.Authorizer` | `accounts` | The accounts it signs authorizations for. |
 | | `signAuthorization(account, authorization)` | Signs a [`Signer.UnsignedAuthorization`](/reference/signer/sign-authorization/#unsignedauthorization). |
 
@@ -128,11 +130,11 @@ The hash of a transaction is 32 bytes too. Whoever chooses the digest chooses wh
 | Needs | Functions |
 | --- | --- |
 | `Signer.Signer` | [`Signer.accounts`](/reference/signer/accounts/), [`Signer.address`](/reference/signer/accounts/#address), [`Signer.signMessage`](/reference/signer/sign-message/), [`Signer.signTypedData`](/reference/signer/sign-typed-data/) |
-| `Signer.Sender`, and a `Transport` | [`Tx.plan`](/reference/tx/plan/), [`Tx.submit`](/reference/tx/submit/), [`Tx.wait`](/reference/tx/wait/), [`Tx.send`](/reference/tx/send/), [`Tx.simulate`](/reference/tx/simulate/), [`Tx.estimate`](/reference/tx/estimate/), [`Tx.preview`](/reference/tx/preview/), [`Signer.signTransaction`](/reference/signer/sign-transaction/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) |
+| `Signer.Sender`, and a `Transport` | [`Tx.plan`](/reference/tx/plan/), [`Tx.submit`](/reference/tx/submit/), [`Tx.wait`](/reference/tx/wait/) of a handle, [`Tx.send`](/reference/tx/send/), [`Tx.simulate`](/reference/tx/simulate/), [`Tx.estimate`](/reference/tx/estimate/), [`Tx.prepare`](/reference/tx/prepare/), [`Tx.preview`](/reference/tx/preview/), [`Signer.signTransaction`](/reference/signer/sign-transaction/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) |
 | `Signer.Authorizer`, and a `Transport` | [`Signer.signAuthorization`](/reference/signer/sign-authorization/) |
 | `Signer.Sender`, `Signer.Authorizer`, and a `Transport` | a send with [`Tx.delegate`](/reference/tx/options/#delegate), [`Delegation.set`](/reference/delegation/set/#set), [`Delegation.revoke`](/reference/delegation/set/#revoke) |
 | `Signer.Digests` | [`SmartAccount.coinbase`](/reference/erc4337/smart-account/coinbase/) |
-| no signer | [`Tx.simulate`](/reference/tx/simulate/), [`Tx.estimate`](/reference/tx/estimate/) and [`Tx.preview`](/reference/tx/preview/) with `{ from }`, [`Tx.wait`](/reference/tx/wait/) of a hash, [`Tx.receipt`](/reference/tx/receipt/), and every read |
+| no signer | [`Tx.simulate`](/reference/tx/simulate/), [`Tx.estimate`](/reference/tx/estimate/), [`Tx.prepare`](/reference/tx/prepare/) and [`Tx.preview`](/reference/tx/preview/) with `{ from }`, [`Tx.wait`](/reference/tx/wait/) of a hash or `Tx.Transactions`, [`Tx.receipt`](/reference/tx/receipt/), and every read |
 
 The two `accounts` are the same for every constructor here. A signer of your own may give
 different ones: an owner who signs messages, and a smart account that sends.
@@ -162,11 +164,15 @@ const owner = Signer.address.pipe(Effect.provide(Smart));
 | In the request | Is there when | A sender that cannot |
 | --- | --- | --- |
 | `atomic: true` | the calls have to be one transaction | fails with `Atomic` |
-| `delegate` | the program says [`Tx.delegate`](/reference/tx/options/#delegate). It has the `address`, and `authorize(nonce)`, which signs for the nonce given | fails with `Signing` |
+| `delegate` | the program says [`Tx.delegate`](/reference/tx/options/#delegate), and your sender has `delegates`. It has the `address`, and `authorize(nonce)`, which signs for the nonce given | leaves `delegates` out: it is never asked |
 | `fields.authorizationList` | the program gives signed authorizations | fails with `Signing` |
 | `onSigned(signed, call)` | the program saves what is signed, and your sender has `signsHere`. Run it before the bytes leave, with the place in `calls` of the first call it makes: when it fails, send nothing, and fail with what it gave | leaves `signsHere` out: it is never asked |
-| `limit` | the program gives the most to pay for a unit of gas, and your sender has `picksFees`. Above it, sign nothing, and fail with `FeeTooHigh` | leaves `picksFees` out: it is never asked |
+| `maxGasPrice` | the program gives the most to pay for a unit of gas, and your sender has `capsFees`. Above it, sign nothing, and fail with `GasPriceTooHigh` | leaves `capsFees` out: it is never asked |
+| `maxFee` | the program gives the most for all that `submit` signs, and your sender has `capsFees`. Count each gas limit at its cap, the blobs, and what you send beside the calls. Above it, sign nothing, and fail with `FeeTooHigh` | leaves `capsFees` out: it is never asked |
 | `fields.sidecar` | the program gives [blobs](/reference/blob/sidecar/#sidecar). It has the names to sign and the bytes to send | fails with `Signing` |
+
+**`capsFees` promises both.** A sender that can hold only one of them leaves it out. It then refuses a send with either, and
+no program believes in a maximum that nobody holds.
 
 Once your `submit` runs, a [time limit](/reference/tx/send/#a-time-limit) fails with `TxLost`, never with
 "nothing was sent": nobody but you knows what it sent. That holds for a `submit` around one of
@@ -182,7 +188,7 @@ wait asks.
 | `{ _tag: "Pending" }` | goes on, and asks again |
 | `{ _tag: "Included", hashes, receipts?, logs? }` | asks the node for the receipts of the hashes, and waits for the depth |
 | `{ _tag: "Reverted", hashes, receipts?, call?, data?, undone?, logs? }` | reads the receipts, and fails with `TxReverted`. With `TxLost` when all of them are a success, and you give neither `call` nor `data` |
-| `{ _tag: "Dropped", replacedBy? }` | asks again for 15 seconds, then fails with `TxDropped` `Replaced`. With `replacedBy`, not before that transaction is as deep as `confirmations`, with a block on top of its own |
+| `{ _tag: "Dropped", replacedBy? }` | checks the proof before `TxDropped` `Replaced`. A final block can settle it at once. See [the wait for a batch](/reference/tx/wait/#a-batch) |
 
 - **Say `"Dropped"` only when a chain proves it**: something else took the nonce of a user
   operation, or of a Safe transaction. The user is then told to sign again. A signer that gave up,
@@ -299,14 +305,15 @@ a plain class too, `Err.schema(Signer.Error)` is its Schema, and its `cause` is 
 | `Unauthorized` | the signer does not hold the account, or holds none |
 | `ChainMismatch` | the wallet is on another chain than the transaction is for |
 | `UnknownChain` | the wallet does not know the chain. [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) offers to add it |
-| `Disconnected` | no wallet is connected, or it cannot be reached. From a send, the wallet may have sent it |
+| `Disconnected` | no wallet is connected, or it cannot be reached. If the wallet may have sent it, the send fails with `TxLost` |
 | `InvalidKey` | what was given as a key is not one |
 | `MissingKey` | the variable [`Signer.privateKeyConfig`](/reference/signer/private-key/#privatekeyconfig) reads is not set, is empty, or cannot be read. Its `variable` is the name |
 | `MissingNonce` | an earlier nonce of a local key is missing, so what you send would wait for good. Its `nonce` is [the one to fill](/reference/signer/nonces/#a-missing-nonce) |
 | `UnknownBatch` | the signer does not know the batch it is asked about: it did not take it, it has forgotten it, or it gave up on it. The batch may still be mined: a wait gives it as the `cause` of a [`TxLost`](/reference/tx/failures/#txlost) |
 | `InsufficientFunds` | the account cannot pay the value and the gas |
 | `FeeTooLow` | the fee is below what the network takes |
-| `FeeTooHigh` | a unit of gas costs more than the [`limit`](/reference/tx/options/#limit) of the send, or the fee you set does. Nothing was signed. Its `fee` and its `limit` are in wei |
+| `GasPriceTooHigh` | a unit of gas costs more than the [`maxGasPrice`](/reference/tx/options/#maxgasprice) of the send, or the fee you set does. Nothing was signed. Its `gasPrice` and its `maxGasPrice` are in wei |
+| `FeeTooHigh` | the whole send costs more than its [`maxFee`](/reference/tx/options/#maxfee). Its `fee` is the least that would fit, or what your own `fields` take when that is too much already, and its `maxFee` what you gave, in wei. Nothing was signed, or nothing more: the message says what was sent before |
 | `GasTooLow` | the gas limit is below what the transaction costs before it runs |
 | `AlreadyKnown` | the network says it has this very transaction. A send never fails with it: a key sees a success, and with a wallet it is the `cause` of a [`TxLost`](/reference/tx/failures/#txlost) |
 | `ReplacementUnderpriced` | another transaction waits at that nonce, and this one does not pay enough more to take its place |
@@ -315,8 +322,7 @@ a plain class too, `Err.schema(Signer.Error)` is its Schema, and its `cause` is 
 | `Unsupported` | the wallet, or the network it uses, does not have the method: `4200`, `-32601`, `-32004` |
 | `Unknown` | anything else. `cause` holds the answer |
 
-From `InsufficientFunds` to `ReplacementUnderpriced`, but for `FeeTooHigh`, a node refused the transaction. A
-wallet and a key give the same reasons, and `cause` is the node's `RpcError`.
+When a node refuses a transaction, `cause` holds its `RpcError`. A fee check can also fail locally.
 [When a send fails](/guides/send-errors/) has the sentences to show.
 
 From [`Tx.submit`](/reference/tx/submit/) and [`Tx.send`](/reference/tx/send/), a `Signer.Error`

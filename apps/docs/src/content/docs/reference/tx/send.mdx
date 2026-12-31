@@ -8,12 +8,11 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 Sends calls and waits for them to be in a block. One call gives its receipt, several give
 one receipt per transaction, in order.
 
-- **A list may be several transactions.** The first can be mined and the second fail: it is then a
-  [`Tx.Partial`](/reference/tx/failures/#txpartial). `batch: "atomic"` is all or nothing.
-- **A batch the wallet refuses becomes one prompt per call.** `batch: "atomic"` fails instead.
-- **With a key, a call that reverts is not sent.** With a wallet, nothing checks: [ask first](#with-a-wallet-check-first).
-- **A key pays up to twice the base fee, and the tip.** Its gas limit is the estimate
-  and [a fifth more](/reference/tx/gas-margin/). [`fields`](#optionsfields-optional) sets both.
+- **A list may be several transactions.** The first can succeed and the next fail. `batch: "atomic"` is all or nothing.
+- **If the wallet cannot batch, it gets one prompt per call.** `batch: "atomic"` fails instead.
+- **A key stops if the gas estimate finds a revert.** With a wallet or `gas` set, [ask first](#with-a-wallet-check-first).
+- **A key pays up to [twice the base fee, and the tip](/reference/tx/fees/).** It adds a
+  [gas margin](/reference/tx/gas-margin/) of a fifth by default. [`fields`](#optionsfields-optional) sets both.
 - **A key sends one transaction at a time**, also with `concurrency: 20`. See
   [`Signer.Nonces`](/reference/signer/nonces/).
 
@@ -143,7 +142,7 @@ const payAll = (payments: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 
 ### With a wallet, check first
 
-The gas of a key is estimated, and a call that reverts is refused there. A wallet is asked at once,
+Unless you set `gas`, a key estimates it and stops on a revert. A wallet is asked at once,
 and few of them say that the call will fail. [`Tx.simulate`](/reference/tx/simulate/) says it before
 the prompt, from the same account.
 
@@ -242,7 +241,7 @@ const pay = <E>(call: Call.Call<unknown, E>) =>
 | a wallet shows its prompt | `Tx.Lost` `TimedOut`: it may still be approved. Of a batch, `pending` is its handle |
 | a key sent it, or it waits for its block | `Tx.Lost` `TimedOut`, with its `pending` and its nonce |
 | it is in a block, and not as deep as asked | the same, with its `receipts` |
-| a part of a list was sent | `Tx.Partial`, whose `cause` is the `Signer.Error` |
+| of a list, calls are left to sign after what went out | `Tx.Partial` with a `Signer.Error` as its `cause`. While a [handle](/reference/tx/wait/#txhandle) is waited for, `Tx.Lost`, whose `failedAt` is the first of those calls |
 
 - **Giving up takes nothing back.** Wait for `pending` again, or take its place with
   [`Tx.cancel(pending)`](/reference/tx/speed-up/) when a key sent it.
@@ -304,7 +303,7 @@ const deposit = (vault: Address.Address, amount: bigint, me: Address.Address) =>
 `Effect<ReadonlyArray<Receipt>, Tx.Failure<E>, Sender | Transport>` for a list of calls.
 
 A receipt is always of a success: a transaction that reverted is a failure. `E` is the errors
-the calls declare. A list of no call gives no receipt, and asks nothing.
+the calls declare. An empty list still reads the chain and the sender. It returns `[]` without signing.
 
 ### Tx.Receipt
 
@@ -327,7 +326,8 @@ It is `Receipt.Receipt` of `@ethect/core/rpc`: [its fields](/rpc/types/receipt/#
 One [call](/reference/call/), or several. The call of a contract at an address,
 `Erc20(usdc).transfer(to, n)`, or of a function at one, `transfer(to, n).at(usdc)`. Written
 out: [raw bytes](/reference/call/raw/#bytes-to-send), `{ to, data }`, ether alone,
-`{ to, value }`, or a [deployment](/reference/deploy/), with no `to`. A value goes with a payable function
+`{ to, value }`, or a [deployment](/reference/deploy/), with no `to`. With no `to` and nothing to deploy, the
+ether would be lost: it does not compile, and [no call of the list is sent](/reference/tx/failures/#txunsupported). A value goes with a payable function
 ([`Tx.value`](/reference/tx/options/#value)), beside raw bytes, or alone.
 
 #### Tx.Sendable
@@ -351,6 +351,38 @@ const balance = (usdc: Address.Address, me: Address.Address) =>
   // run it with yield*, or give it to Tx.simulate
   Tx.send(Erc20(usdc).balanceOf(me));
 ```
+
+How a call is sent goes in the options, never on the call. `from`, `chainId` or a field of the transaction beside
+`to` does not compile, and the message says where it goes:
+
+| On a call | Write |
+| --- | --- |
+| `from`, `account` | `Tx.send(call, { from })` |
+| `gas`, `nonce`, `maxFeePerGas` and the other [fields](/reference/tx/submit/#txfields), `gasLimit` | `Tx.send(call, { fields: { gas } })` |
+| `maxFee`, `timeout`, `batch` and the other options | `Tx.send(call, { maxFee })` |
+| `key`, `onSent` | [`Tx.sendOnce(call, { key })`](/reference/tx/send-once/) |
+| `chain`, `chainId` | [`Transport.on(chain)`](/reference/transport/chains/#on), around the send |
+| `address`, `input`, `amount` | `{ to, data, value }` |
+
+```ts
+import { type Address, Tx } from "@ethect/core";
+
+const pay = (from: Address.Address, to: Address.Address, value: bigint) =>
+  Tx.send({ to, value }, { from });
+
+const wrong = (from: Address.Address, to: Address.Address, value: bigint) =>
+  // @ts-expect-error Give it in the options: { from }
+  Tx.send({ from, to, value });
+```
+
+These names are `Tx.Misplaced`. [`Safe.prepare`](/reference/safe/prepare/),
+[`UserOperation.prepare`](/reference/erc4337/user-operation/prepare/) and
+[`Signer.signTransaction`](/reference/signer/sign-transaction/) refuse them too. Any other name on a call is let through, and is not read: a row of your own, with its
+`id` or its `name`, can be sent as it is.
+
+What a server answers has any type, so all of this compiles there. Then it fails with
+[`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `InvalidOption`, before anybody is asked. Take the three fields with
+[a Schema](/guides/transactions/#variations).
 
 ### options.batch (optional)
 
@@ -384,13 +416,21 @@ How deep each transaction must be before its receipt is given. See
 How long the send may take: [a time limit](#a-time-limit). Piped:
 [`Tx.timeout`](/reference/tx/options/#timeout).
 
-### options.limit (optional)
+### options.maxFee (optional)
 
 - **Type:** `bigint`, in wei
-- **Default:** no limit
+- **Default:** none
+
+The most that the send takes in fees, all of its calls together. What does not fit is not signed:
+`Signer.Error` `FeeTooHigh`. Piped: [`Tx.maxFee`](/reference/tx/options/#maxfee), which says all of it.
+
+### options.maxGasPrice (optional)
+
+- **Type:** `bigint`, in wei
+- **Default:** none
 
 The most to pay for a unit of gas, tip included. While gas costs more, nothing is signed:
-`Signer.Error` `FeeTooHigh`. Piped: [`Tx.limit`](/reference/tx/options/#limit), which says all of it.
+`Signer.Error` `GasPriceTooHigh`. Piped: [`Tx.maxGasPrice`](/reference/tx/options/#maxgasprice).
 
 ### options.sync (optional)
 
@@ -401,7 +441,7 @@ How long the node may hold its answer, to give the receipt with it. Piped:
 
 ### options.capabilities (optional)
 
-- **Type:** [`WalletCapabilities.Request`](/rpc/types/wallet-capabilities/)
+- **Type:** [`WalletCapabilities.Asked`](/rpc/types/wallet-capabilities/#shapes)
 
 EIP-5792 capabilities to ask of the wallet, by name. See
 [`Tx.submit`](/reference/tx/submit/#optionscapabilities-optional). Piped:
@@ -426,7 +466,8 @@ It takes a signer with a key: see [`Tx.submit`](/reference/tx/submit/#optionsons
 
 ## Behavior
 
-`Tx.send` is a loop over the three other functions, and one rule.
+This loop shows the order of the steps. Use `Tx.send` to share a fee cap and timeout across steps,
+split a batch when needed and keep earlier receipts on failure.
 
 ```ts title="send.ts"
 import { Effect } from "effect";
@@ -434,7 +475,7 @@ import { type Call, Tx } from "@ethect/core";
 
 export const send = (
   calls: ReadonlyArray<Call.Call<unknown, unknown>>,
-  options?: Tx.SendOptions,
+  options?: Tx.PlanOptions,
 ) =>
   Effect.gen(function* () {
     const steps = yield* Tx.plan(calls, options); // one step per signature
@@ -463,9 +504,10 @@ export const send = (
 ### What a failure says
 
 - **Once something was sent, no failure hides it.** When nobody answers the wait, the send fails
-  with `TxLost`, whose `pending` can be waited for again.
-- **A list stopped half way is a `TxPartial`**, whichever the signer. `sent` is what went out, and
-  `cause` why it stopped.
+  with `TxLost`, whose `pending` can be waited for again. With calls left to sign, it is
+  `TxPartial`, or a `TxLost` with a `failedAt` after a wallet's batch, a Safe or a smart account.
+- **A refusal after earlier calls went out gives `TxPartial`.** `sent` holds those transactions.
+  A revert, replacement or uncertain outcome keeps its own error and the earlier `receipts`.
 - **Failures speak of the calls you gave.** The `call` of a `TxReverted` counts from your first
   call. The `receipts` start with those of the signatures before.
 - **An `Effect.timeout` around a send says nothing of what was sent.** Use [`timeout`](#a-time-limit),
@@ -483,9 +525,7 @@ export const send = (
 
 ### Is there a contract?
 
-The first call of each signature is looked at: an address with no code takes any call, and keeps the
-ether. `eth_getCode` is asked once per contract, and twice more when it says there is none. The send
-then fails with [`Tx.NoContract`](/reference/tx/submit/#is-there-a-contract).
+For a contract function at the start of a step, the node checks for code. See [which calls are checked](/reference/tx/submit/#is-there-a-contract) and when a missing contract gives `Tx.NoContract`.
 
 ## Errors
 
@@ -514,18 +554,19 @@ requests are those of [`Tx.plan`](/reference/tx/plan/#under-the-hood),
 [`Tx.submit`](/reference/tx/submit/#under-the-hood) and
 [`Tx.wait`](/reference/tx/wait/#under-the-hood), in that order.
 
-One call, with a local key. Eight requests when it is mined at once, as on a development
-node, and five when every field is set:
+The first contract call with a local key takes nine requests when mined at once. Set the gas and fees
+and it takes six. Set the nonce too and it takes five. The gas, fees and nonce are read in parallel.
 
 <Requests>
   <Request to="node" method="eth_chainId">once per transport</Request>
   <Request to="node" method='eth_getCode(to, "pending")'>once per contract</Request>
   <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
+  <Request to="node" method="eth_estimateGas">the gas. A revert here stops the send</Request>
+  <Request to="node" method='eth_getTransactionCount(from, "pending")'>the nonce and any earlier gap</Request>
   <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
-  <Request to="node" method="eth_estimateGas">the gas. A revert here fails the send: nothing is sent</Request>
-  <Request to="node" method='eth_getTransactionCount(from, "pending")'>the nonce, and whether an earlier one is missing. Every field set: once per account</Request>
   <Request to="node" method="eth_sendRawTransaction">through `Tx.Broadcast`</Request>
-  <Request to="node" method="eth_getTransactionReceipt">asked first: in a block already, the send is over</Request>
+  <Request to="node" method="eth_getTransactionReceipt">asked first: in a block already?</Request>
+  <Request to="node" method="eth_getBlockByNumber(blockNumber)">does the chain have that block? The send is over</Request>
 </Requests>
 
 On a chain with a block time, the receipt is not there yet. The wait goes on at the heads:
@@ -536,36 +577,39 @@ On a chain with a block time, the receipt is not there yet. The wait goes on at 
   <Request to="node" method="eth_getTransactionReceipt" repeat="at each head after the first, until it is in a block" />
 </Requests>
 
-One call, with a wallet. Three requests to the wallet and three to your node, then the heads as
-above while it is in no block:
+The first contract call from a wallet account with no code, already on the right chain. Three requests
+to the wallet and five to your node if mined at once.
 
 <Requests>
-  <Request to="wallet" method="eth_accounts">the sender, unless `from` is given</Request>
   <Request to="node" method="eth_chainId">once per transport, each time on a wallet given for no chain</Request>
+  <Request to="wallet" method="eth_accounts">the sender, unless `from` is given</Request>
   <Request to="node" method='eth_getCode(to, "pending")'>once per contract</Request>
+  <Request to="node" method='eth_getCode(from, "latest")'>is the sender a contract?</Request>
   <Request to="wallet" method="eth_chainId">is the wallet on that chain?</Request>
   <Request to="wallet" method="eth_sendTransaction">the prompt</Request>
-  <Request to="node" method="eth_getTransactionReceipt" repeat="then at each head until it is in a block">asked first</Request>
-  <Request to="node" method="eth_getTransactionByHash">once, while it is in no block: its nonce and what it carries, to find what takes its place</Request>
+  <Request to="node" method="eth_getTransactionReceipt">if missing, follow the heads as above and ask `eth_getTransactionByHash` for the nonce and the call</Request>
+  <Request to="node" method="eth_getBlockByNumber(blockNumber)">check the block that holds the receipt</Request>
 </Requests>
 
-Several calls:
+For several calls, these requests change. The chain and sender are still read first.
 
 <Requests>
   <Phase when="a local key">
     <Request to="node" method="eth_simulateV1">in place of `eth_estimateGas`</Request>
     <Request to="node" method="eth_simulateV1">again with these limits, on a chain that runs the Glamsterdam fork. Once for most calls, and [more](/reference/tx/simulate/#under-the-hood) for one that needs far more than it uses</Request>
     <Request to="node" method="eth_sendRawTransaction" repeat="one per call">then</Request>
-    <Request to="node" method="eth_getTransactionReceipt" repeat="one per call" />
+    <Request to="node" method="eth_getTransactionReceipt" repeat="one per call">then `eth_getBlockByNumber`, one per block they are in</Request>
   </Phase>
   <Phase when="a wallet that batches">
     <Request to="wallet" method="wallet_getCapabilities" />
+    <Request to="node" method='eth_getCode(to, "pending")'>the first contract</Request>
+    <Request to="wallet" method="eth_chainId" />
     <Request to="wallet" method="wallet_sendCalls" />
     <Request to="wallet" method="wallet_getCallsStatus" repeat="then at each head while the batch is pending">then, once</Request>
-    <Request to="node" method="eth_getTransactionReceipt">one, for the receipt</Request>
+    <Request to="node" method="eth_getTransactionReceipt">one, for the receipt, then its block</Request>
   </Phase>
   <Phase when="a wallet that does not">
     <Request to="wallet" method="wallet_getCapabilities" />
-    <Request to="other" label="the wallet and your node">then the requests of one call, once per call</Request>
+    <Request to="other" label="the wallet and your node">then the requests of one call, once per call, with the same sender and chain</Request>
   </Phase>
 </Requests>

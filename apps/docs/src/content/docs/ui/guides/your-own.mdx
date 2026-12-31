@@ -1,0 +1,517 @@
+---
+title: Draw your own wallet button
+description: Three ways to one wallet logic. The tag as it comes, its components in an effect/ui app, or your own markup with what the button knows and does under it.
+---
+
+import { Files, OwnWallet } from '~/components/docs';
+
+All three buttons use the same wallet list, pairing codes and error messages. Choose how much of the page you draw.
+
+- [The tag](#1-the-tag): a line of HTML, for any page
+- [The components](#2-the-components): its parts where you like, in an app made with effect/ui
+- [`Headless`](#3-your-own): the markup and the styles are yours
+
+## 1. The tag
+
+`WalletUi.element()` defines it, and [variables](/ui/guides/look/) give it your colours:
+
+```html
+<ethect-wallet style="--ethect-accent: #1d5c40"></ethect-wallet>
+```
+
+[Add the button](/ui/guides/button/) has the whole page.
+
+## 2. The components
+
+Each is a child in your view, with the look of the button. Here the list is a part of the page, with no dialog, while
+nobody is connected. `WalletUi.changes` says who is, after a reload too:
+
+```ts title="Welcome.ts"
+import { Schema, Stream } from "effect";
+import { Subscription, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { WalletList, WalletUi } from "@ethect/ui";
+
+const Message = UiSchema.TaggedEnum({
+  Changed: { isConnected: Schema.Boolean },
+});
+
+export const Welcome = Html.component({
+  name: "Welcome",
+  model: Schema.Struct({ isConnected: Schema.Boolean }),
+  message: Message,
+}).make({
+  init: () => ({ isConnected: false }),
+  update: { Changed: (_, { isConnected }) => ({ isConnected }) },
+  subscriptions: () => [
+    Subscription.make(
+      "connection",
+      Stream.map(WalletUi.changes, ({ connection }) =>
+        Message.Changed({ isConnected: connection._tag === "Connected" }),
+      ),
+    ),
+  ],
+  view: (h, { isConnected }) =>
+    h.main(
+      h.h1("Welcome"),
+      isConnected
+        ? h.p("You are in.")
+        : WalletList(h, { onEmit: () => undefined }),
+    ),
+});
+```
+
+It takes the place of `Page` in [the `main.ts` of the components](/ui/guides/components/#1-define).
+
+## 3. Your own
+
+A component of `Headless` draws nothing. It gives your view its parts. The files below make this:
+
+<OwnWallet />
+
+### The button
+
+`parts.button(h.button)` is your `<button>`, with its words and its press. `parts.panels` draws the panel
+that is open. A long list fills a phone, which has no Escape: `parts.close` is the way out.
+
+```ts title="MyWallet.ts"
+import type { Html } from "effect/ui/html";
+import { Headless } from "@ethect/ui";
+import { Account } from "./Account";
+import { Networks } from "./Networks";
+import { Wallets } from "./Wallets";
+
+export const MyWallet = <M>(h: Html.H<M>) =>
+  Headless.WalletButton(h, {
+    props: { balance: true },
+    onEmit: () => undefined,
+    view: (parts) =>
+      parts.root(h.div.class("my-wallet")).children(
+        parts.button(h.button.class("main")),
+        parts.status(h.span.class("spoken")),
+        parts.portal(h.div.class("my-wallet"))?.children(
+          parts.backdrop(h.div.class("shade")),
+          parts.popup(h.div.class("panel")).children(
+            parts.panels(h, {
+              wallets: Wallets,
+              account: Account,
+              networks: Networks,
+            }),
+            parts.close(h.button),
+          ),
+        ),
+      ),
+  });
+```
+
+### The list
+
+One view draws every screen: the wallets, a code to scan, a refusal. `screen` has what this one shows, and a part that
+it has no use for is left out:
+
+<Files>
+```ts title="Wallets.ts"
+import type { Html } from "effect/ui/html";
+import { Headless } from "@ethect/ui";
+import { Code } from "./Code";
+
+export const Wallets = <M>(h: Html.H<M>) =>
+  Headless.WalletList(h, {
+    onEmit: () => undefined,
+    view: ({ screen, ...parts }) =>
+      parts
+        .root(h.section)
+        .children(
+          parts.title(h.h2),
+          parts.search(h.input),
+          parts.text(h.p),
+          ...screen.wallets.map((wallet) =>
+            parts
+              .wallet(h.button.key(wallet.id).class("row"), wallet)
+              .children(
+                parts.icon(h.img, wallet),
+                h.bdi(wallet.name),
+                h.small(wallet.tag?.text),
+              ),
+          ),
+          screen.code &&
+            h.div
+              .class("code")
+              .children(
+                Code(h, screen.code),
+                parts.icon(h.img, screen.wallet ?? {}),
+              ),
+          parts.action(h.button.class("main")),
+          parts.copy(h.button),
+          ...screen.offers.map((wallet) =>
+            parts.store(h.a.key(wallet.id), wallet),
+          ),
+          parts.all(h.button),
+          parts.none(h.button),
+          parts.back(h.button),
+        ),
+  });
+```
+
+```ts title="Code.ts"
+import type { Html } from "effect/ui/html";
+import { Headless } from "@ethect/ui";
+
+export const Code = <M>(h: Html.H<M>, code: Headless.WalletCodeProps) =>
+  Headless.WalletCode(h, {
+    props: code,
+    view: (parts) => parts.picture(h.img),
+  });
+```
+</Files>
+
+### The screens
+
+For a screen that you want to draw its own way, look at `_tag`. A later version may have more of them, and `default`
+draws those:
+
+```ts title="Hint.ts"
+import type { Html } from "effect/ui/html";
+import { Headless } from "@ethect/ui";
+
+/** In your list, after the text: `Hint(h, screen)`. */
+export const Hint = <M>(h: Html.H<M>, screen: Headless.Screen) => {
+  switch (screen._tag) {
+    case "Scan":
+      return h.p("Open the camera in the app of your wallet.");
+    case "NoWallet":
+      return h.a.attr("href", "/help").children("How do I choose one?");
+    default:
+      return undefined;
+  }
+};
+```
+
+### The account and the networks
+
+The two other panels are made the same way. One that you do not want to draw can be
+[the drawn one](/ui/headless/#walletbutton):
+
+<Files>
+```ts title="Account.ts"
+import type { Html } from "effect/ui/html";
+import { Headless } from "@ethect/ui";
+
+export const Account = <M>(h: Html.H<M>) =>
+  Headless.WalletAccount(h, {
+    onEmit: () => undefined,
+    view: (parts) =>
+      parts
+        .root(h.section)
+        .children(
+          parts.title(h.h2),
+          parts.avatar(h.img),
+          parts.name(h.p),
+          h.p(parts.balance?.text),
+          parts.copy(h.button),
+          parts.networks(h.button),
+          parts.explorer(h.a),
+          parts.wallets(h.button),
+          parts.disconnect(h.button),
+          parts.back(h.button),
+        ),
+  });
+```
+
+```ts title="Networks.ts"
+import type { Html } from "effect/ui/html";
+import { Headless } from "@ethect/ui";
+
+export const Networks = <M>(h: Html.H<M>) =>
+  Headless.WalletNetworks(h, {
+    onEmit: () => undefined,
+    view: ({ screen, ...parts }) =>
+      parts
+        .root(h.section)
+        .children(
+          parts.title(h.h2),
+          parts.text(h.p),
+          ...screen.networks.map((network) =>
+            parts
+              .network(h.button.key(`${network.id}`).class("row"), network)
+              .children(parts.icon(h.img, network), h.span(network.name)),
+          ),
+          parts.action(h.button.class("main")),
+          parts.back(h.button),
+        ),
+  });
+```
+</Files>
+
+### The styles
+
+The parts have no class and no rule. This is all that you saw above:
+
+```css title="my-wallet.css"
+.my-wallet { font: 16px/1.4 Georgia, serif; }
+.my-wallet :is(button, a, input) {
+  padding: 12px 20px; /* 48 px high: what a thumb can hit */
+  border: 1px solid #1d5c40;
+  background: none; color: #1d5c40; font: inherit;
+}
+.my-wallet .main { background: #1d5c40; color: #fff; }
+.shade { position: fixed; inset: 0; background: #0006; }
+.panel {
+  position: fixed; inset: 0; margin: auto; overflow: auto;
+  width: min(400px, 100%); height: fit-content; max-height: 100dvh;
+}
+.panel, .waiting:not(:empty) { background: #fffdf6; color: #1c1917; }
+.panel > button {
+  position: sticky; bottom: 0; width: 100%;
+  background: inherit; /* a list that is longer goes under it */
+}
+.panel section { display: grid; gap: 12px; padding: 24px; text-align: center; }
+.panel :is(h2, p) {
+  margin: 0; outline: none; /* the focus is for a screen reader */
+}
+.panel img { width: 32px; height: 32px; justify-self: center; }
+.panel .row {
+  display: grid; grid-template-columns: 32px 1fr auto; gap: 12px;
+  align-items: center; text-align: start;
+}
+.row[aria-pressed="true"] { background: #1d5c4018; /* where the wallet is */ }
+.code { display: grid; place-items: center; }
+.code img { grid-area: 1 / 1; /* the logo is in the middle */ }
+.code img:first-child { width: 100%; height: auto; }
+.waiting:not(:empty) {
+  position: fixed; inset: auto 16px 16px auto; padding: 16px;
+}
+.spoken {
+  position: absolute; clip-path: inset(50%); /* read aloud, not seen */
+}
+@media (width <= 580px) {
+  .panel { margin-block-end: 0; /* a sheet, on a phone */ }
+}
+```
+
+### Wire it
+
+`Headless.layer()` takes the place of `WalletUi.layer()`. `MyWallet` is a child of your page, and `#app` an empty `<div>`
+of your HTML:
+
+<Files>
+```ts title="Page.ts"
+import { Schema } from "effect";
+import { Html } from "effect/ui/html";
+import { MyWallet } from "./MyWallet";
+
+export const Page = Html.component({
+  name: "Page",
+  model: Schema.Null,
+  message: Schema.Never,
+}).make({
+  init: () => null,
+  update: () => null,
+  view: (h) => h.main(h.h1("Orchard"), MyWallet(h)),
+});
+```
+
+```ts title="main.ts"
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { BrowserHost } from "effect/ui/html";
+import { Connection, Transport, Wallets } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Headless } from "@ethect/ui";
+import { Page } from "./Page";
+import "./my-wallet.css";
+
+BrowserHost.mount(Page, {}, document.querySelector("#app")!).pipe(
+  Layer.provide(Headless.layer()),
+  Layer.provide(Connection.page({ wallets: Wallets.browser })),
+  Layer.provide(
+    Transport.chains([
+      mainnet.pipe(Transport.http()),
+      base.pipe(Transport.http()),
+    ]),
+  ),
+  Layer.provide(FetchHttpClient.layer),
+  Layer.launch,
+  Effect.runFork,
+);
+```
+</Files>
+
+`Wallets.browser` finds injected wallets, including those in a wallet's own browser. Phones, with their code, and passkeys are
+[a line each](/ui/guides/wallets/), and your list draws them as it is.
+
+## What stays yours
+
+| | The parts have | You give |
+| --- | --- | --- |
+| the focus | goes to the title of a panel, and back to the button | a ring that is seen |
+| a screen reader | names, states, and what changes | an element for `status` |
+| a press | what it does, and when it is not ready | 48 px for a thumb |
+| a picture | an `<img>`, and another one when it fails | its size |
+| a dialog | Escape, a press outside, the rest of the page held | where it is |
+
+## Variations
+
+**What waits in the wallet.** A line that says so, for as long as it does. Put it once in your page:
+
+```ts title="Waiting.ts"
+import type { Html } from "effect/ui/html";
+import { Headless } from "@ethect/ui";
+
+export const Waiting = <M>(h: Html.H<M>) =>
+  Headless.WalletRequest(h, {
+    onEmit: () => undefined,
+    view: ({ request, ...parts }) =>
+      parts
+        .status(parts.root(h.div.class("my-wallet waiting")))
+        .children(
+          request && [
+            parts.title(h.p),
+            parts.text(h.p),
+            parts.action(h.button.class("main")),
+            parts.close(h.button),
+          ],
+        ),
+  });
+```
+
+**Without effect/ui.** `Headless` has the same as functions of the state. In React, `<SignIn />` has the wallets in the
+page:
+
+<Files>
+```tsx title="Picker.tsx"
+import { useState } from "react";
+import { Headless, type WalletUi } from "@ethect/ui";
+import { codes, run, useLatest } from "./ui";
+
+const system = Headless.systemOf(navigator); // a phone opens an app
+
+export const Picker = ({ state }: { readonly state: WalletUi.State }) => {
+  const code = useLatest(codes, null);
+  const [picked, setPicked] = useState<string>();
+  const screen = Headless.screenOf(state, picked, { system });
+  const { action } = screen;
+  const go = (id?: string) => {
+    setPicked(id);
+    run((ui) => (id === undefined ? ui.leave : ui.pick(id)));
+  };
+  return (
+    <section>
+      <h2>{screen.title}</h2>
+      <p role="status">{screen.text}</p>
+      {screen.wallets.map(({ icon, id, name }) => (
+        <button key={id} onClick={() => go(id)}>
+          <img src={icon} width={32} alt="" /> <bdi>{name}</bdi>
+        </button>
+      ))}
+      {screen.code && code && (
+        <img src={Headless.qr(code.uri)} width={320} alt="QR code" />
+      )}
+      {action && (
+        <button
+          disabled={!action.isReady}
+          onClick={() => run(() => action.run)}
+        >
+          {action.text}
+        </button>
+      )}
+      {screen.wallet && <button onClick={() => go()}>Back</button>}
+    </section>
+  );
+};
+```
+
+```tsx title="SignIn.tsx"
+import { Headless, WalletUi } from "@ethect/ui";
+import { Picker } from "./Picker";
+import { run, useLatest } from "./ui";
+
+export const SignIn = () => {
+  const state = useLatest(WalletUi.changes, Headless.start());
+  const account = Headless.accountOf(state);
+  if (account === undefined) return <Picker state={state} />;
+  return (
+    <p>
+      {account.name ?? account.short}{" "}
+      <button onClick={() => run((ui) => ui.disconnect)}>Disconnect</button>
+    </p>
+  );
+};
+```
+
+```ts title="ui.ts"
+import { Effect, Stream } from "effect";
+import { useEffect, useState } from "react";
+import { WalletUi } from "@ethect/ui";
+import { runtime } from "./runtime";
+
+const { WalletUi: Ui } = WalletUi;
+
+type Service = (typeof Ui)["Service"];
+
+/** Runs what a press does. */
+export const run = (
+  press: (ui: Service) => Effect.Effect<void, never, WalletUi.WalletUi>,
+) => {
+  runtime.runFork(Ui.use(press));
+};
+
+/** What a stream said last. */
+export const useLatest = <A>(
+  stream: Stream.Stream<A, never, WalletUi.WalletUi>,
+  first: A,
+): A => {
+  const [latest, setLatest] = useState(first);
+  useEffect(() => {
+    const following = stream.pipe(
+      Stream.runForEach((next) => Effect.sync(() => setLatest(next))),
+    );
+    const fiber = runtime.runFork(following);
+    return () => fiber.interruptUnsafe();
+  }, [stream]);
+  return latest;
+};
+
+export const codes = Stream.unwrap(Ui.useSync((ui) => ui.code));
+```
+
+```ts title="runtime.ts"
+import { Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Connection, Transport, Wallets } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Headless } from "@ethect/ui";
+
+export const runtime = ManagedRuntime.make(
+  Headless.layer().pipe(
+    Layer.provideMerge(Connection.page({ wallets: Wallets.browser })),
+    Layer.provideMerge(
+      Transport.chains([
+        mainnet.pipe(Transport.http()),
+        base.pipe(Transport.http()),
+      ]),
+    ),
+    Layer.provide(FetchHttpClient.layer),
+  ),
+);
+```
+</Files>
+
+This example runs in the browser and shows the first screen of wallets. For a longer list, use
+`Headless.walletsOf(state)`. When you add phones, show a code only while `code.id === screen.code?.request`.
+The dialog, focus and screen reader messages are yours too.
+
+## When it fails
+
+| You see | Why | What to do |
+| --- | --- | --- |
+| "waits for a list of wallets" in the console | a program asks for a wallet, and no component of the page shows a list | put yours in the page |
+| a part throws | it is on another element than its own | the message has the tags that it takes |
+| "Service not found" | `Headless.layer()` is missing | TypeScript says so at `Effect.runFork` |
+
+## Next
+
+- [Sign and pay](/ui/guides/sign/) with the wallet that is connected
+- [Every part](/ui/headless/), and what each one is for
+- [Change the look](/ui/guides/look/) of the button that is there
+- [The page of this guide](https://github.com/maxencerb/ethect/tree/main/packages/ui/test/browser/pages/own), as the tests run it

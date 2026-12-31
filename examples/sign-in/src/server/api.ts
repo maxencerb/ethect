@@ -33,6 +33,7 @@ export const Api = (site: URL, chainId: number) => {
   // Over https, no other subdomain can set a cookie of this name.
   const https = site.protocol === "https:"; // not on http://localhost
   const name = https ? "__Host-session" : "session";
+  // No script reads it, and what another site asks in the background goes without it.
   const cookie = { httpOnly: true, sameSite: "lax", secure: https, path: "/" } as const;
 
   /** The id in the cookie, which the browser sends by itself and no script can read. */
@@ -61,6 +62,8 @@ export const Api = (site: URL, chainId: number) => {
       return yield* answer(account);
     });
 
+  // Each one is a row for ten minutes, and anybody can ask: online, limit how often a visitor does,
+  // here and at `signIn`, with `HttpMiddleware.rateLimit`.
   const nonce = Effect.gen(function* () {
     // A contract account is asked on the chain this server reads: the page signs for that one.
     // The id is not read from the node: a key signs in while the node is away.
@@ -111,6 +114,10 @@ export const Api = (site: URL, chainId: number) => {
       }).pipe(
         Effect.catchTag("Refused", ({ status, message }) =>
           HttpServerResponse.json({ message }, { status }),
+        ),
+        // Another site could show the page under its own, and have the user click through.
+        Effect.map(
+          HttpServerResponse.setHeader("content-security-policy", "frame-ancestors 'none'"),
         ),
         // The longest body: the signature of a wallet of many owners, 32 kB in hexadecimal.
         Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.kilobytes(150)),

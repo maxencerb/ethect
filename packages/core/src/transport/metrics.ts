@@ -53,7 +53,7 @@ export const metrics: {
   /**
    * Of `Transport.measured`: the requests that failed, with `rpc.method`, `chain.id`,
    * `transport`, `error` (`RpcError` or `TransportError`), and `error.code` for the error of
-   * a node.
+   * a node: the first 64 codes of a method each have their own, and the rest are `other`.
    */
   readonly failures: Metric.Counter<number>;
   /**

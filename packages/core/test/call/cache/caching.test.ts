@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Cache, Cause, Context, Duration, Effect, Exit, Fiber, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
-import { Abi, Call, Contract, Err, Fn, type Transport } from "../../../src/index.ts";
+import { Address, Call, Contract, Err, Fn, type Transport } from "../../../src/index.ts";
 import { Caching } from "../../../src/call/cache/configuration.ts";
 import { TypeId } from "../../../src/contract/internal/function.ts";
 import { register } from "../../../src/internal/chain.ts";
@@ -10,19 +10,7 @@ import { callsOf } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
 import { chain, multicall3 } from "../../harness/chains.ts";
 import { TOKEN } from "../reads.ts";
-
-type Node = ReturnType<typeof FakeNode.make>;
-
-/** How many calls the node ran, in all. */
-const ran = (node: Node) => callsOf(node).reduce((sum, { calls }) => sum + (calls?.length ?? 1), 0);
-
-/** A function that returns its argument, under the rule given: a definition of its own each time. */
-const echo = (cache?: Fn.Cache<bigint, Fn.Failure<never>>) =>
-  Fn.view<[value: bigint]>()("echo", {
-    inputs: [Abi.uint256],
-    outputs: Abi.uint256,
-    ...(cache !== undefined && { cache }),
-  });
+import { echo, ran, twice } from "./machines.ts";
 
 /** A fake node given as chain 10, as `Transport.layer` gives a transport for a chain. */
 const onChain = (options?: FakeNode.Options) => {
@@ -30,9 +18,6 @@ const onChain = (options?: FakeNode.Options) => {
   register(node.transport, chain(10, { contracts: multicall3(0n) }));
   return node;
 };
-
-const twice = <A, E, R>(read: Effect.Effect<A, E, R>) =>
-  Effect.all([read, read], { concurrency: 1 });
 
 describe("Call.caching and Call.rule", () => {
   it.effect("Call.rule takes the place of the definition, for every copy a contract makes", () =>
@@ -625,6 +610,39 @@ describe("Call.cacheOf", () => {
         callsOf(node).map(({ block }) => block),
         ["latest", { blockHash: hash }],
       );
+    }),
+  );
+
+  it.effect("reads a key as the read it is of: its sender, and a hash that must be canonical", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const fn = echo({ timeToLive: () => "Infinity" });
+      const from = "0x00000000000000000000000000000000000000f0" as Address.Address;
+      const block = { blockHash: node.chain.at(3).hash, requireCanonical: true } as const;
+      yield* Effect.gen(function* () {
+        const cache = yield* Call.cacheOf(fn);
+        for (const options of [{ from }, { block }])
+          yield* Cache.get(cache, yield* Call.cacheKey(fn(5n).at(TOKEN), options));
+      }).pipe(node.provide);
+      const [sent, canonical] = node.requests
+        .filter(({ method }) => method === "eth_call")
+        .map(({ params }) => params);
+      assert.strictEqual((sent![0] as { from: string }).from, Address.checksum(from));
+      assert.isUndefined((canonical![0] as { from?: string }).from);
+      assert.deepStrictEqual(canonical![1], block);
+    }),
+  );
+
+  it.effect("reads a key it does not have in the store first", () =>
+    Effect.gen(function* () {
+      const node = onChain();
+      const fn = echo({ timeToLive: "Infinity" });
+      const key = yield* Call.cacheKey(fn(5n).at(TOKEN));
+      const store = { get: () => Effect.succeed(`0:${FakeNode.word(6)}`), set: () => Effect.void };
+      const read = Effect.flatMap(Call.cacheOf(fn), (cache) => Cache.get(cache, key));
+      const stored = Call.caching({ store: Effect.succeed(store) });
+      assert.strictEqual(yield* read.pipe(Effect.provide(stored), node.provide), 6n);
+      assert.strictEqual(ran(node), 0);
     }),
   );
 

@@ -52,7 +52,7 @@ const balance = Eth.getBalance(bob.address, "latest");
 
 /** A pending as an app has it after a reload. */
 const reloaded = (pending: Tx.Transactions) => {
-  const read = Option.getOrThrow(Tx.fromJson(Tx.toJson(pending)));
+  const read = Option.getOrThrow(Effect.runSync(Tx.fromJson(Tx.toJson(pending))));
   assert(read._tag === "Transactions");
   assert.deepStrictEqual(read, pending);
   return read;
@@ -208,7 +208,7 @@ anvil("Tx.speedUp", (it) => {
       const requests = Counting.make();
       for (const how of [Tx.speedUp, Tx.cancel]) {
         const error = yield* Effect.flip(
-          how(first, { limit: 110n * gwei - 1n }).pipe(requests.provide),
+          how(first, { maxGasPrice: 110n * gwei - 1n }).pipe(requests.provide),
         );
         assert(error._tag === "SignerError");
         assert.strictEqual(error.reason._tag, "ReplacementUnderpriced");
@@ -216,7 +216,7 @@ anvil("Tx.speedUp", (it) => {
       }
       assert.strictEqual(requests.count("eth_sendRawTransaction"), 0);
       // a tenth more is all that is needed: the limit is what is paid
-      const next = yield* Tx.speedUp(first, { limit: 110n * gwei });
+      const next = yield* Tx.speedUp(first, { maxGasPrice: 110n * gwei });
       assert.strictEqual(next.fields![0]!.maxFeePerGas, 110n * gwei);
       yield* Chain.mine();
       const [receipt] = yield* Tx.wait(next);
@@ -461,7 +461,7 @@ anvil("Tx.speedUp and Tx.cancel of what a wallet sent", (it) => {
   it.effect("a hash, or a batch: only the wallet can", () =>
     Effect.gen(function* () {
       yield* Chain.automine(false);
-      const wallet = yield* TestWallet.make({ accounts: [alice.address] });
+      const wallet = yield* TestWallet.make({ accounts: [alice.address], permitted: true });
       const layer = Signer.wallet(wallet.provider);
       const hash = yield* Tx.submit({ to: bob.address, value: 1n }).pipe(Effect.provide(layer));
       const batch: Tx.Handle = {
@@ -473,7 +473,7 @@ anvil("Tx.speedUp and Tx.cancel of what a wallet sent", (it) => {
       };
       const cases = [
         [hash, "does not hold the call that was sent"],
-        [batch, "it has no nonce that this program can take"],
+        [batch, "has no nonce that this program can take"],
       ] as const;
       for (const [pending, says] of cases) {
         for (const how of [Tx.speedUp, Tx.cancel]) {
@@ -487,7 +487,7 @@ anvil("Tx.speedUp and Tx.cancel of what a wallet sent", (it) => {
   it.effect("what a key sent, with a wallet in context: a wallet may take another nonce", () =>
     Effect.gen(function* () {
       const pending = yield* pays(1n).pipe(Effect.provide(Alice));
-      const wallet = yield* TestWallet.make({ accounts: [alice.address] });
+      const wallet = yield* TestWallet.make({ accounts: [alice.address], permitted: true });
       const layer = Signer.wallet(wallet.provider);
       refused(
         yield* Effect.flip(Tx.speedUp(pending).pipe(Effect.provide(layer))),

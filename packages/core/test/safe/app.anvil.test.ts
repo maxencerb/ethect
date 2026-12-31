@@ -180,7 +180,7 @@ anvil("An app in a Safe", (it) => {
       const id = yield* waiting(page);
       yield* page.confirm(id, bob);
       const hash = yield* page.execute(id);
-      const pending = Option.getOrThrow(Tx.fromJson(stored));
+      const pending = Option.getOrThrow(yield* Tx.fromJson(stored));
       const [receipt] = yield* opened(page)(Tx.wait(pending));
       assert.strictEqual(receipt!.transactionHash, hash);
     }),

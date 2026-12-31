@@ -127,11 +127,36 @@ describe("Siwe.make", () => {
     }),
   );
 
-  it.effect("leaves out a statement and a request id that are empty", () =>
+  it.effect("writes a statement and a request id that are empty, as viem does", () =>
     Effect.gen(function* () {
-      const empty = yield* Siwe.make({ ...least, statement: "", requestId: "" });
-      assert.deepStrictEqual(empty, yield* Siwe.make(least));
+      const empty = { ...least, statement: "", requestId: "" };
+      const { text, version: _, ...message } = yield* Siwe.make(empty);
+      assert.deepStrictEqual(message, empty as typeof message);
+      assert.strictEqual(
+        text,
+        createSiweMessage({
+          domain: least.domain,
+          address: Address.checksum(alice),
+          uri: least.uri,
+          version: "1",
+          chainId: least.chainId,
+          nonce: least.nonce,
+          statement: "",
+          requestId: "",
+          issuedAt: new Date("2021-09-30T16:25:24Z"),
+        }),
+      );
       assert.deepStrictEqual((yield* Siwe.make({ ...least, resources: [] })).resources, []);
+    }),
+  );
+
+  it.effect("leaves out a field that is undefined, or null in an answer", () =>
+    Effect.gen(function* () {
+      const nothing = { statement: null, requestId: null, scheme: null } as never as {};
+      const { text } = yield* Siwe.make(least);
+      assert.strictEqual((yield* Siwe.make({ ...least, ...nothing })).text, text);
+      const undefinedOnes = { statement: undefined, requestId: undefined, scheme: undefined };
+      assert.strictEqual((yield* Siwe.make({ ...least, ...undefinedOnes })).text, text);
     }),
   );
 
@@ -175,6 +200,9 @@ describe("Siwe.make", () => {
 
   it.effect("fails on a field that never came, or came as another kind of value", () =>
     Effect.gen(function* () {
+      for (const fields of [null, undefined]) {
+        assert.instanceOf(yield* Effect.flip(Siwe.make(fields as never)), Siwe.Malformed);
+      }
       // What a page reads of an answer that is an error: `const { nonce } = await answer.json()`.
       const answer = JSON.parse('{ "refused": "Too many requests", "at": "2026-01-31T12:00:00Z" }');
       const never = yield* Effect.flip(Siwe.make({ ...least, nonce: answer.nonce }));
@@ -334,6 +362,13 @@ describe("Siwe.parse", () => {
         `example.com wants you to sign in with your Ethereum account:\n${Address.checksum(alice)}\n\n`,
       ),
       'Line 5 of a sign-in message is "URI: " and its value: got the end of the message',
+    );
+    // a line that a wallet shows as part of the heading is no statement
+    assert.strictEqual(
+      message(
+        `example.com wants you to sign in with your Ethereum account:\n${Address.checksum(alice)}\nPay 1 ether\n\nURI: https://example.com`,
+      ),
+      'Line 3 of a sign-in message is empty: got "Pay 1 ether"',
     );
   });
 

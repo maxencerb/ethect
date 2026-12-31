@@ -12,6 +12,11 @@ export interface Limits {
   readonly message?: number;
   /** How long a message is kept at most, whatever it asks for. Default seven days. */
   readonly keptFor?: Duration.Input;
+  /**
+   * How far ahead a token may expire. The relay allows a minute more for clocks that disagree.
+   * A client writes its end itself: a day for WalletConnect. Default seven days.
+   */
+  readonly tokenLife?: Duration.Input;
   /** How many messages wait in a topic. Default 100. */
   readonly messagesPerTopic?: number;
   /**
@@ -44,6 +49,7 @@ export interface Limits {
 export const complete = (given: Limits = {}) => ({
   message: given.message,
   keptFor: Duration.toMillis(given.keptFor ?? "7 days"),
+  tokenLife: Duration.toSeconds(given.tokenLife ?? "7 days"),
   messagesPerTopic: given.messagesPerTopic ?? 100,
   size: given.size ?? 200_000_000,
   unacknowledged: given.unacknowledged ?? 100_000_000,

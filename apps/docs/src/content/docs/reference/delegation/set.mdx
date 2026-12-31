@@ -83,13 +83,16 @@ The contract. Its code can [move everything the account holds](/guides/batch-fro
 - **Nothing is called.** The transaction goes to the zero address, with no ether and no data.
 - **It replaces what the account delegates to**, whatever it is.
 - **The contract has to be there.** The chain takes an address with no code, and the account would then
-  run nothing. So `set` fails with [`Tx.NoContract`](/reference/tx/failures/#txnocontract), and nothing
-  is sent.
+  run nothing. If the node reports no code, `set` fails with
+  [`Tx.NoContract`](/reference/tx/failures/#txnocontract). If the node does not answer, the
+  send goes on. The zero address skips the check and [revokes](#revoke) the delegation.
 - **It takes two nonces**: one for the transaction, one for the authorization.
 
 ## Errors
 
-It fails as [`Tx.send`](/reference/tx/send/) does, and with `Tx.Unsupported` `Gas` for two nodes:
+It fails as [`Tx.send`](/reference/tx/send/) does. A signer whose account cannot
+[delegate](/reference/tx/options/#delegate) fails with `Tx.Unsupported` `Signing`, before anything is
+sent. Two nodes give `Tx.Unsupported` `Gas`:
 
 - **One that ignores authorizations in its estimate.** Set the gas with `Tx.fields({ gas: 200_000n })`.
 - **One of a chain without EIP-7702.** No account delegates there, and the message says so.
@@ -99,11 +102,14 @@ It fails as [`Tx.send`](/reference/tx/send/) does, and with `Tx.Unsupported` `Ga
 <Trace />
 
 <Requests>
+  <Request to="node" method="eth_chainId">when the transport has no known chain</Request>
   <Request to="node" method='eth_getCode(delegate, "pending")'>is the contract there? Once per contract, and never for `revoke`</Request>
   <Request to="node" method='eth_getTransactionCount(account, "pending")'>the nonce `n`, for the first transaction</Request>
+  <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee, alongside the gas estimate</Request>
   <Request to="node" method="eth_estimateGas">twice: with an authorization nobody signed, and without it</Request>
-  <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas'>the fees</Request>
+  <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
   <Request to="program">the authorization is signed for the nonce `n + 1`. `revoke` signs for the zero address</Request>
   <Request to="node" method="eth_sendRawTransaction(raw)">the transaction, of type `eip7702`</Request>
   <Request to="node" method="eth_getTransactionReceipt(hash)">the receipt</Request>
+  <Request to="node" method="eth_getBlockByNumber(blockNumber)">does the chain have its block?</Request>
 </Requests>

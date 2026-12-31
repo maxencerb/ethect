@@ -3,6 +3,7 @@ import {
   AnvilNode,
   MockProvider,
   TestBundler,
+  TestEns,
   TestPasskey,
   TestPaymaster,
   TestSafe,
@@ -27,7 +28,7 @@ export const locked = (options: TestWallet.Options) =>
   });
 // in the list of a page, and what is kept over its reload
 export const announced = (announcement: TestWallet.Announcement) =>
-  Effect.flatMap(TestWallet.make({ accounts: TestSigner.accounts, permitted: false }), (made) =>
+  Effect.flatMap(TestWallet.make({ accounts: TestSigner.accounts }), (made) =>
     Effect.as(TestWallet.announce(made, announcement), made.memory),
   );
 export const kept = (memory: TestWallet.Memory) =>
@@ -50,3 +51,6 @@ export const placed = (code: Parameters<typeof TestBundler.deployEntryPoint>[1])
   TestBundler.deployEntryPoint("0.8", code);
 export const passkeys = TestPasskey.layer({ approve: ({ kind }) => kind === "create" });
 export const paymaster = TestPaymaster.layer({ approve: ({ operation }) => operation.nonce < 3n });
+// the names of a test, around a table it is given
+export const names = TestEns.layer({ "alice.eth": { address: alice } });
+export const namesOf = (entry: TestEns.Entry) => TestEns.layer({ "alice.eth": entry });

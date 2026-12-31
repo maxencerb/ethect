@@ -97,18 +97,8 @@ button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.account,
-.wallets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-  margin: 0;
-}
-.wallets img {
-  width: 1.1rem;
-  vertical-align: middle;
-  margin-right: 0.4rem;
+ethect-wallet {
+  --ethect-accent: var(--accent);
 }
 [role="status"] {
   padding: 0.75rem 1rem;

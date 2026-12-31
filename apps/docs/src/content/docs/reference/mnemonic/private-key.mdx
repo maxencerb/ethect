@@ -132,7 +132,7 @@ not fail: it opens other accounts, which are empty.
 | Reason | When |
 | --- | --- |
 | `InvalidPath` | `path` is not one of BIP-32 |
-| `InvalidSeed` | the seed is not 16 to 64 bytes, or all of them are zero, as in one that was wiped |
+| `InvalidSeed` | fewer than 16 or more than 64 bytes, all zero, or no master key |
 
 ## Under the hood
 

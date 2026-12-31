@@ -5,8 +5,10 @@ import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { chain } from "../harness/chains.ts";
 import { marker, written } from "../harness/leaks.ts";
+import { pushed } from "../harness/pushed.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import { canPush, header, pusher, repeating, until, watching } from "../harness/pushers.ts";
+import { noting } from "../harness/transports.ts";
 
 const hex = (value: number) => `0x${value.toString(16)}`;
 
@@ -30,16 +32,6 @@ const plain = () => {
 /** Runs a program over chain 1, as `wrapped` gives it. */
 const over = <R, Provided>(wrapped: Transport.Connected<R, Provided>) =>
   Effect.provide(Transport.layer(wrapped));
-
-/** A wrap of requests that writes down what it is asked, under a name. */
-const noting = (name: string, seen: Array<string>) =>
-  Transport.wrap({
-    request: (request, next) =>
-      Effect.suspend(() => {
-        seen.push(`${name} ${request.method}`);
-        return next(request);
-      }),
-  });
 
 /** A wrap of subscriptions that writes down each one it is asked for, under a name. */
 const subscribing = (name: string, seen: Array<string>) =>
@@ -118,9 +110,8 @@ describe("Transport.wrapSubscriptions", () => {
             : next(params),
       });
       yield* Effect.gen(function* () {
-        const { subscribe } = yield* Transport.Subscriptions;
-        yield* Effect.forkChild(Stream.runDrain(subscribe(["logs", { topics: [] }])));
-        yield* Effect.forkChild(Stream.runDrain(subscribe(["newHeads"])));
+        yield* Effect.forkChild(Stream.runDrain(pushed(["logs", { topics: [] }])));
+        yield* Effect.forkChild(Stream.runDrain(pushed(["newHeads"])));
         yield* until(() => a.subscribed() === 2);
         assert.deepStrictEqual(
           a.sent("eth_subscribe").map((message) => message.params),

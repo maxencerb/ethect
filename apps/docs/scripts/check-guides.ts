@@ -15,7 +15,7 @@
  * On every page of the site, a program that can run on a real chain pays nobody whose key is public,
  * as those of anvil's accounts are: whoever copies it with money would lose it. It leaves the
  * address to its reader, `Address.makeUnsafe("0x…")`, and says whose it is. So do the READMEs of the
- * repository, of its packages and of its examples.
+ * repository, of its packages and of its examples, and the `AGENTS.md` of the packages.
  *
  * A page a reader looks things up in ({@link LOOKUP}) may be longer, and may have more tables. Its
  * paragraphs and its code have the same budgets as the others.
@@ -29,10 +29,10 @@
 
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
-import { join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import { parts } from "../sidebar.mjs";
+import { contentDir, contentFiles, repoRoot, slugOf } from "./pages.ts";
 
 /** What a guide may have, at most. */
 const LIMITS = {
@@ -68,8 +68,6 @@ const LOOKUP = new Set([
   "rpc/guides/values",
 ]);
 
-const contentDir = fileURLToPath(new URL("../src/content/docs", import.meta.url));
-const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const args = process.argv.slice(2);
 const filters = args.filter((arg) => !arg.startsWith("--"));
 
@@ -316,19 +314,19 @@ function namesBroken(titles: ReadonlyMap<string, string>): string[] {
 
 // ── running it ───────────────────────────────────────────────────────────────
 
-const files = (await readdir(contentDir, { recursive: true }))
-  .filter((file) => file.endsWith(".mdx"))
-  .map((file) => relative(contentDir, join(contentDir, file)))
-  .sort();
 const pages = new Map<string, string>();
-for (const file of files)
-  pages.set(file.replace(/(\/index)?\.mdx$/, ""), await readFile(join(contentDir, file), "utf8"));
+for (const file of await contentFiles())
+  // the home page has no path, and what is wrong in it is said of its file
+  pages.set(slugOf(file) || "index", await readFile(join(contentDir, file), "utf8"));
 
-/** The READMEs of the repository, of its packages and of its examples. */
+/** The READMEs of the repository, of its packages and of its examples, and what an agent reads. */
 const readmes = async () => {
   const under = await Promise.all(
     ["packages", "examples"].map(async (dir) =>
-      (await readdir(join(repoRoot, dir))).map((name) => `${dir}/${name}/README.md`),
+      (await readdir(join(repoRoot, dir))).flatMap((name) => [
+        `${dir}/${name}/README.md`,
+        `${dir}/${name}/AGENTS.md`,
+      ]),
     ),
   );
   return ["README.md", ...under.flat().sort()].filter((file) => existsSync(join(repoRoot, file)));

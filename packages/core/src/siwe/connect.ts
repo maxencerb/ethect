@@ -19,8 +19,8 @@ import * as Address from "../primitives/Address.ts";
 import * as Hex from "../primitives/Hex.ts";
 import * as Wallet from "../rpc/namespaces/Wallet.ts";
 import { refusal } from "../signer/wallet/failures.ts";
+import { over } from "../signer/wallet/link.ts";
 import * as Connection from "../wallets/Connection.ts";
-import { over } from "../wallets/connection/wallet.ts";
 import type * as Wallets from "../wallets/Wallets.ts";
 import { make, parse } from "./message.ts";
 import { isSignature, Signed } from "./signed.ts";
@@ -68,7 +68,12 @@ const isAnswer = Effect.fnUntraced(
   function* ({ message, signature }: Signed, fields: Fields) {
     const read = yield* parse(message);
     const signed = yield* make(read);
-    const wanted = yield* make({ ...fields, issuedAt: fields.issuedAt ?? read.issuedAt });
+    const wanted = yield* make({
+      ...fields,
+      // a wallet may write the line of a statement when there is none: it says nothing more
+      statement: fields.statement ?? (read.statement === "" ? "" : undefined),
+      issuedAt: fields.issuedAt ?? read.issuedAt,
+    });
     return signed.text === wanted.text && signature !== "0x" && isSignature(signature);
   },
   Effect.catch(() => Effect.succeed(false)),

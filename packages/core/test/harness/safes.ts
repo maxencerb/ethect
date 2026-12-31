@@ -11,15 +11,22 @@
  */
 import { Effect } from "effect";
 import { createRequire } from "node:module";
-import { concat, encodeFunctionData, getContractAddress, pad } from "viem";
+import { concat, encodeFunctionData, getContractAddress, pad, parseAbi } from "viem";
 import type { Address, Hex } from "../../src/index.ts";
+import { Safe } from "../../src/safe.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { accounts } from "../crypto/keys.ts";
-import { abi } from "./safe.ts";
 
 const require = createRequire(import.meta.url);
 const zero = `0x${"00".repeat(20)}` as const;
+
+const abi = parseAbi([
+  "function setup(address[] owners, uint256 threshold, address to, bytes data, address fallbackHandler, address paymentToken, uint256 payment, address paymentReceiver)",
+  "function execTransaction(address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address refundReceiver, bytes signatures) returns (bool)",
+  "function signMessage(bytes data)",
+  "function createProxyWithNonce(address singleton, bytes initializer, uint256 saltNonce) returns (address)",
+]);
 
 /** An account of the node that owns no Safe of these tests, and pays for what it sends. */
 export const stranger = accounts[9]!;
@@ -155,4 +162,34 @@ export const make = Effect.fnUntraced(function* ({
   const safe = receipt.logs[0]!.address;
   yield* Anvil.setBalance(safe, balance);
   return { safe, contracts };
+});
+
+/** Has a Safe of one owner sign a digest on chain, as the owners do with `SignMessageLib`. */
+export const signOnChain = (
+  { safe, contracts }: Effect.Success<ReturnType<typeof make>>,
+  owner: Address.Address,
+  digest: Hex.Hex,
+) => {
+  const data = encodeFunctionData({ abi, functionName: "signMessage", args: [digest] });
+  // who sends has approved: a signature of `v` 1
+  const approved = concat([pad(owner), pad("0x"), "0x01"]);
+  return Eth.sendTransactionSync({
+    from: owner,
+    to: safe,
+    data: encodeFunctionData({
+      abi,
+      functionName: "execTransaction",
+      // a delegatecall: it writes in the storage of the Safe
+      args: [contracts.signMessageLib, 0n, data, 1, 0n, 0n, 0n, zero, zero, approved],
+    }),
+  });
+};
+
+/** A transaction with other fields, under the hash they have. */
+export const having = Effect.fnUntraced(function* (
+  transaction: Safe.Transaction,
+  fields: Partial<Safe.Fields>,
+) {
+  const changed = { ...transaction, fields: { ...transaction.fields, ...fields } };
+  return { ...changed, safeTxHash: yield* Safe.hash(changed) };
 });

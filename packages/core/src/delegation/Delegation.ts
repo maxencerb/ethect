@@ -103,9 +103,10 @@ export const check = (
 /**
  * The account that sends delegates to a contract, and does nothing else: a transaction to the
  * zero address, with no ether and no data. It replaces the contract the account runs, whatever it
- * is, and stays until {@link revoke}. To run calls in the same transaction, pipe
- * `Tx.delegate` after them. What is said around it holds: `Tx.from`, `Tx.confirmations`. With no
- * contract at the address, it fails with `Tx.NoContract` and nothing is sent.
+ * is, and stays until replaced or revoked. To run calls in the same transaction, pipe
+ * `Tx.delegate` after them. What is said around it holds: `Tx.from`, `Tx.confirmations`. If the node
+ * reports no contract, it fails with `Tx.NoContract` and nothing is sent. If the node does not
+ * answer, the send goes on. The zero address is how the account stops, as with {@link revoke}.
  *
  * ```text
  * service   Sender and Authorizer (a signer with a key), Transport
@@ -135,7 +136,8 @@ export interface Execution extends Call.Encoded {
 
 /**
  * A contract an account can delegate to, and how the account is told to run several calls. For one
- * with a batch function of its own, `Fn.encodeCall` writes the data: `(calls) => Fn.encodeCall(run(calls))`.
+ * with a batch function of its own, `Fn.encodeCall` writes the data:
+ * `(calls) => Fn.encodeCall(run(calls))`.
  */
 export interface Delegate {
   readonly address: Address.Address;
@@ -169,18 +171,45 @@ export const simple7702: Simple7702 = {
   encode: Batch.executeBatch,
 };
 
+/** What {@link erc7821} gives: a {@link Known} whose batch may have bytes beside its calls. */
+export interface Erc7821 extends Known {
+  /**
+   * The data of a batch. `opData` is what the contract reads beside the calls, such as a signature of
+   * its owner: its own source says what it has to be. The library writes the bytes as they are.
+   */
+  readonly encode: (
+    calls: ReadonlyArray<Call.Encoded>,
+    options?: { readonly opData?: Hex.Hex },
+  ) => Effect.Effect<Hex.Hex, AbiError>;
+  /**
+   * The data of several batches in one call, each with its own `opData`. All of them succeed, or none.
+   * A contract need not have this mode: ERC-7821 leaves it out of what it asks for.
+   */
+  readonly encodeBatches: (
+    batches: ReadonlyArray<{
+      readonly calls: ReadonlyArray<Call.Encoded>;
+      readonly opData?: Hex.Hex;
+    }>,
+  ) => Effect.Effect<Hex.Hex, AbiError>;
+}
+
 /**
  * A contract with the batch function of ERC-7821: Solady's, OpenZeppelin's, or one's own. It is
  * asked whether it has it before the first batch on a chain.
  *
  * Two things to know of it first, since its code can move all the account holds. It has to refuse
- * a batch that does not come from the account itself. And if it is given an owner, the function
- * that names one has to refuse any call but the account's own: whoever has the authorization of the
- * account may send it alone, and call that function first.
+ * a batch that comes from neither the account itself nor somebody it can check, by a signature in
+ * `opData`. And if it is given an owner, the function that names one has to refuse any call but the
+ * account's own: whoever has the authorization of the account may send it alone, and call that
+ * function first.
+ *
+ * {@link batching} sends batches with no `opData`. With it, a relayer sends the data to the account:
+ * `Tx.send({ to: account, data: yield* Delegation.erc7821(contract).encode(calls, { opData }) })`.
  */
-export const erc7821 = (address: Address.Address): Known => ({
+export const erc7821 = (address: Address.Address): Erc7821 => ({
   address,
   encode: Batch.execute,
+  encodeBatches: Batch.executeBatches,
 });
 
 /** `EIP7702StatelessDeleGator` of MetaMask, the one its extension upgrades an account to. */
@@ -212,9 +241,10 @@ export const calibur: Known = {
  *
  * ```text
  * service   those of the signer
- * RPC       eth_getCode of the account at each batch and each such call, and its eth_getTransactionCount at "latest"
- *           while a delegation this signer sent may not be mined. With the first batch on a
- *           chain, eth_call of supportsExecutionMode, or eth_getCode, of the delegate
+ * RPC       eth_getCode of the account at each batch and each such call, and its
+ *           eth_getTransactionCount at "latest" while a delegation this signer sent may not be mined.
+ *           With the first batch on a chain, eth_call of supportsExecutionMode, or eth_getCode, of
+ *           the delegate
  * ```
  */
 export const batching: (

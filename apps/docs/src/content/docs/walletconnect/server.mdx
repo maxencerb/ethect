@@ -56,8 +56,9 @@ A route of the `HttpRouter` in context. Your other routes can be beside it.
 | `allow` | `(client: RelayServer.Client) => Effect<boolean, never, HttpServerRequest>` | everybody | Whether a client [may connect](#who-may-connect). |
 | `limits` | `RelayServer.Limits` | [below](#limits) | What one client can take. |
 
-**Without `url`, it is a relay for your machine.** It takes the clients whose token is for `localhost`, `127.0.0.1` or
-`[::1]`, on any port. A client far away can write such a token too: `host: "127.0.0.1"` is what keeps it out.
+**Without `url`, it is a relay for your machine.** It takes tokens for `localhost`, an IPv4 address starting
+with `127.` or `[::1]`, on any port. A client far away can write such a token too: `host: "127.0.0.1"` is what keeps it out. A page that
+is open in your browser is on your machine, whatever its site is. `allow` is given its `origin`, if you want to choose.
 
 It never fails. It logs why a client was refused at the level `Debug`. The first client that comes for another address
 when there is no `url` is a warning, and an `allow` that fails is an error.
@@ -69,7 +70,7 @@ who is in a topic, when, and how long the messages are.
 
 A client signs a token with a key of its own, which proves that it comes back as the same one. The token names the relay
 it is for, and one for another address than `url` is refused: another relay could use it here otherwise, and take the
-messages of that client. So is a token whose time is over.
+messages of that client. So is a token whose time is over, or that lasts [too long](#limits).
 
 That says nothing of who the client is: anybody can make a key. `allow` is asked for each connection:
 
@@ -135,6 +136,7 @@ messages that are here have no more characters than `size` and `unacknowledged` 
 | --- | --- | --- |
 | `message` | 399,000 characters for a request, 106,496 for anything else | `-32600`, `PayloadSizeExceeded`. Above 1,000,000 it changes nothing: no longer frame is read. |
 | `keptFor` | `"7 days"` | The message is forgotten, whatever time it asked for. |
+| `tokenLife` | `"7 days"` | The relay allows a minute more for clocks that disagree, then refuses the client with status 401 or code `3000`. A client writes the end itself: a day for this library and the official SDK. |
 | `messagesPerTopic` | 100 | `-32000`, `MailboxFull` |
 | `size` | 200,000,000 characters | `-32000`, `MailboxFull`. One client may leave a twentieth of it, and each message counts for 1,000 more than its length. |
 | `unacknowledged` | 100,000,000 characters | A client that was given a message, and does not say that it read it, is let go with the code `1008`: the one that has had one for the longest time. See below. |
@@ -174,7 +176,8 @@ Only Node says what waits in a socket. On another platform, the last three do no
 1. **Put TLS in front of it.** A page served over `https` opens no `ws://`. Set `url` to the address with `wss://`.
 2. **Limit the connections of an address,** in what is in front of the relay or [in `allow`](#who-may-connect).
 3. **Have Node refuse a long frame.** `maxPayload` does it at the first byte, where the relay waits for 4 megabytes.
-4. **Hide the token in your traces.** It is in the address, as `auth`, and Effect does not know that name.
+4. **Hide the token and the project id in your traces.** They are in the address, as `auth` and `projectId`, and Effect
+   does not know these names.
 5. **Say how long a stop may take.** Effect waits 20 seconds for the clients that do not close their side.
 
 ```ts title="relay.ts"
@@ -197,7 +200,11 @@ const Server = HttpRouter.serve(
   ),
   Layer.provide(
     Layer.effect(UrlParams.CurrentRedactedNames)(
-      Effect.map(UrlParams.CurrentRedactedNames, (names) => [...names, "auth"]),
+      Effect.map(UrlParams.CurrentRedactedNames, (names) => [
+        ...names,
+        "auth",
+        "projectId",
+      ]),
     ),
   ),
 );
@@ -220,7 +227,7 @@ otherwise. The official SDK counts on several of them. This relay does what Reow
 | About | Reown's relay, and this one |
 | --- | --- |
 | ids | The SDK sends 19 digits, as a text. The answer has the same digits as a number, more than JavaScript can hold. Fewer than 16 are refused: `InvalidRequestId`. |
-| what cannot be read | An unknown method, or a field that is missing, is answered under the id `0`: `Serialization`. |
+| what cannot be read | An unknown method, or a field that is missing or of another type, is answered under the id `0`: `Serialization`. |
 | `wc_proposeSession`, `wc_approveSession` | Two methods of the SDK. They follow the topic and leave the messages, with the tags 1100, 1101 and 1102. |
 | `irn_fetchMessages` | Gives an empty list, also when a message waits. It comes to who follows the topic. |
 | `irn_unsubscribe` | Goes by the topic. The id is not looked at. |

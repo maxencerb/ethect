@@ -142,8 +142,8 @@ keeps: [`SmartAccount.coinbasePasskey`](/reference/erc4337/smart-account/coinbas
 
 :::caution[You pay for whatever a signed-in person does]
 The route does not look at how much gas an operation takes, nor at how often they come. Set both limits in the policy of
-your service. The [`gasless`](https://github.com/maxencerb/ethect/blob/main/examples/gasless/src/server/gas.ts) example also
-checks which calls it pays for.
+your service. The [`gasless`](https://github.com/maxencerb/ethect/blob/main/examples/gasless/src/server/gas.ts) example counts
+both, and checks which calls it pays for.
 :::
 
 ## A paymaster of your own
@@ -224,7 +224,7 @@ const paidBy = ({ url, context = {} }: PaymasterService) =>
 
 ## Behavior
 
-- **It signs the gas and the fees.** Nothing in the operation changes after `data`.
+- **A service can sign the gas and fees.** The account signs after the paymaster returns its final fields.
 - **It is asked for every operation.** It may pay for one and not for the next.
 - **A refusal is not a failure of the network.** What the service answers with an error is a
   [refusal](/reference/erc4337/user-operation/reason-of/) of reason `Paymaster`, with its words. A
@@ -244,7 +244,7 @@ const paidBy = ({ url, context = {} }: PaymasterService) =>
   </Phase>
   <Phase when="each operation">
     <Request to="other" label="the paymaster" method="pm_getPaymasterStubData" fails="a refusal">would it pay?</Request>
-    <Request to="other" label="the bundler" method="eth_estimateUserOperationGas">the gas, with those fields</Request>
+    <Request to="other" label="the bundler" method="eth_estimateUserOperationGas">the gas, unless all limits are known</Request>
     <Case when="unless the first answer was final">
       <Request to="other" label="the paymaster" method="pm_getPaymasterData" fails="a refusal">it signs that it pays</Request>
     </Case>

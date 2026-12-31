@@ -3,9 +3,11 @@
  * steps the calls take, {@link submit} has the signer do one, {@link wait} follows
  * what was submitted into a block, and {@link send} is the three together.
  * {@link estimate} says what they cost, before anything is sent.
+ * {@link prepare} gives the whole transaction, for somebody else to sign.
  * {@link speedUp} and {@link cancel} send something in the place of what is not mined yet.
  * {@link sendOnce} sends once under a key, whatever happens to the program.
  * {@link receipt} says where one transaction stands now, without waiting,
+ * {@link preconfirmed} what one did in a block that is still being built,
  * {@link isOutcome} whether a failed wait said how it ended, and {@link isUnsent} whether a failed
  * send sent nothing.
  */
@@ -19,11 +21,13 @@ import type { CodecError } from "../errors/CodecError.ts";
 import type * as RpcError from "../errors/RpcError.ts";
 import type { Constructors } from "../internal/calls.ts";
 import type * as Address from "../primitives/Address.ts";
+import type { Unsigned } from "../crypto/Transaction.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as AccessList from "../rpc/shapes/chain/AccessList.ts";
 import type * as Authorizations from "../rpc/shapes/chain/Authorization.ts";
+import type * as Log from "../rpc/shapes/chain/Log.ts";
 import type * as Shape from "../rpc/shapes/chain/Receipt.ts";
 import type * as BlockOverride from "../rpc/shapes/execution/BlockOverride.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
@@ -31,6 +35,7 @@ import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilitie
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import type { Signed } from "../signer/Signer.ts";
 import { Broadcast as broadcast } from "../signer/local/broadcast.ts";
+import { Rule as rule } from "../signer/local/fees.ts";
 import { GasMargin as gasMargin } from "../signer/local/gasMargin.ts";
 import type * as Transport from "../transport/service.ts";
 import {
@@ -56,6 +61,7 @@ export {
   TxUnsupported as Unsupported,
 } from "./errors.ts";
 export { estimate } from "./estimate.ts";
+export { prepare } from "./prepare.ts";
 export { fromJson, id, toJson } from "./json.ts";
 export type { Receipt } from "../rpc/shapes/chain/Receipt.ts";
 export {
@@ -65,7 +71,8 @@ export {
   delegate,
   fields,
   from,
-  limit,
+  maxFee,
+  maxGasPrice,
   Options,
   sync,
   timeout,
@@ -73,6 +80,7 @@ export {
 } from "./options.ts";
 export { plan } from "./plan.ts";
 export { preview } from "./simulate/preview.ts";
+export { preconfirmed } from "./preconfirmed.ts";
 export { receipt } from "./receipt.ts";
 export { cancel, speedUp } from "./replace.ts";
 export { forget, sendOnce } from "./once.ts";
@@ -80,6 +88,7 @@ export { Once } from "./once/service.ts";
 export { send } from "./send.ts";
 export { fromSigned } from "./signed.ts";
 export { simulate } from "./simulate/simulate.ts";
+export { simulateBlocks } from "./simulate/simulateBlocks.ts";
 export { submit } from "./submit.ts";
 export { isUnsent } from "./unsent.ts";
 export { wait } from "./wait.ts";
@@ -132,8 +141,22 @@ export interface Fields {
     | undefined;
 }
 
+/** What a send pays at the most. With both, both hold. */
+export interface Maxima {
+  /**
+   * The most to pay for a unit of gas, tip included, in wei. No maximum by default. While gas costs
+   * more, nothing is signed: a `Signer.Error` `GasPriceTooHigh`. See {@link maxGasPrice}.
+   */
+  readonly maxGasPrice?: bigint;
+  /**
+   * The most that one send takes in fees, in wei, all of its calls together. No maximum by default.
+   * What does not fit is not signed: a `Signer.Error` `FeeTooHigh`. See {@link maxFee}.
+   */
+  readonly maxFee?: bigint;
+}
+
 /** Who the cost is for, and what is already decided of the transactions. */
-export interface EstimateOptions {
+export interface EstimateOptions extends Maxima {
   /**
    * The sender of every call. Default the one of `Tx.from`, else the first account of the signer.
    * With it here, no signer is needed.
@@ -141,12 +164,24 @@ export interface EstimateOptions {
   readonly from?: Address.Address | undefined;
   /** Fields for every transaction, or one set per call. What is set is kept as it is. */
   readonly fields?: Fields | ReadonlyArray<Fields>;
-  /** The most to pay for a unit of gas, in wei, as the send will have it. See {@link limit}. */
-  readonly limit?: bigint;
+  /** The name of `maxGasPrice` before. It is refused: give `maxGasPrice`, or `maxFee`. */
+  readonly limit?:
+    | "It is `maxGasPrice`, for a unit of gas. `maxFee` is for the whole send"
+    | undefined;
 }
 
 /** The {@link Fields} an estimate gives for one call: the gas limit is always there. */
 export interface EstimatedFields extends Fields {
+  readonly gas: bigint;
+}
+
+/**
+ * The whole of a transaction that is not signed, as `Tx.prepare` gives it: what `Transaction.digest`
+ * and `Transaction.serialize` take. The value and fees are in wei, the gas limit in units of gas.
+ */
+export interface Prepared extends Unsigned {
+  readonly nonce: number;
+  readonly chainId: number;
   readonly gas: bigint;
 }
 
@@ -212,22 +247,21 @@ export interface OnSigned<E = never, R = never> {
 }
 
 /** What a step is submitted with. */
-export interface SubmitOptions {
+export interface SubmitOptions extends Maxima {
   readonly from?: Address.Address;
   /** The id given to a wallet batch. Chosen here, it can be asked about after a reload. */
   readonly id?: string;
   /** EIP-5792 capabilities to ask of the wallet. */
-  readonly capabilities?: WalletCapabilities.Request;
+  readonly capabilities?: WalletCapabilities.Asked;
   /**
    * Fields for every transaction, or a list with one set per call. What is set is not estimated.
    * A list of another length than the calls is a {@link Unsupported} `Signing`.
    */
   readonly fields?: Fields | ReadonlyArray<Fields>;
-  /**
-   * The most to pay for a unit of gas, tip included, in wei. No limit by default. While gas costs
-   * more, nothing is signed: a `Signer.Error` `FeeTooHigh`. See {@link limit}.
-   */
-  readonly limit?: bigint;
+  /** The name of `maxGasPrice` before. It is refused: give `maxGasPrice`, or `maxFee`. */
+  readonly limit?:
+    | "It is `maxGasPrice`, for a unit of gas. `maxFee` is for the whole send"
+    | undefined;
   /**
    * How long it may take, a wallet's prompt included. No limit by default. Giving up takes nothing
    * back: the failure says what may have left. See {@link timeout}.
@@ -245,7 +279,7 @@ export interface WaitOptions<
   Errors extends Constructors = readonly [],
   Calls extends Sendable | ReadonlyArray<Sendable> = readonly [],
 > {
-  /** How deep the transactions must be. Default `1`: in a block. */
+  /** How deep the transactions must be. Default `1`: in a block of the chain. */
   readonly confirmations?: number | "safe" | "finalized";
   /**
    * The calls that were submitted. A revert is read with the errors they declare, and the failure
@@ -262,16 +296,15 @@ export interface WaitOptions<
 }
 
 /** What {@link speedUp} and {@link cancel} pay, and how long they may take. */
-export interface ReplaceOptions {
+export interface ReplaceOptions extends Maxima {
+  /** The name of `maxGasPrice` before. It is refused: give `maxGasPrice`, or `maxFee`. */
+  readonly limit?:
+    | "It is `maxGasPrice`, for a unit of gas. `maxFee` is for the whole send"
+    | undefined;
   /**
-   * The most paid for a unit of gas, tip included, in wei. No limit by default. A raise that is
-   * picked here is held under it. See {@link limit}.
-   */
-  readonly limit?: bigint;
-  /**
-   * The fees to pay. One that is not given is raised by an eighth. By default both are, and are
-   * what the node suggests when that is more. One that is above the `limit` fails with a
-   * `Signer.Error` `FeeTooHigh`: nothing is signed.
+   * The fees to pay. One left out is raised by an eighth plus one wei. By default both are, and are
+   * what the node suggests when that is more, held under `maxGasPrice` and `maxFee`. One given here
+   * that is above them fails with a `Signer.Error`, and nothing is signed.
    */
   readonly fees?: Pick<Fields, "maxFeePerGas" | "maxPriorityFeePerGas" | "gasPrice">;
   /**
@@ -285,6 +318,26 @@ export interface ReplaceOptions {
 export interface ReceiptOptions<Errors extends Constructors = readonly []> {
   /** The custom errors a revert may be. `Err.of(calls)` gives those of the calls. */
   readonly errors?: Errors;
+}
+
+/** How often {@link preconfirmed} asks. */
+export interface PreconfirmedOptions {
+  /** The pause between two requests. Default 200 milliseconds. */
+  readonly every?: Duration.Input;
+}
+
+/**
+ * What a transaction did in a block that may still be built, as {@link preconfirmed} gives it. It has
+ * no block hash, nor do its logs: there may be no such block. So it is no {@link Receipt}, and nothing
+ * that asks for one takes it.
+ */
+export interface Preconfirmed {
+  readonly transactionHash: Hash.Hash;
+  /** The number of the block that is being built, or of the one it is in. */
+  readonly blockNumber: bigint;
+  readonly status: Shape.Status;
+  readonly gasUsed: bigint;
+  readonly logs: ReadonlyArray<Log.Log>;
 }
 
 /** The options of {@link plan}, {@link submit} and {@link wait}, for all three at once. */
@@ -316,6 +369,85 @@ export interface SendOnceOptions<R = never> extends Omit<SendOptions, "sync"> {
 }
 
 /**
+ * What a call has no place for: how it is sent, and the names that others give to its fields. Beside
+ * `to`, `data` and `value` they would be dropped in silence, and the payment leave from another account
+ * or at another price. So each says where it goes. In what has any type, as the answer of a server, a
+ * `Tx.Unsupported` says it when the program runs, before anybody is asked.
+ */
+export interface Misplaced {
+  /** Not on a call. It goes in the options: `Tx.send(call, { from })`. */
+  readonly from?: "Give it in the options: { from }" | undefined;
+  /** Not on a call. It is `from`, in the options: `Tx.send(call, { from })`. */
+  readonly account?: "Give `from` in the options: { from }" | undefined;
+  /** Not on a call. It is `to`: `{ to, value }`. */
+  readonly address?: "The field is `to`" | undefined;
+  /** Not on a call. It is `value`, in wei: `{ to, value }`. */
+  readonly amount?: "The field is `value`, in wei" | undefined;
+  /** Not on a call. It is `data`: `{ to, data, value }`. */
+  readonly input?: "The field is `data`" | undefined;
+  /** Not on a call. It is the transport's: a call goes to the chain it is given for. */
+  readonly chain?: "The transport says the chain: Transport.on(chain)" | undefined;
+  /** Not on a call. It is the transport's: a call goes to the chain it is given for. */
+  readonly chainId?: "The transport says the chain: Transport.on(chain)" | undefined;
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { nonce } })`. */
+  readonly nonce?: "Give it in the options: { fields: { nonce } }" | undefined;
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { gas } })`. */
+  readonly gas?: "Give it in the options: { fields: { gas } }" | undefined;
+  /** Not on a call. It is `gas`, in the `fields` of the options: `Tx.send(call, { fields: { gas } })`. */
+  readonly gasLimit?: "Give `gas` in the options: { fields: { gas } }" | undefined;
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { maxFeePerGas } })`. */
+  readonly maxFeePerGas?: "Give it in the options: { fields: { maxFeePerGas } }" | undefined;
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { maxPriorityFeePerGas } })`. */
+  readonly maxPriorityFeePerGas?:
+    | "Give it in the options: { fields: { maxPriorityFeePerGas } }"
+    | undefined;
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { gasPrice } })`. */
+  readonly gasPrice?: "Give it in the options: { fields: { gasPrice } }" | undefined;
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { maxFeePerBlobGas } })`. */
+  readonly maxFeePerBlobGas?:
+    | "Give it in the options: { fields: { maxFeePerBlobGas } }"
+    | undefined;
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { accessList } })`. */
+  readonly accessList?: "Give it in the options: { fields: { accessList } }" | undefined;
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { authorizationList } })`. */
+  readonly authorizationList?:
+    | "Give it in the options: { fields: { authorizationList } }"
+    | undefined;
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { sidecar } })`. */
+  readonly sidecar?: "Give it in the options: { fields: { sidecar } }" | undefined;
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { blobVersionedHashes } })`. */
+  readonly blobVersionedHashes?:
+    | "Give it in the options: { fields: { blobVersionedHashes } }"
+    | undefined;
+  /** Not on a call. It goes in the `fields` of the options: `Tx.send(call, { fields: { type } })`. */
+  readonly type?: "Give it in the options: { fields: { type } }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { fields })`. */
+  readonly fields?: "Give it in the options: { fields }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { batch })`. */
+  readonly batch?: "Give it in the options: { batch }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { confirmations })`. */
+  readonly confirmations?: "Give it in the options: { confirmations }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { timeout })`. */
+  readonly timeout?: "Give it in the options: { timeout }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { maxGasPrice })`. */
+  readonly maxGasPrice?: "Give it in the options: { maxGasPrice }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { maxFee })`. */
+  readonly maxFee?: "Give it in the options: { maxFee }" | undefined;
+  /** Not on a call. It is `maxGasPrice`, in the options: `Tx.send(call, { maxGasPrice })`. */
+  readonly limit?: "Give `maxGasPrice` in the options: { maxGasPrice }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { sync })`. */
+  readonly sync?: "Give it in the options: { sync }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { capabilities })`. */
+  readonly capabilities?: "Give it in the options: { capabilities }" | undefined;
+  /** Not on a call. It goes in the options: `Tx.send(call, { onSigned })`. */
+  readonly onSigned?: "Give it in the options: { onSigned }" | undefined;
+  /** Not on a call. It goes in the options of `Tx.sendOnce`: `Tx.sendOnce(call, { key })`. */
+  readonly key?: "Give it in the options of Tx.sendOnce: { key }" | undefined;
+  /** Not on a call. It goes in the options of `Tx.sendOnce`: `Tx.sendOnce(call, { key, onSent })`. */
+  readonly onSent?: "Give it in the options of Tx.sendOnce: { key, onSent }" | undefined;
+}
+
+/**
  * A call that can be sent: a write, a deployment, raw bytes, or ether alone. A call that only reads
  * is an effect, and no effect is one of these.
  */
@@ -324,12 +456,13 @@ export type Sendable = (
   // named beside the calls: one whose mutability is a type parameter is a call to send too
   | Call.Write<any, any, any, any>
   | Call.Creation<any, any, any>
-) & {
-  readonly [Effect.TypeId]?: "This call only reads: run it with yield*, or give it to Tx.simulate";
-};
+) &
+  Misplaced & {
+    readonly [Effect.TypeId]?: "This call only reads: run it with yield*, or give it to Tx.simulate";
+  };
 
 /** A call that can be simulated: one that can be sent, or one that only reads. */
-export type Simulatable = Sendable | Call.Call<any, any, any>;
+export type Simulatable = Sendable | (Call.Call<any, any, any> & Misplaced);
 
 /** The errors that calls declare, and revert with: those of one call, or of each in a list. */
 export type Reverts<Calls> = (Calls extends ReadonlyArray<infer C> ? C : Calls) extends infer U
@@ -346,9 +479,9 @@ export type Fails<Calls> = (Calls extends ReadonlyArray<infer C> ? C : Calls) ex
   : never;
 
 /**
- * One thing to sign, as `plan` decided it. An open union: other kinds of step can join it.
- * `E` is the errors its calls declare, `F` what a type of your own in them fails with
- * (`Abi.mapOrFail`).
+ * Calls to sign as one, as `plan` decided it. No other kind of step comes unasked: a program may read
+ * `calls` with no look at `_tag`. `E` is the errors its calls declare, `F` what a type of your own in
+ * them fails with (`Abi.mapOrFail`).
  */
 export type Step<E = unknown, F = never> = Step.Calls<E, F>;
 export declare namespace Step {
@@ -700,11 +833,44 @@ export const Broadcast: Context.Reference<Broadcast> = broadcast;
  * transaction runs in a later one.
  *
  * It is for the signers that sign here, and for {@link estimate} and {@link simulate}, which
- * say what those would send. A plain transfer to an account that exists keeps the 21,000 it is
- * estimated at. The limit is never above that of a block, nor above 2^24, the most a transaction
- * may have on Ethereum, unless what was measured is. A `gas` that is set is used as it is.
+ * say what those would send. One plain transfer estimated at 21,000 keeps it.
+ * The margin stops at the limit of the block, and at 2^24 unless the estimate is higher or the
+ * chain runs the Glamsterdam fork. A `gas` that is set is used as it is.
  */
 export const GasMargin: Context.Reference<number> = gasMargin;
+
+/**
+ * What a transaction pays for a unit of gas, from the `base` fee of the latest block and the `tip`
+ * that the node suggests, all in wei: the most, and the tip in it.
+ */
+export type Fees = (now: { readonly base: bigint; readonly tip: bigint }) => {
+  readonly maxFeePerGas: bigint;
+  readonly maxPriorityFeePerGas: bigint;
+};
+
+/**
+ * Reference: the rule for the fees of every transaction inside. Its default is twice the base fee
+ * and the tip, and the tip of the node.
+ *
+ * It is for the signers that sign here, for {@link estimate}, and for `Tx.speedUp` and `Tx.cancel`,
+ * which pay what it gives when that is more than an eighth above what was sent. A fee that is set
+ * wins: a tip that is set takes the place of the one of the node, and of the one of the rule. It is
+ * not asked for a `gasPrice`, on a chain with no base fee, nor for the operation of a smart account,
+ * which pays what its `Bundler` takes.
+ *
+ * A send fails with a `Signer.Error`, and nothing is signed, when it gives less than the base fee,
+ * `FeeTooLow`, or a tip that is not between 0 and what it gives.
+ *
+ * ```ts
+ * program.pipe(
+ *   Effect.provideService(Tx.Fees, ({ base, tip }) => ({
+ *     maxFeePerGas: (base * 12n) / 10n + tip,
+ *     maxPriorityFeePerGas: tip,
+ *   })),
+ * )
+ * ```
+ */
+export const Fees: Context.Reference<Fees> = rule;
 
 /**
  * `Options` as they were given, `O`: the parameter of a function whose result depends on what is in
@@ -765,6 +931,21 @@ export interface Simulation<C extends ReadonlyArray<unknown>, Unmeasured = undef
   /** A gas limit for each call as its own transaction, in order. Only from `eth_simulateV1`. */
   readonly gas: { readonly [I in keyof C]: bigint } | Unmeasured;
 }
+
+/** A block to simulate: its calls, each in a transaction of its own, and what is pretended of it. */
+export interface SimulatedBlock {
+  readonly calls: ReadonlyArray<Simulatable>;
+  /** Fields of the block to pretend: `{ time }`, in seconds, `{ number }`. */
+  readonly blockOverride?: BlockOverride.BlockOverride;
+  /** State to pretend before its calls run. The blocks after it have it too. */
+  readonly stateOverride?: StateOverride.StateOverride;
+}
+
+/** How blocks of calls are simulated. The `block` is the one of the chain that they come after. */
+export interface SimulateBlocksOptions extends Pick<
+  SimulateOptions,
+  "from" | "block" | "authorizationList"
+> {}
 
 /** How calls are previewed. */
 export interface PreviewOptions extends Omit<SimulateOptions, "method"> {

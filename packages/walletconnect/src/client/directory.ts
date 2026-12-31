@@ -9,10 +9,10 @@
  * a wallet       left out with no name, with no link that opens its app, and when it reads no code of
  *                version 2. Its id is the one that its extension announces, or else the one it has here
  * the project    its id is in the address of each request and of each picture. No failure has it, no
- *                log and no span
+ *                log, no span and no store
  * ```
  */
-import { Effect, Layer, Option, Redacted, Schema, Semaphore, Stream } from "effect";
+import { ByteSize, Effect, Layer, Option, Redacted, Schema, Semaphore, Stream } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import type { HttpClientError } from "effect/http/HttpClientError";
 import * as Wallets from "@ethect/core/Wallets";
@@ -22,6 +22,8 @@ import * as List from "./list.ts";
 import { Project, WalletConnect } from "./service.ts";
 
 const DIRECTORY = "https://explorer-api.walletconnect.com/v3";
+/** Where the picture of a wallet is, before its id. */
+const PICTURES = `${DIRECTORY}/logo/md/`;
 /** How many wallets a page has. */
 const ENTRIES = 100;
 /** The most pages that are asked for, whatever the server says: it has six of them. */
@@ -29,11 +31,13 @@ const PAGES = 50;
 /** The most wallets that are read: a server may put more on a page than it was asked for. */
 const MOST = PAGES * ENTRIES;
 
-/** A page of the directory. What is `Unknown` may be anything, and is read as such. */
+/** The most that is read of a page: one has 300 kB. A server may never end its answer. */
+const SIZE = ByteSize.mebibytes(8);
+
 const Page = Schema.Struct({
   listings: Schema.Record(Schema.String, Schema.Unknown),
-  count: Schema.optionalKey(Schema.Unknown),
-  total: Schema.optionalKey(Schema.Unknown),
+  count: Read.field(Schema.Int),
+  total: Read.field(Schema.Int),
 });
 
 /** An id: what a store, an address or a list can hold as it is. */
@@ -42,17 +46,18 @@ const Id = Schema.String.check(Schema.isPattern(/^[\w.-]{1,100}$/));
 const Listing = Schema.Struct({
   id: Id,
   name: Schema.String,
-  rdns: Schema.optionalKey(Schema.Unknown),
-  image_id: Schema.optionalKey(Schema.Unknown),
-  homepage: Schema.optionalKey(Schema.Unknown),
-  app: Schema.optionalKey(Schema.Unknown),
-  mobile: Schema.optionalKey(Schema.Unknown),
-  sdks: Schema.optionalKey(Schema.Unknown),
+  rdns: Read.field(Id),
+  image_id: Read.field(Id),
+  homepage: Read.field(Schema.String),
+  app: Read.field(
+    Schema.Struct({ ios: Read.field(Schema.String), android: Read.field(Schema.String) }),
+  ),
+  mobile: Read.field(Schema.Unknown),
+  sdks: Read.field(Schema.Array(Schema.Unknown)),
 });
 
-const pageOf = Schema.decodeUnknownOption(Page);
+const pageOf = Schema.decodeUnknownOption(Schema.fromJsonString(Page));
 const listingOf = Schema.decodeUnknownOption(Listing);
-const isId = Schema.is(Id);
 
 /**
  * The ids of `@ethect/walletconnect/apps` that the directory does not say, by its own: Uniswap,
@@ -65,7 +70,7 @@ const IDS = new Map([
 ]);
 
 /** A wallet of the directory as an app to list, or nothing when a person could do nothing with it. */
-const appOf = (listing: unknown, project: string): ReadonlyArray<App> => {
+const appOf = (listing: unknown): ReadonlyArray<App> => {
   const read = Option.getOrUndefined(listingOf(listing));
   const link = Read.appLink(read?.mobile);
   if (read === undefined || link === undefined) return [];
@@ -73,25 +78,39 @@ const appOf = (listing: unknown, project: string): ReadonlyArray<App> => {
   const { name } = Read.metadata({ name: read.name });
   if (name.trim() === "") return [];
   // the first version of the protocol is over: its relay is gone
-  if (Array.isArray(sdks) && !sdks.includes("sign_v2")) return [];
-  const { android, ios } = Read.fields(app);
+  if (sdks?.includes("sign_v2") === false) return [];
   const get = Object.entries({
-    ios: Read.site(ios),
-    android: Read.site(android),
+    ios: Read.site(app?.ios),
+    android: Read.site(app?.android),
     site: Read.site(homepage),
   }).filter(([, address]) => address !== "");
   return [
     {
-      id: IDS.get(id) ?? (isId(rdns) ? rdns : id),
+      id: IDS.get(id) ?? rdns ?? id,
       name: name.trim(),
       link,
-      ...(isId(image) && {
-        icon: `${DIRECTORY}/logo/md/${image}?projectId=${project}`,
-      }),
+      ...(image !== undefined && { icon: `${PICTURES}${image}` }),
       ...(get.length > 0 && { get: Object.fromEntries(get) }),
     },
   ];
 };
+
+/**
+ * An app as a wallet to list. The server wants the project in the address of a picture: it is in the
+ * one that is shown, and not in the app, which a store keeps with its session. One of an earlier page
+ * may have it still.
+ */
+const listed =
+  (project: string) =>
+  (app: App): List.Listed => {
+    if (!app.icon?.startsWith(PICTURES)) return List.phone(app);
+    const icon = app.icon.replace(/\?.*$/, "");
+    const [face] = List.phone(app);
+    return [
+      { ...face, icon: `${icon}?projectId=${project}` },
+      { ...app, icon },
+    ];
+  };
 
 const unreachable = (message: string) =>
   new Wallets.Error({ reason: { _tag: "Unreachable" }, message });
@@ -132,6 +151,7 @@ export const directory = (): Layer.Layer<
     Effect.gen(function* () {
       const service = yield* WalletConnect;
       const project = Redacted.value((yield* Project).id);
+      const phone = listed(project);
       const client = yield* HttpClient.HttpClient;
       const scope = yield* Effect.scope;
       const { add, changes, get } = yield* List.make;
@@ -139,7 +159,7 @@ export const directory = (): Layer.Layer<
       // Looked for each time the list is read, for another tab may have made a session. Nobody waits
       // for a store that is slow: a wallet that is found later is one more change of the list.
       const picked = service.picked.pipe(
-        Effect.flatMap((apps) => add(apps.map(List.phone))),
+        Effect.flatMap((apps) => add(apps.map(phone))),
         Effect.catch(({ message }) => Effect.logDebug(message)),
         Effect.forkIn(scope, { startImmediately: true }),
       );
@@ -149,8 +169,15 @@ export const directory = (): Layer.Layer<
           const response = yield* client.get(`${DIRECTORY}/wallets`, {
             urlParams: { projectId: project, entries: ENTRIES, page, chains: "eip155:1" },
           });
-          const read = pageOf(yield* response.json);
-          return Option.isSome(read) ? read.value : yield* unexpected(response.status);
+          const wrong = unexpected(response.status);
+          const text = yield* response.stream.pipe(
+            Stream.mapError(failed),
+            Stream.limitBytes(SIZE, () => Stream.fail(wrong)),
+            Stream.decodeText,
+            Stream.mkString,
+          );
+          const read = pageOf(text);
+          return Option.isSome(read) ? read.value : yield* wrong;
         }).pipe(
           Effect.catchTag("HttpClientError", (error) => Effect.fail(failed(error))),
           Effect.timeoutOrElse({
@@ -173,10 +200,10 @@ export const directory = (): Layer.Layer<
           const { count, listings, total } = yield* load(next);
           const found = Object.values(listings).slice(0, left);
           left -= found.length;
-          yield* add(found.flatMap((listing) => appOf(listing, project).map(List.phone)));
+          yield* add(found.flatMap((listing) => appOf(listing).map(phone)));
           // How many there are is in one of these two, and how many this page has may be in the
           // other. When neither says more than the page, a page that is full may have one after it.
-          const all = Math.max(Read.count(count) ?? 0, Read.count(total) ?? 0);
+          const all = Math.max(count ?? 0, total ?? 0);
           const isLast =
             next === PAGES ||
             left === 0 ||

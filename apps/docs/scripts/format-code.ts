@@ -4,7 +4,8 @@
  *
  * `vp check` leaves the pages alone: the formatter would also write their tables and their prose
  * its own way, and it does not know the lines a fence marks. So this script gives it each ts and
- * tsx fence of src/content/docs, and does the rest itself:
+ * tsx fence of src/content/docs, and of the `AGENTS.md` of each published package, and does the rest
+ * itself:
  *
  * - a comment that is too long is broken over lines, at the end of a sentence or of a clause when
  *   there is one near. The words stay the same;
@@ -24,17 +25,17 @@
  * It needs no build of the packages.
  */
 
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { ScriptKind, SyntaxKind, type Node } from "typescript/ast";
 import { API } from "typescript/sync";
 import { format } from "vite-plus/fmt";
 
+import { agents, contentDir, contentFiles } from "./pages.ts";
+
 const WIDTH = 80;
 
-const contentDir = fileURLToPath(new URL("../src/content/docs", import.meta.url));
 const args = process.argv.slice(2);
 const check = args.includes("--check");
 const filters = args.filter((arg) => !arg.startsWith("--"));
@@ -388,8 +389,7 @@ async function formatPage(page: string, source: string): Promise<string> {
   return out.join("\n");
 }
 
-const pages = (await readdir(contentDir, { recursive: true }))
-  .filter((page) => /\.mdx?$/.test(page))
+const pages = [...(await contentFiles()), ...agents.map((file) => relative(contentDir, file))]
   .filter((page) => filters.length === 0 || filters.some((filter) => page.includes(filter)))
   .sort();
 if (pages.length === 0) {
@@ -401,7 +401,7 @@ const changed: string[] = [];
 for (const page of pages) {
   const path = join(contentDir, page);
   const source = await readFile(path, "utf8");
-  const next = await formatPage(relative(contentDir, path), source);
+  const next = await formatPage(page, source);
   if (next === source) continue;
   changed.push(page);
   if (!check) await writeFile(path, next);

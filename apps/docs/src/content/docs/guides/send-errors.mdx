@@ -94,6 +94,7 @@ import { words } from "./words";
 
 const LOOK =
   "This may be paid. Refuse the request still open in your wallet, then look at its activity";
+const PART = "A part of this was sent. Look in your wallet";
 
 export const failed = (error: Tx.Failure<unknown>): Next => {
   if (Tx.isUnsent(error)) return send(words(error));
@@ -103,14 +104,15 @@ export const failed = (error: Tx.Failure<unknown>): Next => {
     case "TxDropped":
       return send("This was not made. You can try again");
     case "TxLost": {
-      const { pending, reason } = error;
+      const { pending, reason, failedAt } = error;
       const isOut = reason._tag === "TimedOut" || reason._tag === "Unanswered";
-      return pending && isOut
+      if (!pending || !isOut) return look(LOOK);
+      return failedAt === undefined
         ? wait("This is on its way", pending)
-        : look(LOOK);
+        : look(PART); // of a list of calls
     }
-    case "TxPartial": // of a list of calls
-      return look("A part of this was sent. Look in your wallet");
+    case "TxPartial":
+      return look(PART);
     default:
       return look(LOOK);
   }
@@ -255,6 +257,10 @@ asks to refuse the first. With [a key for each payment](/guides/send-once/), it 
 [`Connection.switchChain(mainnet)`](/reference/connection/switch-chain/). It offers to add the network to a wallet that
 does not have it.
 
+**Several calls.** `pay` takes one. Of a list, the first call may be paid, and the second revert. Sent again, the list pays
+the first one twice. With `batch: "atomic"`, all its calls run or none does. Or send [what is
+left](/reference/tx/failures/#what-is-left-of-a-list), from `failedAt` on.
+
 **A key in place of a wallet.** A lost payment can be [sent again at its
 nonce](/reference/tx/failures/#sent-again-at-its-nonce), and is never paid twice. Nobody has to look.
 
@@ -265,7 +271,8 @@ nonce](/reference/tx/failures/#sent-again-at-its-nonce), and is never paid twice
 | `SignerRejected`, `SignerError` | no | sends |
 | `RpcError`, `TransportError`, `AbiError` | no | sends |
 | `TxUnsupported`, `TxNoContract` | no. Log `message`: it says what to correct | sends |
-| `TxReverted`, `TxDropped` | if it was, it is over, and nothing was paid but a fee | sends |
+| `TxReverted`, `TxDropped` | if it was, it is over, and nothing was paid but a fee. For [several calls](#variations), `receipts` has those that are paid | sends |
+| `TxLost` with a `failedAt` | a part of a list may be: the calls from there on were not | asks the person to look |
 | `TxLost` with a `pending`, reason `TimedOut` or `Unanswered` | yes, and it may be in a block | waits for `pending` |
 | any other `TxLost` | nobody knows | asks the person to look |
 | `TxPartial` | the calls before `failedAt` were | asks the person to look |

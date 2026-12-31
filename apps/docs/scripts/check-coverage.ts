@@ -5,11 +5,10 @@
  * to its entry point.
  *
  * What is public is read from the built packages, not listed by hand:
- * - the entry points are the paths of its `exports` map built at the root of `dist` (`.`,
- *   `./chains`, `./coinbase`, `./ens`, `./erc4337`, `./mnemonic`, `./op-stack`,
- *   `./rpc`, `./safe`, `./siwe`, `./testing`), and those of the word lists (`./mnemonic/english`). Any other path is that of
- *   one module (`./Abi`, `./rpc/Log`), whose file has a name with a capital: TypeScript names the
- *   types of the module through it in a declaration it emits;
+ * - the entry points are the paths of its `exports` map built at the root of `dist` (`.`, `./rpc`),
+ *   and those of the word lists (`./mnemonic/english`). Any other path is that of one module
+ *   (`./Abi`, `./rpc/Log`), whose file has a name with a capital: TypeScript names the types of the
+ *   module through it in a declaration it emits;
  * - the modules of an entry are the namespaces its declaration file exports (`Eth`, `Block`, …);
  * - a contract an entry exports (`Erc20`: a function with its definitions on it, and a path of
  *   its own whose module exports each definition alone) is checked as a module: every definition
@@ -27,15 +26,7 @@
  *
  * The rules:
  * - a module is documented where its entry point is: `@ethect/core` under `reference/`,
- *   `@ethect/core/coinbase` under `reference/coinbase/`, `@ethect/core/ens` under
- *   `reference/ens/`, `@ethect/core/erc4337` under `reference/erc4337/`,
- *   `@ethect/core/mnemonic` and its word lists under `reference/mnemonic/`,
- *   `@ethect/core/op-stack` under `reference/op-stack/`, `@ethect/core/rpc` under `rpc/`,
- *   `@ethect/core/safe` under `reference/safe/`, `@ethect/core/siwe` under `reference/siwe/`,
- *   `@ethect/core/testing` under `reference/testing/`, `@ethect/core/chains` under
- *   `reference/chains/`, `@ethect/walletconnect` under `walletconnect/`, and its apps under
- *   `walletconnect/apps/`, `@ethect/ui` under `ui/`, and its languages under `ui/languages/`:
- *   {@link HOME_OF_ENTRY} is the list;
+ *   `@ethect/core/rpc` under `rpc/`. {@link HOME_OF_ENTRY} is the list;
  * - a method `Eth.getBalance` needs a sidebar page titled `Eth.getBalance`, or a page under
  *   `rpc/eth` with a heading `getBalance`; that page must name the wire method
  *   (`eth_getBalance`) in a code span or a fence;
@@ -68,9 +59,10 @@
  *   still says the name;
  * - every link the pages of a module write around the name of one of its exports leads to its
  *   place, in a table or in a sentence. The name is written `Module.name`, or alone to an
- *   anchor of the same page (`[recorded](#recorded)`). With an anchor, the link leads to a
- *   sidebar page with that heading. Without one, to a sidebar page titled with the export or
- *   with a heading of it: a page that holds several exports is no place of one in particular;
+ *   anchor of the same page (`[recorded](#recorded)`). With an anchor, the build of the site
+ *   holds that the heading is there. Without one, the link leads to a sidebar page titled with the
+ *   export or with a heading of it: a page that holds several exports is no place of one in
+ *   particular;
  * - a type an entry point exports on its own (`_`) has a place, written alone, on a page of
  *   that entry point;
  * - a value an entry point exports on its own (`mainnet`, of `@ethect/core/chains`) has one
@@ -88,14 +80,15 @@
  *   what is not ours (`window.ethereum`) is listed in {@link ELSEWHERE};
  * - a row of a table is under its table: after an empty line, it is shown as text;
  * - no page says what was true in a version of a package: a changeset does;
- * - every page under src/content/docs is in the sidebar, and none is a placeholder.
+ * - every page under src/content/docs is in the sidebar, and none is a placeholder;
+ * - every picture "Under the hood" has the form that `scenes.ts` says.
  *
  * Requires the packages to be built first (`vp run -r build` at the repo root). Run via
  * `bun run check:coverage` or `vp run @ethect/docs#check:coverage`.
  */
 
 import { existsSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -123,12 +116,9 @@ import {
 import { createClient, custom, publicActions, testActions, walletActions } from "viem";
 
 import { sidebar } from "../sidebar.mjs";
-import { runs } from "../src/components/landing/examples.ts";
-import { destinations, type Demo } from "../src/components/motion/demo.ts";
-import { traces } from "../src/components/motion/trace.ts";
+import { contentDir, contentFiles, slugsOf } from "./pages.ts";
+import { brokenScenes, sceneCount } from "./scenes.ts";
 
-const docsRoot = fileURLToPath(new URL("..", import.meta.url));
-const contentDir = join(docsRoot, "src/content/docs");
 const PACKAGES = ["@ethect/core", "@ethect/walletconnect", "@ethect/ui"];
 /** What the messages below call the low-level layer by. */
 const RPC = "@ethect/core/rpc";
@@ -201,8 +191,6 @@ interface Page {
   headings: Set<string>;
   /** Every heading from `##` down, in order. */
   outline: Heading[];
-  /** The anchor of each heading, as the site makes it: `### Tx.toJson` is `#txtojson`. */
-  anchors: Set<string>;
   /** The table cells that hold nothing but names. */
   cells: Cell[];
   /**
@@ -212,13 +200,6 @@ interface Page {
   links: Array<{ code: string; link: string }>;
   text: string;
 }
-
-const slugsOf = (item: unknown): string[] => {
-  if (typeof item !== "object" || item === null) return [];
-  if ("slug" in item && typeof item.slug === "string") return [item.slug];
-  if ("items" in item && Array.isArray(item.items)) return item.items.flatMap(slugsOf);
-  return [];
-};
 
 const fileOf = (slug: string): string | undefined =>
   [`${slug}.mdx`, `${slug}/index.mdx`, `${slug}.md`, `${slug}/index.md`]
@@ -236,7 +217,6 @@ async function readPage(slug: string, file: string): Promise<Page> {
       .replace(/^.+ \(([\w.]+)\)$/, "$1") ?? "";
   const headings = new Set<string>();
   const outline: Heading[] = [];
-  const anchors = new Set<string>();
   const cells: Cell[] = [];
   const links: Page["links"] = [];
   let inFence = false;
@@ -253,7 +233,6 @@ async function readPage(slug: string, file: string): Promise<Page> {
       if (marks.length <= 4) headings.add(raw.replaceAll("`", ""));
       const text = raw.replace(LINK, "$1").replaceAll("`", "");
       outline.push({ level: marks.length, text });
-      anchors.add(anchorOf(text, anchors));
     } else if (/^\|.*\|\s*$/.test(line) && !/^\|[\s|:-]+\|\s*$/.test(line)) {
       const row = line.trim().slice(1, -1);
       for (const cell of row.split(/(?<!\\)\|/)) {
@@ -262,27 +241,13 @@ async function readPage(slug: string, file: string): Promise<Page> {
       }
     }
   }
-  return { slug, title, headings, outline, anchors, cells, links, text: source };
+  return { slug, title, headings, outline, cells, links, text: source };
 }
 
 const LINK = /\[([^\]]*)\]\(([^)\s]+)\)/g;
 const CODE = /`([^`]+)`/g;
 /** Names written as code are all there is, `X` standing for each: `X`, `X, X and X`, `X, …`. */
 const NAMES = /^X(?:\s*(?:,|and|or|…)\s*X)*(?:,?\s*…)?$/;
-
-/**
- * The anchor the site gives a heading, as GitHub's slugger makes it: lower case, punctuation
- * dropped, spaces as hyphens, and a number after a second heading of the same text.
- */
-function anchorOf(text: string, taken: ReadonlySet<string>): string {
-  const base = text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "")
-    .replaceAll(" ", "-");
-  let anchor = base;
-  for (let n = 1; taken.has(anchor); n++) anchor = `${base}-${n}`;
-  return anchor;
-}
 
 /**
  * The names a table cell holds, when names written as code are all it holds: one, or a list
@@ -299,16 +264,6 @@ function namesIn(cell: string): Cell["names"] | undefined {
     link: undefined,
   }));
   return [...linked, ...alone];
-}
-
-async function contentFiles(dir: string): Promise<string[]> {
-  const out: string[] = [];
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...(await contentFiles(full)));
-    else if (/\.mdx?$/.test(entry.name)) out.push(full);
-  }
-  return out;
 }
 
 const failures: string[] = [];
@@ -394,7 +349,7 @@ function placeOn(page: Page, module: string, member: string): Place | undefined 
 
 /**
  * Why a link a page writes an export under leads to no place of it, or `undefined` when it
- * does. With an anchor, the page it names must be in the sidebar with that heading:
+ * does. With an anchor, the page it names must be in the sidebar:
  * `` [`Call.recorded(effect)`](/reference/call/dehydrate/#recorded) ``. Without one, that page
  * must give the export a place of its own: a link from the index of a module to a page that
  * holds several does not stand for a heading deleted there.
@@ -404,9 +359,7 @@ function deadEnd(from: Page, link: string, module: string, member: string): stri
   const slug = path === "" ? from.slug : path.replace(/^\/+|\/+$/g, "");
   const target = pages.find((page) => page.slug === slug);
   if (target === undefined) return "which is no page of the sidebar";
-  if (anchor !== "") {
-    return target.anchors.has(anchor) ? undefined : `and ${target.slug} has no such heading`;
-  }
+  if (anchor !== "") return undefined; // the build of the site fails on a heading that is not there
   const place = placeOn(target, module, member);
   return place === "title" || place === "heading"
     ? undefined
@@ -575,6 +528,19 @@ const resolved = (symbol: TsSymbol) =>
 /** The file that declares a symbol first. */
 const fileDeclaring = (symbol: TsSymbol) =>
   symbol.declarations[0]?.resolve()?.getSourceFile().fileName ?? "";
+/** Asks once for each key: a question to the compiler goes to another process, and types repeat. */
+const once = <A, B>(ask: (key: A) => B): ((key: A) => B) => {
+  const known = new Map<A, B>();
+  return (key) => {
+    if (!known.has(key)) known.set(key, ask(key));
+    return known.get(key)!;
+  };
+};
+const propertiesOf = once((type: Type) => checker.getPropertiesOfType(type));
+/** The type of a value or of a field, without `undefined`. */
+const typeOf = once((symbol: TsSymbol) =>
+  checker.getNonNullableType(checker.getTypeOfSymbol(symbol)),
+);
 /** The types of a union, or the type itself. */
 const eachOf = (type: Type): ReadonlyArray<Type> => (type.isUnionType() ? type.getTypes() : [type]);
 
@@ -936,52 +902,6 @@ for (const [path, file] of modulePaths) {
 }
 summary.push(`${modulePaths.size} modules with a path of their own`);
 
-// Keep the caption, code highlight and picture on the same timeline.
-function ordered(changes: ReadonlyArray<readonly [number, ...unknown[]]>, duration: number) {
-  return changes.every(([at], i) => at >= 0 && at < duration && (!i || at > changes[i - 1][0]));
-}
-
-for (const { id, cues, code, duration } of runs) {
-  const lines = code.split("\n");
-  if (cues[0]?.[0] !== 0 || !ordered(cues, duration)) {
-    fail(`Landing example ${id} needs increasing cue times starting at zero within its duration`);
-  }
-  for (const [, caption, line] of cues) {
-    if (!lines[line - 1]?.trim())
-      fail(`Landing example ${id} has no code for “${caption}” on line ${line}`);
-  }
-}
-
-function checkDemo(name: string, demo: Demo, count: number) {
-  const { api, moves } = demo;
-  const fields = new Set(moves.map(([, , field]) => field));
-  const peers = new Set(moves.flatMap(([action]) => destinations(action)));
-  if (!api.trim() || moves.length !== count)
-    fail(`${name} needs an API example and one move per step`);
-  if (fields.size > 3 || peers.size > 2) fail(`${name} exceeds three values or two destinations`);
-  for (const [action, input, field, result] of moves) {
-    const values = Array.isArray(input) ? input : [input];
-    if (
-      !values.length ||
-      values.length > (action === "dedupe" ? 4 : 3) ||
-      values.some((value) => !value.trim()) ||
-      !field.trim() ||
-      !result.trim()
-    )
-      fail(`${name} needs inputs and a labelled result for ${action}`);
-    if (destinations(action).length && typeof input !== "string")
-      fail(`${name} needs one request per packet`);
-    if (action === "both" && result.split(" · ").length !== 2)
-      fail(`${name} needs one reply from each chain`);
-    if (action === "fork" && values.length !== 3)
-      fail(`${name} needs an ancestor, old tip and replacement`);
-    if (action === "dedupe" && [...new Set(values)].join(" · ") !== result)
-      fail(`${name} must emit each distinct log in input order`);
-    if (action === "select" && !values.includes(result))
-      fail(`${name} must select one of its inputs`);
-  }
-}
-
 // --- the fields the sentences name -----------------------------------------
 
 /**
@@ -1030,12 +950,12 @@ const declaresFields = (node: Node): void => {
     const type = checker.getNonNullableType(checker.getTypeAtLocation(node));
     // of a union, what any of its types has
     for (const each of eachOf(type)) {
-      addFields(node.name.text, checker.getPropertiesOfType(each));
+      addFields(node.name.text, propertiesOf(each));
     }
   }
   // `error.call`: a field of one of the errors
   if (isClassDeclaration(node) && node.name !== undefined) {
-    const properties = checker.getPropertiesOfType(checker.getTypeAtLocation(node));
+    const properties = propertiesOf(checker.getTypeAtLocation(node));
     if (properties.some(({ name }) => name === "cause" || name === "stack")) {
       addFields("error", properties);
     }
@@ -1078,13 +998,19 @@ const VARIABLES: Record<string, ReadonlyArray<string>> = {
   Erc20: ["token", "usdc", "weth"],
   Erc721: ["token", "nft"],
   Erc1155: ["token"],
+  Erc6909: ["tokens", "claims"],
   Erc4626: ["token", "vault"],
 };
+/** How deep each type was when it was looked at. */
+const nested = new Map<Type, number>();
 /** The fields of the objects of a type, which a Schema declares with no name of their own. */
 const addNested = (type: Type, depth = 0): void => {
+  // seen from as near or nearer: there is nothing more to add
+  if ((nested.get(type) ?? Infinity) <= depth) return;
+  nested.set(type, depth);
   if (type.isUnionType()) return type.getTypes().forEach((each) => addNested(each, depth));
-  for (const property of checker.getPropertiesOfType(type)) {
-    const inner = checker.getNonNullableType(checker.getTypeOfSymbol(property));
+  for (const property of propertiesOf(type)) {
+    const inner = typeOf(property);
     for (const each of eachOf(inner)) {
       if (checker.isArrayLikeType(each)) {
         const item = each.getNumberIndexType();
@@ -1092,7 +1018,7 @@ const addNested = (type: Type, depth = 0): void => {
         continue;
       }
       if (!(each.flags & TypeFlags.Object) || each.getCallSignatures().length > 0) continue;
-      addFields(property.name, checker.getPropertiesOfType(each));
+      addFields(property.name, propertiesOf(each));
       if (depth < 2) addNested(each, depth + 1);
     }
   }
@@ -1107,7 +1033,7 @@ for (const [path, symbol] of symbols) {
     ...(target.flags & SymbolFlags.Value ? [checker.getTypeOfSymbol(target)] : []),
   ].flatMap(eachOf);
   for (const each of [...calledAs(name), ...(VARIABLES[path] ?? [])]) {
-    for (const type of types) addFields(each, checker.getPropertiesOfType(type));
+    for (const type of types) addFields(each, propertiesOf(type));
   }
   if (target.flags & SymbolFlags.Type) addNested(checker.getDeclaredTypeOfSymbol(target));
   // `Tx.Handle.Status`: a type in the namespace of another
@@ -1150,7 +1076,7 @@ function variablesOf(fences: string) {
   const add = (name: string, type: Type) => {
     const fields = variables.get(name) ?? new Set();
     variables.set(name, fields);
-    for (const property of checker.getPropertiesOfType(type)) fields.add(property.name);
+    for (const property of propertiesOf(type)) fields.add(property.name);
   };
   for (const [, name = "", path = ""] of fences.matchAll(
     /\bconst (\w+) = (?:yield\* )?([A-Z]\w*\.\w+)\(/g,
@@ -1216,77 +1142,20 @@ function slips(source: string): string[] {
 // --- the pages themselves --------------------------------------------------
 
 const specifiers = new Set(opened.map(({ specifier }) => specifier));
-/** The guides whose picture is a scene of their own, in place of a storyboard. */
-const ownScenes: Readonly<Record<string, string>> = {
-  "guides/caching": "CacheScene",
-  "guides/contracts": "Portfolio",
-};
-const pendingTraces = new Set([...Object.keys(traces), ...Object.keys(ownScenes)]);
 const importPath = new RegExp(
   `(?:${PACKAGES.map(escape).join("|")})(?:/[\\w-]+)*(?:\\.(?:json|css))?`,
   "g",
 );
-for (const file of await contentFiles(contentDir)) {
-  const rel = relative(contentDir, file);
-  const source = await readFile(file, "utf8");
-  const slug = rel.replace(/(?:\/index)?\.mdx?$/, "");
-  const sections = source.match(/^#{2,6} Under the hood$/gim) ?? [];
-  const players = source.match(/^<(?:CacheScene|Portfolio|Trace) \/>$/gm) ?? [];
-  if (sections.length || players.length) {
-    const player = ownScenes[slug] ?? "Trace";
-    if (
-      sections.length !== 1 ||
-      players.length !== 1 ||
-      players[0] !== `<${player} />` ||
-      !pendingTraces.delete(slug)
-    ) {
-      fail(`${rel} needs one matching execution scene for its Under the hood section`);
-    }
-    for (const { label, steps, names, summary, exchange, example, demo } of traces[slug]?.paths ??
-      []) {
-      if (!summary?.trim()) fail(`${rel} needs a description for ${label}`);
-      if (!traces[slug].family && !demo) fail(`${rel} needs a worked example for ${label}`);
-      if (demo) checkDemo(`${rel} (${label})`, demo, steps.length);
-      const duration = steps.length * 3;
-      if (example && runs.find((run) => run.id === example)?.duration !== duration) {
-        fail(`${rel} needs ${label} to match the duration of the landing example`);
-      }
-      if (exchange) {
-        const { moves, slots } = exchange;
-        if (
-          moves[0]?.[0] !== 0 ||
-          !ordered(moves, duration) ||
-          !slots.length ||
-          slots.some(([, ...updates]) => !ordered(updates, duration))
-        ) {
-          fail(
-            `${rel} needs ${label} to start at zero and use increasing times within its duration`,
-          );
-        }
-        for (const [, action, , value] of moves) {
-          if (
-            action === "encode" &&
-            !/^[0-9a-f]{8}$/i.test(value.replace(/^0x/, "").replace("…", ""))
-          ) {
-            fail(`${rel} needs four visible bytes to animate encoding in ${label}`);
-          }
-        }
-      }
-      if (names.length !== steps.length || names.some((name) => !name || name.length > 8)) {
-        fail(`${rel} needs one short stage name per step for ${label}`);
-      }
-      if (
-        steps.length < 2 ||
-        steps.some(([, text, operation]) => !text || !operation || operation.length > 24)
-      ) {
-        fail(`${rel} needs complete steps and short operation labels for ${label}`);
-      }
-    }
-  }
+const sources = new Map<string, string>();
+for (const rel of await contentFiles())
+  sources.set(rel, await readFile(join(contentDir, rel), "utf8"));
+for (const [rel, source] of sources) {
   for (const slip of slips(source)) fail(`${rel} ${slip}`);
-  if (rel !== "index.mdx" && !inSidebar.has(file)) fail(`${rel} is not in the sidebar`);
+  if (rel !== "index.mdx" && !inSidebar.has(join(contentDir, rel)))
+    fail(`${rel} is not in the sidebar`);
   if (source.includes("STUB-PAGE")) fail(`${rel} is a placeholder`);
-  for (const [path] of source.matchAll(importPath)) {
+  // `node_modules/@ethect/core/AGENTS.md` is a file to read, which `check:packages` finds in the tarball
+  for (const [path] of source.replace(/node_modules\/@ethect\/\S+/g, "").matchAll(importPath)) {
     if (path.endsWith("/package.json")) continue;
     // A page may name a path to say that it does not exist, on a line that says so.
     const line = source.split("\n").find((candidate) => candidate.includes(path)) ?? "";
@@ -1296,8 +1165,8 @@ for (const file of await contentFiles(contentDir)) {
   }
 }
 
-for (const slug of pendingTraces) fail(`${slug} has a storyboard but no matching section`);
-summary.push(`${Object.keys(traces).length + Object.keys(ownScenes).length} execution scenes`);
+for (const broken of brokenScenes(sources)) fail(broken);
+summary.push(`${sceneCount} execution scenes`);
 console.log(
   [
     ...summary,

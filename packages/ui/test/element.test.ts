@@ -60,7 +60,8 @@ describe("a tag", () => {
   it.effect("is drawn once the layer is there, and one that comes later as it comes", () =>
     Effect.gen(function* () {
       const early = yield* write("<ethect-wallet></ethect-wallet>");
-      assert.isNull(early.shadowRoot);
+      // another file of this worker may have defined the tag: it is there then, and empty
+      assert.strictEqual(early.shadowRoot?.textContent ?? "", "");
       yield* Effect.gen(function* () {
         yield* turn;
         assert.strictEqual(text(early), "Connect wallet");
@@ -139,14 +140,16 @@ describe("a tag", () => {
     }).pipe(Effect.provide(tags())),
   );
 
-  it.effect("has one style sheet with the others", () =>
+  // a page of Safari 17.0 crashes when two of them share one
+  it.effect("has a style sheet of its own", () =>
     Effect.gen(function* () {
       yield* write("<ethect-wallet></ethect-wallet><ethect-wallet></ethect-wallet>");
       const [first, second] = [...document.querySelectorAll("ethect-wallet")].map(
         (tag) => tag.shadowRoot!.adoptedStyleSheets,
       );
       assert.lengthOf(first!, 1);
-      assert.strictEqual(first![0], second![0]);
+      assert.lengthOf(second!, 1);
+      assert.notStrictEqual(first![0], second![0]);
     }).pipe(Effect.provide(tags())),
   );
 });

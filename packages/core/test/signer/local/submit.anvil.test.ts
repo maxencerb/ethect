@@ -1,6 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { decodeErrorResult } from "viem";
+import { TransportError } from "../../../src/errors/TransportError.ts";
 import { RpcError, Signer, Transport, type Tx } from "../../../src/index.ts";
 import { contentOf } from "../../../src/internal/content.ts";
 import { Anvil, Eth } from "../../../src/rpc.ts";
@@ -323,8 +324,16 @@ anvil("a local signer sends nothing", (it) => {
       const methods = ["eth_simulateV1"];
       const old = Refusing.over({ methods });
       // the public node of World Chain, whose code says that the request is invalid
-      const says = { code: -32600, message: "Only core evm requests are allowed." };
-      for (const node of [old, Refusing.over({ methods, says })]) {
+      const core = { code: -32600, message: "Only core evm requests are allowed." };
+      // the gateway of Ronin's, which answers with no JSON-RPC
+      const body =
+        '{\n  "message":"Method is not whitelist: eth_simulateV1",\n  "request_id":"fd30306b"\n}';
+      const listed = new TransportError({
+        reason: { _tag: "HttpStatus", status: 400, body },
+        message: `api.roninchain.com answered with HTTP status 400: ${body}`,
+      });
+      const others = [core, listed].map((says) => Refusing.over({ methods, says }));
+      for (const node of [old, ...others]) {
         const error = yield* Effect.flip(submit(alice.address, calls)).pipe(node);
         assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Gas");
         assert.include(error.message, "eth_simulateV1");
@@ -337,6 +346,27 @@ anvil("a local signer sends nothing", (it) => {
         (yield* receipts(pending)).map((receipt) => receipt.status),
         ["success", "success"],
       );
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("when the node simulates fewer calls than it was asked for", () =>
+    Effect.gen(function* () {
+      const calls = [pay(bob.address, 1n), pay(bob.address, 2n)];
+      const error = yield* Effect.flip(submit(alice.address, calls)).pipe(
+        Effect.updateService(Transport.Transport, (inner) => {
+          const ask = inner.request as (method: string, params: any) => Effect.Effect<any, never>;
+          const fewer = (method: string, params: any) =>
+            Effect.map(ask(method, params), (answer) =>
+              method === "eth_simulateV1"
+                ? answer.map((block: any) => ({ ...block, calls: block.calls.slice(0, 1) }))
+                : answer,
+            );
+          return Transport.Transport.of({ request: fewer as typeof inner.request });
+        }),
+      );
+      assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Gas");
+      assert.include(error.message, "the node did not answer for each call");
+      assert.strictEqual(yield* mined(alice.address), 0);
     }).pipe(Effect.provide(Alice)),
   );
 

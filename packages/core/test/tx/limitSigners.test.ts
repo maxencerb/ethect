@@ -262,7 +262,9 @@ describe("a time limit, with a signer of a program", () => {
             })) as Service["submit"],
         })),
       ).pipe(Layer.provide(Alice));
-      const optional = { capabilities: { paymasterService: { optional: true } } } as const;
+      const optional = {
+        capabilities: { paymasterService: { url: "https://example.com", optional: true } },
+      } as const;
       const fiber = yield* Tx.send(two, { timeout, ...optional }).pipe(
         Effect.provide(refusing),
         provide,
@@ -303,7 +305,7 @@ describe("a time limit, with a signer of a program", () => {
         ),
       );
       const nonces: Signer.Nonces = {
-        use: (_account, _chainId, submit) =>
+        use: (_account, _chainId, _count, submit) =>
           Effect.gen(function* () {
             const transport = yield* Transport.Transport;
             const work = Effect.exit(submit(0)).pipe(

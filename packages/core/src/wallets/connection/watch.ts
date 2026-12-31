@@ -16,9 +16,9 @@ import type * as WatchAsset from "../../rpc/shapes/wallet/WatchAsset.ts";
 import type { SignerError } from "../../signer/errors.ts";
 import { SignerRejected } from "../../signer/errors.ts";
 import { failure, prompted } from "../../signer/wallet/failures.ts";
+import { over } from "../../signer/wallet/link.ts";
 import { noted } from "../../signer/wallet/waiting.ts";
 import { Connection } from "./service.ts";
-import { over } from "./wallet.ts";
 
 const what = "add the token";
 

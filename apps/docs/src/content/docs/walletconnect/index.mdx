@@ -104,6 +104,9 @@ It needs these services:
 | `KeyValueStore`: where the sessions are kept | [`Wallets.storage`](/reference/wallets/#storage) in a browser, [`KeyValueStore.layerFileSystem(directory)`](#on-node) on Node |
 | `WebSocketConstructor`: how a socket is opened | `Socket.layerWebSocketConstructorGlobal`, of `effect/socket`, in both |
 
+A phone connects when the store refuses a write too, as the storage of a page does once it is full. The session is
+then in memory, the log has a warning, and the next visit shows a code again.
+
 It gives its relay beside `WalletConnect`. Your page can then say that the network is away with
 [`Relay.changes`](/walletconnect/relay/#changes), and has nothing more to wire. It gives your project too, for
 [`WalletConnect.directory`](/walletconnect/directory/).
@@ -223,7 +226,8 @@ const App = WalletConnect.onRelay({ metadata, chains: [mainnet] }).pipe(
 ```
 
 `WalletConnect.layer({ projectId, … })` is `onRelay({ … })` over
-`Relay.acrossTabs(Relay.reown({ projectId }))`.
+`Relay.acrossTabs(Relay.reown({ projectId }))`. Its relay goes on too when the store refuses a write. A relay that you
+make has its identity to keep, and fails there with [`Storage`](/walletconnect/relay/#errors).
 
 ## Metadata
 
@@ -247,13 +251,13 @@ removed, so the address is safe to use in a link.
 
 | Reason | When |
 | --- | --- |
-| `NoAnswer` | For a code: no wallet approved before its `timeout`. For a request: the wallet did not answer in time. It may have it, so look in the wallet first. |
+| `NoAnswer` | For a code: no wallet approved in time, or it never sent the accounts. For a request: the wallet did not answer in time. It may have it, so look in the wallet first. |
 | `Unsupported` | The wallet approved no account on a chain that was asked, or cannot do what was asked. |
 | `InvalidUri` | A text is no WalletConnect code, or its time is over. |
 | `InvalidOption` | A `timeout` is no duration, such as `"120"`, or none above zero. Or there is no chain to ask for. No code was made. |
-| `Ended` | The session is over. Or its identity at the relay was lost: the message says which. |
+| `Ended` | The session is over. Or it was made on another relay, or its identity there was lost: the message says which. |
 | `Closed` | The layer the session comes from is closed. Keep it open with a `ManagedRuntime`, or use the session inside the program. |
-| `Storage` | The `KeyValueStore` could not be read or written. Its error is the `cause`. |
+| `Storage` | The `KeyValueStore` could not be read, or did not remove a session that is over. Its error is the `cause`. |
 
 What goes wrong between your app and the relay is a
 [`Relay.Error`](/walletconnect/relay/#errors). A user who says no is

@@ -21,9 +21,9 @@ export class SiweRefused extends Data.TaggedError("SiweRefused")<{
    * The rule that failed:
    *
    * - `Domain`, `Scheme`, `Uri`, `Address`, `Statement`: another one than expected
-   * - `Chain`: signed for another chain than expected, or by a contract of another chain
-   *   than the one the transport is on
-   * - `Expired`, `NotYetValid`: past its expiration time, or before its `notBefore`
+   * - `Chain`: another chain than expected, or no key signed it and the transport is on another
+   *   chain than the message, so a contract cannot be asked
+   * - `Expired`, `NotYetValid`: at or past its expiration time, or before its `notBefore`
    * - `Signature`: the account did not sign the message
    * - `Nonce`: never given, given too long ago, or used already
    */

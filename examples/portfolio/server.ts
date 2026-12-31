@@ -3,7 +3,7 @@
  *
  *   vp run build && vp run start
  */
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname } from "node:path";
 import { Schema } from "effect";
@@ -23,19 +23,33 @@ const client = new URL("dist/client/", import.meta.url);
 const template = await readFile(new URL("index.html", client), "utf8");
 const types: Record<string, string> = { ".js": "text/javascript", ".css": "text/css" };
 
+/** The page runs its own files alone, whatever a token says its name is, and is in no frame. */
+const headers = {
+  "content-security-policy":
+    "default-src 'self'; img-src data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "x-content-type-options": "nosniff",
+};
+
+/** The files of the build, by their path. A name has a hash in it: a browser keeps the file. */
+const assets = new Map(
+  (await readdir(new URL("assets/", client))).map((name) => [`/assets/${name}`, name]),
+);
+
 const answer = async (path: string): Promise<Response> => {
-  const [asset] = /^\/assets\/[\w.-]+$/.exec(path) ?? [];
-  if (!asset) return pages.respond(path, template);
-  const type = types[extname(asset)] ?? "text/plain";
-  return new Response(await readFile(new URL(`.${asset}`, client)), {
-    headers: { "content-type": type },
+  const name = assets.get(path);
+  if (name === undefined) return pages.respond(path, template);
+  return new Response(await readFile(new URL(`assets/${name}`, client)), {
+    headers: {
+      "content-type": types[extname(name)] ?? "application/octet-stream",
+      "cache-control": "public, max-age=31536000, immutable",
+    },
   });
 };
 
 createServer((request, response) => {
   answer(request.url!)
     .then(async (answered) => {
-      response.writeHead(answered.status, Object.fromEntries(answered.headers));
+      response.writeHead(answered.status, { ...headers, ...Object.fromEntries(answered.headers) });
       response.end(await answered.bytes());
     })
     .catch((error) => {

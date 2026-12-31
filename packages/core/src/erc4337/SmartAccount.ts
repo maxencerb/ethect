@@ -23,6 +23,13 @@ export {
 } from "./account/coinbase.ts";
 export type { Execution } from "../delegation/Delegation.ts";
 export { eip7702, type Eip7702Options } from "./account/eip7702.ts";
+export {
+  hashNestedMessage,
+  hashNestedTypedData,
+  nested,
+  type Nested,
+  type NestedOptions,
+} from "./account/nested.ts";
 export { signer, sponsored } from "./account/signer.ts";
 export { simple7702, simple7702Delegated, type Simple7702Options } from "./account/simple7702.ts";
 
@@ -69,7 +76,7 @@ export interface SmartAccount {
   readonly encodeCalls: (calls: ReadonlyArray<Execution>) => Effect.Effect<Hex.Hex, AbiError>;
   /**
    * A signature of the length of a real one, that the account reads to the end and refuses
-   * without a revert. The gas is estimated with it, before anybody is asked to sign.
+   * without a revert. The gas is estimated with it, before the account is asked to sign.
    */
   readonly stubSignature: Hex.Hex;
   readonly signUserOperation: (

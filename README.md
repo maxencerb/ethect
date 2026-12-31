@@ -29,8 +29,9 @@ npm install @ethect/core@alpha effect
 ### Write the program
 
 It names no node and no key. A contract at an address gives its reads as effects and its writes
-as data. Two reads leave as one multicall, at one block. Two writes are one prompt on a wallet
-that batches.
+as data. The two reads leave as one multicall, at one block. A wallet that batches asks once for
+both writes. With one that does not, the approval can be mined and the deposit fail: `batch: "atomic"`
+asks for both or neither.
 
 ```ts
 import { Effect } from "effect";
@@ -128,7 +129,8 @@ mainnet.pipe(Transport.http("https://eth.example"), limited, Transport.measured)
 
 ### Sign with a key
 
-The key is read from the environment as a `Redacted`: it never ends up in a log or an error.
+**Running this approves and deposits real USDC on Ethereum, up to your whole balance.**
+The key comes from the environment as a `Redacted`.
 
 ```ts
 const Key = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"));
@@ -137,8 +139,9 @@ const Script = Layer.merge(Mainnet, Key);
 const outcome = await deposit.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
-Two calls from a key are one transaction too, once its account runs a contract you choose
-([EIP-7702](https://eips.ethereum.org/EIPS/eip-7702)). The program is the same.
+To batch the calls with a key, use `Batching` in place of `Key` above. This lets your account run a
+contract you choose ([EIP-7702](https://eips.ethereum.org/EIPS/eip-7702)). Use `batch: "atomic"` on
+`Tx.send` to require one transaction.
 
 ```ts
 const Batching = Key.pipe(Delegation.batching(Delegation.simple7702));
@@ -177,6 +180,9 @@ const Passkey = CoinbaseWallet.wallets;
 const Every = Wallets.all([SafeApp.wallets, Wallets.browser, Passkey, Phone]);
 ```
 
+The list is yours to draw. Or take [`@ethect/ui`](packages/ui), which has it ready: `<ethect-wallet>` is a wallet
+button for any page, over the same wallets.
+
 ### Test against anvil
 
 A fork of mainnet for the test, and a wallet that says no. The fork answers as chain 1, and what is
@@ -198,6 +204,7 @@ layer(Fork)("deposit", (it) =>
       const [alice] = yield* Eth.accounts();
       const wallet = yield* TestWallet.make({
         accounts: [alice!],
+        permitted: true, // the page was connected before: the user refuses the deposit
         approve: () => Effect.succeed(false),
       });
       const outcome = yield* deposit.pipe(Effect.provide(Signer.wallet(wallet.provider)));
@@ -229,21 +236,22 @@ Fourteen [apps](examples) to run on a local chain, and to copy to start your own
 - [`keeper`](examples/keeper): a bot that liquidates positions of a Morpho market
 - [`script`](examples/script): a payroll paid from the terminal, in one transaction
 
-`weth`, `pay`, `connect` and `bridge` have the wallet button of [`@ethect/ui`](packages/ui).
+`weth`, `pay`, `morpho-deposit`, `swap`, `connect` and `bridge` have the wallet button of [`@ethect/ui`](packages/ui).
 [connect.ethect.dev](https://connect.ethect.dev) is that button online, with every kind of wallet. Its source is
 in [`apps/app`](apps/app).
 
 ## Packages
 
-| Package                                           | What it is                                                                                                                                      |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@ethect/core`](packages/core)                   | The library: contracts, calls, transactions, events and wallets, on typed JSON-RPC methods and the HTTP, WebSocket, IPC and EIP-1193 transports |
-| [`@ethect/walletconnect`](packages/walletconnect) | WalletConnect, with no SDK: the wallet of a phone for `@ethect/core`, with a code to scan, and a wallet that WalletConnect apps can connect to  |
-| [`@ethect/ui`](packages/ui)                       | A wallet button for any page, a web component on `@ethect/core`: pick a wallet, see the account, switch network. No configuration of its own    |
-| [`apps/docs`](apps/docs)                          | The documentation site. Its README says how pages are written and checked                                                                       |
-| [`apps/app`](apps/app)                            | The page at [connect.ethect.dev](https://connect.ethect.dev): one button for every kind of wallet, made with `effect/ui` and drawn on a server  |
-| [`examples`](examples)                            | The apps above, and the local chain they run on                                                                                                 |
-| [`packages/type-tests`](packages/type-tests)      | Fixtures that use the built packages as an application does, checked under three type checkers                                                  |
+| Package                                            | What it is                                                                                                                                      |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@ethect/core`](packages/core)                    | The library: contracts, calls, transactions, events and wallets, on typed JSON-RPC methods and the HTTP, WebSocket, IPC and EIP-1193 transports |
+| [`@ethect/walletconnect`](packages/walletconnect)  | WalletConnect, with no SDK: the wallet of a phone for `@ethect/core`, with a code to scan, and a wallet that WalletConnect apps can connect to  |
+| [`@ethect/ui`](packages/ui)                        | A wallet button for any page, a web component on `@ethect/core`: pick a wallet, see the account, switch network. No configuration of its own    |
+| [`apps/docs`](apps/docs)                           | The documentation site. Its README says how pages are written and checked                                                                       |
+| [`apps/app`](apps/app)                             | The page at [connect.ethect.dev](https://connect.ethect.dev): one button for every kind of wallet, made with `effect/ui` and drawn on a server  |
+| [`examples`](examples)                             | The apps above, and the local chain they run on                                                                                                 |
+| [`packages/type-tests`](packages/type-tests)       | Fixtures that use the built packages as an application does, checked under three type checkers                                                  |
+| [`packages/runtime-tests`](packages/runtime-tests) | One program that uses the packed core, run on Node, Bun, Deno and Cloudflare Workers                                                            |
 
 ## Development
 
@@ -254,19 +262,27 @@ This is a [Vite+](https://viteplus.dev) monorepo on bun workspaces. The tests st
 vp install                            # install dependencies
 vp check                              # format, lint and type check
 vp run --filter './packages/*' test   # the packages' tests: anvil and recorded exchanges, never the network
-vp run test:night                     # the core's again, with all the generated cases that run at night
+vp run test:night                     # nightly tests of core and walletconnect
+vp run api                            # write what each package exports, when a change of the API is wanted
 vp run -r build                       # build every package, then the documentation site
-vp run ready                          # all of the above, then the type checkers and the documentation's gates
+vp run ready                          # code and API checks, package tests and documentation checks
 vp run examples                       # the example apps, the wallet button and the live page, in a browser
-vp run examples:night                 # the same with the tests that run at night
+vp run examples:night                 # the example tests with their nightly cases
 vp run dev                            # serve the documentation site
 ```
 
-Two checks are run apart:
+[`packages/core/test/README.md`](packages/core/test/README.md) says how to add a test, and what answers it: a mock or a node.
+
+`packages/<name>/api.d.ts` lists what a package exports, with its types. When `vp run check:api` fails, the API changed:
+run `vp run api`, read the diff, and commit it. After a conflict in one of these files, run it too.
+
+You can also run these checks individually.
 
 - **Three type checkers.** After a build, `vp run typecheck:checkers` checks the package, its
   tests and the fixtures of `packages/type-tests` under TypeScript 7, `bun check` and tsrs.
   Add a fixture there for a type that has to hold for a user on every checker.
+- **Other runtimes.** `vp run test:runtimes` packs the core, installs it in a folder outside the repository, and runs
+  one program on Node, Bun, Deno and Cloudflare Workers. It takes Deno from npm, and runs every night.
 - **A real node.** From `packages/core`, `ETHECT_RPC_URL=https://… vp run test:integration`
   makes about forty read-only calls to the node you name. Without the variable it is skipped.
   `ETHECT_WS_URL` adds a subscription, and `ETHECT_RPC_PAUSE=500` slows it for a rate-limited
@@ -279,11 +295,11 @@ Two checks are run apart:
 they run what `vp run ready` and `vp run examples` run. The apps need Chromium:
 `bunx playwright install chromium`.
 
-| When                       | Workflow                                       | What it does                                                                  |
-| -------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------- |
-| A pull request             | [`ci.yml`](.github/workflows/ci.yml)           | The checks. A task whose files did not change is replayed from an earlier run |
-| A push to `main`           | [`release.yml`](.github/workflows/release.yml) | The checks, all of them run, then the version pull request or the publish     |
-| Every night, or when asked | [`night.yml`](.github/workflows/night.yml)     | The checks, and the real wallets. An issue is opened for each job that fails  |
+| When                       | Workflow                                       | What it does                                                                                                                   |
+| -------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| A pull request             | [`ci.yml`](.github/workflows/ci.yml)           | The checks. A task whose files did not change is replayed from an earlier run                                                  |
+| A push to `main`           | [`release.yml`](.github/workflows/release.yml) | The checks, all of them run, then the version pull request or the publish                                                      |
+| Every night, or when asked | [`night.yml`](.github/workflows/night.yml)     | The checks, the real wallets, the other runtimes, the newest Effect and the oldest. An issue is opened for each job that fails |
 
 ## Releasing
 

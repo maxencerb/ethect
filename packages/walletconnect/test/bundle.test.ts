@@ -128,7 +128,7 @@ describe("bundle", { timeout: 60_000 }, () => {
     const code = await bundled(
       `import { WalletConnect } from ${entry("index")}; console.log(WalletConnect.layer);`,
     );
-    assert.strictEqual(code.match(/@noble\/ciphers/g)?.length, 1);
+    assert.strictEqual(code.match(/effect\/crypto\/Aead/g)?.length, 1);
     // each module of the core by its own path: the whole of it is not loaded for a signer
     assert.notMatch(code, /from "@ethect\/core"/);
   });

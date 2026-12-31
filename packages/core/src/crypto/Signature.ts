@@ -21,10 +21,12 @@ import type * as Signer from "../signer/Signer.ts";
 import type * as Transport from "../transport/Transport.ts";
 import * as Signed from "./authorization.ts";
 import * as Bytes from "./bytes.ts";
-import { SignatureError } from "./errors.ts";
+import type { SignatureError } from "./errors.ts";
 import * as Message from "./Message.ts";
 import * as Secp256k1 from "./Secp256k1.ts";
 import * as Der from "./signature/der.ts";
+import { saysHowToDeploy, takenApart } from "./signature/erc6492.ts";
+import { delegating } from "./signature/erc8010.ts";
 import * as Written from "./signature/hex.ts";
 import { recoverable } from "./signature/recoverable.ts";
 import * as Validator from "./signature/validator.ts";
@@ -39,10 +41,6 @@ export interface Signature {
   /** The parity of the `y` of the point that signed: what a transaction carries, and `v - 27`. */
   readonly yParity: 0 | 1;
 }
-
-/** What cannot be hashed, or is no digest, as a failure of this module. */
-const unsigned = (error: { readonly message: string }) =>
-  new SignatureError({ message: error.message });
 
 /** The 65 bytes of a signature, `r ‖ s ‖ v`, with `v` as 27 or 28: what a signer gives. */
 export const toHex = (signature: Signature): Hex.Hex => Written.toHex(signature);
@@ -88,11 +86,74 @@ export const fromDerResult = (der: Hex.Hex | Uint8Array): Result.Result<Hex.Hex,
 export const fromDer = (der: Hex.Hex | Uint8Array): Effect.Effect<Hex.Hex, SignatureError> =>
   Effect.suspend(() => Effect.fromResult(fromDerResult(der)));
 
+/**
+ * What {@link unwrap} gives: the signature of the account, and what makes the account ready when the
+ * bytes say it.
+ */
+export type Unwrapped =
+  | {
+      /** The contract to call, so that the account is there (ERC-6492). */
+      readonly factory: Address.Address;
+      /** What to call it with. */
+      readonly factoryData: Hex.Hex;
+      readonly authorization?: undefined;
+      readonly to?: undefined;
+      readonly data?: undefined;
+      /** What the account takes once it is ready: the signature to give to a contract. */
+      readonly signature: Hex.Hex;
+    }
+  | {
+      /** What gives the account its code (ERC-8010), for the `authorizationList` of a transaction. */
+      readonly authorization: Authorization.Authorization;
+      /**
+       * The call that makes the account ready once it has that code: with no `data`, it needs none.
+       * With `data`, the zero address stands for the account itself.
+       */
+      readonly to: Address.Address;
+      readonly data: Hex.Hex;
+      readonly factory?: undefined;
+      readonly factoryData?: undefined;
+      readonly signature: Hex.Hex;
+    }
+  | {
+      readonly factory?: undefined;
+      readonly factoryData?: undefined;
+      readonly authorization?: undefined;
+      readonly to?: undefined;
+      readonly data?: undefined;
+      readonly signature: Hex.Hex;
+    };
+
+/**
+ * Takes apart the signature of an account that is not ready yet: one that is not deployed (ERC-6492),
+ * or that has not delegated yet (ERC-8010, a draft). A contract asks the account by ERC-1271, and
+ * refuses the whole: make the account ready, then give the contract the `signature` inside.
+ *
+ * ```ts
+ * const { factory, factoryData, signature } = Signature.unwrap(signed);
+ * const { authorization, to, data } = Signature.unwrap(signed);
+ * ```
+ *
+ * ```text
+ * service   none: it is arithmetic
+ * RPC       none
+ * ```
+ *
+ * Any other signature is given back as it is, without a `factory` or an `authorization`. So are bytes
+ * that end as such a signature and hold none. {@link verify} refuses those.
+ *
+ * Whoever sent the signature chose these calls. Never send one from an account of yours before you
+ * compared `factory`, or `to`, with an address you know. `verify` runs it in an `eth_call` alone.
+ */
+export const unwrap = (signature: Hex.Hex): Unwrapped =>
+  delegating(signature) ??
+  (saysHowToDeploy(signature) ? takenApart(signature) : undefined) ?? { signature };
+
 const messageDigest = (message: string | { readonly raw: Hex.Hex }) =>
-  Result.mapError(Message.digest(message), unsigned);
+  Result.mapError(Message.digest(message), Written.unsigned);
 
 const typedDataDigest = (data: Signer.TypedData) =>
-  Result.mapError(TypedData.digest(data), unsigned);
+  Result.mapError(TypedData.digest(data), Written.unsigned);
 
 /**
  * The digest of a message as `Signer.signMessage` and `personal_sign` sign it (EIP-191): a text
@@ -108,14 +169,17 @@ export const hashMessage = (
 export const hashTypedData = (data: Signer.TypedData): Effect.Effect<Hash.Hash, SignatureError> =>
   Effect.fromResult(typedDataDigest(data));
 
+/** The parts of a signature given in either form. */
+const partsOf = (signature: Hex.Hex | Signature): Result.Result<Signature, SignatureError> =>
+  Predicate.isString(signature) ? fromHexResult(signature) : Result.succeed(signature);
+
 /** {@link recover} as a `Result`. */
 export const recoverResult = (
   digest: Hash.Hash,
   signature: Hex.Hex | Signature,
 ): Result.Result<Address.Address, SignatureError> =>
-  Result.flatMap(
-    Predicate.isString(signature) ? fromHexResult(signature) : Result.succeed(signature),
-    (signature) => Result.mapError(Secp256k1.recover(digest, signature), unsigned),
+  Result.flatMap(partsOf(signature), (signature) =>
+    Result.mapError(Secp256k1.recover(digest, signature), Written.unsigned),
   );
 
 /**
@@ -127,6 +191,41 @@ export const recover = (
   signature: Hex.Hex | Signature,
 ): Effect.Effect<Address.Address, SignatureError> =>
   Effect.fromResult(recoverResult(digest, signature));
+
+/** {@link recoverPublicKey} as a `Result`. */
+export const recoverPublicKeyResult = (
+  digest: Hash.Hash,
+  signature: Hex.Hex | Signature,
+): Result.Result<Hex.Hex, SignatureError> =>
+  Result.flatMap(partsOf(signature), (signature) =>
+    Result.mapBoth(Secp256k1.recoverPublicKey(digest, signature), {
+      onFailure: Written.unsigned,
+      onSuccess: Hex.fromBytes,
+    }),
+  );
+
+/**
+ * The public key that signed a digest, to encrypt for an account or to register its key: 65 bytes,
+ * uncompressed, `04` then the two coordinates. A chain knows the address of an account alone, which
+ * is the end of the hash of its coordinates. It takes one signature with its parity to know the key.
+ *
+ * ```ts
+ * const publicKey = yield* Signature.recoverPublicKey(digest, signature);
+ * ```
+ *
+ * ```text
+ * service   none: it is arithmetic
+ * RPC       none
+ * ```
+ *
+ * A signature of another digest can give a key too. Compare the address of the account with what
+ * {@link recover} gives before you trust the key.
+ */
+export const recoverPublicKey = (
+  digest: Hash.Hash,
+  signature: Hex.Hex | Signature,
+): Effect.Effect<Hex.Hex, SignatureError> =>
+  Effect.fromResult(recoverPublicKeyResult(digest, signature));
 
 /** {@link recoverMessage} as a `Result`. */
 export const recoverMessageResult = (
@@ -203,8 +302,8 @@ const signedBy = (
 };
 
 /**
- * Whether an account signed a digest. The account can be a key or a contract,
- * deployed or not yet.
+ * Whether an account signed a digest, be it a key or a smart contract wallet,
+ * deployed (ERC-1271) or not yet (ERC-6492). For a contract it asks the node.
  *
  * - The signature recovers to the address: `true`, and no request.
  * - Otherwise one `eth_call` with no `to`, which runs the validator of
@@ -212,12 +311,15 @@ const signedBy = (
  * - A signature that says how to deploy its account (ERC-6492) holds a call its
  *   sender chose. It is made only when there is no code at the address: a
  *   deployed account is asked as it is, with the signature alone.
+ * - A signature that carries the delegation of its account (ERC-8010, a draft)
+ *   is held to the same rule. An account with no code has the code it signed
+ *   for, and the call of the sender, for the length of the `eth_call`.
  * - A signature of less than 32 bytes is asked of the account itself. An empty
  *   one is what a Safe has for a message its owners signed on chain.
  *
  * A signature that is malformed, or that the account refuses, is `false`: it
- * is the answer. So is an account that crashes. Only a node that does not
- * answer is a failure.
+ * is the answer. So is an account that crashes. A node that does not answer
+ * or gives no answer about the signature is a failure.
  *
  * It needs the transport alone, and asks the node itself: its `eth_call` goes
  * out on its own, and no reader is used, so `Transport.bare` is enough. It is
@@ -228,7 +330,8 @@ const signedBy = (
  * RPC       none when the signature recovers to the address, else one eth_call
  *           with no `to`, at the block piped with Call.block or "latest". It is to
  *           the account for less than 32 bytes. When the signature says how to deploy
- *           the account, eth_getCode comes first, and the call is to an account that is there.
+ *           the account, or carries its delegation, eth_getCode comes first, and the call is
+ *           to an account that is there.
  *           A call to the account that ends in an error that is no revert: one eth_call more,
  *           which says whether the account crashed
  * ```
@@ -241,7 +344,8 @@ export const verify = (claim: {
   signedBy(claim.address, Result.succeed(claim.digest), claim.signature);
 
 /**
- * Whether an account signed a message, as `Signer.signMessage` signs it. As
+ * Whether an account signed a message, as `Signer.signMessage` signs it: a key,
+ * or a smart contract wallet (ERC-1271, ERC-6492), for which it asks the node. As
  * {@link verify}, it needs the transport alone and asks the node itself, with
  * no reader, at the block piped with `Call.block`.
  */
@@ -253,7 +357,8 @@ export const verifyMessage = (claim: {
   signedBy(claim.address, Message.digest(claim.message), claim.signature);
 
 /**
- * Whether an account signed typed data, as `Signer.signTypedData` signs it. As
+ * Whether an account signed typed data, as `Signer.signTypedData` signs it: a
+ * key, or a smart contract wallet (ERC-1271, ERC-6492), for which it asks the node. As
  * {@link verify}, it needs the transport alone and asks the node itself, with
  * no reader, at the block piped with `Call.block`.
  */

@@ -1,7 +1,8 @@
-import { Effect } from "effect";
 import { Hash } from "../../src/index.ts";
-import { FAILURE, SUCCESS } from "../../src/safe/app/taken.ts";
+import { FAILURE, SUCCESS } from "../../src/safe/executions.ts";
 import type { Frame, Received } from "../../src/safe/app/frame.ts";
+
+export { turn } from "../harness/waits.ts";
 
 /** Where Safe{Wallet} is, for a page that is told of no other. */
 export const SITE = "https://app.safe.global";
@@ -79,11 +80,6 @@ export const around = (parent?: string, script: Script = {}): Around => {
     },
   };
 };
-
-/** Lets what was said be heard, and what follows from it be done. */
-export const turn = Effect.promise(
-  () => new Promise<void>((resolve) => setImmediate(resolve)),
-).pipe(Effect.repeat({ times: 5 }));
 
 /** An execution of the Safe, in a block. */
 export interface Executed {

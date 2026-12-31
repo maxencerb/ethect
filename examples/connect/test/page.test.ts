@@ -36,13 +36,16 @@ const code = (page: Shown) => page.getByRole("img", { name: "Wallet connection Q
 /** The phone reads the code: see `scan.ts` of the stand-ins. */
 const scan = (page: Shown) => button(page, "Copy link").click();
 
+const pay = async (page: Shown) => {
+  await page.getByLabel("Address").fill("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+  await page.getByLabel("Ether").fill("0.01");
+  await button(page, "Pay").click();
+};
 /** One signature, and one payment. */
 const use = async (page: Shown) => {
   await button(page, "Sign a message").click();
   await expect(status(page)).toHaveText(/^Signed: 0x[0-9a-f]{100}/);
-  await page.getByLabel("Address").fill("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-  await page.getByLabel("Ether").fill("0.01");
-  await button(page, "Pay").click();
+  await pay(page);
   await expect(status(page)).toHaveText("Paid 0.01 ether");
 };
 
@@ -317,4 +320,23 @@ test("takes no account from a node that is away, and says so", async ({ app }) =
   app.node("up");
   await button(page, "Try again").click();
   await expect(account(page, KEY)).toBeVisible();
+});
+
+test("waits for a payment that was sent, however long the node is away", async ({ app }) => {
+  const { page } = app;
+  await app.faster(5);
+  await pick(page, "Plain Wallet");
+  await app.approve();
+  await expect(account(page, EXTENSION)).toBeVisible();
+  await pay(page);
+  await page.locator("dialog[data-wallet]").waitFor();
+  app.node("down");
+  let refused = 0;
+  page.on("requestfailed", () => refused++);
+  await app.approve();
+  // One wait gives up before: nothing asks them to pay again.
+  await expect.poll(() => refused, { timeout: 12_000 }).toBeGreaterThan(10);
+  await expect(status(page)).toHaveText("Sent…");
+  app.node("up");
+  await expect(status(page)).toHaveText("Paid 0.01 ether");
 });

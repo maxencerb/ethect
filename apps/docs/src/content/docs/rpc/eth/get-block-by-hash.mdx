@@ -25,8 +25,7 @@ const block = await Eth.getBlockByHash(
 // block?.number: 1n
 ```
 
-The call works over every [transport](/guides/transports/). The examples below leave the
-transport out.
+The examples below leave the transport out.
 
 ### With the transactions in full
 
@@ -97,17 +96,7 @@ The two shapes are on the [`Block`](/rpc/types/block/) page. They differ only in
 
 - **Type:** [`Hash.Hash`](/reference/primitives/hash/)
 
-The hash of the block: 32 bytes of hex. A string literal works, and so does a hash read from
-another result.
-
-```ts
-import { Effect } from "effect";
-import { Eth } from "@ethect/core/rpc";
-
-const block = Eth.getBlockByHash(
-  "0xe5178f52e018186949d9fe9168c6011820f9c6bd449a93dbb07c09dfc0af3dfa",
-);
-```
+The hash of the block: 32 bytes of hex.
 
 ### full (optional)
 
@@ -116,21 +105,8 @@ const block = Eth.getBlockByHash(
 
 `false` for the hashes of the transactions, `true` for the transactions in full.
 
-```ts
-import { type Hash } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-// Effect<Block.Any | null, …>
-const read = (blockHash: Hash.Hash, full: boolean) =>
-  Eth.getBlockByHash(blockHash, full);
-```
-
-The result type follows the literal you write: `Block.Block` with `false` or no flag, `Block.Full` with
-`true`. A value typed `boolean` gives `Block.Any`, the union of the two.
-
 ## Behavior
 
-- **`null`, not an error.** A hash no block has gives `null`.
 - **A hash names one block for good.** After a reorg, a block number can name another block.
   A block hash cannot.
 - **Only the header.** [`Eth.getHeaderByHash`](/rpc/eth/block-details/#getheaderbyhash)
@@ -138,8 +114,7 @@ The result type follows the literal you write: `Block.Block` with `false` or no 
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The case specific to this
-method:
+The three [errors](/reference/errors/) of every method, and what gives them here:
 
 | Error | Reason | When |
 | --- | --- | --- |

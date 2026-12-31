@@ -1,0 +1,6 @@
+{
+  "name": "hardhat",
+  "version": "3.0.0",
+  "private": true,
+  "description": "In the place of Hardhat, which `hardhat-predeploy` asks for: the tests read the files of that one, and run nothing of it"
+}

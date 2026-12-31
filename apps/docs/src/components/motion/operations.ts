@@ -1164,7 +1164,7 @@ export const operations = {
         steps: [
           ["Signer", "Sign the transaction in your program.", "Local signature"],
           ["Node", "Take it, and answer once it is in a block.", "sendRawTransactionSync"],
-          ["Program", "The receipt came with the answer. No RPC.", "Receipt"],
+          ["Program", "The receipt came with the answer. The chain has its block.", "Receipt"],
         ],
       },
       {
@@ -1187,6 +1187,106 @@ export const operations = {
           ],
           ["Node", "Look at each new block. Nothing is sent again.", "eth_getBlockByNumber"],
           ["Node", "Read the receipt once it is mined.", "getTransactionReceipt"],
+        ],
+      },
+    ],
+  },
+  "reference/tx/fees": {
+    question: "Who decides what a unit of gas is worth?",
+    paths: [
+      {
+        label: "By default",
+        summary: "Twice the base fee, and the tip of the node.",
+        demo: {
+          api: "Tx.send(transfer)",
+          moves: [
+            ["Node", "base · tip", "Now", "10 · 1 gwei"],
+            ["pack", ["10 · 1 gwei", "2 × base"], "Cap", "21 gwei"],
+            ["sign", "21 gwei", "Signed", "0x02…ab"],
+          ],
+        },
+        names: ["Ask", "Rule", "Sign"],
+        steps: [
+          ["Node", "Say the base fee of the latest block, and a tip.", "Base fee and tip"],
+          ["Program", "The default of `Tx.Fees` doubles the base fee and adds the tip.", "Cap"],
+          ["Signer", "Sign with that cap. What is above base fee and tip is not paid.", "Fees"],
+        ],
+      },
+      {
+        label: "A rule of yours",
+        summary: "The same questions, and another answer for every send inside.",
+        demo: {
+          api: "Effect.provideService(Tx.Fees, rule)",
+          moves: [
+            ["Node", "base · tip", "Now", "10 · 1 gwei"],
+            ["pack", ["10 · 1 gwei", "1.2 × base"], "Cap", "13 gwei"],
+            ["sign", "13 gwei", "Signed", "0x02…cd"],
+          ],
+        },
+        names: ["Ask", "Rule", "Sign"],
+        steps: [
+          ["Node", "Say the base fee of the latest block, and a tip.", "Base fee and tip"],
+          ["Program", "Your function gives the cap and the tip.", "maxFeePerGas and tip"],
+          ["Signer", "Sign with what the rule gave.", "Fees"],
+        ],
+      },
+      {
+        label: "Too low",
+        summary: "No block takes less than its base fee: nothing is signed.",
+        demo: {
+          api: "Effect.provideService(Tx.Fees, rule)",
+          moves: [
+            ["Node", "base · tip", "Now", "10 · 1 gwei"],
+            ["pack", ["10 · 1 gwei", "fixed 9"], "Cap", "9 gwei"],
+            ["store", "9 gwei", "Result", "FeeTooLow", true],
+          ],
+        },
+        names: ["Ask", "Rule", "Refused"],
+        steps: [
+          ["Node", "Say the base fee of the latest block, and a tip.", "Base fee and tip"],
+          ["Program", "Your function gives less than the base fee.", "maxFeePerGas"],
+          ["Program", "Fail with both numbers in the message. Nothing is signed.", "FeeTooLow"],
+        ],
+      },
+    ],
+  },
+  "reference/tx/prepare": {
+    question: "How does a key that is elsewhere sign a call?",
+    paths: [
+      {
+        label: "In time",
+        summary: "Nothing else sends from the account: the nonce is still free.",
+        demo: {
+          api: "Tx.prepare(transfer, { from })",
+          moves: [
+            ["Node", "gas · fees · nonce", "Unsigned", "nonce 7"],
+            ["sign", "nonce 7", "Signed", "0x02…ab"],
+            ["Node", "0x02…ab", "Receipt", "Success"],
+          ],
+        },
+        names: ["Prepare", "Sign", "Mined"],
+        steps: [
+          ["Node", "Say the gas, the fees and the next nonce of the account.", "Tx.Prepared"],
+          ["Signer", "Another process signs its digest.", "Transaction.digest"],
+          ["Node", "Take the bytes, and mine them at nonce 7.", "Receipt"],
+        ],
+      },
+      {
+        label: "Too late",
+        summary: "The account sent something else meanwhile, and took the nonce.",
+        demo: {
+          api: "Tx.prepare(transfer, { from })",
+          moves: [
+            ["Node", "gas · fees · nonce", "Unsigned", "nonce 7"],
+            ["Node", "another at 7", "Next nonce", "8"],
+            ["Node", "nonce 7", "Result", "Too low", true],
+          ],
+        },
+        names: ["Prepare", "Taken", "Refused"],
+        steps: [
+          ["Node", "Say the gas, the fees and the next nonce of the account.", "Tx.Prepared"],
+          ["Node", "Mine another transaction of the account at nonce 7.", "Nonce taken"],
+          ["Node", "Refuse the one that was prepared. Prepare it again.", "nonce too low"],
         ],
       },
     ],
@@ -1315,6 +1415,47 @@ export const operations = {
       },
     ],
   },
+  "reference/tx/preconfirmed": {
+    question: "What is known before the block?",
+    paths: [
+      {
+        label: "Shown early",
+        summary: "The node shows the block while it is being built.",
+        demo: {
+          api: "Tx.preconfirmed(hash)",
+          moves: [
+            ["Node", "0xa1…7e", "Receipt", "null"],
+            ["Node", "0xa1…7e", "Early", "success"],
+            ["store", "success", "Screen", "Almost there"],
+          ],
+        },
+        names: ["Ask", "Early", "Show"],
+        steps: [
+          ["Node", "Say that there is no receipt yet.", "null"],
+          ["Node", "Asked again 200 ms later: a receipt of the block being built.", "Receipt"],
+          ["Program", "Give its status and its logs, with no block hash.", "Tx.Preconfirmed"],
+        ],
+      },
+      {
+        label: "With the block",
+        summary: "The node shows nothing early: it comes with the block.",
+        demo: {
+          api: "Tx.preconfirmed(hash)",
+          moves: [
+            ["Node", "0xa1…7e", "Receipt", "null"],
+            ["Node", "0xa1…7e", "Mined", "#105 ✓"],
+            ["store", "#105 ✓", "Status", "success"],
+          ],
+        },
+        names: ["Ask", "Mined", "Status"],
+        steps: [
+          ["Node", "Say that there is no receipt, every 200 ms.", "null"],
+          ["Node", "Give the receipt once the block is there.", "Mined receipt"],
+          ["Program", "Give the same value as on a chain that shows it early.", "Tx.Preconfirmed"],
+        ],
+      },
+    ],
+  },
   "reference/tx/receipt": {
     question: "What does one receipt check tell you?",
     paths: [
@@ -1350,7 +1491,11 @@ export const operations = {
         },
         names: ["Mined", "Receipt"],
         steps: [
-          ["Node", "Return a receipt with a successful status.", "Successful receipt"],
+          [
+            "Node",
+            "Return a successful receipt. The chain has the block of the receipt.",
+            "Successful receipt",
+          ],
           [
             "Program",
             "Return `Option.some(receipt)` without watching new blocks.",
@@ -1694,6 +1839,47 @@ export const operations = {
       },
     ],
   },
+  "reference/tx/simulate-blocks": {
+    question: "What does a call give in a month?",
+    paths: [
+      {
+        label: "Two blocks",
+        summary: "One request runs a call now, and another one a month later.",
+        demo: {
+          api: "Tx.simulateBlocks([today, later], { from: user })",
+          moves: [
+            ["pack", ["deposit", "maxWithdraw"], "Blocks", "2"],
+            ["Node", "simulate × 2", "Reply", "2 blocks"],
+            ["decode", "2 blocks", "Results", "[90n], [101n]"],
+          ],
+        },
+        names: ["Encode", "Simulate", "Results"],
+        steps: [
+          ["Program", "Encode the calls of both blocks, with the time of the second.", "2 blocks"],
+          ["Node", "Run the second block on the state that the first one left.", "eth_simulateV1"],
+          ["Program", "Decode the results of each block. Nothing was sent.", "Results"],
+        ],
+      },
+      {
+        label: "One reverts",
+        summary: "The failure says which call it was, and why.",
+        demo: {
+          api: "Tx.simulateBlocks([today, later], { from: user })",
+          moves: [
+            ["pack", ["deposit", "redeem"], "Blocks", "2"],
+            ["Node", "simulate × 2", "Reply", "0x08c3…"],
+            ["decode", "0x08c3…", "Failure", "call 1"],
+          ],
+        },
+        names: ["Encode", "Simulate", "Failure"],
+        steps: [
+          ["Program", "Encode the calls of both blocks.", "2 blocks"],
+          ["Node", "Run them. The call of the second block reverts.", "eth_simulateV1"],
+          ["Program", "Fail with its place among the calls of all the blocks.", "Tx.Reverted"],
+        ],
+      },
+    ],
+  },
   "reference/tx/preview": {
     question: "What do the calls give and take?",
     paths: [
@@ -1938,7 +2124,7 @@ export const operations = {
           ],
           [
             "Program",
-            "The default depth is one confirmation. The receipt already proves it.",
+            "The default depth is one confirmation. The chain has the block of the receipt.",
             "1 confirmation",
           ],
           ["Program", "Return the receipt without starting `Block.watch`.", "Return receipt"],

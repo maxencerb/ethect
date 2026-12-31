@@ -8,7 +8,7 @@ import type * as Log from "../rpc/shapes/chain/Log.ts";
 import { isServerError, isTransient, refusesAll } from "../transport/failures.ts";
 import { Retries } from "../transport/retries.ts";
 import type { Error, Transport } from "../transport/service.ts";
-import { numberOf } from "./blocks.ts";
+import { numberOf } from "../internal/blockAt.ts";
 import { type Criteria, logsIn, type Span } from "./criteria.ts";
 import * as Refusals from "./refusals.ts";
 
@@ -80,7 +80,7 @@ const widened = (width: bigint, { most, learned }: Pace): Pace => {
  *   the next pieces. This one is narrower, and the next ones grow back.
  * - Any other refusal is taken as too many logs in these blocks: the same.
  */
-export const narrowed = (pace: Pace, asked: bigint, refusal: RpcError): Pace => {
+const narrowed = (pace: Pace, asked: bigint, refusal: RpcError): Pace => {
   const half = asked / 2n;
   const blocks = Refusals.of(refusal);
   if (blocks === undefined) return { ...pace, width: half };

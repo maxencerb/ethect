@@ -1,9 +1,5 @@
+/** What the URL of a node is, how it is named, and how a request goes to it. */
 import { Redacted } from "effect";
-import { RpcError } from "../errors/RpcError.ts";
-import { TransportError } from "../errors/TransportError.ts";
-import { base64 } from "../internal/base64.ts";
-import { malformed } from "./jsonRpc.ts";
-import type { Error } from "./service.ts";
 import type { HttpOptions, Url } from "./Transport.ts";
 
 // Declared in the file of its module, `Transport`.
@@ -13,7 +9,8 @@ export type { Url } from "./Transport.ts";
 export const reveal = <U extends string | URL>(url: U | Redacted.Redacted<string>): U | string =>
   Redacted.isRedacted(url) ? Redacted.value(url) : url;
 
-const parsed = (url: string): ReadonlyArray<URL> => {
+/** The URL a text is, or none. */
+export const parsed = (url: string): ReadonlyArray<URL> => {
   try {
     // in a page, `/rpc` is on the host of the page
     return [new URL(url, url.trimStart().startsWith("/") ? globalThis.location?.href : undefined)];
@@ -65,14 +62,18 @@ export const attributesOf = (url: Url | URL): Record<string, string | number> =>
   };
 };
 
-/** A text of a URL without its percent signs, where they are well written. */
-const decoded = (text: string): string => {
+/** Writes a text in another way, where it can be written so. */
+const attempted = (write: (text: string) => string) => (text: string) => {
   try {
-    return decodeURIComponent(text);
+    return write(text);
   } catch {
     return text;
   }
 };
+
+/** A text of a URL without its percent signs, and a text with those of a URL. */
+export const decoded = attempted(decodeURIComponent);
+export const encoded = attempted(encodeURIComponent);
 
 /** A URL as a request is made to it. */
 export interface Asked {
@@ -95,10 +96,13 @@ export const asked = (url: Url | URL): Asked => {
   const user = `${decoded(parts.username)}:${decoded(parts.password)}`;
   parts.username = "";
   parts.password = "";
-  return { url: parts.href, authorization: `Basic ${base64(user)}` };
+  // `btoa` takes one byte a character
+  const bytes = String.fromCharCode(...new TextEncoder().encode(user));
+  return { url: parts.href, authorization: `Basic ${btoa(bytes)}` };
 };
 
-type Headers = HttpOptions["headers"];
+/** The headers a program gives. */
+export type Headers = HttpOptions["headers"];
 
 /** Every header of a request to `asked`, by name in lower case: what a program gives comes last. */
 export const headersOf = (
@@ -111,309 +115,4 @@ export const headersOf = (
     headers[name.toLowerCase()] = String(reveal(value));
   }
   return headers;
-};
-
-// A key is long. A shorter piece of a path or of a query (`v2`, `rpc`) is a word of any text.
-const longEnoughForAKey = 8;
-
-/**
- * Every way a secret URL may be written in a text: as it was given, as a URL parser writes it,
- * and each part of it that can hold a key. A key is in the path with most providers, and in the
- * host or the query with others. A server may repeat the key alone: a long piece of the path
- * or of the query is one more spelling, as it is in the URL and decoded. Its user and its password
- * are looked for in `carriedBy`.
- */
-const spellings = (url: string): ReadonlyArray<string> =>
-  [
-    url,
-    ...parsed(url).flatMap((parts) => [
-      parts.href,
-      parts.host,
-      parts.hostname,
-      parts.pathname + parts.search,
-      parts.pathname,
-      parts.search,
-      ...[
-        ...parts.pathname.split("/").flatMap((piece) => [piece, decoded(piece)]),
-        ...parts.searchParams.values(),
-      ].filter((piece) => piece.length >= longEnoughForAKey),
-    ]),
-  ]
-    // "/" and "" are parts of every URL, and say nothing of this one
-    .filter((spelling) => spelling.length > 1)
-    .toSorted((a, b) => b.length - a.length);
-
-const literally = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** A slash. A text in JSON may write it `\/`. */
-const slash = String.raw`\\?/`;
-
-const withSlashes = (path: string) => path.split("/").map(literally).join(slash);
-
-/**
- * How a URL that is no secret is found in a text: by its path, whole or alone, and with
- * whatever query follows it.
- *
- * ```text
- * https://rpc.example.com/v2/my-key?a=1   its path after a host, whichever it is: a server may
- * eu.example.com/v2/my-key                have sent the request to another one
- * Cannot POST /v2/my-key                  its path, where a path starts
- * sepolia/v2/my-key, /v2/my-key-2         another path: left as it is
- * ```
- *
- * A piece of the path is a word of any text: it is left, and so is a key said alone.
- */
-const found = (url: string): RegExp | undefined => {
-  // a path of the site of a page is a word like another: `/rpc`
-  const [parts] = url.trimStart().startsWith("/") ? [] : parsed(url);
-  if (parts === undefined) return undefined;
-  const path = parts.pathname.replace(/\/+$/, "");
-  const scheme = `(?:https?|wss?):${slash}${slash}`;
-  const itsHost = String.raw`${literally(parts.hostname)}(?::\d+)?`;
-  const query = String.raw`[?#][^\s"'<>)]*`;
-  // the start of a path alone, and what is before it: kept
-  const start = String.raw`(^|[^\w/])`;
-  const end = String.raw`(?:(?:${slash})?${query}|${slash}(?![\w%.~-]))?`;
-  return new RegExp(
-    path === ""
-      ? // with no path, its host tells it
-        String.raw`${scheme}(?:[^\s/?#@"'<>\\]*@)?${itsHost}${end}|(?:${itsHost}|${start})${slash}${query}`
-      : String.raw`(?:${scheme}[^\s/?#"'<>\\]*|${itsHost}|${start})(?:${[path, decoded(path)].map(withSlashes).join("|")})(?![\w%-])${end}`,
-    "gi",
-  );
-};
-
-/**
- * Writes a text without a URL: wherever it is found, there is its name. A secret URL is
- * unwrapped for the time of the writing, and not kept.
- */
-export const withoutUrl = (url: Url | URL): ((text: string) => string) => {
-  const name = named(url);
-  if (Redacted.isRedacted(url)) {
-    return (text) => {
-      const spelled = spellings(Redacted.value(url)).map(literally).join("|");
-      return text.replace(new RegExp(spelled, "gi"), () => name);
-    };
-  }
-  const its = found(String(url));
-  return its === undefined
-    ? (text) => text
-    : (text) => text.replace(its, (_, before: string | undefined = "") => before + name);
-};
-
-// Shorter than this, a secret is looked for as a word of its own: `me` is in `method`.
-const longEnoughToStandOut = 4;
-
-/**
- * What a request carries that is not to be repeated, by the header it is in: the user and the
- * password of its URL and the headers given as a `Redacted`, whatever their length, and the long
- * words of the others.
- */
-const carriedBy = (url: Url | URL, headers: Headers): ReadonlyMap<string, string> => {
-  const carried = new Map<string, string>();
-  // whole, and without its scheme: `Bearer a-token`
-  const secret = (name: string, value: string) => {
-    const [first = "", ...others] = value.trim().split(/\s+/);
-    for (const said of [value.trim(), ...others]) carried.set(said, name);
-    if (first.length >= longEnoughForAKey) carried.set(first, name);
-  };
-  const { authorization } = asked(url);
-  if (authorization !== undefined) {
-    secret("authorization", authorization);
-    for (const { password, username } of parsed(String(reveal(url)))) {
-      for (const said of [username, password]) {
-        carried.set(said, "authorization").set(decoded(said), "authorization");
-      }
-    }
-  }
-  for (const [given, value] of Object.entries(headers ?? {})) {
-    const name = given.toLowerCase();
-    if (Redacted.isRedacted(value)) {
-      secret(name, Redacted.value(value));
-      continue;
-    }
-    for (const word of String(value).split(/\s+/)) {
-      if (word.length >= longEnoughForAKey) carried.set(word, name);
-    }
-  }
-  carried.delete("");
-  return carried;
-};
-
-/**
- * Writes a text without what a request carries. A server may repeat it, and `fetch` quotes a header
- * it cannot send.
- */
-export const withoutCarried =
-  (url: Url | URL, headers: Headers): ((text: string) => string) =>
-  (text) => {
-    const carried = carriedBy(url, headers);
-    if (carried.size === 0) return text;
-    const spelled = Array.from(carried.keys())
-      .toSorted((a, b) => b.length - a.length)
-      .map((said) => literally(said) + (said.length < longEnoughToStandOut ? "(?!\\w)" : ""))
-      .join("|");
-    return text.replace(new RegExp(spelled, "g"), (said, at: number) =>
-      said.length < longEnoughToStandOut && /\w/.test(text.charAt(at - 1))
-        ? said
-        : `<redacted:${carried.get(said)}>`,
-    );
-  };
-
-/** How deep what a server answered is read again. A few kB of brackets are deeper than the stack. */
-const deepest = 100;
-
-/**
- * The same for what a server answered, read as JSON or not: every text in it. What is under a
- * hundred levels is left out, and a text says so.
- */
-export const throughout =
-  (write: (text: string) => string, level = 0) =>
-  (body: unknown): unknown => {
-    if (typeof body === "string") return write(body);
-    if (typeof body !== "object" || body === null) return body;
-    if (level === deepest) return `<deeper than ${deepest} levels>`;
-    const under = throughout(write, level + 1);
-    if (Array.isArray(body)) return body.map(under);
-    return Object.fromEntries(
-      Object.entries(body).map(([key, value]) => [write(key), under(value)]),
-    );
-  };
-
-/**
- * What a failure keeps of an error met on the way to a URL: its tag, its code, and what it says
- * without the URL. The error itself is left behind, since it holds the request it was for.
- */
-class Kept extends globalThis.Error {
-  readonly _tag: string;
-  /** What the system calls it, such as `ECONNREFUSED`. */
-  declare readonly code?: string | number;
-  constructor(tag: string, message: string, code: string | number | undefined, cause: unknown) {
-    super(message, cause === undefined ? undefined : { cause });
-    this._tag = tag;
-    if (code !== undefined) this.code = code;
-    // as the name of an error is: read, and not listed among its fields
-    Object.defineProperty(this, "name", { value: tag });
-    // where this copy was made says nothing of the failure
-    this.stack = `${tag}: ${message}`;
-  }
-  toJSON(): unknown {
-    return { _tag: this._tag, message: this.message, code: this.code, cause: this.cause };
-  }
-}
-
-const has = <Key extends string>(value: unknown, key: Key): value is Record<Key, unknown> =>
-  typeof value === "object" && value !== null && key in value;
-
-const tagOf = (error: unknown): string => {
-  if (has(error, "_tag") && typeof error._tag === "string") return error._tag;
-  if (has(error, "name") && typeof error.name === "string") return error.name;
-  return typeof error;
-};
-
-/** What an error says. One of several attempts says nothing itself: each of them does. */
-const messageOf = (error: unknown): string => {
-  const said = has(error, "message") && typeof error.message === "string" ? error.message : "";
-  return said === "" && has(error, "errors") && Array.isArray(error.errors)
-    ? error.errors.map(messageOf).join(", ")
-    : said;
-};
-
-/**
- * Why a request was not answered, as whoever knows says it: `connect ECONNREFUSED 127.0.0.1:8545`.
- * A runtime says `fetch failed`, and the reason is the last cause of that. The event of a socket has
- * its reason in `error`.
- */
-export const whyOf = (error: unknown, level = 0): string => {
-  const under = has(error, "cause") ? error.cause : has(error, "error") ? error.error : undefined;
-  const cause = under !== undefined && level < depth ? whyOf(under, level + 1) : "";
-  return cause === "" ? plainly(typeof error === "string" ? error : messageOf(error)) : cause;
-};
-
-/** What Chrome, Safari and Firefox say of a request that has no answer, whatever the reason is. */
-const untold = /^(?:Failed to fetch|Load failed|NetworkError when)/;
-
-/** What OpenSSL says, between its numbers and the file it says it in. */
-const tls = /:SSL routines:[^:]*:([^:]+):/;
-
-/** The words of a platform that say too little, or too much, in words of ours. */
-const plainly = (said: string): string => {
-  if (untold.test(said)) {
-    return `${said} (a page is told no more: the console of the browser says whether the node was out of reach, or CORS keeps this site from it)`;
-  }
-  const reason = tls.exec(said)?.[1];
-  if (reason === undefined) return said;
-  return reason === "wrong version number"
-    ? "the server does not speak TLS there: its URL may start with http://, or ws://"
-    : `TLS, ${reason}`;
-};
-
-const codeOf = (error: unknown): string | number | undefined =>
-  has(error, "code") && (typeof error.code === "string" || typeof error.code === "number")
-    ? error.code
-    : undefined;
-
-// As deep as an error of the platform goes: the client's, the runtime's, the system's.
-const depth = 4;
-
-const kept =
-  (write: (text: string) => string) =>
-  (error: unknown, level = 0): unknown => {
-    if (typeof error === "string") return write(error);
-    if (error === undefined || level === depth) return undefined;
-    return new Kept(
-      tagOf(error),
-      write(messageOf(error)),
-      codeOf(error),
-      kept(write)(has(error, "cause") ? error.cause : undefined, level + 1),
-    );
-  };
-
-/** Bytes in hex, as a node sends them, and as some send a revert: `Reverted 0x…`. */
-const bytes = /^(?:Reverted )?0x[\da-f]*$/i;
-
-/**
- * Makes the failures of a transport safe to write. A URL holds a key more often than not, so
- * its message is written with the name of the URL, and so is a body the server answered with.
- * Its `cause` is a plain error with the tag, the code and the message of the one that was met.
- * So is every text in the `data` of a node's error, but for bytes in hex: they are those of a
- * revert, which nothing may be taken out of.
- *
- * Of a secret URL nothing is left, down to a long piece of its path said alone. A plain one is
- * its host where it is repeated, whole or by its path. A key of it said alone is left. Nothing is
- * left of the user and the password in the URL, nor of a secret header.
- */
-export const sealing = (url: Url | URL, headers?: Headers): ((error: Error) => Error) => {
-  const withoutIt = withoutUrl(url);
-  const without = withoutCarried(url, headers);
-  const write = (text: string) => without(withoutIt(text));
-  const keep = kept(write);
-  const sealed = throughout((text) => (bytes.test(text) ? text : write(text)));
-  return (error) => {
-    const message = write(error.message);
-    if (error._tag === "RpcError") {
-      // what the node sent, as it classified: only its words are read again
-      const { code, data, reason, http } = error;
-      return new RpcError({
-        code,
-        message,
-        ...(data === undefined ? {} : { data: sealed(data) }),
-        reason,
-        ...(http === undefined ? {} : { http }),
-      });
-    }
-    const { reason } = error;
-    if (reason._tag === "MalformedResponse") {
-      // its message is the start of the body: cut from what is written without the URL, since a
-      // key that was cut in two is found no more
-      return malformed(throughout(write)(reason.body), error.cause && keep(error.cause));
-    }
-    return new TransportError({
-      // a body is what the server said, which may repeat the path it was asked
-      reason: reason._tag === "HttpStatus" ? { ...reason, body: write(reason.body) } : reason,
-      message,
-      // a failure that had no cause gets none
-      ...(error.cause === undefined ? {} : { cause: keep(error.cause) }),
-    });
-  };
 };

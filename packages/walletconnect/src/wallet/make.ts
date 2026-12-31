@@ -14,7 +14,6 @@
  * ```
  */
 import {
-  DateTime,
   Deferred,
   Effect,
   PubSub,
@@ -25,14 +24,16 @@ import {
   SubscriptionRef,
 } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import * as Address from "@ethect/core/Address";
 import * as Channel from "../protocol/channel.ts";
 import { unsupported, type WalletConnectError } from "../protocol/errors.ts";
 import * as Messages from "../protocol/messages.ts";
 import type { Metadata } from "../protocol/metadata.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
-import * as Read from "../protocol/read.ts";
+import * as Params from "../protocol/params.ts";
 import { seconds } from "../protocol/seconds.ts";
 import * as Sessions from "../protocol/sessions.ts";
+import type { RelayError } from "../relay/errors.ts";
 import { Relay } from "../relay/service.ts";
 import * as Batches from "./batches.ts";
 import * as Pairings from "./pairings.ts";
@@ -40,14 +41,7 @@ import * as Requests from "./requests.ts";
 import { disconnected } from "./codes.ts";
 import type { Ended, Session, Wallet } from "./service.ts";
 
-type Kept = Sessions.Session<Sessions.Kept>;
-
-/** All that a session allows, as one grant. */
-const grantOf = (grants: ReadonlyArray<Namespaces.Grant>): Namespaces.Grant => ({
-  accounts: Namespaces.accountsOf(grants),
-  methods: [...new Set(grants.flatMap(({ methods }) => methods))],
-  events: [...new Set(grants.flatMap(({ events }) => events))],
-});
+type Kept = Sessions.Session<Sessions.Record>;
 
 const addressesOf = (grants: ReadonlyArray<Namespaces.Grant>) => [
   ...new Set(Namespaces.accountsOf(grants).map(({ address }) => address)),
@@ -66,7 +60,7 @@ export const make = ({
     /** The sessions that ended, as they were: what was kept for them goes. */
     const ended = yield* Queue.unbounded<{
       readonly session: Kept;
-      readonly last: Sessions.Kept;
+      readonly last: Sessions.Record;
     }>();
     /** The same, told to who renders them. */
     const over = yield* PubSub.unbounded<Ended>({ replay: 100 });
@@ -78,12 +72,12 @@ export const make = ({
     const requested = (tell: (requests: Requests.Requests) => Effect.Effect<void>) =>
       Effect.flatMap(Deferred.await(asked), tell);
 
-    const sessions: Sessions.Sessions<Sessions.Kept> = yield* Sessions.make<Sessions.Kept>({
+    const sessions: Sessions.Sessions<Sessions.Record> = yield* Sessions.make<Sessions.Record>({
       channel,
       relay,
       store,
       folder: "walletconnect/wallet/",
-      schema: Sessions.Kept,
+      schema: Sessions.Record,
       farewell: disconnected,
       receive: (session, request) => {
         switch (request.method) {
@@ -97,7 +91,7 @@ export const make = ({
       },
       answered: (session, id) => requested(({ answered }) => answered(session, id)),
       deleted: (session, { params }) => {
-        if (Read.fields(params)["message"] !== disconnected.message) ends.set(session, "App");
+        if (Params.end(params).message !== disconnected.message) ends.set(session, "App");
       },
       changed: (session, last, after) => {
         if (after === undefined) Queue.offerUnsafe(ended, { session, last });
@@ -130,7 +124,7 @@ export const make = ({
       session: Kept,
       kind: "update" | "extend",
       params: object,
-      to: (now: Sessions.Kept) => Sessions.Kept,
+      to: (now: Sessions.Record) => Sessions.Record,
     ) {
       yield* sessions.current(session);
       const id = yield* channel.nextId;
@@ -164,33 +158,25 @@ export const make = ({
       });
     });
 
-    const unwritable = <A, E>(work: Effect.Effect<A, E | Messages.Refusal>) =>
-      Effect.catchIf(
-        work,
-        (error): error is Messages.Refusal => error instanceof Messages.Refusal,
-        ({ message }) => Effect.fail(unsupported(message)),
-      ) as Effect.Effect<A, Exclude<E, Messages.Refusal> | WalletConnectError>;
+    const unwritable = <A>(
+      work: Effect.Effect<A, WalletConnectError | RelayError | Messages.Refusal>,
+    ) => Effect.catchTag(work, "Refusal", ({ message }) => Effect.fail(unsupported(message)));
 
     /** The sessions as a wallet sees them: the same object each time it asks. */
     const lives = new WeakMap<Kept, Session>();
 
-    const seen = (session: Kept, last?: Sessions.Kept): Session => {
+    const seen = (session: Kept, last?: Sessions.Record): Session => {
       const known = lives.get(session);
       if (known !== undefined) return known;
       const { peer } = last ?? SubscriptionRef.getUnsafe(session.record)!;
       const live: Session = {
         topic: session.topic,
         app: peer,
-        get: Effect.sync(() => {
-          const record = SubscriptionRef.getUnsafe(session.record);
-          const { accounts, events, methods } = grantOf(record?.grants ?? []);
-          const expiresAt = DateTime.makeUnsafe((record?.expiry ?? 0) * 1000);
-          return { accounts, methods, events, expiresAt };
-        }),
+        get: Effect.sync(() => Sessions.approvedOf(SubscriptionRef.getUnsafe(session.record))),
         update: ({ accounts, chains }) =>
           Effect.gen(function* () {
             const { grants } = yield* sessions.current(session);
-            const { events, methods } = grantOf(grants);
+            const { events, methods } = Namespaces.whole(grants);
             const ids = chains.map(({ id }) => id);
             const grant = { accounts: Namespaces.across(ids, accounts), methods, events };
             const [first] = grant.accounts;
@@ -208,7 +194,7 @@ export const make = ({
             if (!isSame && grant.events.includes("accountsChanged")) {
               yield* emit(session, {
                 name: "accountsChanged",
-                data: Namespaces.checksummed(addresses),
+                data: addresses.map(Address.checksum),
                 chainId: first.chainId,
               });
             }
@@ -230,8 +216,7 @@ export const make = ({
       );
     const list = Effect.map(sessions.all, listed);
 
-    // --- what apps ask
-    // ----------------------------------------------------------------------------
+    // --- what apps ask --------------------------------------------------------------------------
 
     const requests = yield* Requests.make({ batches, channel, seen, sessions, store });
     yield* Deferred.succeed(asked, requests);
@@ -247,10 +232,11 @@ export const make = ({
     });
 
     /** Forgets the batches of every session that is no longer there. */
-    const tidy = Effect.flatMap(Effect.option(sessions.all), (all) =>
-      all._tag === "None"
-        ? Effect.void
-        : batches.keep(new Set(all.value.map(({ topic }) => topic))),
+    const tidy = sessions.all.pipe(
+      // read first: those that are over are gone by then
+      Effect.andThen(sessions.topics),
+      Effect.flatMap(batches.keep),
+      Effect.ignore,
     );
     yield* Effect.gen(function* () {
       yield* tidy;

@@ -8,7 +8,8 @@ import { address } from "../../abi/types/hex.ts";
 import { direct } from "../../call/direct.ts";
 import { readBy, unpiped } from "../../call/read.ts";
 import * as Fn from "../../contract/Fn.ts";
-import { AbiError } from "../../errors/AbiError.ts";
+import type { AbiError } from "../../errors/AbiError.ts";
+import { abiError } from "../../internal/abiError.ts";
 import { ask } from "../../internal/ask.ts";
 import { chainOf } from "../../internal/chain.ts";
 import type { _ } from "../../internal/names.ts";
@@ -41,9 +42,7 @@ export const nonceOf = (
 ): Effect.Effect<bigint, AbiError | Transport.Error, Transport.Transport> =>
   key < 0n || key >= 1n << 192n
     ? Effect.fail(
-        new AbiError({
-          message: `${key} is no key of a nonce: a key is from 0 to 2^192 - 1`,
-        }),
+        abiError("OutOfRange", `${key} is no key of a nonce: a key is from 0 to 2^192 - 1`),
       )
     : unpiped(
         read(getNonce(account, key).at(address), {
@@ -63,9 +62,10 @@ export const nonceOf = (
 const noEntryPoint = (version: EntryPoint["version"], address: Address.Address) =>
   Transport.Transport.use((transport) =>
     Effect.fail(
-      new AbiError({
-        message: `There is no entry point ${version} at ${address} on ${chainOf(transport)?.name ?? "this chain"}`,
-      }),
+      abiError(
+        "NoData",
+        `There is no entry point ${version} at ${address} on ${chainOf(transport)?.name ?? "this chain"}`,
+      ),
     ),
   );
 

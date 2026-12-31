@@ -23,7 +23,9 @@ import {
   type Wallets,
 } from "@ethect/core";
 
-const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+export const USDC = Address.makeUnsafe(
+  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+);
 
 /** What somebody holds, as the page shows it: "1.5". */
 export const balance = (owner: Address.Address) =>
@@ -43,20 +45,22 @@ export const visit = (wallet: Wallets.Wallet, to: Address.Address) =>
 
 ## 2. Test it with no node
 
-**A read.** You say what the contract answers:
+**A read.** You say which contract answers, and what. A read of any other one fails:
 
 ```ts title="balance.test.ts"
 import { assert, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { Eip1193, Erc20 } from "@ethect/core";
 import { MockProvider, TestSigner } from "@ethect/core/testing";
-import { balance } from "./app";
+import { balance, USDC } from "./app";
 
 const [alice] = TestSigner.accounts;
 
 it.effect("a balance is shown with its decimals", () => {
   const node = MockProvider.make([
-    MockProvider.read(Erc20.balanceOf, () => Effect.succeed(1_500_000n)),
+    MockProvider.read(Erc20.balanceOf, () => Effect.succeed(1_500_000n), {
+      at: USDC,
+    }),
   ]);
   return Effect.gen(function* () {
     assert.strictEqual(yield* balance(alice), "1.5");
@@ -64,8 +68,8 @@ it.effect("a balance is shown with its decimals", () => {
 });
 ```
 
-**A send.** `MockProvider.node()` keeps balances and nonces, and mines each transaction. `TestSigner` has ten
-accounts, with 10,000 ether each:
+**A send.** `MockProvider.node()` keeps balances and nonces, and mines each transaction. By default it funds the ten
+`TestSigner` accounts with 10,000 ether each.
 
 ```ts title="tip.test.ts"
 import { assert, it } from "@effect/vitest";
@@ -138,9 +142,9 @@ programs are the same, and only the layer changes:
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { Amount, Call, Signer } from "@ethect/core";
+import { Amount, Call, Connection, Wallets } from "@ethect/core";
 import { AnvilNode, TestSigner, TestWallet } from "@ethect/core/testing";
-import { tip } from "./app";
+import { tip, visit } from "./app";
 
 const [alice, bob] = TestSigner.accounts;
 
@@ -163,8 +167,12 @@ layer(Node, {
 
   it.effect("a tip leaves from the wallet of the user", () =>
     Effect.gen(function* () {
-      const { provider } = yield* TestWallet.make({ accounts: [alice] });
-      yield* tip(bob).pipe(Effect.provide(Signer.wallet(provider)));
+      const { wallet } = yield* TestWallet.make({ accounts: [alice] });
+      const Page = Connection.page({
+        wallets: Wallets.of([wallet]),
+        remember: false,
+      });
+      yield* visit(wallet, bob).pipe(Effect.provide(Page));
       // one ether, and the gas
       assert.isBelow(Number(yield* Call.balance(alice)), 9_999e18);
     }),
@@ -194,12 +202,77 @@ npx vitest run
 | a send, its receipt, its failures | `MockProvider.node` | a call that would revert: it runs no contract. To see a send fail, `MockProvider.node({ outcome: () => Effect.succeed({ status: "reverted" }) })` |
 | what a user does with a wallet | `TestWallet` | the windows of a real wallet. A batch and a signature need `anvil` under it |
 | a script, with no key | `TestSigner` | the signing: the node signs. With a key, take `Signer.privateKey` |
+| a field that takes an ENS name | [`TestEns`](/reference/testing/test-ens/) | the servers some names are kept on |
 | your contracts | `AnvilNode` | other people: a block is mined at once, and nobody else sends |
 | the page itself, with its clicks | [Browser tests](/guides/browser-wallet/) | the window of an extension |
 
 [Every other tool](/reference/testing/), for a Safe, a passkey, a smart account or a paymaster, is in the reference.
 
 ## Variations
+
+**With no test runner.** `TestWallet` needs a `Scope`, which `it.effect` gives. A plain script gives it with
+`Effect.scoped`:
+
+```ts title="script.ts"
+import { Effect } from "effect";
+import { Eip1193, Signer } from "@ethect/core";
+import { MockProvider, TestSigner, TestWallet } from "@ethect/core/testing";
+import { tip } from "./app.ts";
+
+const [alice, bob] = TestSigner.accounts;
+
+const program = Effect.gen(function* () {
+  const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
+  return yield* tip(bob).pipe(Effect.provide(Signer.wallet(wallet.provider)));
+});
+
+const said = await program.pipe(
+  Effect.scoped,
+  Effect.provide(Eip1193.layer(MockProvider.make(MockProvider.node()))),
+  Effect.runPromise,
+);
+console.log(said); // Thank you
+```
+
+**A node that goes away.** A [wrap](/reference/transport/wrap/) around the node of the test fails when you say so. A transient read failure can trigger
+a retry, and the clock of `it.effect` stands still: this test turns that off.
+
+```ts title="away.test.ts"
+import { assert, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { Call, Transport, TransportError } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+import { MockProvider, TestSigner } from "@ethect/core/testing";
+
+const [alice] = TestSigner.accounts;
+
+it.effect("the node goes away, and comes back", () => {
+  let isAway = false;
+  const cut = Transport.wrap({
+    request: (request, next) =>
+      isAway
+        ? new TransportError.TransportError({
+            reason: { _tag: "Unreachable" },
+            message: "Nobody is there",
+          })
+        : next(request),
+  });
+  const node = MockProvider.make(MockProvider.node());
+  return Effect.gen(function* () {
+    const before = yield* Call.balance(alice);
+    isAway = true;
+    const error = yield* Call.balance(alice).pipe(
+      Effect.provideService(Transport.Retries, { while: () => false }),
+      Effect.flip,
+    );
+    assert.strictEqual(error._tag, "TransportError");
+    isAway = false;
+    assert.strictEqual(yield* Call.balance(alice), before);
+  }).pipe(
+    Effect.provide(Transport.layer(anvil.pipe(Transport.eip1193(node), cut))),
+  );
+});
+```
 
 **A contract of your own.** `anvil` starts empty, so a test deploys what it needs. Here, a token that anybody can
 mint, in `src/Token.sol`:
@@ -281,7 +354,7 @@ layer(Fork, { excludeTestServices: true })("on a fork", (it) => {
 The ten accounts have a past on public chains: some delegate to a contract. A test of
 [a batch from a key](/guides/batch-from-a-key/) takes a fresh key there.
 
-**Every wallet.** Give `like: TestWallet.profiles.rabby` to `TestWallet.make`, and it answers as Rabby does. One test
+**Every wallet.** Give `like: TestWallet.profiles.rabby` to `TestWallet.make`, to model the behavior of Rabby. One test
 can [run for each of them](/reference/testing/profiles/#a-test-for-each).
 
 **An app on wagmi or viem.** `TestWallet.make` also gives a `provider`. It is a plain EIP-1193 provider, so code

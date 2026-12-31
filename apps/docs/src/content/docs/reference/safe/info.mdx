@@ -104,7 +104,8 @@ them. An address that is not in it fails with `Setup`.
 - **A Safe that is not deployed yet is no Safe.** It fails with `NotASafe`, as any address with no
   code.
 - **Versions before 1.3.0 are refused.** What their owners sign has another form.
-- **Every module is read**, 50 at a time.
+- **Every module is read**, 50 at a time and 1,000 at most. A contract that says it has more is no Safe:
+  it fails with `NotASafe`.
 
 ## Errors
 

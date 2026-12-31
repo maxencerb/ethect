@@ -42,8 +42,8 @@ anvil("the accounts of a phrase", (it) => {
     Effect.gen(function* () {
       const used: Array<readonly [account: string, nonce: number]> = [];
       const recording: Signer.Nonces = {
-        use: (account, chainId, send) =>
-          Signer.Nonces.serial.use(account, chainId, (nonce) => {
+        use: (account, chainId, count, send) =>
+          Signer.Nonces.serial.use(account, chainId, count, (nonce) => {
             used.push([account, nonce]);
             return send(nonce);
           }),

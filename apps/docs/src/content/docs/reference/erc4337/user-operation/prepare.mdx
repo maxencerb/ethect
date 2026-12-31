@@ -1,6 +1,6 @@
 ---
 title: UserOperation.prepare
-description: Makes a user operation from calls. Its nonce, its gas and its fees, with nothing signed and nothing sent. Then sign, store and send, the steps after it.
+description: Makes a user operation from calls. Find its nonce, gas and fees before the owner signs. Then sign, store and send, the steps after it.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
@@ -50,7 +50,9 @@ another account: `const account = yield* SmartAccount.coinbase()`.
 ### prepareSponsored
 
 The same, for an operation that a [`Paymaster`](/reference/erc4337/paymaster/) pays for. It needs
-the service, and takes the same parameters. The paymaster signs the result: do not change it.
+the service, and takes the same parameters. The paymaster is asked before the gas estimate and
+again with the gas limits unless the first answer was final. It may have signed the result.
+Keep those fields as they are.
 
 ### sign
 
@@ -59,6 +61,10 @@ the service, and takes the same parameters. The paymaster signs the result: do n
 
 When the operation upgrades the account of a key, the key signs its authorization here too. Send
 what `sign` gives: the operation of `prepare` only has a stand-in for it.
+
+An operation can come from elsewhere, as from a server that prepares it. `sign` refuses one of another
+account or an authorization for a contract the account does not delegate to. An account with no
+delegation refuses every authorization. The error is `Signer.Error`, reason `Unauthorized`. The rest is yours to check before you sign, the `callData` first.
 
 ### pending
 
@@ -93,7 +99,7 @@ export const confirm = (
 
 // The page opens again: the same operation, which runs once
 export const resume = Effect.gen(function* () {
-  const stored = Tx.fromJson(localStorage.getItem("deposit"));
+  const stored = yield* Tx.fromJson(localStorage.getItem("deposit"));
   if (Option.isNone(stored)) return [];
   // refused: the bundler may have the first one, and the wait says so
   yield* UserOperation.send(stored.value).pipe(
@@ -119,7 +125,8 @@ what `pending` made, or what `Tx.submit` gave for a smart account. It fails with
 - **Send the same one as often as you like.** It has one hash, so it runs once: after a reload, or
   after a [`TxLost`](#after-a-txlost).
 - **A failure says that this did not send it.** When the bundler refuses, the node is asked whether
-  this very operation ran before. If so, it succeeds.
+  this very operation ran before. If so, it succeeds. An earlier send may have given it all the same:
+  [`Tx.isUnsent`](/reference/tx/failures/#txisunsent) is `false`.
 - **No answer is not a failure.** After 30 seconds the bundler is given the same bytes again, for two
   minutes in all. If nobody can say in the end, it succeeds, with a warning in the log.
 - **HTTP 401 or 403 ends the send at once.** A server that lets nobody in did nothing. If an answer
@@ -161,17 +168,21 @@ const again = (lost: Tx.Lost) =>
 
 ### calls
 
-- **Type:** `ReadonlyArray<Call>`
+- **Type:** [`ReadonlyArray<Tx.Sendable>`](/reference/tx/send/#txsendable)
 
 What it runs, all or nothing.
+
+A call has `to`, `data` and `value`. One with a `from` or a `gas` does not compile: the
+account pays, and the gas is of the whole operation. Nor does a call that only reads, or ether with no `to`. Without
+types these two are a `Tx.Unsupported`, with the reasons `Read` and `Creation`.
 
 ### options.nonceKey (optional)
 
 - **Type:** `bigint`
 - **Default:** the first key of the account
 
-Which series of nonces it takes. Two operations with two keys do not wait for each other. Two
-with one key need two nonces: prepare the second once the first is in a block.
+Which series of nonces it takes. Once the account is there, operations on two keys can run side
+by side. Two with one key need two nonces. Prepare the second once the first is in a block.
 
 ### options.fees (optional)
 
@@ -183,11 +194,26 @@ with one key need two nonces: prepare the second once the first is in a block.
 - **Type:** `Partial<UserOperation.Gas>`
 - **Default:** what the bundler estimates
 
-The limits you give are used as they are. With every limit given, the bundler is not asked.
+The limits you give are used as they are. Giving every limit skips the gas estimate. The bundler can still be asked for fees.
+
+### options.maxFee (optional)
+
+- **Type:** `bigint`, in wei
+- **Default:** that of [`Tx.maxFee`](/reference/tx/options/#maxfee) piped around it, else none
+
+The cap covers all gas, including the paymaster's, at `maxFeePerGas`. Preparation can lower suggested fees.
+It fails if the base fee, fees you set or fees the paymaster signed cannot fit.
+
+### options.maxGasPrice (optional)
+
+- **Type:** `bigint`, in wei
+- **Default:** that of [`Tx.maxGasPrice`](/reference/tx/options/#maxgasprice) piped around it, else none
+
+The most for a unit of gas: no `maxFeePerGas` is above it.
 
 ## Behavior
 
-- **Nobody signs here.** An operation that upgrades the account of a key has a stand-in for its
+- **The owner signs later.** A paymaster may already have signed. An operation that upgrades the account of a key has a stand-in for its
   authorization, which [`sign`](#sign) replaces. The hash is the same with both.
 - **The estimate runs the calls.** One that reverts is a [`Tx.Reverted`](/reference/tx/failures/), as
   with `Tx.send`: `reason` is the error the contract declares, and `call` the index of the call when
@@ -205,6 +231,7 @@ The limits you give are used as they are. With every limit given, the bundler is
 | [`Tx.Reverted`](/reference/tx/failures/) | `prepare` | a call reverts. `reason` is one of the errors your calls declare |
 | `Tx.Unsupported` | `prepare` | reason `Creation`: a call without a `to` |
 | `Signer.Error` | `prepare`, `send` | reason `ChainMismatch`: the node, the bundler or the operation is of another chain |
+| `Signer.Error` | `prepare` | reason `FeeTooHigh`, `GasPriceTooHigh`: the operation takes more than the `maxFee`, or gas costs more than the `maxGasPrice` |
 | `Signer.Rejected`, `Signer.Error` | `sign` | the owner did not sign |
 | `AbiError` | all | a call, or a value of the operation, does not encode. From `send`: `pending` holds no operation |
 | `RpcError`, `TransportError` | `prepare` | the node, the bundler or the paymaster did not answer |
@@ -224,13 +251,13 @@ The limits you give are used as they are. With every limit given, the bundler is
       <Request to="other" label="the bundler" method="pimlico_getUserOperationGasPrice">or the fees [another way](/reference/erc4337/bundler/#fees)</Request>
     </Case>
     <Request to="other" label="the paymaster" method="pm_getPaymasterStubData">`prepareSponsored`</Request>
-    <Request to="other" label="the bundler" method="eth_estimateUserOperationGas" fails="`Tx.Reverted`" />
+    <Request to="other" label="the bundler" method="eth_estimateUserOperationGas" fails="`Tx.Reverted`">unless all gas limits are known</Request>
     <Case when="the account cannot pay" fails="`UserOperation.Refused`">
       <Request to="node" method="eth_getBalance">what it holds, for the message</Request>
       <Request to="node" method="eth_call">what it left in the entry point</Request>
       <Request to="other" label="the bundler" method="eth_estimateUserOperationGas">once more, as if the account had ETH: how much is missing</Request>
     </Case>
-    <Request to="other" label="the paymaster" method="pm_getPaymasterData">`prepareSponsored`</Request>
+    <Request to="other" label="the paymaster" method="pm_getPaymasterData">`prepareSponsored`, unless the stub was final</Request>
   </Phase>
   <Phase when="`sign`">
     <Request to="signer" label="the owner">signs the hash, or the typed data</Request>
@@ -242,6 +269,7 @@ The limits you give are used as they are. With every limit given, the bundler is
       <Request to="node" method="eth_blockNumber">if it was: up to which block the logs are read</Request>
       <Request to="node" method="eth_getLogs">by which operation: in the last 64 blocks, then 1,000, then 10,000. By this one: it succeeds all the same</Request>
       <Request to="node" method="eth_getCode">if it was not, for one that deploys its account: is that there already? `eth_getLogs` then says by which operation, or `eth_getCode` whether it was there 10 blocks ago</Request>
+      <Request to="node" method="eth_chainId">before another one is said to have it, for a wallet that may have moved: on another chain, this one is in doubt</Request>
     </Case>
   </Phase>
 </Requests>

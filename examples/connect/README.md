@@ -34,7 +34,8 @@ Then sign, pay, pick another wallet, and reload the page.
 The button does the rest, and the page has no line for it: the list, the code to scan, the app that opens
 on a phone, the window that the browser blocked, a way back from each, what waits in the wallet, and the
 account that stays while another wallet is asked. [Its guide](https://ethect.dev/ui/guides/button/) has
-its options.
+its options. To draw a button and a list of your own over the same wallets, see
+[Draw your own](https://ethect.dev/ui/guides/your-own/).
 
 ## What it weighs
 
@@ -42,12 +43,12 @@ The JavaScript of a build, minified and gzipped. React is in it.
 
 | The page                           | Gzipped  |
 | ---------------------------------- | -------- |
-| with extensions alone              | 334.9 kB |
-| with every wallet                  | 395.4 kB |
-| of which the button                | 129.7 kB |
-| of which the Safe                  | 6.6 kB   |
-| of which Coinbase Wallet (passkey) | 6.4 kB   |
-| of which WalletConnect             | 46.1 kB  |
+| with extensions alone              | 344.2 kB |
+| with every wallet                  | 408.0 kB |
+| of which the button                | 134.4 kB |
+| of which the Safe                  | 7.0 kB   |
+| of which Coinbase Wallet (passkey) | 6.8 kB   |
+| of which WalletConnect             | 48.7 kB  |
 
 Remove the lines of a wallet from `src/ethect.ts`, and it is no longer in the build. WalletConnect has
 one more in `src/errors.ts`.
@@ -71,6 +72,7 @@ way, over a real WebSocket, a real popup and a real frame.
 
 - **Every app there is.** The list has the eight of `popular`, and a code for any other one.
   `WalletConnect.directory()` adds hundreds.
+- **A payment after a reload.** The page forgets the one it was waiting for. [`pay`](../pay) keeps it.
 - **Several chains.** The page asks each wallet for one. [`bridge`](../bridge) has two.
 - **Signing in to a server.** See [`sign-in`](../sign-in).
 

@@ -321,6 +321,21 @@ describe("Fn.firstOf", () => {
     }),
   );
 
+  it.effect("forgets the one that answered when none answers any more", () =>
+    Effect.gen(function* () {
+      const { node, answering } = wrappers();
+      const underlyingOf = Fn.firstOf(four);
+      const read = underlyingOf().at(C_USDC).pipe(node.provide);
+      yield* read;
+      answering.delete(C_USDC);
+      assert.isTrue(Result.isFailure(yield* Effect.result(read)));
+      assert.deepStrictEqual(sent(node), [4, 1, 4]);
+      // nobody is remembered: the four are asked at once, with no request to one alone before
+      assert.isTrue(Result.isFailure(yield* Effect.result(read)));
+      assert.deepStrictEqual(sent(node), [4, 1, 4, 4]);
+    }),
+  );
+
   it.effect("remembers per chain, for every transport given with it", () =>
     Effect.gen(function* () {
       const [first, second] = [wrappers({ onChain: true }), wrappers({ onChain: true })];
@@ -542,6 +557,17 @@ describe("Fn.firstOf asks each function as itself", () => {
         const nested = Fn.firstOf([Fn.firstOf([n2, n1]), n1]);
         assert.strictEqual(yield* nested().at(C_USDC).pipe(node.provide), 2n ** 248n);
       }),
+  );
+
+  it.effect("text that is no bytes is a failure of Fn.decodeOutput, whatever it ends with", () =>
+    Effect.gen(function* () {
+      for (const end of [":99", ":-1", ":1.5", ":x", ":length", ":"]) {
+        const failed = yield* Effect.flip(
+          Fn.decodeOutput(Fn.firstOf(four), `0x01${end}` as Hex.Hex),
+        );
+        assert.strictEqual(failed._tag, "AbiError", end);
+      }
+    }),
   );
 
   it.effect("a function it cannot encode for fails the read with that failure", () =>

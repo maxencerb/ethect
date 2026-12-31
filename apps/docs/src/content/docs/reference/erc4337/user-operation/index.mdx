@@ -48,7 +48,7 @@ another, or to send the operation in [a transaction of your own](/reference/erc4
 | [`UserOperation.unpack(packed)`](/reference/erc4337/user-operation/hash/#unpack) | function | Back from there. |
 | [`UserOperation.logs(receipt, options)`](/reference/erc4337/user-operation/hash/#logs) | function | The logs of one operation in the receipt of a bundle. |
 | [`UserOperation.UserOperation`](#unsigned) | type | A signed operation: an `Unsigned`, and its `signature`. |
-| [`UserOperation.Unsigned`](#unsigned) | type | An operation nobody signed yet. |
+| [`UserOperation.Unsigned`](#unsigned) | type | An operation without the signature of its account. A paymaster may have signed already. |
 | [`UserOperation.Gas`](#gas) | type | Its gas limits. |
 | [`UserOperation.Fees`](#gas) | type | What it pays per gas. |
 | [`UserOperation.PrepareOptions`](/reference/erc4337/user-operation/prepare/#parameters) | type | The options of `prepare`. |

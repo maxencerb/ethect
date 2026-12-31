@@ -11,7 +11,8 @@
  * together, of a batch of an account that delegates in it (EIP-7702), and a preview.
  *
  * ```text
- * one       one call                          a transaction, 0x02
+ * one       one call                          a transaction, 0x02. On a chain whose blocks have no
+ *                                             base fee, 0xf8 here and below: one with a `gasPrice`
  * two       two calls, one by one             0x02, or `RateLimited`: some nodes answer it to
  *                                             `eth_simulateV1` alone, whoever asks
  * batch     the same, as one if it can be     0x04, or 0x02 where no account delegates, or where
@@ -92,6 +93,16 @@ const right: Readonly<Record<Name, RegExp>> = {
   preview: /^-30 wei(, 0x[0-9a-f]{40})?$|^TxUnsupported Simulation|^RpcError RateLimited/,
 };
 
+/** The chains whose blocks have no base fee: they have no EIP-1559. */
+const withoutBaseFee: ReadonlySet<number> = new Set([
+  chains.aurora.id,
+  chains.kava.id,
+  chains.rootstock.id,
+]);
+
+const isRight = (chain: Chain, name: Name, outcome: string): boolean =>
+  outcome === "0xf8" ? withoutBaseFee.has(chain.id) : right[name].test(outcome);
+
 /** What came of a program on a chain: what it would have sent, or its failure. */
 const outcomeOf = async (chain: Chain, url: string, name: Name): Promise<string> => {
   const sent: Array<string> = [];
@@ -143,9 +154,9 @@ const reports = await Promise.all(
     let faults = 0;
     for (const name of Object.keys(programs) as ReadonlyArray<Name>) {
       const outcome = await outcomeOf(chain, url, name);
-      const isRight = right[name].test(outcome);
-      if (!isRight) faults++;
-      lines.push(`${name.padEnd(9)}${isRight ? "" : "WRONG: "}${outcome.slice(0, 200)}`);
+      const isAsItShould = isRight(chain, name, outcome);
+      if (!isAsItShould) faults++;
+      lines.push(`${name.padEnd(9)}${isAsItShould ? "" : "WRONG: "}${outcome.slice(0, 200)}`);
     }
     return { chain, lines, faults };
   }),

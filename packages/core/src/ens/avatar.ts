@@ -8,6 +8,9 @@ import { within } from "../internal/http.ts";
 import { text } from "./lookups.ts";
 import type { Resolving } from "./resolving.ts";
 
+/** Whether an avatar record names an NFT: a contract is read for it, and often a server is asked. */
+export const isToken = (record: string): boolean => /eip155:/i.test(record);
+
 /**
  * The avatar of a name. The record is read as any text record is, and fails as
  * one does. From there, a step that fails gives none: a record that is no URI,
@@ -23,7 +26,7 @@ export const avatar =
       Option.match(record, {
         onNone: () => Effect.succeedNone,
         onSome: (uri) =>
-          /eip155:/i.test(uri)
+          isToken(uri)
             ? Effect.option(Effect.flatMap(within(ens.servers), (http) => image(ens, http, uri)))
             : Effect.succeed(imageAt(uri, ens.gateways)),
       }),

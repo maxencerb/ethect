@@ -16,7 +16,7 @@ const owners = Array.from({ length: 100 }, (_, index) => Address.makeUnsafe(addr
 
 const ethect = await runtimeOf(layers.provider);
 const http = await runtimeOf(layers.http);
-const sending = await runtimeOf(Layer.merge(layers.provider, signer));
+const sending = await runtimeOf(Layer.merge(layers.http, signer));
 const wallet = viemWallet();
 
 const abi = ["function balanceOf(address owner) view returns (uint256)"];
@@ -30,6 +30,12 @@ const transfers = new Ethers.Interface([
 const oxTransfer = Ox.AbiEvent.from(
   "event Transfer(address indexed from, address indexed to, uint256 value)",
 );
+/** The three tokens that the logs of the node are of. */
+const tokens = [
+  Address.makeUnsafe("0xdAC17F958D2ee523a2206206994597C13D831ec7"),
+  USDC,
+  Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"),
+];
 const range = { fromBlock: 0x1960118n, toBlock: 0x1960181n };
 
 const lower = (value: unknown) => String(value ?? "-").toLowerCase();
@@ -71,7 +77,7 @@ export const node: Readonly<Record<string, Job>> = {
     same: String,
   },
   read: {
-    title: "read a contract",
+    title: "read a contract through a wallet",
     contenders: {
       ethect: () => ethect.runPromise(Erc20(USDC).balanceOf(OWNER)),
       viem: () =>
@@ -120,11 +126,11 @@ export const node: Readonly<Record<string, Job>> = {
   logs: {
     title: "read and decode 5,000 transfers",
     contenders: {
-      ethect: () => ethect.runPromise(Ev.logs(Erc20.Transfer, { address: USDC, ...range })),
-      viem: () => viem.provider.getLogs({ address: USDC, event: transfer, ...range }),
+      ethect: () => ethect.runPromise(Ev.logs(Erc20.Transfer, { address: tokens, ...range })),
+      viem: () => viem.provider.getLogs({ address: tokens, event: transfer, ...range }),
       ethers: async () => {
         const logs = await ethers.provider.getLogs({
-          address: USDC,
+          address: tokens,
           topics: [transfers.getEvent("Transfer")!.topicHash],
           ...range,
         });
@@ -147,10 +153,9 @@ export const node: Readonly<Record<string, Job>> = {
   wait: {
     title: "wait for a transaction already mined",
     contenders: {
-      ethect: () => ethect.runPromise(Tx.wait(fixtures.receipt.transactionHash)),
-      viem: () =>
-        viem.provider.waitForTransactionReceipt({ hash: fixtures.receipt.transactionHash }),
-      ethers: () => ethers.provider.waitForTransaction(fixtures.receipt.transactionHash),
+      ethect: () => http.runPromise(Tx.wait(fixtures.receipt.transactionHash)),
+      viem: () => viem.http.waitForTransactionReceipt({ hash: fixtures.receipt.transactionHash }),
+      ethers: () => ethers.http.waitForTransaction(fixtures.receipt.transactionHash),
     },
     same: receiptOf,
   },

@@ -142,39 +142,12 @@ That is the type without options, a [`StructLog.Trace`](/rpc/types/struct-log/).
 The call to trace, as for [`Eth.call`](/rpc/eth/call/). Without `from`, the zero address
 is the caller.
 
-```ts
-import { Effect } from "effect";
-import { Address } from "@ethect/core";
-import { Debug } from "@ethect/core/rpc";
-
-const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-const TO = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-
-const trace = Effect.gen(function* () {
-  const request = {
-    from: FROM,
-    to: TO,
-    data: `0x${"07".padStart(64, "0")}`,
-  } as const;
-  return yield* Debug.traceCall(request, "latest");
-});
-```
-
 ### block (optional)
 
 - **Type:** [`BlockId.BlockId`](/rpc/types/block-id/)
 
-The block whose state the call runs on: a number, a tag or an object that names the block by
-hash. Left out, the param is not sent: see
-[Naming a block](/rpc/guides/calling-methods/#naming-a-block).
-
-```ts
-import { Debug } from "@ethect/core/rpc";
-import type { TransactionRequest } from "@ethect/core/rpc";
-
-const atBlock = (request: TransactionRequest.TransactionRequest) =>
-  Debug.traceCall(request, 19_000_000n);
-```
+The block whose state the call runs on: a number, a tag, or an object that names the block by
+hash. Left out, [the node chooses](/rpc/guides/calling-methods/#naming-a-block).
 
 ### options (optional)
 
@@ -189,30 +162,11 @@ plus three fields that only a call has.
 | `blockOverrides` | [`BlockOverride`](/rpc/types/block-override/) (optional) | fields of the block the call runs in |
 | `txIndex` | `number` (optional) | run the call before that transaction of the block, and not after the last |
 
-```ts
-import { Address } from "@ethect/core";
-import { Debug } from "@ethect/core/rpc";
-
-const FROM = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-
-const funded = Debug.traceCall(
-  { from: FROM, to: TO, value: 10n ** 18n },
-  "latest",
-  {
-    tracer: "callTracer",
-    stateOverrides: { [FROM]: { balance: 2n * 10n ** 18n } },
-  },
-);
-```
-
 ## Behavior
 
 - **Options need a block.** The options are the third param, so the block has to be given
   before them: pass `"latest"`. `Debug.traceCall(request, undefined, options)` compiles, and
   fails with a [`CodecError`](/reference/errors/codec-error/) before anything is sent.
-- **Nothing is sent to the chain.** The call runs and its effects are discarded, as with
-  [`Eth.call`](/rpc/eth/call/).
 - **A revert is a result, not a failure.** Where `Eth.call` fails with `ExecutionReverted`,
   `Debug.traceCall` succeeds: the struct logger reports `failed: true` with the revert data in
   `returnValue`, and `callTracer` puts `error: "execution reverted"` and the data in `output`.
@@ -222,8 +176,8 @@ const funded = Debug.traceCall(
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

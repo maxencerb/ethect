@@ -41,8 +41,8 @@ const passkeyAccount = (passkey: Passkey.Credential) =>
 
 ### Several owners
 
-Each owner can act alone. **The address depends on the whole list and its order.** Another list is
-another account, which is empty: store the list, and never change it.
+Each owner can act alone. **The address depends on the whole list and its order.** Changing the original list or its order
+changes the computed address. Store the list used for deployment.
 
 ```ts
 import { type Address } from "@ethect/core";
@@ -61,7 +61,7 @@ const shared = (phone: Passkey.Credential, backup: Address.Address) => {
 ### An owner added later
 
 The account adds an owner to itself, with a call of its contract. Its address stays the same.
-Here, a second passkey:
+Here, a second passkey, of [another device](/reference/erc4337/passkey/#a-second-device):
 
 ```ts title="add-passkey.ts"
 import { Effect } from "effect";
@@ -103,8 +103,8 @@ It can be the first thing the account does: the same operation creates it.
 :::caution[Check whose passkey it is]
 The public key of a second device comes to the first one through your server. Whoever changes it on
 the way owns the account. Show a short code made of that key on both screens, and add the passkey
-once the person has compared them. Ten letters are enough. Four digits are not: somebody can make
-keys until one has the same code. The [`gasless`](https://github.com/maxencerb/ethect/tree/main/examples/gasless)
+once the person has compared them. Make the code long: fifteen letters are enough, and ten are not.
+Somebody can make keys until one has the same code. The [`gasless`](https://github.com/maxencerb/ethect/tree/main/examples/gasless)
 example does it, with `codeOf` in
 [`shared.ts`](https://github.com/maxencerb/ethect/blob/main/examples/gasless/src/shared.ts).
 :::
@@ -186,7 +186,7 @@ An account that is deployed already, and the index of the owner that signs.
 | `Signer.Error` | `Unauthorized` | the owner that signs is not among `owners`, or the signer does not hold `owner` |
 | `Signer.Error` | `Unknown` | nobody could sign for that account: an address or a public key that is not one, the same owner twice, an `ownerIndex` below 0 |
 
-Owners are checked before there is an address, so nobody is given an address that no one can open.
+The library checks the owner list. Verify that you control an owner before you fund the account.
 
 The contract is [coinbase/smart-wallet](https://github.com/coinbase/smart-wallet), for entry
 point 0.6.

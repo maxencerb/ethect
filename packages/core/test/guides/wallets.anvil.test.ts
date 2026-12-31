@@ -29,7 +29,7 @@ anvil("rpc/guides/wallets", (it) => {
     Effect.gen(function* () {
       const { allowed, share } = yield* guide;
       const { alice } = yield* users;
-      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: false });
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
       const over = Effect.provide(Eip1193.bare(wallet.provider));
       assert.deepStrictEqual(yield* over(allowed), []);
       assert.isTrue(yield* over(share));
@@ -48,7 +48,6 @@ anvil("rpc/guides/wallets", (it) => {
       const { alice } = yield* users;
       const wallet = yield* TestWallet.make({
         accounts: [alice],
-        permitted: false,
         approve: user("wallet_requestPermissions").approve,
       });
       const over = Effect.provide(Eip1193.bare(wallet.provider));
@@ -83,6 +82,7 @@ anvil("rpc/guides/wallets", (it) => {
       const { alice, bob } = yield* users;
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         approve: ({ method }) => Effect.succeed(method !== "personal_sign"),
       });
       const over = Effect.provide(Eip1193.bare(wallet.provider));

@@ -447,7 +447,7 @@ export const label = (row: Row) =>
 export const remember = (pending: Tx.Pending) =>
   Effect.sync(() => localStorage.setItem("deposit", Tx.toJson(pending)));
 export const resume = Effect.gen(function* () {
-  const pending = Tx.fromJson(localStorage.getItem("deposit"));
+  const pending = yield* Tx.fromJson(localStorage.getItem("deposit"));
   return Option.isNone(pending) ? [] : yield* Tx.wait(pending.value);
 });
 

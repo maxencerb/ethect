@@ -109,8 +109,8 @@ const agreeAndPay = (transaction: Safe.Transaction) =>
 - **The gas limit is raised when the calls need more.** A node estimates what the transaction around them
   needs. When its calls run out of gas with that, half as much again is tried, up to 2^24 or the gas of a
   block. A limit set with `Tx.fields` is tried, and never changed.
-- **A Safe of several owners that sends it proposes it.** It runs another day, so it is not refused for
-  what it would do today. Nothing tries it again when that Safe runs it: ask `Safe.status`.
+- **When who sends it is a Safe of several owners, it is only proposed there.** It runs another day, so it
+  is not refused for what it would do today. Nothing tries it again before it runs: ask `Safe.status`.
 - **An execution that reverts uses nothing up.** The nonce is still free, and it can be tried again.
 
 ## Errors

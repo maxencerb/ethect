@@ -106,7 +106,7 @@ export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClien
             : Effect.fail(unreachable("does not say how long a slot lasts"));
         }),
       );
-      const clock = Effect.flatten(shared(asking, Exit.isSuccess));
+      const { answer: clock } = shared(asking, Exit.isSuccess);
 
       return {
         blobs: Effect.fnUntraced(function* ({ blockTimestamp, hashes, transaction }) {

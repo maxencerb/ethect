@@ -1,15 +1,11 @@
 import { assert, describe } from "@effect/vitest";
 import { Effect, PubSub, Stream } from "effect";
-import { Block, Ev, Transport, TransportError } from "../../src/index.ts";
+import { Block, Ev, Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
+import { unreachable } from "../harness/mockPool.ts";
 import { told } from "./kit.ts";
 import * as MockNode from "./mockNode.ts";
 import { it, noting, poll } from "./unit.ts";
-
-const unreachable = new TransportError.TransportError({
-  reason: { _tag: "Unreachable" },
-  message: "The node could not be reached",
-});
 
 /**
  * A node that pushes over a socket which stays open, and is read another way, as with an HTTP

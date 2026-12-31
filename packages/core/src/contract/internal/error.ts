@@ -3,7 +3,7 @@ import { type Effect, Predicate, Result } from "effect";
 import type * as Call from "../../call/Call.ts";
 import { bytesOf } from "../../abi/codec/hex.ts";
 import type { Failed } from "../../abi/codec/parameters.ts";
-import { AbiError } from "../../errors/AbiError.ts";
+import { failed } from "../../internal/abiError.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
@@ -13,7 +13,7 @@ import type { Error, Transport } from "../../transport/service.ts";
 import type { Known } from "../../tx/declared.ts";
 import type { Unsure } from "../../tx/errors.ts";
 import * as Revert from "../Revert.ts";
-import { amongCalls, callsBeside, hold } from "./asked.ts";
+import { amongCalls, callsBeside, hold } from "./failedCall.ts";
 import type { Any } from "./call.ts";
 import * as Fields from "./fields.ts";
 import { plain, selectorOf, unknown } from "./revert.ts";
@@ -141,7 +141,7 @@ export const dataOf = (
 ): Result.Result<Hex.Hex, Failed> => {
   if (fields.names.includes("_tag")) {
     const message = `${name}: the value of its field _tag is not kept: the tag is its name`;
-    return Result.fail(new AbiError({ message }));
+    return failed("InvalidValue", message);
   }
   return Result.map(Fields.encode(fields, error), (body) =>
     Hex.concat([selector, Hex.fromBytes(body)]),

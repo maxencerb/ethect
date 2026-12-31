@@ -59,7 +59,8 @@ If several fibers wait for `approval`, the last one to leave gives the code up. 
 [`WalletConnect.sessions`](/walletconnect/session/#sessions) stays there.
 
 To give the user less than five minutes, say it in `timeout`. The wallet reads it in the code and refuses
-it later, and `approval` fails with [`NoAnswer`](#errors):
+it later. When the code expires, `approval` checks with the relay for an answer that may have come while the
+app was away. It waits another 5 seconds for delivery before it fails with [`NoAnswer`](#errors).
 
 ```ts
 import { WalletConnect } from "@ethect/walletconnect";
@@ -175,7 +176,7 @@ What a wallet is asked for when neither the layer nor `connect` says `methods`.
 | `WalletConnectError` | `Unsupported` | no account on a chain that was asked, a session that is over already, or the wallet refused for a reason of its own |
 | `WalletConnectError` | `InvalidOption` | the `timeout` is no duration, or none above zero. `"120"` is none: `"120 seconds"` is. Or [`Transport.chains`](/walletconnect/#say-your-chains-once) has no chain. Nobody was asked |
 | `WalletConnectError` | `Closed` | the layer was closed first. The code goes on at the next start |
-| `WalletConnectError` | `Storage` | the session could not be kept |
+| `WalletConnectError` | `Storage` | your store took no session, and could not be read either |
 | `RelayError` | [any](/walletconnect/relay/#errors) | the relay cannot be reached, or refuses |
 
 A code that is [closed](/walletconnect/wallets/#code) is no failure: `approval` is interrupted.

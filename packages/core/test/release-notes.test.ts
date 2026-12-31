@@ -1,4 +1,5 @@
-import { assert, describe, it } from "@effect/vitest";
+import { afterEach, assert, describe, it, vi } from "@effect/vitest";
+import lines from "../scripts/changelog.ts";
 import { cutEntry, RELEASE_LIMIT } from "../scripts/release-notes.ts";
 
 const link = "https://github.com/example/repo/blob/v2/CHANGELOG.md";
@@ -68,5 +69,51 @@ describe("the text of a GitHub release", () => {
     assert.isAtMost(text.length, RELEASE_LIMIT);
     assert.isAbove(text.length, RELEASE_LIMIT - 1_500);
     assert.isTrue(text.trim().endsWith(notice));
+  });
+});
+
+describe("the line on the dependencies", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("names a commit once, however many changesets it has", async () => {
+    const [squash, other] = ["a".repeat(40), "b".repeat(40)] as const;
+    const commitUrl = (commit: string) => `https://github.com/example/repo/commit/${commit}`;
+    /** What GitHub says of a commit that somebody pushed with no pull request. */
+    const known = (commit: string) => ({
+      commitUrl: commitUrl(commit),
+      associatedPullRequests: { nodes: [] },
+      author: { user: null },
+    });
+    vi.stubEnv("GITHUB_TOKEN", "none");
+    vi.stubGlobal("fetch", async () => {
+      const repo = { [`commit__${squash}`]: known(squash), [`commit__${other}`]: known(other) };
+      return Response.json({ data: { repo__0: repo } });
+    });
+
+    const line = await lines.getDependencyReleaseLine(
+      [squash, squash, other, squash].map((commit, index) => ({
+        id: `change-${index}`,
+        commit,
+        summary: "A change.",
+        releases: [],
+      })),
+      [
+        {
+          name: "a-package",
+          type: "patch",
+          oldVersion: "1.0.0",
+          newVersion: "1.0.1",
+          changesets: [],
+          packageJson: { name: "a-package", version: "1.0.1" },
+          dir: "packages/a-package",
+        },
+      ],
+      { repo: "example/repo" },
+    );
+    const links = `[\`aaaaaaa\`](${commitUrl(squash)}), [\`bbbbbbb\`](${commitUrl(other)})`;
+    assert.strictEqual(line, `- Updated dependencies [${links}]:\n  - a-package@1.0.1`);
   });
 });

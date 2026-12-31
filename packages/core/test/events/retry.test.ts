@@ -213,6 +213,11 @@ describe("retry", () => {
         failure({ _tag: "Closed" }),
         failure({ _tag: "WrongChain", expected: 1, actual: 2 }),
         failure({ _tag: "HttpStatus", status: 401, body: "" }),
+        failure({ _tag: "HttpStatus", status: 403, body: "" }),
+        // the method is not there: said by JSON-RPC, by a node and by a wallet
+        ...[-32601, -32004, 4200].map((code) => RpcError.fromWire({ code, message: "No" })),
+        // a key that is refused, in words of JSON-RPC
+        RpcError.fromWire({ code: -32000, message: "No" }, { status: 401 }),
       ]) {
         const node = failing(MockNode.make({ length: 3 }).transport, () => error);
         const ended = yield* stream.pipe(
@@ -298,7 +303,7 @@ describe("retry", () => {
         for (let second = 0; second < 10; second++) yield* poll;
         assert.isUndefined(fiber.pollUnsafe());
         assert.deepStrictEqual(spans.slice(0, 3), [985, 492, 246]);
-        assert.isTrue(spans.slice(2).every((span) => span <= 300 || span < 492));
+        assert.isTrue(spans.slice(2).every((span) => span < 492));
       }).pipe(over({ transport } as never));
     }),
   );

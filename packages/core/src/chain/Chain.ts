@@ -92,13 +92,17 @@ export interface OpStack extends Chain {
 }
 
 /**
- * A chain from its fields. The fields are kept as they are given, and nothing is asked of any
- * node: a chain that is wrong shows when a transport is checked against it. Fields with a
- * `sourceId` and `opStack` make an {@link OpStack} chain.
+ * A chain from its fields, with its nodes and its explorers: one that `@ethect/core/chains` has not.
+ * The fields are kept as they are given, and nothing is asked of any node: a chain that is wrong
+ * shows when a transport is checked against it. Fields with a `sourceId` and `opStack` make an
+ * {@link OpStack} chain.
+ *
+ * `pipe` is a field of it as the others are, so a spread of a chain is a chain too:
+ * `{ ...base, name: "Mine" }`.
  */
 export const make: {
   /** A chain of the OP Stack from its fields, with the chain it settles on. No node is asked. */
   (fields: Fields & Pick<OpStack, "sourceId" | "opStack">): OpStack;
   /** A chain from its fields, kept as they are given. No node is asked. */
   (fields: Fields): Chain;
-} = (fields: Fields): OpStack => Object.assign(Object.create(Pipeable.Prototype), fields);
+} = (fields: Fields) => ({ ...fields, ...Pipeable.Prototype }) as OpStack;

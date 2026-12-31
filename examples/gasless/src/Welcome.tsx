@@ -54,6 +54,30 @@ export function Welcome() {
   );
 }
 
+/** This browser keeps an account that the page cannot read: the passkey opens it. */
+export function Unreadable() {
+  const { busy, problem, start } = useAction();
+  return (
+    <>
+      <p role="alert" className="notice">
+        This browser keeps an account that this page cannot read. Its passkey is still on your
+        device, and opens it.
+      </p>
+      <div className="buttons">
+        <button disabled={busy} onClick={() => start(comeBack)}>
+          Open my account
+        </button>
+        <button disabled={busy} onClick={() => run(leave)}>
+          Start over
+        </button>
+      </div>
+      <p>Start over only if you never saw the address of your account.</p>
+      {busy && <p role="status">Look at the prompt of your device…</p>}
+      {problem && <p role="alert">{problem}</p>}
+    </>
+  );
+}
+
 /** The passkey is made, and the server does not have it yet: no address is shown before it does. */
 export function Saving({ device }: { readonly device: Mine }) {
   const { busy, problem, start } = useAction();

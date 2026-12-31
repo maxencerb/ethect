@@ -27,27 +27,34 @@ const names = Effect.gen(function* () {
 
 | Schema, type | Describes | Used by |
 | --- | --- | --- |
-| `WalletCapabilities.schema`, `WalletCapabilities.WalletCapabilities` | capabilities by name, as a wallet reports them or attaches them to an answer | the results of [`Wallet.sendCalls`](/rpc/wallet/send-calls/), [`Wallet.getCallsStatus`](/rpc/wallet/calls-status/#getcallsstatus) and [`Wallet.connect`](/rpc/wallet/connections/#connect) |
+| `WalletCapabilities.schema`, `WalletCapabilities.WalletCapabilities` | capabilities by name, as a wallet reports them or attaches them to an answer | the results of [`Wallet.sendCalls`](/rpc/wallet/send-calls/) and [`Wallet.getCallsStatus`](/rpc/wallet/calls-status/#getcallsstatus), the request of [`Wallet.connect`](/rpc/wallet/connections/#connect) |
 | `WalletCapabilities.requestSchema`, `WalletCapabilities.Request` | capabilities asked for with a request, by name | the `capabilities` of a [`Calls`](/rpc/types/calls/) batch and of each call |
 | `WalletCapabilities.byChainSchema`, `WalletCapabilities.ByChain` | a wallet's capabilities by chain id | returned by [`Wallet.getCapabilities`](/rpc/wallet/get-capabilities/) |
 
 ## Shapes
 
-The three types are records. Only their envelope is typed: what a capability holds is left
-open, because each one is defined by an ERC of its own.
+What a wallet says is typed by its envelope alone: what a capability holds is left open, because each one is
+defined by an ERC of its own. What a program asks for with a send, `Asked`, types the two that apps use.
 
 | Type | Shape | Notes |
 | --- | --- | --- |
 | `WalletCapabilities.WalletCapabilities` | `{ [name: string]: { [key: string]: unknown } }` | one object per capability |
 | `WalletCapabilities.Request` | `{ [name: string]: { optional?: boolean, [key: string]: unknown } }` | the same, with the `optional` flag |
+| `WalletCapabilities.Asked` | `{ paymasterService?, dataSuffix?, [name: string]: { optional?: boolean, [key: string]: unknown } }` | what [`Tx.send`](/reference/tx/send/) takes. The two are below |
 | `WalletCapabilities.ByChain` | `{ [chainId: number]: WalletCapabilities }` | chain `0` holds on every chain |
 
-Ask for a capability by adding it to a batch.
+Ask for a capability in the options of a send. A misspelt key of the first two does not compile, where a
+wallet would drop it:
+
+| Capability | Holds |
+| --- | --- |
+| `paymasterService` (ERC-7677) | `url`, the [paymaster](/reference/erc4337/paymaster/). `context`, what it asks to know, such as the id of a policy. `optional` |
+| `dataSuffix` (ERC-8021) | `value`, the bytes of [`Call.attribution`](/reference/call/suffix/). `optional` |
 
 ```ts
 import type { WalletCapabilities } from "@ethect/core/rpc";
 
-const capabilities: WalletCapabilities.Request = {
+const capabilities: WalletCapabilities.Asked = {
   // the wallet may ignore it: a wallet without it still sends the batch
   paymasterService: { url: "https://paymaster.example", optional: true },
 };
@@ -57,11 +64,10 @@ const capabilities: WalletCapabilities.Request = {
 
 - **`optional` decides.** A wallet that lacks a capability asked for rejects the request,
   unless that capability is marked `optional: true`.
-- **Chain ids are numbers.** In `ByChain`, the key `"0x2105"` decodes to `8453`. Uppercase hex
-  digits decode too: `"0x14A34"` is `84532`.
 - **Chain `0` means every chain.** A capability the wallet has on all its chains is listed
   once, under `0`.
-- **A capability is an object.** A value that is not one, such as `true`, fails the decoding.
+- **A capability is an object.** In `ByChain`, a value that is not one, such as `true`, fails
+  the decoding. In the answer to a send or a status, it is left out.
 - **Values are `unknown`.** Read a capability with optional chaining, and check what you find:
   `byChain[8453]?.atomic?.status === "supported"`.
 - **Every key must be a chain id.** A key of `ByChain` that is not a hex quantity fails the

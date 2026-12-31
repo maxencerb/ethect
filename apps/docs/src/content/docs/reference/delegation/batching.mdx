@@ -54,7 +54,7 @@ before, and so are calls sent with `batch: "never"`. Only
 Some calls cannot be one transaction: the [list](#behavior) is below. With `batch: "atomic"`,
 the send then fails with `Tx.Unsupported`, and nothing goes out.
 
-Without it, `Tx.send` sends the calls one by one. The first may be mined, and the second fail.
+With the default `"auto"`, `Tx.send` tries to batch and can fall back to separate transactions. The first may be mined, and the second fail.
 Leave it out only when that is fine. A log at the debug level says that they go one by one, and why.
 
 ### Several keys
@@ -114,11 +114,74 @@ do nothing, and the transaction would succeed.
 
 Check two things before you name a contract, since its code can move everything the account holds:
 
-- **It refuses a batch that does not come from the account itself.** Otherwise anyone can send one.
+- **It refuses a batch that does not come from the account itself**, or that has no signature it checks
+  in [`opData`](#opdata). Otherwise anyone can send one.
 - **The function that names an owner checks that the account itself calls it**, when the contract has
   one. Anybody who has the signature by which the account delegates can send it alone: a bundler, or
   everybody once another transaction took the nonce of the first batch. If a stranger can call that
   function first, the account is theirs.
+
+### opData
+
+A batch may have bytes beside its calls. With a signature there, somebody else can send the batch and pay
+its gas:
+
+```ts
+import { Effect } from "effect";
+import {
+  type Address,
+  type Call,
+  Delegation,
+  type Hex,
+  Tx,
+} from "@ethect/core";
+
+/** What an account signed for your server to send. */
+interface Signed {
+  readonly account: Address.Address;
+  readonly calls: ReadonlyArray<Call.Encoded>;
+  readonly opData: Hex.Hex;
+}
+
+const relay = (contract: Address.Address, signed: Signed) =>
+  Effect.gen(function* () {
+    const { encode } = Delegation.erc7821(contract);
+    const data = yield* encode(signed.calls, { opData: signed.opData });
+    // the signer of the server pays
+    return yield* Tx.send({ to: signed.account, data });
+  });
+```
+
+**The contract of the account reads `opData`, and nobody else does.** [ERC-7821](https://eips.ethereum.org/EIPS/eip-7821),
+which is a draft, does not say what it holds: the source of the contract does. The library writes the bytes as they are.
+
+- **Many contracts read none.** Solady's `ERC7821` refuses a batch with `opData` until you write the function that
+  checks it, and OpenZeppelin's has only the mode without.
+- **What is signed names the chain, the account and a number used once**, with the calls. Without them, anyone
+  sends the batch again.
+- **`"0x"` is no `opData`**, as ERC-7821 says: the batch is then written without.
+- **`Delegation.batching` gives none.** The account sends those batches itself.
+
+### encodeBatches
+
+```ts
+import { Effect } from "effect";
+import { type Address, type Call, Delegation, type Hex } from "@ethect/core";
+
+interface Batch {
+  readonly calls: ReadonlyArray<Call.Encoded>;
+  readonly opData?: Hex.Hex;
+}
+
+const inOneCall = (contract: Address.Address, batches: ReadonlyArray<Batch>) =>
+  Effect.gen(function* () {
+    return yield* Delegation.erc7821(contract).encodeBatches(batches);
+  });
+```
+
+Several batches of one account in one call, each with its own `opData`. All of them succeed, or none does.
+ERC-7821 leaves this mode to each contract: Solady's has it, OpenZeppelin's
+does not. A contract without it reverts.
 
 ### Delegate
 
@@ -188,7 +251,8 @@ always has a `to`: an account deploys nothing. Fewer than 4 bytes from `encode` 
 send fails with `Signer.Error`.
 
 The contracts of the library are of the type `Delegation.Known`: their `encode` takes what `Call.encode`
-gives. It fails with [`AbiError`](/reference/abi/error/) for a call the account would not run
+gives. `Delegation.Erc7821`, what `erc7821` gives, is a `Known` that takes [`opData`](#opdata) too. `encode` fails with
+[`AbiError`](/reference/abi/error/) for an `opData` that is not whole bytes, and for a call the account would not run
 as it is written:
 
 - **A deployment**, a call with no `to`: an account that runs a batch creates no contract.
@@ -220,6 +284,8 @@ The contract the account runs its batches through.
 - **It never replaces another contract.** An account that delegates elsewhere fails a batch
   with `Tx.Unsupported` `Atomic`. That contract may hold owners and state. To replace it, say
   so: [`Tx.delegate`](/reference/tx/options/#delegate) or [`Delegation.set`](/reference/delegation/set/#set).
+- **[A sender of your own](/reference/signer/#a-sender-of-your-own) has to say that it `delegates`.**
+  One that does not runs a batch only for an account that has the contract already.
 - **A delegation outlives the batch.** It stays when the batch reverts in its block.
 - **The first batch takes two nonces.** See [nonces](/reference/signer/nonces/#an-account-that-delegates).
 - **To undo a first batch that waits, do not send at its nonce by hand.** The authorization is
@@ -275,8 +341,8 @@ nothing. So it delegates too:
 
 ### A batch
 
-- **A batch can hold no deployment**, no call to the zero address, and one set of `fields` for
-  all its calls. Any of these fails with `Atomic`.
+- **A batch takes one set of `fields` for all calls.** Separate sets, a deployment or a call to the
+  zero address fail with `Atomic`.
 - **One pending transaction at a time**, on most nodes, for as long as the account delegates. The
   signer waits for up to two minutes for the one before it. For many at once, use another key.
 - **Only accounts with a key batch this way.** In [`Signer.all`](/reference/signer/all/), a wallet
@@ -322,10 +388,15 @@ transaction per call. A call sent alone fails with it. It also fails as the sign
 
 <Requests>
   <Phase when="several calls, as one">
+    <Request to="node" method="eth_chainId">when the transport has no known chain</Request>
+    <Request to="node" method='eth_getCode(target, "pending")'>check the contracts as for any send</Request>
     <Request to="node" method='eth_getCode(account, "latest")'>what the account runs</Request>
     <Case when="the delegate">a transaction to itself, with every request a [local signer](/reference/signer/private-key/#under-the-hood) makes</Case>
     <Case when="nothing">
+      <Request to="node" method='eth_getTransactionCount(account, "pending")'>the nonce of the first batch</Request>
+      <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee, alongside the gas estimate</Request>
       <Request to="node" method="eth_estimateGas">twice: with an authorization nobody signed, and without it. The account is given the code it is about to have. Twice more, for a call that does nothing, when the price of the data hides that of the authorization</Request>
+      <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
       <Request to="program">the authorization is signed for the nonce after the transaction's</Request>
       <Request to="node" method="eth_sendRawTransaction(raw)">the batch, of type `eip7702`</Request>
     </Case>
@@ -337,7 +408,7 @@ transaction per call. A call sent alone fails with it. It also fails as the sign
     <Case when="nothing">the call as it is, in a transaction of type `eip7702`, with the requests of a first batch</Case>
     <Case when="anything else" fails='`Tx.Unsupported` `Atomic`' />
   </Phase>
-  <Phase when="the first batch on a chain, together with the code of the account">
+  <Phase when="the first batch on a chain with this signer, together with the code of the account">
     <Request to="node" method='eth_call(supportsExecutionMode, "latest")'>of a contract of ERC-7821: `metaMask`, `calibur` and `erc7821`</Request>
     <Request to="node" method='eth_getCode(delegate, "latest")'>of any other, such as `simple7702`: the contract is on this chain</Request>
     <Case when="nothing is there">asked twice more, half a second apart: a node may be behind the one that has it</Case>

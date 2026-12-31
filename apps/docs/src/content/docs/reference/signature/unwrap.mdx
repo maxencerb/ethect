@@ -1,0 +1,141 @@
+---
+title: Signature.unwrap
+description: Takes apart the signature of an account that is not deployed yet (ERC-6492), or has not delegated yet (ERC-8010). It gives what makes the account ready, and the signature that a contract takes.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Takes apart the signature of an account that is not ready yet. A smart wallet signs before its
+contract exists, and puts beside its signature how to deploy it
+([ERC-6492](https://eips.ethereum.org/EIPS/eip-6492)). An account that is a key puts there [the code it
+will have](#an-account-that-has-not-delegated-yet) (ERC-8010, a draft).
+
+[`Signature.verify`](/reference/signature/verify/) reads such a signature as it is. Most contracts do
+not: an exchange asks the account by ERC-1271, and refuses the whole. Deploy the account first, then
+give the exchange the signature inside.
+
+## Usage
+
+```ts
+import { Data, Effect } from "effect";
+import {
+  Abi,
+  Address,
+  Fn,
+  Signature,
+  Tx,
+  TypedData,
+  type Hex,
+} from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const Order = TypedData.make("Order", {
+  maker: Abi.address,
+  amount: Abi.uint256,
+});
+const fill = Fn.nonpayable("fill", { inputs: [Order, Abi.bytes] });
+
+const EXCHANGE = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
+// the factories of the wallets this app takes
+const FACTORIES = [
+  Address.makeUnsafe("0xBA5ED110eFDBa3D005bfC882d75358ACBbB85842"),
+];
+
+class UnknownFactory extends Data.TaggedError("UnknownFactory")<{
+  readonly factory: Address.Address;
+}> {}
+
+const settle = (order: Parameters<typeof Order.hash>[0], signed: Hex.Hex) =>
+  Effect.gen(function* () {
+    const { factory, factoryData, signature } = Signature.unwrap(signed);
+    const code = yield* Eth.getCode(order.maker, "latest");
+    if (factory !== undefined && code === "0x") {
+      if (!FACTORIES.some((known) => Address.equals(known, factory))) {
+        return yield* new UnknownFactory({ factory });
+      }
+      yield* Tx.send({ to: factory, data: factoryData });
+    }
+    return yield* Tx.send(fill(order, signature).at(EXCHANGE));
+  });
+```
+
+:::caution[The call is written by whoever sent the signature]
+`factory` is any address and `factoryData` any call: a transfer of your own tokens, for instance. Compare
+`factory` with those you know before you send it from an account of yours.
+:::
+
+### An account that has not delegated yet
+
+Send its `authorization` in a transaction of yours, and the account has its code. Its first call makes it
+ready. Take one that goes to the account itself: it touches nothing of yours.
+
+```ts
+import { Data, Effect } from "effect";
+import { Address, Signature, Tx, type Hex } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+class OtherCall extends Data.TaggedError("OtherCall")<{
+  readonly to: Address.Address;
+}> {}
+
+/** Gives an account its code, and the signature that a contract then takes. */
+const delegated = (account: Address.Address, signed: Hex.Hex) =>
+  Effect.gen(function* () {
+    const { authorization, to, data, signature } = Signature.unwrap(signed);
+    const code = yield* Eth.getCode(account, "latest");
+    if (authorization !== undefined && code === "0x") {
+      if (!Address.equals(to, account)) return yield* new OtherCall({ to });
+      const fields = { authorizationList: [authorization] };
+      yield* Tx.send({ to, data }, { fields });
+    }
+    return signature;
+  });
+```
+
+A key can send it. A wallet has [no place for an authorization](/reference/tx/submit/#txfields).
+
+## Returns
+
+[`Signature.Unwrapped`](#unwrapped). It cannot fail, and it asks nothing.
+
+### Unwrapped
+
+| Field | Type | Is |
+| --- | --- | --- |
+| `signature` | `Hex.Hex` | the signature of the account, for a contract |
+| `factory` | `Address.Address`, or `undefined` | ERC-6492: the contract to call, so that the account is there |
+| `factoryData` | `Hex.Hex`, or `undefined` | what to call it with |
+| `authorization` | [`Authorization`](/rpc/types/authorization/), or `undefined` | ERC-8010: what gives the account its code |
+| `to` | `Address.Address`, or `undefined` | whom to call then, so that the account is ready. With `data`, the zero address stands for the account itself |
+| `data` | `Hex.Hex`, or `undefined` | what to call it with. `0x` when it needs nothing more |
+
+`factory` and `factoryData` are there together, or not at all. So are the last three.
+
+## Parameters
+
+### signature
+
+- **Type:** [`Hex.Hex`](/reference/primitives/hex/)
+
+Any signature. One that is of neither form is given back as it is, as `signature` alone.
+
+## Behavior
+
+- **It checks nothing.** [`Signature.verify`](/reference/signature/verify/) says whether the account
+  signed. Give it the whole signature, before you deploy anything.
+- **An account that is there can still wrap its signature.** Deploy it only when there is no code at its
+  address: many factories revert the second time.
+- **Bytes that end in `6492…6492` or in `8010…8010` and hold no such signature** are given back as they are.
+  No account takes them.
+- **One signature is taken apart.** When the one inside is of the same form, it stays whole.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="program">no request. ERC-6492: the bytes before the last 32 are read as `(address, bytes, bytes)`</Request>
+  <Request to="program">ERC-8010: the word before the last 32 bytes says how long the part before it is, which is read as `(authorization, address, bytes)`. The signature is what comes before</Request>
+</Requests>

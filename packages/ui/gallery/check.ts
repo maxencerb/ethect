@@ -1,11 +1,13 @@
 /**
  * Holds the gallery to what people need of it, in a browser: what is read, what is pressed, what has
  * the focus, what moves, and a code that a camera reads. `vp run @ethect/ui#check:gallery` builds the
- * gallery and runs it. It needs the Chromium of Playwright, and no network.
+ * gallery and runs it. It needs the Chromium of Playwright, and no network. With `--shard=1/2` it opens
+ * every second page: a machine with few cores takes minutes for all of them.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { extname } from "node:path";
+import { parseArgs } from "node:util";
 import type jsqr from "jsqr";
 import { type BrowserContextOptions, chromium, type Page } from "playwright";
 
@@ -169,7 +171,10 @@ const readable = async ({
         // The names are somebody else's: they alone are cut.
         if (isCut && element.closest("bdi, .ethect-id") === null)
           found.push(`${figure.id}: ${what} is cut`);
-        if (!isAway && !isCut) check(what, element, getComputedStyle(element).color, line, 4.5);
+        // A line may be one thin letter: what is beside it is behind it too.
+        const { height, width, x, y } = line;
+        const around = new DOMRect(x - 4, y, width + 8, height);
+        if (!isAway && !isCut) check(what, element, getComputedStyle(element).color, around, 4.5);
       }
     }
     for (const input of root.querySelectorAll("input")) {
@@ -188,6 +193,11 @@ const readable = async ({
       const { bottom, top } = row.getBoundingClientRect();
       if (row.matches("button, a") && Math.abs(on.top + on.bottom - top - bottom) > 4)
         found.push(`${figure.id}: ${what} is not in the middle of its row`);
+    }
+    for (const id of root.querySelectorAll(".ethect-id")) {
+      const { bottom } = id.parentElement!.firstElementChild!.getBoundingClientRect();
+      if (id.getBoundingClientRect().top < bottom - 1)
+        found.push(`${figure.id}: the id "${id.textContent}" is not under the name`);
     }
     for (const control of root.querySelectorAll("button, a, summary, .ethect-field")) {
       const { height, width } = control.getBoundingClientRect();
@@ -435,6 +445,9 @@ const looks = themes.flatMap((theme) =>
   languages.map((language) => `theme=${theme}&language=${language}`),
 );
 
+const { values } = parseArgs({ options: { shard: { type: "string", default: "1/1" } } });
+const [shard, shards] = values.shard.split("/").map(Number) as [number, number];
+
 const work = [
   ...looks.flatMap((look) => [
     () => see(look, computer, read),
@@ -468,7 +481,7 @@ const work = [
   () => see("", moving, ask(goesOn)),
   () => see("", computer, ask(moves)),
   () => see("", { ...computer, forcedColors: "active" }, ask(edgeless)),
-];
+].filter((_, at) => at % shards === shard - 1);
 const count = work.length;
 const next = async (): Promise<void> => {
   const one = work.shift();

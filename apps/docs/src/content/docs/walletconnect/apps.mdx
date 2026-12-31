@@ -93,7 +93,7 @@ for nothing.
 | `id` | `string` | The `id` of the wallet. Give it the reverse domain name that its extension announces: `"me.rainbow"`. |
 | `name` | `string` | The name to show. |
 | `icon` | `string`, optional | The `src` of its image. |
-| `link` | `string` | What its links begin with: `"https://rnbwapp.com"`, or a scheme, `"rainbow://"`. |
+| `link` | `string` | What its links begin with: `"https://rnbwapp.com"`, or a scheme, `"rainbow://"`. With anything else, `http:` too, there is the code and no link. |
 | `get` | `{ ios?, android?, site? }`, optional | Where a user who does not have it gets it. |
 
 Take the address over `https` when the wallet has one that opens its app. On a phone without the app, it opens

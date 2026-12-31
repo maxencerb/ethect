@@ -269,6 +269,26 @@ describe("Address", () => {
   );
 });
 
+describe("Address.schema", () => {
+  // what a tool for a language model, or the page of an API, is given
+  it("says what an address is in a JSON Schema", () => {
+    const { schema } = Schema.toJsonSchemaDocument(Address.schema);
+    const { pattern } = schema as { readonly pattern: string };
+    assert.match("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", new RegExp(pattern, "u"));
+    assert.notMatch("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc", new RegExp(pattern, "u"));
+    assert.notMatch("vitalik.eth", new RegExp(pattern, "u"));
+  });
+});
+
+describe("Address.equals", () => {
+  it("is of the address, however it was written, and of no other", () => {
+    const written = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+    const lower = Address.makeUnsafe("0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2");
+    assert.isTrue(Address.equals(written, lower));
+    assert.isFalse(Address.equals(written, Address.zero));
+  });
+});
+
 describe("Address.makeUnsafe", () => {
   /** What it throws, or `undefined` when it returns. */
   const thrownBy = (value: string): unknown => {
@@ -628,6 +648,9 @@ describe("Quantity", () => {
       yield* Effect.flip(encode(-1n));
       yield* Effect.flip(Schema.encodeEffect(Quantity.numberSchema)(1.5));
       yield* Effect.flip(Schema.encodeEffect(Quantity.numberSchema)(2 ** 53));
+      yield* Effect.flip(Schema.encodeEffect(Quantity.numberSchema)(-1));
+      const largest = yield* Schema.encodeEffect(Quantity.numberSchema)(Number.MAX_SAFE_INTEGER);
+      assert.strictEqual(largest, "0x1fffffffffffff");
       // 2^53 is an integer: what is wrong with it is its size
       const tooLarge = yield* Effect.flip(
         Schema.decodeUnknownEffect(Quantity.numberSchema)("0x20000000000000"),

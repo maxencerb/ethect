@@ -1,7 +1,7 @@
 /**
  * The calls made close to each other as one JSON-RPC batch: what `batch` of `Transport.http` asks for.
  */
-import { type Context, Duration, Effect, Exit, Option } from "effect";
+import { Context, Duration, Effect, Exit, Option } from "effect";
 import type { Sent } from "../internal/client.ts";
 import { nowIn } from "../internal/now.ts";
 import type { Answer } from "./http.ts";
@@ -9,11 +9,13 @@ import * as JsonRpc from "./jsonRpc.ts";
 import type { Error, Transport } from "./service.ts";
 import { oneAnswer } from "./together.ts";
 import type { HttpOptions } from "./Transport.ts";
+import { Tries } from "./tries.ts";
 
 /** A call of a batch, and how the fiber that waits for it goes on. */
 interface Call {
   readonly method: string;
   readonly params: JsonRpc.Params;
+  readonly tries: Array<Sent> | undefined;
   readonly resume: (outcome: JsonRpc.Outcome) => void;
 }
 
@@ -36,8 +38,8 @@ export interface Wire {
   readonly exchange: (body: string, sent: Sent) => Effect.Effect<Answer, Error>;
   /** What a method fails with, once its request was `sent` as many times. */
   readonly failing: (method: string, sent: Sent, failure: Error) => Error;
-  /** Takes what is secret out of a failure. */
-  readonly seal: (error: Error) => Error;
+  /** Takes what is secret out of a failure, for a request that was `sent`. */
+  readonly sealed: (sent: Sent) => (error: Error) => Error;
 }
 
 /** A way to send calls together. */
@@ -49,10 +51,11 @@ export type Batching = (
 /** Sends the calls of a window as one request, and gives each its own outcome. */
 export const batched: Batching = (
   { window, maxSize = 1000 },
-  { exchange, failing, nextId, seal, write },
+  { exchange, failing, nextId, sealed, write },
 ) => {
   // The outcome of each call of a batch, by its id as text.
-  const outcomes = ({ read, json, unanswered }: Answer) => {
+  const outcomes = ({ read, json, unanswered }: Answer, sent: Sent) => {
+    const seal = sealed(sent);
     if (!Array.isArray(json)) {
       // An error in place of the batch is the answer to every call in it.
       const message = read(json);
@@ -64,22 +67,23 @@ export const batched: Batching = (
     }
     // Answers come back in any order, and a node may leave some out. One
     // that is not JSON-RPC only fails the call it names.
-    const byId = new Map<string, JsonRpc.Outcome>();
-    const note = (id: unknown, outcome: JsonRpc.Outcome) => {
-      const key = JsonRpc.keyOf(id);
-      const known = byId.get(key);
-      // Of two answers to a call, the one that says it was done: a payment that a node took, and
-      // refuses the second time, is on its way.
-      if (known === undefined || Exit.isFailure(known)) byId.set(key, outcome);
-    };
+    const byId = new Map<string, readonly [JsonRpc.Message, element: unknown]>();
     for (const element of json) {
       const message = read(element);
-      if (message._tag === "Answer") note(message.id, Exit.mapError(message.outcome, seal));
-      if (message._tag === "Unreadable") {
-        note(message.id, Exit.fail(seal(JsonRpc.malformed(element))));
-      }
+      if (message._tag === "Notification") continue;
+      const key = JsonRpc.keyOf(message.id);
+      const known = byId.get(key)?.[0];
+      // Of two answers to a call, the one that says it was done: a payment that a node took, and
+      // refuses the second time, is on its way.
+      const done = known?._tag === "Answer" && Exit.isSuccess(known.outcome);
+      if (!done) byId.set(key, [message, element]);
     }
-    return (id: string): JsonRpc.Outcome => byId.get(id) ?? Exit.fail(unanswered());
+    // a failure is made for a call of the batch alone: an answer can hold a million elements
+    return (id: string): JsonRpc.Outcome => {
+      const [message, element] = byId.get(id) ?? [];
+      if (message?._tag === "Answer") return Exit.mapError(message.outcome, seal);
+      return Exit.fail(message === undefined ? unanswered() : seal(JsonRpc.malformed(element)));
+    };
   };
 
   const wait = window === undefined ? Effect.yieldNow : Effect.sleep(window);
@@ -106,7 +110,10 @@ export const batched: Batching = (
     }
     if (texts.length === 0) return;
     const sent: Sent = { times: 0 };
-    const answer = yield* Effect.exit(Effect.map(exchange(`[${texts.join(",")}]`, sent), outcomes));
+    for (const [, { tries }] of written) tries?.push(sent);
+    const answer = yield* Effect.exit(
+      Effect.map(exchange(`[${texts.join(",")}]`, sent), (answer) => outcomes(answer, sent)),
+    );
     const ended = written.map(([id, { method, resume }]) => ({
       resume,
       outcome: Exit.mapError(Exit.isFailure(answer) ? answer : answer.value(id), (failure) =>
@@ -150,7 +157,7 @@ export const batched: Batching = (
   return (method, params) =>
     Effect.contextWith((context: Context.Context<never>) =>
       Effect.callback<unknown, Error>((resume) => {
-        const call: Call = { method, params, resume };
+        const call: Call = { method, params, tries: Context.get(context, Tries), resume };
         const batch = join(context, call);
         return Effect.sync(() => {
           batch.calls.delete(call);

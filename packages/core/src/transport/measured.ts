@@ -10,7 +10,8 @@
  * ```
  *
  * What is written of a request is its method, the id of its chain and the name of its
- * transport. Never the URL, which can hold a key, and never the params.
+ * transport. Never the URL, which can hold a key, and never the params: they are there only when
+ * the node repeats them in its error, which is the failure of the span.
  */
 import { Cause, Clock, Duration, Effect, Exit, Metric, Option } from "effect";
 import { duration, failures, requests } from "./metrics.ts";
@@ -18,6 +19,12 @@ import type { Wrap } from "./Transport.ts";
 import { wrap } from "./wrap.ts";
 
 type Outcome = "ok" | "failure" | "interrupted";
+
+/**
+ * The codes of a node's errors that a method counts apart. A series is kept for as long as the
+ * program lives, and a node says any number: the codes past these are counted together.
+ */
+const CODES = 64;
 
 /**
  * What a request of one method is measured with: its attributes, and `requests` and `duration`
@@ -34,6 +41,7 @@ const seriesOf = (about: Readonly<Record<string, string>>) => {
     ok: ending("ok"),
     failure: ending("failure"),
     interrupted: ending("interrupted"),
+    codes: new Set<string>(),
   };
 };
 
@@ -48,8 +56,12 @@ const seriesOf = (about: Readonly<Record<string, string>>) => {
  * same attributes and `outcome`: `ok`, `failure`, or `interrupted` for a request that was
  * given up. One that failed is in `failures` too, with `error`.
  *
- * `transport` is the name of where the request goes, the host of a URL or `<redacted>` for a
- * secret one: neither the URL nor the params are written anywhere.
+ * `yield* Metric.snapshot` reads what was counted, with no exporter: each entry has the `id` of a
+ * metric, as `ethect_transport_requests`, its `attributes` and its `state`.
+ *
+ * `transport` is the name of where the request goes, the host of a URL, or `<redacted:RPC_URL>` for a
+ * secret one that this variable says. Neither the URL nor the params are written: only what a node
+ * repeats of the params in its error is in the failure of the span.
  *
  * Around one member of a `Transport.fallback` it measures that node: a request that fell
  * back shows once for each member asked. Around the fallback it measures each request of
@@ -65,9 +77,9 @@ export const measured: Wrap = wrap({
       series = seriesOf({ "rpc.method": request.method, "chain.id": String(chain.id), transport });
       known.set(request.method, series);
     }
-    const { about } = series;
+    const { about, codes } = series;
     const ended = (started: bigint) => (exit: Exit.Exit<unknown, { readonly _tag: string }>) =>
-      Effect.flatMap(Clock.currentTimeNanos, (now) => {
+      Effect.flatMap(Clock.monotonicTimeNanos, (now) => {
         const counted = (outcome: Outcome) =>
           Effect.andThen(
             Metric.update(series[outcome].requests, 1),
@@ -84,23 +96,34 @@ export const measured: Wrap = wrap({
             ...("code" in error ? { "error.code": String(error.code) } : {}),
           }),
         });
+        const code = failed["error.code"];
+        if (code !== undefined && codes.size < CODES) codes.add(code);
+        const other = code === undefined || codes.has(code) ? {} : { "error.code": "other" };
         return counted("failure").pipe(
           Effect.andThen(
-            Metric.update(Metric.withAttributes(failures, { ...about, ...failed }), 1),
+            Metric.update(Metric.withAttributes(failures, { ...about, ...failed, ...other }), 1),
           ),
           Effect.andThen(Effect.annotateCurrentSpan(failed)),
         );
       });
-    return Effect.flatMap(Clock.currentTimeNanos, (started) =>
-      Effect.onExit(next(request), ended(started)),
-    ).pipe(
-      Effect.withSpan(
-        // the span of the method is named by the method alone: this one says whose it is
-        `transport ${request.method}`,
-        { kind: "client", attributes: about },
-        // where the span was made is here, whatever the request
-        { captureStackTrace: false },
-      ),
-    );
+    return Effect.suspend(() => {
+      // Kept beside the span, which holds what it ends with: a node may repeat its URL in an answer.
+      let answer: unknown;
+      return Effect.flatMap(Clock.monotonicTimeNanos, (started) =>
+        Effect.onExit(next(request), ended(started)),
+      ).pipe(
+        Effect.map((given) => {
+          answer = given;
+        }),
+        Effect.withSpan(
+          // the span of the method is named by the method alone: this one says whose it is
+          `transport ${request.method}`,
+          { kind: "client", attributes: about },
+          // where the span was made is here, whatever the request
+          { captureStackTrace: false },
+        ),
+        Effect.map(() => answer),
+      );
+    });
   },
 });

@@ -655,6 +655,23 @@ describe("the end of a session", () => {
     }),
   );
 
+  it.effect("by the wallet, as a payment is asked for: it is said not to be sent", () =>
+    Effect.gen(function* () {
+      const { session, wallet } = yield* connected();
+      yield* wallet.end;
+      const params = [{ from: alice, to: bob, value: "0x1" }];
+      const error = yield* Effect.flip(
+        requested(session, { method: "eth_sendTransaction", params }),
+      );
+      assert.deepInclude(error, {
+        code: 4900,
+        message: "This WalletConnect session is over: connect again",
+        data: { _tag: "WalletConnectError", reason: { _tag: "Ended" }, sent: false },
+      });
+      assert.strictEqual(yield* Queue.size(wallet.inbox), 0);
+    }),
+  );
+
   it.effect("by its age, seven days after the wallet last extended it", () =>
     Effect.gen(function* () {
       const { service, session, wallet } = yield* connected();

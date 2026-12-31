@@ -27,7 +27,7 @@ import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import { basic } from "../fixtures/delegates.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
-import { initCode } from "../harness/entryPoints.ts";
+import { place } from "../harness/entryPoints.ts";
 import { environment, filesOf, programs } from "../harness/page.ts";
 import { Alice, alice, bob, carol, keyOf } from "../signer/local/kit.ts";
 import { quickly, sendNow } from "../tx/kit.ts";
@@ -249,10 +249,7 @@ anvil("guides/your-own-account: what each feature asks of the contract", (it) =>
 });
 
 /** Entry point 0.9, where OpenZeppelin's `Account` has it. */
-const entryPoint = Effect.gen(function* () {
-  const { address } = yield* TestBundler.deployEntryPoint("0.9", initCode("0.9"));
-  yield* Anvil.setCode(EntryPoint.v09.address, yield* Eth.getCode(address));
-});
+const entryPoint = place("0.9");
 
 anvil("guides/your-own-account: gas paid by someone else", (it) => {
   afterEach(() => {

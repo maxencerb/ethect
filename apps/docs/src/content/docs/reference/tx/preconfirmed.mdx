@@ -1,0 +1,169 @@
+---
+title: Tx.preconfirmed
+description: What a transaction did in a block that is still being built, on the chains that show it. For a screen, about a second before Tx.wait gives the receipt.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+What a transaction did, as soon as the node shows it. OP Mainnet, Unichain and a few others show a
+block [while it is being built](/reference/tx/receipt/#a-block-that-is-being-built), in parts of
+200 ms. It asks the node for the receipt every 200 ms, until there is one.
+
+Show it, and act on what [`Tx.wait`](/reference/tx/wait/) gives. That block may be made again without the
+transaction.
+
+## Usage
+
+```ts title="swap.ts"
+import { Effect, Option } from "effect";
+import { type Call, Tx } from "@ethect/core";
+
+const swap = (
+  call: Call.Call<unknown, unknown>,
+  show: (text: string) => void,
+) =>
+  Effect.gen(function* () {
+    const pending = yield* Tx.submit(call);
+    // for the screen, and for two seconds at most
+    const early = yield* Tx.preconfirmed(pending).pipe(
+      Effect.timeoutOption("2 seconds"),
+    );
+    if (Option.isSome(early)) {
+      show(
+        early.value.some(({ status }) => status === "reverted")
+          ? "It failed"
+          : "Almost there",
+      );
+    }
+    // the block: here it is paid
+    return yield* Tx.wait(pending);
+  });
+```
+
+Give it a limit, as here. It never says that a transaction was dropped or lost, and goes on asking.
+`Tx.wait` is what says so.
+
+It takes a hash too, and gives one value for it. A hash needs no signer:
+
+```ts
+import { type Hash, Tx } from "@ethect/core";
+
+const look = (hash: Hash.Hash) =>
+  Tx.preconfirmed(hash, { every: "500 millis" });
+```
+
+### Where it comes early
+
+On any other chain it comes with the block, from the same request. So one program serves them all.
+
+| The chain | What its public node shows |
+| --- | --- |
+| OP Mainnet, Unichain, Ink, World Chain, Soneium | the receipt while the block is being built, and the block up to two seconds later |
+| OP Sepolia, Unichain Sepolia, GIWA Sepolia | the same |
+| Base | the receipt with its block. A block comes every 200 ms |
+| Ethereum | the receipt with its block |
+
+A provider may serve less than the public node. It then comes with the block.
+
+### A price inside a block
+
+A read sees the block that is being built with
+[`Call.block("pending")`](/reference/call/options/#block). It is one request each time:
+
+```ts title="price.ts"
+import { Schedule, Stream } from "effect";
+import { Abi, type Address, Call, Contract } from "@ethect/core";
+
+const Pool = Contract.make(
+  Abi.parse([
+    "function getReserves() view returns (uint112 a, uint112 b, uint32 at)",
+  ]),
+);
+
+/** The reserves of a pool, each time they change. */
+export const reserves = (pool: Address.Address) =>
+  Stream.fromEffectSchedule(
+    Pool(pool).getReserves().pipe(Call.block("pending")),
+    Schedule.spaced("200 millis"),
+  ).pipe(
+    Stream.changesWith((one, other) => one.a === other.a && one.b === other.b),
+  );
+```
+
+On the chains above it changes several times in a block. On Base, `"pending"` is the last block. On
+Ethereum it is a guess of the node you ask: read `"latest"` there.
+
+## Returns
+
+`Effect<Tx.Preconfirmed, Tx.Unsupported | Transport.Error, Transport>` for a hash, and a list of them, in
+the order of the hashes, for what [`Tx.submit`](/reference/tx/submit/) gave.
+
+### Tx.Preconfirmed
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `transactionHash` | `Hash.Hash` | the transaction |
+| `blockNumber` | `bigint` | the number of the block that is being built, or of the one it is in |
+| `status` | `"success" \| "reverted"` | what it did there |
+| `gasUsed` | `bigint` | the gas it used |
+| `logs` | `ReadonlyArray<Log>` | its logs, for [`Ev.decode`](/reference/ev/decode/). Their `blockHash` is `null` |
+
+It has no `blockHash`: the one that the node gives is of no block. So it is no
+[`Tx.Receipt`](/reference/tx/send/#txreceipt), and a function that takes a receipt does not compile with
+one.
+
+## Parameters
+
+### pending
+
+- **Type:** [`Hash.Hash`](/reference/primitives/hash/), [`Tx.Transactions`](/reference/tx/wait/#txtransactions) or [`Tx.Handle`](/reference/tx/wait/#txhandle)
+
+A hash, or what [`Tx.submit`](/reference/tx/submit/) gave.
+
+### options.every (optional)
+
+- **Type:** `Duration.Input`
+- **Default:** `"200 millis"`
+
+The pause between two requests. The type of the options is `Tx.PreconfirmedOptions`.
+
+## Behavior
+
+- **A revert is a value.** `status` is `"reverted"`, and nothing says why. `Tx.wait` fails with the
+  reason.
+- **The signer is told nothing.** Its nonce is used, or free, once `Tx.wait` says so.
+- **A handle is asked of its signer**, until it names the transactions. A smart account and a Safe name
+  them once the chain has the block, so nothing comes early for them.
+- **What was sent in its place is not followed.** After [`Tx.speedUp`](/reference/tx/speed-up/), give the
+  new pending.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `every` is no duration above zero. Nothing was asked |
+| [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what was submitted is on another chain than the transport in context |
+| [`Signer.Error`](/reference/signer/#failures) | a handle, and its signer could not say where it stands |
+| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | the node refused, or could not be reached |
+
+None of them says anything of the transaction: go on with `Tx.wait`.
+[`Tx.isUnsent`](/reference/tx/failures/#txisunsent) is `false` for each.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`Tx.preconfirmed(hash)`">
+    <Request to="node" method="eth_getTransactionReceipt(hash)" repeat="every 200 ms, until there is one" />
+  </Phase>
+  <Phase when="`Tx.preconfirmed(pending)`">
+    <Request to="node" method="eth_chainId">for a transport provided without a chain, once</Request>
+    <Case when="transactions, or a handle that names them">
+      <Request to="node" method="eth_getTransactionReceipt(hash)" repeat="every 200 ms, for each that has none yet" />
+    </Case>
+    <Case when="a handle alone">
+      <Request to="signer" method="status(handle)" repeat="every 200 ms, until it names its transactions">then their receipts</Request>
+    </Case>
+  </Phase>
+</Requests>

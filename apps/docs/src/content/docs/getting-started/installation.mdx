@@ -39,7 +39,8 @@ with `effect`.
 
 - **`effect`** is version 4, from 4.2.2.
 - **ES modules** only: `npm pkg set type=module` writes it in your `package.json`.
-- **It runs** in browsers, Node, Bun and Deno. Its tests run on Node.
+- **It runs** in browsers, Node, Bun, Deno and Cloudflare Workers. Tested on
+  Node, and each night on the others.
 
 ## 2. Set TypeScript up
 
@@ -86,7 +87,7 @@ Most programs use the first two.
 | Import from | Holds |
 | --- | --- |
 | `@ethect/core` | contracts, calls, transactions, events, signers, wallets, transports, and [the values they take](/reference/primitives/address/) |
-| `@ethect/core/chains` | [more than thirty chains](/reference/chains/): `mainnet`, `base`, `anvil` |
+| `@ethect/core/chains` | [more than seventy chains](/reference/chains/): `mainnet`, `base`, `anvil` |
 | `@ethect/core/rpc` | [each JSON-RPC method](/rpc/) as a function: `Eth.getBalance` |
 | `@ethect/core/testing` | [a node, a wallet and a signer](/reference/testing/) for tests |
 
@@ -121,9 +122,20 @@ itself. Sign with one copy only.
 If you publish a library, put `@ethect/core` and `effect` in its `peerDependencies`.
 `@ethect/walletconnect` and `@ethect/ui` do.
 
+## Browsers
+
+The three packages run in the browsers of 2023 and in later ones: Safari 16.6, Chrome 113, Firefox 121. That includes the
+iPhones that stay on iOS 16.
+
+## Update
+
+[The releases](https://github.com/maxencerb/ethect/releases) say what each version changes. One may add a reason to a
+failure, or a kind to a list, and that is no breaking change:
+[a `switch` keeps a last case](/guides/errors/#variations).
+
 ## Bundle size
 
-A program ships what it calls: one `eth_getBalance` is 64.5 kB gzipped, two thirds of them Effect.
+A program ships what it calls: one `eth_getBalance` is 64.6 kB gzipped, two thirds of them Effect.
 [Bundle size](/getting-started/bundle-size/) has the other sizes, and what to do when esbuild builds your page.
 
 ## Next

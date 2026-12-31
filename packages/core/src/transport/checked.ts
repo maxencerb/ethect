@@ -30,6 +30,7 @@ import type { Here } from "./here.ts";
 import { isRead } from "./methods.ts";
 import { mismatch } from "./mismatch.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
+import { goingTo } from "./nodes.ts";
 import { type Error, Transport } from "./service.ts";
 import type { Through } from "./through.ts";
 import { type Node, within } from "./timeout.ts";
@@ -72,9 +73,9 @@ export const checked = Effect.fnUntraced(function* (
     return cannotSay(said.failure) ? undefined : said.failure;
   };
 
-  const asked = shared(
+  const { asked } = shared(
     ask(ethChainId()).pipe(
-      Effect.provideService(Transport, { request }),
+      Effect.provideService(Transport, goingTo({ request }, node)),
       Effect.provideService(Apart, true),
       Effect.raceFirst(closed),
       Effect.result,

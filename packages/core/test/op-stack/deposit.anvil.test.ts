@@ -77,7 +77,7 @@ local(
     assert.strictEqual(yield* balanceOnBase(TO), 10n ** 16n);
 
     // what is stored is what is waited for, after a reload
-    const stored = Tx.fromJson(Tx.toJson(deposits));
+    const stored = yield* Tx.fromJson(Tx.toJson(deposits));
     assert(stored._tag === "Some");
     assert.deepStrictEqual(
       yield* Deposit.wait(stored.value as Tx.Transactions).pipe(Transport.on(base)),

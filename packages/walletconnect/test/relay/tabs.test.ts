@@ -22,9 +22,8 @@ import { requested, until as listed } from "../harness/ask.ts";
 import { drowsy } from "../harness/clock.ts";
 import * as Page from "../harness/page.ts";
 import * as LiveRelay from "../harness/liveRelay.ts";
+import { listening, topic } from "../harness/tap.ts";
 import { alice, approving, scan } from "../harness/wallet.ts";
-
-const topic = "0a".repeat(32);
 
 /**
  * Waits for what goes through the channel between the tabs, which is of the platform: its messages
@@ -53,13 +52,6 @@ const tab = (layer: Layer.Layer<Relay.Relay>) =>
     );
     const relay = Context.get(yield* Layer.buildWithScope(Layer.fresh(layer), scope), Relay.Relay);
     return { relay, scope, close: Scope.close(scope, Exit.void) };
-  });
-
-const listening = (relay: Relay.Relay["Service"], name = topic) =>
-  Effect.gen(function* () {
-    const heard: Array<string> = [];
-    yield* relay.subscribe(name, ({ message }) => Effect.sync(() => void heard.push(message)));
-    return heard;
   });
 
 const message = (text: string): Relay.Outgoing => ({ topic, message: text, tag: 1108, ttl: 300 });
@@ -638,6 +630,16 @@ describe("two tabs of an app", () => {
       ),
     );
 
+    it.effect("says that it may have been sent, when the second time it is refused", () =>
+      Effect.gen(function* () {
+        const { publishing, say } = yield* waking({}, pause);
+        say({ _tag: "Done", why: { reason: { _tag: "Refused" }, message: "Too many" } });
+        const error = yield* Effect.flip(Effect.flatten(Fiber.join(publishing)));
+        assert.strictEqual(error.reason._tag, "Unconfirmed");
+        assert.include(error.message, "Too many");
+      }),
+    );
+
     it.effect("does not take what was said of it before for the end of it: it asked again", () =>
       Effect.gen(function* () {
         const { asked, publishing, say } = yield* waking({}, pause);
@@ -888,6 +890,24 @@ describe("two tabs of an app", () => {
     }),
   );
 
+  it.effect("a message that a first tab took and says nothing of may have been sent", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const layer = over(live, yield* store);
+      const id = yield* (yield* tab(layer)).relay.id;
+      yield* stopped(id);
+      const { on, say } = yield* speaking(nameOf(id));
+      on.ask = ({ call, from }) => say({ _tag: "Heard", to: from, call, by: "first" });
+      const { relay } = yield* tab(Relay.acrossTabs(layer));
+      const pay = { ...message("pay"), until: LiveRelay.START + 10_000 };
+      const waiting = yield* Effect.forkChild(Effect.flip(relay.publish(pay)));
+      yield* pass(9);
+      assert.isUndefined(waiting.pollUnsafe());
+      yield* pass(2);
+      assert.strictEqual((yield* Fiber.join(waiting)).reason._tag, "Unconfirmed");
+    }),
+  );
+
   it.effect("a payment that is cancelled while the relay is away is not sent once it is back", () =>
     Effect.gen(function* () {
       const { first, live, second } = yield* opened;
@@ -964,6 +984,40 @@ describe("two tabs of an app", () => {
       live.drop();
       yield* pass(45);
       assert.isUndefined(waiting.pollUnsafe());
+    }),
+  );
+
+  it.effect("a tab whose place was taken does not answer as the first, and sends nothing", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const { relay } = yield* tab(Relay.acrossTabs(over(live, yield* store)));
+      yield* listening(relay);
+      const name = nameOf(yield* relay.id);
+      const channel = new BroadcastChannel(name);
+      const heard: Array<number> = [];
+      channel.onmessage = ({ data: { _tag, to, call } }) =>
+        _tag === "Heard" && to === "other" && heard.push(call);
+      const ask = (call: number, text: string) =>
+        channel.postMessage({
+          _tag: "Ask",
+          from: "other",
+          call,
+          ask: { _tag: "Publish", message: message(text) },
+          at: LiveRelay.START,
+        });
+      ask(1, "one");
+      yield* until(() => live.asked("irn_publish").length === 1);
+      // another tab is the first from now on, and sends what is asked
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      yield* Effect.addFinalizer(() => Effect.sync(release));
+      void navigator.locks.request(name, { steal: true }, () => held);
+      yield* pause;
+      ask(2, "two");
+      yield* pause;
+      // who asks would think that two tabs may have sent it, and be in doubt for nothing
+      assert.deepStrictEqual([heard, live.asked("irn_publish").length], [[1], 1]);
+      channel.close();
     }),
   );
 

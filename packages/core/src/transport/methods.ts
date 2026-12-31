@@ -59,16 +59,20 @@ const held: ReadonlySet<string> = new Set([
 export const isHeld = (method: string): boolean => held.has(method);
 
 /**
- * Whether two nodes may be given the same request. A read, a filter, and bytes that are signed:
- * they are the same transaction, or the same operation of an account (ERC-4337), wherever they go.
- * What a node or a wallet signs itself would be another one.
+ * Whether a method hands over something signed, which is paid for once it is taken: a transaction, or
+ * an operation of an account (ERC-4337). It is the same one wherever it goes.
  */
-export const isForAny = (method: string): boolean =>
-  isRead(method) ||
-  isHeld(method) ||
+export const isSigned = (method: string): boolean =>
   method === "eth_sendRawTransaction" ||
   method === "eth_sendRawTransactionSync" ||
   method === "eth_sendUserOperation";
+
+/**
+ * Whether two nodes may be given the same request: a read, a filter, and what is signed. What a node
+ * or a wallet signs itself would be another transaction.
+ */
+export const isForAny = (method: string): boolean =>
+  isRead(method) || isHeld(method) || isSigned(method);
 
 /**
  * What a wallet is asked whatever its chain: which one it is on, to move to another, who its

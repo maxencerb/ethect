@@ -33,7 +33,7 @@ const refuse = (reason: SiweRefused["reason"], message: string) =>
 
 /** A value as a refusal says it. */
 const said = (value: string | number | undefined) =>
-  typeof value === "string" ? quoted(value) : (value ?? "none");
+  value == null ? "none" : typeof value === "number" ? value : quoted(value);
 
 /** The first field that is not the expected one. */
 const mismatch = (message: SignInMessage, expected: Expected): SiweRefused | undefined => {
@@ -48,7 +48,7 @@ const mismatch = (message: SignInMessage, expected: Expected): SiweRefused | und
   for (const [tag, field, signed] of rules) {
     const isLeftOut = field !== "domain" && !(field in expected);
     if (isLeftOut && field !== "scheme") continue;
-    const known = isLeftOut ? "https" : expected[field];
+    const known = isLeftOut ? "https" : expected?.[field];
     // The address of a session that was kept as text may be in any case.
     const wanted = field === "address" && typeof known === "string" ? known.toLowerCase() : known;
     // A setting that is missing, or a session that is over: a rule never turns itself off.
@@ -92,8 +92,8 @@ const isSigned = Effect.fnUntraced(function* (
  * nonce, which it takes. Gives the message, whose `address` is who signed in.
  *
  * The signature is that of a key, of a contract account (ERC-1271) or of one
- * that is not deployed yet (ERC-6492). A nonce is taken last: a sign-in that
- * fails for another reason can be sent again.
+ * that is not deployed yet (ERC-6492). The nonce is taken last. If its store fails,
+ * it may already be gone. An earlier failure leaves it alone.
  *
  * ```text
  * service   Nonces, Transport

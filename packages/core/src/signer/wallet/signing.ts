@@ -10,6 +10,7 @@
  * ```
  */
 import { Effect } from "effect";
+import type * as Call from "../../call/Call.ts";
 import * as Bytes from "../../crypto/bytes.ts";
 import { chainId as chainOfTransport } from "../../internal/chainId.ts";
 import { unserved } from "../../internal/unserved.ts";
@@ -17,7 +18,7 @@ import * as Hash from "../../primitives/Hash.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
-import { SignerError } from "../errors.ts";
+import { SignerError, unknown } from "../errors.ts";
 import type { Sender, Signer } from "../service.ts";
 import { failure, refusal, refusedToSend } from "./failures.ts";
 import type { Link, Prompt } from "./link.ts";
@@ -27,8 +28,6 @@ import * as TypedData from "./typedData.ts";
 import { noted } from "./waiting.ts";
 
 const TRANSACTION = "sign the transaction";
-
-const unknown = (message: string) => new SignerError({ reason: { _tag: "Unknown" }, message });
 
 /** What a wallet signs without sending, for its `Signer`: a message and typed data. */
 export const messages = (
@@ -58,7 +57,14 @@ export const messages = (
     ),
 });
 
-/** What a wallet signs without sending, for its `Sender`: a transaction. */
+/** Whether a wallet signed the call it was asked. Data may be asked in uppercase. */
+const isAsked = ({ to, value, data }: Signed.Called, asked: Call.Encoded): boolean =>
+  to === (asked.to ?? "0x") && value === asked.value && data === asked.data.toLowerCase();
+
+/**
+ * What a wallet signs without sending, for its `Sender`: a transaction. Its chain and its call are
+ * compared with what was asked. Who signed it is not: that takes the curve, in every page.
+ */
 export const transaction = (wallet: Link, prompt: Prompt): Sender["Service"]["signTransaction"] =>
   Effect.fnUntraced(function* (account, call, fields) {
     const refused = Request.refused(fields);
@@ -98,6 +104,11 @@ export const transaction = (wallet: Link, prompt: Prompt): Sender["Service"]["si
         reason: { _tag: "ChainMismatch" },
         message: `The wallet signed a transaction for chain ${signed.chainId}, and it was asked one for chain ${chainId}`,
       });
+    }
+    if (signed.call !== undefined && !isAsked(signed.call, call)) {
+      return yield* unknown(
+        "The wallet signed another call than it was asked: another address, amount or data",
+      );
     }
     return { raw, hash: Hash.keccak256(bytes), nonce: signed.nonce, from: account, chainId };
   });

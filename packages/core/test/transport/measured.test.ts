@@ -7,6 +7,7 @@ import { Address, RpcError, Transport, TransportError } from "../../src/index.ts
 import { Eth } from "../../src/rpc.ts";
 import { askedOnce } from "../harness/askedOnce.ts";
 import { chain } from "../harness/chains.ts";
+import { dateSet, ways } from "../harness/dateSet.ts";
 import { marker } from "../harness/leaks.ts";
 import * as MockFetch from "../harness/mockFetch.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
@@ -204,6 +205,32 @@ describe("Transport.measured", () => {
     }),
   );
 
+  it.effect("a method counts 64 codes apart, and the others together", () =>
+    Effect.gen(function* () {
+      const a = node(7);
+      const seen = yield* watched(
+        Effect.gen(function* () {
+          for (let code = 0; code < 100; code++) {
+            a.answers = Effect.fail(RpcError.fromWire({ code, message: "refused" }));
+            yield* Effect.flip(Eth.blockNumber());
+          }
+          // one that has its own keeps it
+          a.answers = Effect.fail(reverted);
+          yield* Effect.flip(Eth.blockNumber());
+        }).pipe(Effect.provide(Transport.layer(chain(1).pipe(a.connector, Transport.measured)))),
+      );
+      const failures = seen.metrics.filter((line) => line.startsWith("ethect_transport_failures"));
+      assert.lengthOf(failures, 65);
+      const code = (said: string, count: number) =>
+        `ethect_transport_failures ${about("eth_blockNumber", "custom", { error: "RpcError", "error.code": said })} ${count}`;
+      assert.include(failures, code("3", 2));
+      assert.include(failures, code("63", 1));
+      assert.include(failures, code("other", 36));
+      // the span says the code, whatever it is
+      assert.strictEqual(seen.spans.at(-2)?.attributes["error.code"], "99");
+    }),
+  );
+
   it.effect("counts a failure with what failed, and the code of a node's error", () =>
     Effect.gen(function* () {
       const a = node(7);
@@ -252,6 +279,28 @@ describe("Transport.measured", () => {
       );
     }),
   );
+
+  for (const [name, millis] of ways) {
+    it.effect(`measures the time that went by, when the date is set ${name} meanwhile`, () =>
+      Effect.gen(function* () {
+        const date = yield* dateSet;
+        const a = node(7);
+        a.answers = Effect.andThen(date.by(millis), Effect.as(Effect.sleep("3 seconds"), "0x7"));
+        const seen = yield* watched(
+          Effect.gen(function* () {
+            const asked = yield* Effect.forkChild(Eth.blockNumber());
+            yield* TestClock.adjust("3 seconds");
+            yield* Fiber.join(asked);
+          }).pipe(Effect.provide(Transport.layer(chain(1).pipe(a.connector, Transport.measured)))),
+        ).pipe(date.provide);
+        const duration = seen.snapshot.find(
+          ({ id, attributes }) =>
+            id === "ethect_transport_duration" && attributes?.["rpc.method"] === "eth_blockNumber",
+        );
+        assert.strictEqual((duration!.state as Metric.HistogramState).sum, 3000);
+      }),
+    );
+  }
 
   it.effect(
     "counts a request that was given up as interrupted: it neither answered nor failed",

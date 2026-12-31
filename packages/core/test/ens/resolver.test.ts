@@ -1,8 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { decodeFunctionData, encodeFunctionResult, parseAbi } from "viem";
 import { type Address, Call, type Hex, TransportError } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
+import * as FakeHttp from "./fakeHttp.ts";
 import * as Names from "./names.ts";
 
 // `Ens.resolver` over contracts a test writes: relays, and resolvers that say what they take.
@@ -38,8 +39,13 @@ interface Contract {
  * The names over a Universal Resolver that gives `at(1)`, and the contracts there are. With an
  * `offset`, that is the resolver of a parent of the name.
  */
-const over = (contract: (address: Address.Address) => Contract, offset = 0n) =>
+const over = (
+  contract: (address: Address.Address) => Contract,
+  offset = 0n,
+  reader?: Parameters<typeof Names.make>[0]["over"],
+) =>
   Names.make({
+    ...(reader && { over: reader }),
     answer: ({ to, data }: Call.Request) => {
       const { functionName, args } = decodeFunctionData({ abi, data });
       if (functionName === "findResolver")
@@ -208,7 +214,12 @@ describe("Ens.canWrite", () => {
         args: [at(1), ["https://gateway.example"], "0x", "0x00000000", "0x"],
       });
       // the servers of this test fail it when they are asked
-      assert.isFalse(yield* may(over(() => ({ has: [BY_NODE], multicall: true, written }))));
+      const contract = () => ({ has: [BY_NODE], multicall: true, written });
+      assert.isFalse(yield* may(over(contract)));
+      // nor by a reader of the program that follows lookups
+      const follows = Call.ccipRead().pipe(Layer.provide(FakeHttp.none.layer));
+      const below = over(contract, 0n, (reader) => Layer.provide(follows, reader));
+      assert.isFalse(yield* may(below));
     }),
   );
 

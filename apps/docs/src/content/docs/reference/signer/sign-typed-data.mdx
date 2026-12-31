@@ -57,7 +57,7 @@ Typed data that comes as JSON goes to `Signer.signTypedData` as it is.
 
 :::caution[Read what you sign]
 Typed data from elsewhere can be a permit that gives your tokens away. A wallet shows it to its
-user. A local key signs without asking: check `domain.verifyingContract`, `primaryType` and the
+user. A local key signs without asking: check `domain.chainId`, `domain.verifyingContract`, `primaryType` and the
 message first.
 :::
 
@@ -65,7 +65,7 @@ message first.
 
 `Effect<Hex, Signer.Rejected | Signer.Error, Signer.Signer>`
 
-The signature: `r ‖ s ‖ v`, 65 bytes, with `v` as 27 or 28.
+A local key gives `r ‖ s ‖ v`, 65 bytes, with `v` as 27 or 28. A contract account can return a different format.
 
 ## Parameters
 
@@ -75,7 +75,7 @@ The signature: `r ‖ s ‖ v`, 65 bytes, with `v` as 27 or 28.
 
 | Property | Type | Holds |
 | --- | --- | --- |
-| `domain` | `Record<string, unknown>` | what the signature is for: `name`, `version`, `chainId`, `verifyingContract`, `salt`, each optional |
+| `domain` | `Record<string, unknown>` | what the signature is for: `name`, `version`, `chainId`, `verifyingContract`, `salt`, each optional. [`TypedData.domainOf`](/reference/signer/typed-data/#domainof) reads it from the contract |
 | `types` | `Record<string, ReadonlyArray<{ name: string; type: string }>>` | the structs, each a list of fields |
 | `primaryType` | `string` | the struct that `message` is |
 | `message` | `Record<string, unknown>` | the value to sign |
@@ -109,11 +109,14 @@ after that, and a signature given there reaches nobody: see
   names the type or the field: `Order.expiry is missing`.
 - **`EIP712Domain` is built from the fields the domain has**, in the order of the standard,
   unless `types` declares it.
-- **A domain field the standard does not define is refused.** It would be left out of the
-  hash, and the signature would be for something else than what was shown.
+- **A domain field that would not be signed is refused**: one the standard does not define, or one
+  that the `EIP712Domain` of `types` leaves out. The signature would be for something else than
+  what was shown.
+- **A field of the message that `types` does not declare is not signed.** It is ignored, as other
+  libraries do. Show and check only the fields of the declared types.
 - **A field whose name has a parenthesis or a comma is refused.** It could write the type of
   something else, such as an order that sells an NFT, under names that hide it.
-- **The same key and data give the same signature.**
+- **`Signer.privateKey` gives the same signature for the same key and data.**
 - **A wallet asks its user**, and shows the fields. A refusal fails with `Signer.Rejected`.
 
 ## Errors
@@ -123,6 +126,7 @@ after that, and a signature given there reaches nobody: see
 | `Signer.Rejected` | | the user refused in the wallet, or on the device |
 | `Signer.Error` | `TimedOut` | the `timeout` was over before anybody signed |
 | `Signer.Error` | `Unauthorized` | the signer does not hold `from`, or holds no account |
+| `Signer.Error` | `ChainMismatch` | the `chainId` of the domain is another one than that of the signer: a wallet that stayed on another chain, or a smart account or a Safe, whose signature is good on its own chain alone. A key signs for any chain |
 | `Signer.Error` | `Unknown` | the data cannot be hashed: `message` says which type or field. Or `timeout` is no duration |
 | `Signer.Error` | `InvalidKey` | what signed for a local signer is not the key of its address |
 
@@ -134,6 +138,7 @@ after that, and a signature given there reaches nobody: see
   <Request to="program" label="a local key">signed in the process: no request</Request>
   <Request to="other" label="Signer.fromSign">one call of your `sign`, with the EIP-712 digest</Request>
   <Request to="other" label="Signer.make">one call of the account's `signTypedData`, with the data</Request>
-  <Request to="wallet" label="a wallet" method="eth_chainId">when the domain has a `chainId`: is the wallet on it?</Request>
+  <Request to="wallet" label="a wallet" method="eth_accounts">unless `from` is given</Request>
+  <Request to="wallet" label="then" method="eth_chainId">when the domain has a `chainId`: is the wallet on it?</Request>
   <Request to="wallet" label="then" method="eth_signTypedData_v4(account, data as JSON)" />
 </Requests>

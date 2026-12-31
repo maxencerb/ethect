@@ -44,6 +44,7 @@ in place of `Abi.encode`.
 | [`makeResult`](#makeresult) | function | The same, as a `Result`. |
 | [`makeUnsafe`](#makeunsafe) | function | The same for a constant written in the source. It throws on what is no hash. |
 | [`isHash`](#ishash) | function | Whether a value is a 32-byte hash. |
+| [`zero`](#zero) | constant | 32 bytes of zero. |
 | [`schema`](#schema) | schema | Exactly 32 bytes of hex. |
 | [`keccak256`](#keccak256) | function | Keccak-256 of bytes. |
 | [`keccak256Hex`](#keccak256hex) | function | Keccak-256 of the bytes a hex string stands for. |
@@ -127,6 +128,26 @@ const canSearch = (typed: string) => Hash.isHash(typed);
 - **Parameters:** `u` (`unknown`).
 - **Returns:** `boolean`. As a type guard it narrows to `Hash.Hash`. The string keeps its letter
   case: compare what `make` gives.
+
+## zero
+
+32 bytes of zero, as a `Hash.Hash`: what a mapping gives for a key it does not have, and the parent
+of the first block of a chain.
+
+```ts
+import { Effect } from "effect";
+import { Abi, type Address, Hash } from "@ethect/core";
+
+const Registry = Abi.parse([
+  "function rootOf(uint256 epoch) view returns (bytes32)",
+]);
+
+const isPublished = (registry: Address.Address, epoch: bigint) =>
+  Effect.gen(function* () {
+    const root = yield* Registry(registry).rootOf(epoch);
+    return root !== Hash.zero;
+  });
+```
 
 ## schema
 

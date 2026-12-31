@@ -5,7 +5,7 @@ description: The wallets a TestWallet can answer as, each read in its source at 
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-Does your app work with an Ambire, or with a Rabby? A [`TestWallet`](/reference/testing/test-wallet/)
+A [`TestWallet`](/reference/testing/test-wallet/)
 given one of these profiles answers as that wallet does, read in its source.
 
 ## Usage
@@ -36,8 +36,8 @@ Only what a profile names differs from
 `atomic` keeps its meaning, and `atomic: "none"` is still a wallet with no EIP-5792. A test
 that runs once for each: [A test for each](#a-test-for-each).
 
-Under each wallet are the files it was read in, at the commit of its release. A weekly check fetches them
-at the latest release, and fails when one has changed: the profile is then read again.
+Under each wallet are the files it was read in, at the commit of its release. A nightly check fetches them
+at the latest release and fails if one has changed.
 
 ## A test for each
 
@@ -73,7 +73,11 @@ layer(Node, { buildPerTest: true, excludeTestServices: true })(
       Effect.gen(function* () {
         for (const like of Object.values(TestWallet.profiles)) {
           const [alice, bob, carol] = TestSigner.accounts;
-          const wallet = yield* TestWallet.make({ accounts: [alice], like });
+          const wallet = yield* TestWallet.make({
+            accounts: [alice],
+            permitted: true, // the page was connected before
+            like,
+          });
           const before = yield* Eth.getBalance(carol, "latest");
           yield* split([bob, carol]).pipe(
             Effect.provide(Signer.wallet(wallet.provider)),
@@ -91,6 +95,7 @@ layer(Node, { buildPerTest: true, excludeTestServices: true })(
         const [alice, bob, carol] = TestSigner.accounts;
         const wallet = yield* TestWallet.make({
           accounts: [alice],
+          permitted: true,
           like: TestWallet.profiles.ambire,
           // it waits for a password nobody types
           silent: ["wallet_getCapabilities"],
@@ -116,8 +121,8 @@ their password, `wallet.unlock` in a test, the late answer serves the next plan.
 
 ## Play its user
 
-Each profile is also compared with the wallet's extension, over the same scenarios. For what your
-user sees with each, read [When a wallet does something else](/guides/what-wallets-do/).
+The tests also run against the Ambire, MetaMask, Rabby and Rainbow extensions. For what your
+user sees, read [When a wallet does something else](/guides/what-wallets-do/).
 To play that user:
 
 - **Give `atomic: "ready"` with `metamask` and `rainbow`.** Both ask their user to upgrade the
@@ -188,7 +193,7 @@ and [`ethereum-chain-utils.ts`](https://github.com/MetaMask/metamask-extension/b
 
 ## rainbow
 
-Rainbow v1.6.11, with `@rainbow-me/provider` 0.2.0. It batches only through an EIP-7702
+Rainbow v1.6.13, with `@rainbow-me/provider` 0.2.0. It batches only through an EIP-7702
 delegation, and has EIP-5792 behind a remote flag.
 
 | Request | It answers |
@@ -207,13 +212,13 @@ delegation, and has EIP-5792 behind a remote flag.
 
 Read in [`handleProviderRequest.ts`](https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9/src/handleProviderRequest.ts#L612-L637) and
 [`errorCodes.ts`](https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9/src/references/errorCodes.ts#L39-L42) of the provider, and in the extension's
-[`handleProviderRequest.ts`](https://github.com/rainbow-me/browser-extension/blob/5caa9e2aaef2e28367d2e5c06f0b95db98e40451/src/entries/background/handlers/handleProviderRequest.ts#L429-L447),
-[`ApproveAppRequest.tsx`](https://github.com/rainbow-me/browser-extension/blob/5caa9e2aaef2e28367d2e5c06f0b95db98e40451/src/entries/popup/pages/messages/ApproveAppRequest.tsx#L60-L69)
-and [`featureStatus.ts`](https://github.com/rainbow-me/browser-extension/blob/5caa9e2aaef2e28367d2e5c06f0b95db98e40451/src/core/resources/delegations/featureStatus.ts#L42-L82).
+[`handleProviderRequest.ts`](https://github.com/rainbow-me/browser-extension/blob/62ea10cc0e98cf05eab68b6dafc8d392183f87dc/src/entries/background/handlers/handleProviderRequest.ts#L429-L447),
+[`ApproveAppRequest.tsx`](https://github.com/rainbow-me/browser-extension/blob/62ea10cc0e98cf05eab68b6dafc8d392183f87dc/src/entries/popup/pages/messages/ApproveAppRequest.tsx#L60-L69)
+and [`featureStatus.ts`](https://github.com/rainbow-me/browser-extension/blob/62ea10cc0e98cf05eab68b6dafc8d392183f87dc/src/core/resources/delegations/featureStatus.ts#L42-L82).
 
 ## rabby
 
-Rabby v0.94.22. It has no EIP-5792. Brave and Frame have none either, and answer the same.
+Rabby v0.94.23. It has no EIP-5792. Brave and Frame have none either, and answer the same.
 
 | Request | It answers |
 | --- | --- |
@@ -225,8 +230,8 @@ Rabby v0.94.22. It has no EIP-5792. Brave and Frame have none either, and answer
 | `wallet_requestPermissions` | From a page that reads the accounts already, the answer without a prompt. |
 | a second request to connect, while the window of the first is open | `-32001`, "Already processing connect. Please wait." |
 
-Read in [`rpcFlow.ts`](https://github.com/RabbyHub/Rabby/blob/69645d1262d60eb423ab24fc0701c5da60255177/src/background/controller/provider/rpcFlow.ts#L109-L221)
-and [`controller.ts`](https://github.com/RabbyHub/Rabby/blob/69645d1262d60eb423ab24fc0701c5da60255177/src/background/controller/provider/controller.ts#L1666-L1872).
+Read in [`rpcFlow.ts`](https://github.com/RabbyHub/Rabby/blob/8248c707a2535df9de676193e53046211ca76e14/src/background/controller/provider/rpcFlow.ts#L113-L225)
+and [`controller.ts`](https://github.com/RabbyHub/Rabby/blob/8248c707a2535df9de676193e53046211ca76e14/src/background/controller/provider/controller.ts#L1666-L1872).
 
 ## safe
 

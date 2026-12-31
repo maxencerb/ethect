@@ -7,8 +7,12 @@
  * first, with no head
  *   the receipts, together               eth_getTransactionReceipt, one per transaction. None for
  *                                        one whose receipt came as `Tx.send` submitted it
- *   all there: how deep are they?        1: nothing to ask.  n: eth_blockNumber.
+ *   all there: how far is the chain?     1 confirmation: nothing to ask.  n: eth_blockNumber.
  *                                        "safe", "finalized": eth_getBlockByNumber(tag)
+ *   does that chain have their blocks?   eth_getBlockByNumber(number), one per block. Some nodes give
+ *                                        a receipt while its block is being built: it is none yet.
+ *                                        1 confirmation: none for one that a signer has just read
+ *                                        with its block
  *   all there, and deep enough           → the receipts. No block was watched
  *
  * then, at each head, and after 15 seconds without one
@@ -28,6 +32,8 @@
  * ```
  */
 import { Effect, Stream } from "effect";
+import { isReadWithBlock, saidOf } from "../../internal/inChain.ts";
+import { AT_ONCE } from "../../internal/atOnce.ts";
 import { mined } from "../../internal/limit.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import * as Now from "../../internal/now.ts";
@@ -37,8 +43,7 @@ import type { Error, Transport } from "../../transport/service.ts";
 import { TxDropped, TxLost } from "../errors.ts";
 import { type Confirmations, deepEnough, type Depth, isDeep, reachOf } from "./depth.ts";
 import type { Sent } from "./known.ts";
-import { proven } from "./proof.ts";
-import * as Receipts from "./receipts.ts";
+import { inBlocks, proven } from "./proof.ts";
 import { shared } from "./shared.ts";
 import { advance, type Followed } from "./standing.ts";
 import { first, type Tick, ticks } from "./ticks.ts";
@@ -60,7 +65,7 @@ export interface Ended {
 const receiptOf = ({ receipt, instead }: Followed) => (instead === undefined ? receipt : undefined);
 
 /** Says to a time limit what is in a block, whether or not it is as deep as asked. */
-const seen = (txs: ReadonlyArray<Followed>) =>
+const shown = (txs: ReadonlyArray<Followed>) =>
   mined(() => txs.flatMap((tx) => receiptOf(tx) ?? []));
 
 /** What a wait ends with. `nonces` are those of the transactions a signer of this program sent. */
@@ -136,10 +141,8 @@ const atHead = Effect.fnUntraced(function* (
 ) {
   const waited = (yield* Now.now) - began;
   const look = { head, moved: now !== breaks, waited };
-  const next = yield* Effect.forEach(txs, (tx) => advance(tx, look, deep), {
-    concurrency: "unbounded",
-  });
-  yield* seen(next);
+  const next = yield* Effect.forEach(txs, (tx) => advance(tx, look, deep), AT_ONCE);
+  yield* shown(next);
   if (!isOver(next)) return [{ txs: next, breaks: now }, []] as const;
   const over = yield* proven(next, waited);
   return [{ txs: over, breaks: now }, over === next ? [next] : []] as const;
@@ -180,30 +183,37 @@ const watched = (
 /** The transactions, once none is on its way. */
 const followed = Effect.fnUntraced(function* (
   transactions: ReadonlyArray<Followed>,
-  confirmations: Confirmations,
+  confirmations: Confirmations = 1,
 ): Effect.fn.Return<ReadonlyArray<Followed>, Error, Transport> {
   const asked = yield* Effect.forEach(
     transactions,
     (tx) =>
       handed(tx.hash).pipe(
-        Effect.flatMap((receipt) => (receipt ? Effect.succeed(receipt) : Receipts.of(tx.hash))),
+        Effect.flatMap((receipt) => (receipt ? Effect.succeed(receipt) : saidOf(tx.hash))),
         Effect.map((receipt): Followed => ({ ...tx, receipt, fresh: true })),
       ),
     // one alone needs no fiber of its own
-    { concurrency: transactions.length === 1 ? 1 : "unbounded" },
+    transactions.length === 1 ? undefined : AT_ONCE,
   );
-  yield* seen(asked);
-  const receipts = asked.flatMap((tx) => tx.receipt ?? []);
-  // One is in no block yet: the heads say when. What was read stands at the first of them.
-  if (receipts.length < asked.length) return yield* watched(asked, confirmations);
-  const reach = yield* reachOf(confirmations);
-  const isOver = receipts.every((receipt) => isDeep(confirmations, receipt, reach));
-  const over = isOver ? yield* proven(asked, 0) : asked;
-  if (isOver && over === asked) return asked.map((tx) => ({ ...tx, settled: true }));
-  // Not deep enough: the heads say when. The receipts are held as any that was read at an
-  // earlier head, and each is asked for once more at the head that makes it deep enough.
+  const isThere = asked.every((tx) => tx.receipt !== undefined);
+  const isCounted = confirmations !== 1;
+  // Before the blocks: when a reorg takes one out in between, the chain that is that far does not have
+  // it.
+  const reach = isThere ? yield* reachOf(confirmations) : undefined;
+  const placed = inBlocks(asked, 0, isCounted ? undefined : isReadWithBlock);
+  const txs = yield* Effect.tap(placed, shown);
+  const receipts = txs.flatMap((tx) => tx.receipt ?? []);
+  if (
+    receipts.length === txs.length &&
+    receipts.every((receipt) => isDeep(confirmations, receipt, reach))
+  ) {
+    return txs.map((tx) => ({ ...tx, settled: true }));
+  }
+  // One is in no block yet, or not deep enough: the heads say when. What was read stands at the first
+  // of them, but for a receipt that blocks are counted on. That one is held as any that was read at an
+  // earlier head, and is asked for once more at the head that makes it deep enough.
   return yield* watched(
-    over.map((tx) => ({ ...tx, fresh: false })),
+    txs.map((tx) => (isCounted && tx.receipt !== undefined ? { ...tx, fresh: false } : tx)),
     confirmations,
   );
 });
@@ -213,7 +223,8 @@ const followed = Effect.fnUntraced(function* (
  * deep as asked, dropped, or lost.
  *
  * The receipts are asked for first, together. When all are there and deep enough, that is the
- * whole wait: no block is watched, so a transaction mined long ago costs its one request.
+ * whole wait: no block is watched, so a transaction mined long ago costs two requests, its receipt and
+ * the block of it.
  */
 export const follow = (
   transactions: ReadonlyArray<Followed>,

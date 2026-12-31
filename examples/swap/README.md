@@ -33,7 +33,13 @@ the page, with two test wallets that hold ether, USDC, USDT and DAI. Try a swap 
 
 ## What it leaves out
 
+- When the page is closed before the wallet answers, the next visit asks the person to look at the
+  activity of their wallet. Nothing new is signed until they have.
 - The router is allowed the amount of the swap, for twenty minutes. That is a transaction each time.
+- The first swap of a token lets Permit2 take any amount of it, for good. Permit2 gives nothing to
+  anybody without a permission as the one above.
+- The price is the one of the pools, at the last block. Nothing compares it with a price from
+  elsewhere: the slippage counts from there.
 - A swap has twenty minutes to be mined. Ether is not swapped for WETH: [`weth`](../weth) wraps it.
 - Pools of Uniswap v3 only, one or two of them, with WETH in the middle. An amount is not split.
 - The best price is the one that gives most tokens: what each path costs in gas is not counted.

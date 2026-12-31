@@ -40,7 +40,7 @@ const deposit = (vault: Address.Address, assets: bigint, me: Address.Address) =>
 `Contract.extend` takes two contracts, and nothing else. Signatures go through
 [`Abi.parse`](/reference/abi/parse/) first, as above, and a JSON ABI through
 [`Abi.fromJson`](/reference/abi/from-json/). Either side may be a standard:
-[`Erc20`](/reference/standards/erc20/#extend), `Erc721`, `Erc1155` or `Erc4626`.
+[`Erc20`](/reference/standards/erc20/#extend), `Erc721`, `Erc1155`, `Erc6909` or `Erc4626`.
 
 ### A standard as the second
 
@@ -63,6 +63,8 @@ const StakedToken = Contract.extend(Staking, Erc20);
 StakedToken.balanceOf; // the one of ERC-20: balanceOf(owner)
 StakedToken.stake; // of `Staking`. `Locked` is a failure of every function
 ```
+
+No version of ethect adds a name to a standard, so what you declare beside it stays.
 
 ### A name both declare
 

@@ -163,6 +163,10 @@ export type Keep = (
  * through an `Abi.oneOf` read by a type that is not its first), when its node was asked, and when
  * it ends, in the milliseconds of the clock (since 1970 on the default one). No `until`: never. No
  * `at`: it is not known, and counts as asked when it is taken.
+ *
+ * A page may be of another release than its server. What it does not know in an entry is passed by,
+ * and one without an `answer` is dropped: the node is asked. So a field that comes to mean something
+ * else takes another name.
  */
 export interface Dehydrated {
   readonly [key: string]: {
@@ -223,7 +227,22 @@ export interface Registry {
   readonly kept: Set<{ deref(): Memory | undefined }>;
   /** Set by `Call.hydrate`. */
   hydrated?: Hydrated | undefined;
+  /**
+   * When `Call.forget` was run for a key, with its chain: the last 1,000. A store and a server can
+   * still give the answer of before.
+   */
+  readonly forgotten: Map<string, number>;
 }
+
+/** Whether an answer was forgotten since the time it was asked, or may have been: `at` is not known. */
+export const isForgotten = (
+  { forgotten }: Registry,
+  where: string,
+  at: number | undefined,
+): boolean => {
+  const since = forgotten.get(where);
+  return since !== undefined && (at === undefined || at <= since);
+};
 
 /** How a program keeps answers. */
 export interface Configuration {
@@ -247,6 +266,7 @@ export const registry = (): Registry => ({
   byChain: new Map(),
   byTransport: new WeakMap(),
   kept: new Set(),
+  forgotten: new Map(),
 });
 
 /**

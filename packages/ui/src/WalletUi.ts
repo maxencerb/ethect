@@ -6,7 +6,7 @@
  * WalletUi.element()     <ethect-wallet>, for any page: HTML, React, Vue
  * WalletUi.layer()       what the components of an effect/ui app need: WalletButton, WalletList, …
  *
- * WalletUi.connect       the connection, made in the list when there is none
+ * WalletUi.connect       the connection, from the host or the list when there is none
  * WalletUi.open(panel)   "wallets", "account" or "networks"
  * WalletUi.close
  * ```
@@ -23,8 +23,9 @@ import {
 } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";
 import type { GetBalance } from "./internal/balances.ts";
-import type { WalletButtonProps } from "./internal/button/def.ts";
+import type { WalletButtonProps } from "./internal/button/view.ts";
 import type { GetCapabilities } from "./internal/capabilities.ts";
+import type { CopyCode, Move, Pick, Tell } from "./internal/commands.ts";
 import type { Panel, State } from "./internal/data.ts";
 import * as Built from "./internal/layer.ts";
 import type { Look } from "./internal/props.ts";
@@ -33,12 +34,14 @@ import type { Language } from "./internal/text/language.ts";
 
 export { GetBalance } from "./internal/balances.ts";
 export { GetCapabilities } from "./internal/capabilities.ts";
+export { commands, CopyCode, Move, Pick, Tell } from "./internal/commands.ts";
 export {
   Capability,
   Code,
   Device,
   Failure,
   Moving,
+  MovingFailure,
   Network,
   Panel,
   Picked,
@@ -79,12 +82,17 @@ export interface ElementOptions<R = never> extends Options<R>, WalletButtonProps
 export type Needs = Connection.Connection | Wallets.Wallets | Transport.Chains | Call.Reader;
 
 /**
- * Layer: what the components of this package need, for an app made with effect/ui. A program can
- * open the list with nothing drawn on the page: it is then added at the end of the page.
+ * What the layers of this package give: the service, what its components read, and their Commands, which
+ * are what they do with it.
  */
-export const layer: <R = never>(
-  options?: Options<R>,
-) => Layer.Layer<WalletUi | GetBalance | GetCapabilities, never, Needs | R> = Built.layer;
+export type Services = WalletUi | GetBalance | GetCapabilities | CopyCode | Move | Pick | Tell;
+
+/**
+ * Layer: what the components of this package need, for an app made with effect/ui. A program can
+ * open the list with nothing drawn on the page: it is added at the end of the page or its open modal dialog.
+ */
+export const layer: <R = never>(options?: Options<R>) => Layer.Layer<Services, never, Needs | R> =
+  Built.layer;
 
 /**
  * Layer: the tag `<ethect-wallet>`, a {@link WalletButton} that any page can hold. It is there for as
@@ -103,8 +111,8 @@ export const layer: <R = never>(
  * requests         false
  * ```
  *
- * It draws in a shadow root: the CSS of the page changes nothing in it but the variables
- * `--ethect-…`, the font and the colour scheme.
+ * It draws in a shadow root. The page can set `--ethect-…` variables. The font, colour scheme,
+ * visibility and pointer events come from the page too.
  *
  * What the button reports is an event of the tag, with a name in small letters: `connected`,
  * `disconnected` and `switchednetwork`. Its `detail` has the rest.
@@ -117,25 +125,25 @@ export const layer: <R = never>(
  */
 export const element: <R = never>(
   options?: ElementOptions<R>,
-) => Layer.Layer<WalletUi | GetBalance | GetCapabilities | Query.Cache, never, Needs | R> =
-  Built.element;
+) => Layer.Layer<Services | Query.Cache, never, Needs | R> = Built.element;
 
 /**
- * The connection. With nobody connected, it opens the list, and waits for the person to connect.
+ * The connection. With nobody connected, it asks the wallet that hosts the page, or opens the
+ * list and waits for the person to connect.
  *
  * ```ts
  * const { accounts } = yield* WalletUi.connect;
  * const signature = yield* Signer.signMessage("Hello");
  * ```
  *
- * Closing the list with no wallet asked is `Signer.Rejected`. Closed while a wallet is asked, it goes
- * on waiting for the answer. Interrupted, it closes the list that it opened.
+ * Closing the list is `Signer.Rejected` unless a wallet can still answer. An interruption closes
+ * the list it opened unless another program waits for it.
  */
 export const connect: Effect.Effect<Connection.Connected, Signer.Rejected, WalletUi> = WalletUi.use(
   (ui) => ui.connect,
 );
 
-/** Opens a panel. With nobody connected, it is the list of wallets, whichever was asked. */
+/** Opens a panel. With no account to show, it asks the host or opens the list of wallets. */
 export const open = (panel: Panel): Effect.Effect<void, never, WalletUi> =>
   WalletUi.use((ui) => ui.open(panel));
 
@@ -148,8 +156,8 @@ export const changes: Stream.Stream<State, never, WalletUi> = Stream.unwrap(
 );
 
 /**
- * For `profile`: the ENS name of an account and its avatar. A name that does not point back to the
- * account is none.
+ * For `profile`: the ENS name of an account and its avatar, as `Ens.avatar` gives it. A name that
+ * does not point back to the account is none.
  *
  * ```ts
  * WalletUi.element({ profile: WalletUi.ens }).pipe(
@@ -167,6 +175,6 @@ export const ens: (
 > = Effect.fnUntraced(function* (address) {
   const name = yield* Ens.name(address);
   if (Option.isNone(name)) return {};
-  const picture = yield* Effect.orElseSucceed(Ens.avatar(name.value), () => Option.none<string>());
-  return { name: name.value, ...(Option.isSome(picture) && { picture: picture.value }) };
+  const avatar = yield* Effect.orElseSucceed(Ens.avatar(name.value), () => Option.none<string>());
+  return { name: name.value, ...(Option.isSome(avatar) && { picture: avatar.value }) };
 });

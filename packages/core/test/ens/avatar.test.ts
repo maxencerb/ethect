@@ -87,7 +87,6 @@ afterEach(() => vi.unstubAllGlobals());
 describe("an avatar record that is a URI", () => {
   const records: { readonly [record: string]: string | null } = {
     "https://example.com/me.png": "https://example.com/me.png",
-    "http://example.com/me.png": "http://example.com/me.png",
     [`ipfs://${CID}`]: `https://ipfs.io/ipfs/${CID}`,
     [`ipfs://${CID_V1}/me.png`]: `https://ipfs.io/ipfs/${CID_V1}/me.png`,
     [`ipfs://ipfs/${CID}`]: `https://ipfs.io/ipfs/${CID}`,
@@ -140,11 +139,51 @@ describe("an avatar record that is a URI", () => {
     }),
   );
 
+  it.effect("names a gateway of the layer to no other server", () =>
+    Effect.gen(function* () {
+      const gateways = { arweave: "https://ar.example/of-the-program" };
+      for (const record of [
+        "https://my.site/me.png?from=https://arweave.net/rgW4h3ff",
+        "https://arweave.net.my.site/me.png",
+        "https://arweave.net@my.site/me.png",
+      ]) {
+        assert.strictEqual((yield* ours({ record, gateways })).avatar, record);
+      }
+    }),
+  );
+
   it.effect("is not given when it is no image a page can load", () =>
     Effect.gen(function* () {
-      // viem gives back any record that starts with `http`, and JSON as it is written
-      for (const record of ["httpx://example.com", '{"image":"https://example.com/me.png"}']) {
-        assert.strictEqual((yield* ours({ record })).avatar, null);
+      const page = `data:text/html;base64,${btoa("<script>alert(1)</script>")}`;
+      // viem gives back any record that starts with `http` or `data:`, and JSON as it is written
+      for (const uri of [
+        "httpx://example.com",
+        '{"image":"https://example.com/me.png"}',
+        "http://example.com/me.png",
+        "http://192.168.1.1/restart",
+        "https:example.com",
+        page,
+        `data:application/json;base64,${btoa("{}")}`,
+        `data:;base64,${btoa("a")}`,
+      ]) {
+        assert.strictEqual((yield* ours({ record: uri })).avatar, null, uri);
+        const tokenUri = `data:application/json;base64,${btoa(JSON.stringify({ image: uri }))}`;
+        const record = `eip155:1/erc721:${NFT}/42`;
+        assert.strictEqual((yield* ours({ record, tokenUri })).avatar, null, uri);
+      }
+    }),
+  );
+
+  it.effect("is on a gateway without https only when the program names that one", () =>
+    Effect.gen(function* () {
+      const gateways = { ipfs: "http://localhost:8080", arweave: "http://localhost:1984" };
+      for (const [record, expected] of [
+        [`ipfs://${CID}`, `http://localhost:8080/ipfs/${CID}`],
+        [`http://my.site/ipfs/${CID}`, `http://localhost:8080/ipfs/${CID}`],
+        ["ar://rgW4h3ff", "http://localhost:1984/rgW4h3ff"],
+        ["http://localhost:1984/admin", null],
+      ] as const) {
+        assert.strictEqual((yield* ours({ record, gateways })).avatar, expected);
       }
     }),
   );
@@ -228,6 +267,14 @@ describe("an avatar record that names a token", () => {
       { record: `eip155:1/erc20:${NFT}/42`, tokenUri: "https://api.test/42" },
       null,
     ],
+    "a standard with the name of what every object has": [
+      { record: `eip155:1/constructor:${NFT}/42`, tokenUri: "https://api.test/42" },
+      null,
+    ],
+    "a standard with the name of what every object comes from": [
+      { record: `eip155:1/__proto__:${NFT}/42`, tokenUri: "https://api.test/42" },
+      null,
+    ],
     "a record that names no token": [
       { record: "eip155:1/erc721", tokenUri: "https://api.test/42" },
       null,
@@ -254,6 +301,7 @@ describe("an avatar record that names a token", () => {
         data: `0xc87b56dd${(42).toString(16).padStart(64, "0")}`,
         block: "latest",
         batch: true,
+        follow: false,
       });
       assert.deepStrictEqual(requests, [
         { method: "GET", url: "https://api.test/42", body: undefined, headers: {} },
@@ -300,6 +348,22 @@ describe("an avatar record that names a token", () => {
           assert.strictEqual(svg.avatar, `data:image/svg+xml;base64,${btoa(drawn(id))}`);
         }
       }),
+  );
+
+  it.effect("a text longer than a URL is given as it is, however often `{id}` is in it", () =>
+    Effect.gen(function* () {
+      // 64 digits in place of each four characters
+      const drawing = (length: number) => `<svg>${"{id}".repeat((length - 5) / 4)}`.padEnd(length);
+      const given = (image_data: string) =>
+        Effect.map(ours({ record: erc1155, tokenUri: onchain({ image_data }) }), ({ avatar }) =>
+          atob(avatar!.replace("data:image/svg+xml;base64,", "")),
+        );
+      const longest = yield* given(drawing(64 * 1024));
+      assert.isFalse(longest.includes("{id}"));
+      assert.isBelow(longest.length, 1024 * 1024 + 1);
+      const over = drawing(64 * 1024 + 1);
+      assert.strictEqual(yield* given(over), over);
+    }),
   );
 
   it.effect("does not read a token of another chain than the one the names are on", () =>
@@ -466,6 +530,17 @@ describe("an avatar record that names a token", () => {
         assert.strictEqual(avatar, null, chain);
         // the token is not asked
         assert.strictEqual(reads.length, 1, chain);
+      }
+    }),
+  );
+
+  it.effect("a standard that is none names no token, whatever its word", () =>
+    Effect.gen(function* () {
+      for (const standard of ["erc20", "constructor", "__proto__"]) {
+        const record = `eip155:1/${standard}:${NFT}/42`;
+        const { avatar, reads } = yield* ours({ record, tokenUri: "https://api.test/42" });
+        assert.strictEqual(avatar, null, standard);
+        assert.strictEqual(reads.length, 1, standard);
       }
     }),
   );

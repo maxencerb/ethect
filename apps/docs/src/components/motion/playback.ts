@@ -1,4 +1,4 @@
-import { createTimeline } from "./timeline";
+import { createTimeline, write } from "./timeline";
 
 export const timestamp = (time: number) =>
   `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, "0")}`;
@@ -83,8 +83,7 @@ function mount(host: HTMLElement, draw: Draw, preserveTime: boolean) {
       toggle.setAttribute("aria-label", label);
       toggle.title = label;
     }
-    const stamp = timestamp(time);
-    if (elapsed.textContent !== stamp) elapsed.textContent = stamp;
+    write(elapsed, timestamp(time));
     rail.style.setProperty("--progress", `${(time / duration) * 100}%`);
     const value = Math.floor(time * 10) / 10;
     if (seek.valueAsNumber !== value) seek.valueAsNumber = value;

@@ -31,6 +31,7 @@ import { Relay } from "../../src/relay.ts";
 import { chains, metadata, start, store } from "../harness/app.ts";
 import { memory, requested } from "../harness/ask.ts";
 import { settled } from "../harness/clock.ts";
+import { code, entry, state } from "../harness/picker.ts";
 import { alice, approving, bob, scan } from "../harness/wallet.ts";
 
 const rainbow: WalletConnect.App = {
@@ -66,8 +67,6 @@ const alone = Layer.unwrap(
   }),
 );
 
-const entry = (id: string) => Effect.map(Wallets.find(id), Option.getOrThrow);
-
 /** What a button of the list does. */
 const connect = (id: string) => Effect.flatMap(entry(id), Connection.connect);
 
@@ -97,18 +96,6 @@ const shown = (id: string) =>
     Effect.map(Stream.runHead(shows!), (now) => Option.getOrUndefined(Option.getOrThrow(now))),
   );
 
-/** The code of a wallet, once there is one. */
-const code = (id: string) =>
-  Effect.flatMap(entry(id), ({ shows }) =>
-    shows!.pipe(
-      Stream.filter(Option.isSome),
-      Stream.map(({ value }) => value),
-      Stream.filter((now) => now._tag === "Code"),
-      Stream.runHead,
-      Effect.map(Option.getOrThrow),
-    ),
-  );
-
 /** What a wallet that says this of itself approves with. */
 const as = (name: string, more: object = {}, accounts: ReadonlyArray<string> = [alice]) => ({
   namespaces: approving([1, 8453], accounts),
@@ -125,9 +112,6 @@ const connected = (relay: Relay.Relay["Service"], id: string, name: string) =>
     yield* Effect.orDie(phone.settled);
     return phone;
   });
-
-const state = (wanted: (state: Connection.State) => boolean) =>
-  Connection.changes.pipe(Stream.filter(wanted), Stream.runHead, Effect.map(Option.getOrThrow));
 
 const topics = Effect.map(WalletConnect.sessions, (all) => all.map(({ topic }) => topic));
 
@@ -190,6 +174,46 @@ describe("the apps of phones in a list", () => {
         const [session] = yield* WalletConnect.sessions;
         assert.deepStrictEqual(session?.app, rainbow);
       }).pipe(Effect.scoped, Effect.provide(page(relay, yield* store)));
+    }),
+  );
+
+  it.effect("show their code alone when what their links begin with would open no app", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const kept = yield* store;
+      const links = [
+        "http://wallet.example",
+        "tel:1",
+        "wallet",
+        "wallet://a?b=",
+        "https://a b.example",
+      ];
+      const apps = links.map((link, index) => ({ id: `app-${index}`, name: "An app", link }));
+      const { id } = apps[0]!;
+      const list = (source: ReturnType<typeof WalletConnect.apps>) =>
+        source.pipe(
+          Layer.provideMerge(WalletConnect.onRelay({ metadata, chains })),
+          Layer.provide(Layer.succeed(Relay.Relay)(relay)),
+          Layer.provide(Layer.succeed(KeyValueStore.KeyValueStore)(kept)),
+        );
+      yield* Effect.gen(function* () {
+        for (const app of apps) {
+          const asking = yield* Effect.forkChild(ask(app.id, "eth_requestAccounts"));
+          const now = yield* code(app.id);
+          assert.isUndefined(now.link, app.link);
+          assert.match(now.uri, /^wc:/);
+          if (app.id !== id) yield* Fiber.interrupt(asking);
+          else {
+            const phone = yield* (yield* scan(relay, now.uri)).approve(as("An app"));
+            yield* Effect.orDie(Fiber.join(asking));
+            const signing = yield* Effect.forkChild(ask(id, "personal_sign", ["0x00", alice]));
+            yield* phone.next;
+            yield* settled;
+            assert.isUndefined(yield* shown(id));
+            yield* Fiber.interrupt(signing);
+          }
+        }
+      }).pipe(Effect.provide(list(WalletConnect.apps(apps))));
     }),
   );
 

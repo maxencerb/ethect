@@ -20,8 +20,8 @@ const none: SendOptions = {};
  * Reference: what was said of sending, around whoever sends, for a sending verb of one's own over
  * `Signer.Sender`. The verbs of `Tx` read it themselves, each the keys of its step.
  *
- * It holds what was piped, and gives none of it to a signer. A `limit` goes to one whose
- * `picksFees` says yes: another one would send at any price.
+ * A signer can read it too. The request it gets carries `maxGasPrice` and `maxFee` only when its
+ * `capsFees` says yes: another one would send at any price.
  */
 export const Options: Context.Reference<SendOptions> = Context.Reference<SendOptions>(
   "@ethect/core/Tx/Options",
@@ -49,7 +49,8 @@ export const confirmations = (depth: number | "safe" | "finalized") =>
  * ```text
  * RPC   eth_sendRawTransactionSync(raw, within), in the place of eth_sendRawTransaction and of the
  *       first eth_getTransactionReceipt. Of several transactions, for the last one: the receipts of
- *       the others are asked for once it is mined
+ *       the others are asked for once it is mined. Then eth_getBlockByNumber: does the chain have
+ *       the block of each?
  * ```
  */
 export const sync = (within: Duration.Input = "5 seconds") => said({ sync: within });
@@ -65,22 +66,44 @@ export const sync = (within: Duration.Input = "5 seconds") => said({ sync: withi
 export const timeout = (limit: Duration.Input) => said({ timeout: limit });
 
 /**
- * Option: the most a send inside pays for a unit of gas, tip included, in wei. The key `limit` of
- * `Tx.send`, `Tx.estimate`, `Tx.speedUp` and `Tx.cancel`. `Signer.signTransaction` inside keeps it
- * too.
+ * Option: the most that a send inside takes in fees, in wei. The key `maxFee` of `Tx.send`,
+ * `Tx.estimate`, `Tx.speedUp`, `Tx.cancel` and `UserOperation.prepare`. `Signer.signTransaction`
+ * inside keeps it too. Around a program with three sends, it is three maxima.
+ *
+ * ```ts
+ * const { maxFee } = yield* Tx.estimate(call); // show it, then hold the send to it
+ * yield* Tx.send(call, { maxFee });
+ * ```
+ *
+ * It counts the gas limit at the cap, blobs, and all the calls of a list together. The cap that is
+ * picked here is lowered to what fits, and may wait there. When the base fee does not fit, or what
+ * `fields` set does not, nothing is signed: a `Signer.Error` `FeeTooHigh`. A list that goes in
+ * several transactions, one after the other, has for the next one what the receipts leave.
+ *
+ * It says nothing of the `value` of the calls, of a token that a paymaster takes, or of what a chain
+ * of the OP Stack charges for the data on Ethereum: `Fee.estimate` of `@ethect/core/op-stack` has
+ * that. Bytes that `Tx.sendOnce` kept leave at the fee they have. A wallet picks its own fees: with
+ * one the send fails with `Tx.Unsupported`, and nothing is asked of it.
+ */
+export const maxFee = (wei: bigint) => said({ maxFee: wei });
+
+/**
+ * Option: the most a send inside pays for a unit of gas, tip included, in wei. The key
+ * `maxGasPrice` of `Tx.send`, `Tx.estimate`, `Tx.speedUp`, `Tx.cancel` and `UserOperation.prepare`.
+ * `Signer.signTransaction` inside keeps it too.
  *
  * With a base fee above it nothing new is signed, and the send fails with a `Signer.Error`
- * `FeeTooHigh`. So does a fee above it that the program gave, in `fields` or in the `fees` of a
- * `Tx.speedUp`. A raise with no `fees` is held under the limit, and may wait there.
+ * `GasPriceTooHigh`. So does a fee above it that the program gave, in `fields` or in the `fees` of a
+ * `Tx.speedUp`. A raise with no `fees` is held under it, and may wait there.
  *
  * It is for what a call signs: bytes that `Tx.sendOnce` kept from an earlier call leave at the fee
- * they have. `Tx.cancel` without a limit takes their place.
+ * they have. `Tx.cancel` without a maximum takes their place.
  *
- * It says nothing of the amount of gas, of what blobs cost, or of what an L2 charges for its data on
- * Ethereum. It takes a signer that picks its fees here: a key, or a smart account. With a wallet the
- * send fails with `Tx.Unsupported`, and nothing is asked of it.
+ * It says nothing of the amount of gas, or of what blobs cost: {@link maxFee} does. It takes a
+ * signer that picks its fees here: a key, or a smart account. With a wallet the send fails with
+ * `Tx.Unsupported`, and nothing is asked of it.
  */
-export const limit = (wei: bigint) => said({ limit: wei });
+export const maxGasPrice = (wei: bigint) => said({ maxGasPrice: wei });
 
 /**
  * Option: how the calls sent inside are grouped into signatures: the key `batch` of `Tx.send` and
@@ -97,7 +120,7 @@ export const from = (account: Address.Address) => said({ from: account });
  * Option: the EIP-5792 capabilities asked of the wallet inside: the key `capabilities` of `Tx.send`
  * and `Tx.submit`.
  */
-export const capabilities = (asked: WalletCapabilities.Request) => said({ capabilities: asked });
+export const capabilities = (asked: WalletCapabilities.Asked) => said({ capabilities: asked });
 
 /**
  * Option: the transaction fields for what is sent inside, nonce, gas and fees: what is set is not
@@ -131,13 +154,14 @@ export const Delegating: Context.Reference<
 /**
  * Has the account that sends take the code of the contract at `address` in the same transaction,
  * before its calls run (EIP-7702). It replaces the contract the account runs, whatever it is, and
- * stays until `Delegation.revoke`, also when the calls revert. It is piped after one send or one
- * submit: of several transactions, the first carries it. Piped after
+ * stays even when the calls revert, until replaced or revoked. It is piped after one send or
+ * one submit: of several transactions, the first carries it. Piped after
  * `Signer.signTransaction`, it is in the transaction that is signed, and after `Tx.simulate`, the
  * calls run on an account that has the code.
  *
- * With no contract at `address`, a send fails with `Tx.NoContract` before anything is signed: the
- * account would run nothing. The zero address is how it stops, `Delegation.revoke`.
+ * If the node reports no contract at `address`, a send fails with `Tx.NoContract` before anything
+ * is signed. If the node does not answer, the send goes on. The zero address stops delegation,
+ * as `Delegation.revoke` does.
  *
  * Without a call there is no transaction, and nothing carries it: `Delegation.set` sends one that
  * does nothing else.

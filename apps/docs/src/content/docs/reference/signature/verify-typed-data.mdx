@@ -104,8 +104,12 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
 - **The typed data is hashed as the signer hashed it**: `EIP712Domain` is built from the
   fields the domain has, and an integer is a `bigint`, a safe `number` or digits in a string.
 - **Typed data that cannot be hashed is `false`.** A type that is not declared, a field that is
-  missing, a value that does not fit its type: nobody signed it.
+  missing, a value that does not fit its type, a field of the domain that `EIP712Domain` leaves out:
+  nobody signed it.
   [`recoverTypedData`](/reference/signature/recover-typed-data/) says which, in its failure.
+- **A field of the message that `types` does not declare is not signed**, and changes nothing here.
+  Read only the declared ones. When the data comes with the signature, compare its `types` with your
+  own.
 - **A key's signature costs no request.** The node is asked only for what a key did not sign.
 - **`false` is an answer, a failure is not.** A node that does not answer fails with a
   `Transport.Error`.
@@ -127,7 +131,7 @@ call of its own, and the zero address.
 <Requests>
   <Case when="the signature recovers to the address" gives="`true`">no request</Case>
   <Case when="otherwise">
-    <Request to="node" method="eth_getCode">only when the signature says how to deploy the account (ERC-6492)</Request>
+    <Request to="node" method="eth_getCode">only when the signature says how to deploy the account (ERC-6492), or carries its delegation (ERC-8010)</Request>
     <Request to="node" method="eth_call">one, with no `to`: the code of the ERC-6492 validator, with `(address, digest, signature)`. Less than 32 bytes, such as `0x`, and a signature that says how to deploy an account that is there, are asked of the account itself</Request>
     <Request to="node" method="eth_call">only when the call to the account itself ends in an error that is no revert: did the account crash, or is it the node?</Request>
   </Case>

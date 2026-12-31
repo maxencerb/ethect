@@ -2,11 +2,12 @@
  * Revert data that is no custom error: the two reverts Solidity raises itself, and data nothing
  * reads.
  */
-import { Result } from "effect";
+import { Exit, Option, Result } from "effect";
 import { bytesOf } from "../../abi/codec/hex.ts";
 import { decodeParameters } from "../../abi/codec/parameters.ts";
 import { string } from "../../abi/types/elementary.ts";
 import { uint256 } from "../../abi/types/integers.ts";
+import { plainly } from "../../internal/quoted.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Revert from "../Revert.ts";
 
@@ -25,6 +26,12 @@ export const unknown = (data: Hex.Hex): Revert.Unknown => {
   return new Revert.Unknown({ selector: selector ?? "0x", data });
 };
 
+/** The revert a read ended with, as the node gave it. None for an answer and for any other failure. */
+export const revertIn = (exit: Exit.Exit<unknown, unknown>): Revert.Unknown | undefined => {
+  const error = Option.getOrUndefined(Exit.findErrorOption(exit)) as Revert.Unknown | undefined;
+  return error?._tag === "RevertUnknown" ? error : undefined;
+};
+
 /** A `require` or a `revert` with a message, or a panic with its code, when the data is one. */
 export const plain = (
   selector: Hex.Hex,
@@ -32,7 +39,10 @@ export const plain = (
 ): Revert.Reason | Revert.Panic | undefined => {
   if (selector === REASON) {
     const [message] = Result.getOrElse(decodeParameters([string], body), () => []);
-    return typeof message === "string" ? new Revert.Reason({ message }) : undefined;
+    // whoever logs the failure shows it: the words are the contract's, and commands no terminal
+    return typeof message === "string"
+      ? new Revert.Reason({ message: plainly(message) })
+      : undefined;
   }
   if (selector === PANIC) {
     const [code] = Result.getOrElse(decodeParameters([uint256], body), () => []);

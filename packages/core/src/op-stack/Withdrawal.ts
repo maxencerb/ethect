@@ -16,16 +16,19 @@
  * `prove` fail on another one. The calls that `ether`, `erc20`, `prove` and `finalize` give do not
  * know where they are sent: ether withdrawn on the L1 by mistake is sent, and lost.
  */
-import { type DateTime, Duration, Effect, Equal, type Option, type Schema, Stream } from "effect";
+import { type DateTime, Duration, Effect, Equal, Option, type Schema, Stream } from "effect";
 import { bytes32 } from "../abi/types/fixedBytes.ts";
 import { address, bytes } from "../abi/types/hex.ts";
 import { indexed } from "../abi/types/indexed.ts";
 import { uint256 } from "../abi/types/integers.ts";
 import type * as Call from "../call/Call.ts";
 import type * as Chain from "../chain/Chain.ts";
+import { byNumber } from "../chain/heads.ts";
 import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
+import { TransportError } from "../errors/TransportError.ts";
 import type { _ } from "../internal/names.ts";
+import { noBlock } from "../internal/noBlock.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -33,6 +36,7 @@ import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { onChain } from "../internal/onChain.ts";
 import { value as sending } from "../tx/options.ts";
+import { besideSend } from "../tx/unsent.ts";
 import { TOKEN_GAS, TRANSFER_GAS, withdrawTo } from "./bridge.ts";
 import {
   type FinalizeError,
@@ -43,10 +47,10 @@ import { logsOf } from "./logs.ts";
 import { again, type Retry } from "./messenger.ts";
 import type { Moved } from "./moved.ts";
 import { L2_STANDARD_BRIDGE, MESSAGE_PASSER } from "./predeploys.ts";
-import { pointAt } from "./withdrawal/blocks.ts";
 import { delays as delaysOf } from "./withdrawal/delays.ts";
 import { describe as described } from "./withdrawal/describe.ts";
 import { WithdrawalNoGame, WithdrawalUndone, WithdrawalUnsupported } from "./withdrawal/errors.ts";
+import { isItsHash } from "./withdrawal/hashed.ts";
 import { schema as stored, text } from "./withdrawal/json.ts";
 import { ProofInvalid } from "../rpc/shapes/chain/proof/errors.ts";
 import { prove as proveWith } from "./withdrawal/prove.ts";
@@ -292,9 +296,16 @@ export const erc20 = ({
 }): Call.Write<void, never, "payable"> =>
   withdrawTo(token, to, amount, gas, "0x").at(L2_STANDARD_BRIDGE);
 
+/** The time of a block, in Unix seconds. */
+const timeOf = Effect.fnUntraced(function* (number: bigint) {
+  const head = yield* byNumber(number);
+  return head === undefined ? yield* Effect.fail(noBlock(number)) : head.timestamp;
+});
+
 /**
  * The withdrawals that logs of the L2 started: those of a receipt, or of `eth_getLogs`. The
- * transport is the one of `chain`: on another one it fails.
+ * transport is the one of `chain`: on another one it fails. It fails too when a node says one
+ * under a hash that is not the one of its message.
  *
  * ```text
  * service   Transport, of the L2
@@ -312,10 +323,10 @@ export const of: (
 > = Effect.fnUntraced(function* (chain, { logs }) {
   yield* onChain(chain.id, "The withdrawal", "read it");
   const started = Ev.decode(MessagePassed, logsOf(logs, MESSAGE_PASSER));
-  return yield* Effect.forEach(started, ({ log, withdrawalHash, ...message }) =>
+  const withdrawals = yield* Effect.forEach(started, ({ log, withdrawalHash, ...message }) =>
     Effect.map(
       log.blockTimestamp === undefined
-        ? Effect.map(pointAt(log.blockNumber), ({ timestamp }) => timestamp)
+        ? timeOf(log.blockNumber)
         : Effect.succeed(log.blockTimestamp),
       (timestamp): Withdrawal => ({
         chainId: chain.id,
@@ -334,7 +345,15 @@ export const of: (
       }),
     ),
   );
-});
+  if (!withdrawals.every(isItsHash)) {
+    return yield* new TransportError({
+      reason: { _tag: "MalformedResponse", body: null },
+      message:
+        "The node says a withdrawal under a hash that is not the one of its message: ask another node of the L2",
+    });
+  }
+  return withdrawals;
+}, besideSend);
 
 /**
  * How long the withdrawals of `chain` take, for a page that says it before one is started. It is
@@ -399,7 +418,7 @@ export const status: (
   Status,
   WithdrawalUnsupported | Transport.UnknownChain | Call.Error,
   Call.Reader | Transport.Transport
-> = statusOf;
+> = (withdrawal, options) => besideSend(statusOf(withdrawal, options));
 
 /** A status without what moves with the clock alone. */
 const lasting = (status: Status) => ({
@@ -437,7 +456,7 @@ export const changes = (
   Call.Reader | Transport.Transport
 > =>
   Stream.tick(interval).pipe(
-    Stream.mapEffect(() => statusOf(withdrawal, options)),
+    Stream.mapEffect(() => status(withdrawal, options)),
     Stream.changesWith((before: Status, now) => Equal.equals(lasting(before), lasting(now))),
     Stream.takeUntil(({ _tag }) => _tag === "Finalized"),
   );
@@ -468,7 +487,7 @@ export const prove: (
   Call.Write<void, ProveError>,
   WithdrawalNoGame | WithdrawalUndone | ProofInvalid | Transport.UnknownChain | Transport.Error,
   Transport.Transport
-> = proveWith;
+> = (withdrawal, games) => besideSend(proveWith(withdrawal, games));
 
 /**
  * The call that finalises a withdrawal, for the L1. Anyone can send it, with the proof of anyone:
@@ -513,6 +532,10 @@ export declare namespace schema {
 
 /**
  * A withdrawal, decoded from JSON data: for a row of a database, or a field of data of your own.
+ *
+ * It knows no chain, so the `portal` is trusted: `prove`, `finalize` and `retry` send to what it
+ * leads to. When somebody else wrote the data, first check that `withdrawal.portal` is
+ * `base.opStack.portal`, as {@link fromJson} does.
  */
 export const schema: schema = stored;
 
@@ -520,7 +543,24 @@ export const schema: schema = stored;
 export const toJson = (withdrawal: Withdrawal): string => text.toJson(withdrawal);
 
 /**
- * The withdrawal a text holds. It never fails: nothing stored, and what is no withdrawal, are none.
+ * The withdrawal of `chain` that a text holds. Nothing stored, `null` or `undefined`, is none. A text
+ * that holds no withdrawal is a failure, `Unsupported` for the reason `Unreadable`: one may be
+ * waiting on the L1. The hash does not cover the portal, which the next steps are sent to: one that
+ * is not the portal of `chain` is refused, for the reason `OtherPortal`.
  */
-export const fromJson = (stored: string | null | undefined): Option.Option<Withdrawal> =>
-  text.fromJson(stored);
+export const fromJson = (
+  chain: Chain.OpStack,
+  stored: string | null | undefined,
+): Effect.Effect<Option.Option<Withdrawal>, WithdrawalUnsupported> => {
+  if (stored === null || stored === undefined) return Effect.succeedNone;
+  const refused = (reason: WithdrawalUnsupported["reason"]) =>
+    Effect.fail(new WithdrawalUnsupported({ reason }));
+  const expected = chain.opStack.portal;
+  return Option.match(text.fromJson(stored), {
+    onNone: () => refused({ _tag: "Unreadable" }),
+    onSome: (withdrawal) =>
+      withdrawal.portal === expected
+        ? Effect.succeedSome(withdrawal)
+        : refused({ _tag: "OtherPortal", portal: withdrawal.portal, expected }),
+  });
+};

@@ -18,24 +18,27 @@
  * Signer.sign…       the account's own signature, wrapped while it is not deployed (ERC-6492)
  * ```
  */
-import { Effect, type Layer, Predicate } from "effect";
+import { Effect, type Layer, Option, Predicate } from "effect";
+import { after } from "../../call/suffix.ts";
+import * as Delegation from "../../delegation/Delegation.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
-import { smaller } from "../../internal/bigint.ts";
 import * as Bounded from "../../internal/bounded.ts";
 import { required } from "../../internal/capability.ts";
 import { set, setIn } from "../../internal/fields.ts";
 import { leaves, own } from "../../internal/limit.ts";
-import { Marking } from "../../internal/mark.ts";
+import { quoted } from "../../internal/quoted.ts";
+import * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
-import type * as Hex from "../../primitives/Hex.ts";
+import * as Hex from "../../primitives/Hex.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
-import { SignerError, type SignerRejected } from "../../signer/errors.ts";
+import { type SignerError, type SignerRejected, unknown } from "../../signer/errors.ts";
 import { irreplaceable } from "../../signer/irreplaceable.ts";
 import type { Reverted } from "../../signer/Estimate.ts";
-import { market, within } from "../../signer/local/fees.ts";
 import { failed, holds } from "../../signer/local/signs.ts";
 import { type Both, both, type Capabilities, Sender, type Signer } from "../../signer/service.ts";
+import { signsOn } from "../../signer/signsOn.ts";
 import { unanswered } from "../../signer/unanswered.ts";
+import { never, wanted } from "../../signer/undelegated.ts";
 import * as Transport from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
@@ -51,7 +54,7 @@ import { given as givenAgain, isSpent, sent } from "../operation/send.ts";
 import { sign } from "../operation/sign.ts";
 import { Paymaster } from "../Paymaster.ts";
 import type { Execution, Options, SmartAccount } from "../SmartAccount.ts";
-import type { Fees, UserOperation } from "../UserOperation.ts";
+import type { UserOperation } from "../UserOperation.ts";
 import { wrapped } from "./erc6492.ts";
 import * as First from "./first.ts";
 import * as Lanes from "./lanes.ts";
@@ -65,16 +68,68 @@ const REMEMBERED = 1_024;
 
 type Submission = Parameters<Sender["Service"]["submit"]>[0];
 
-/** All the calls of an operation succeed or fail as one, and somebody may be asked to sign it. */
+/**
+ * All the calls of an operation succeed or fail as one, and somebody may be asked to sign it. The
+ * code of an app (ERC-8021) goes after the calldata of the operation, where it is looked for.
+ */
 const capabilities: Capabilities = {
   atomic: "supported",
   unattended: false,
   creates: false,
-  all: {},
+  all: { dataSuffix: { supported: true } },
 };
 
 const unsupported = (reason: TxUnsupported["reason"], message: string) =>
   Effect.fail(new TxUnsupported({ reason, message }));
+
+const undelegated = (delegate: Address.Address) => {
+  const [what, by] = wanted(delegate);
+  const other =
+    delegate === Address.zero
+      ? ""
+      : ", and SmartAccount.simple7702 delegates in its first operation";
+  return new TxUnsupported({
+    reason: { _tag: "Signing" },
+    message: `A smart account does not ${what} as it sends: ${by} is for a signer with a key${other}`,
+  });
+};
+
+const unsigned = () =>
+  new TxUnsupported({
+    reason: { _tag: "Signing" },
+    message:
+      "A smart account signs user operations, and no transaction: UserOperation.prepare and sign give one",
+  });
+
+/**
+ * The account, with the bytes a program asks for after its calls. In one of the calls they are
+ * inside the calldata of the operation, and nobody who counts them looks there.
+ */
+const endingWith = (
+  account: SmartAccount,
+  asked: Submission["capabilities"] = {},
+): Effect.Effect<SmartAccount, TxUnsupported> => {
+  const { dataSuffix, ...others } = asked;
+  const lacking = required(others);
+  if (lacking !== undefined) {
+    return unsupported(
+      { _tag: "Capability" },
+      `A smart account has no capability "${lacking}": it is this program that makes its operations`,
+    );
+  }
+  if (dataSuffix === undefined) return Effect.succeed(account);
+  const { value } = dataSuffix;
+  if (!Hex.isHex(value) || value.length % 2 !== 0) {
+    return unsupported(
+      { _tag: "Capability" },
+      `The capability "dataSuffix" takes its bytes as { value: "0x…" }, and was given ${quoted(value)}`,
+    );
+  }
+  return Effect.succeed({
+    ...account,
+    encodeCalls: (calls) => Effect.map(account.encodeCalls(calls), (data) => after(data, value)),
+  });
+};
 
 /** What an operation fails with until it is on its way: nothing was sent. */
 type Failure =
@@ -116,40 +171,13 @@ const fieldsOf = (fields: Submission["fields"] = {}): Effect.Effect<Given, TxUns
       );
 };
 
-/** The base fee of the node: the bundler says none. */
-const baseFee = Effect.flatMap(market, ({ base }) => base);
-
-/** The fees that were set, and those of the bundler for what was not. */
-const suggested = ({
-  maxFeePerGas: cap,
-  maxPriorityFeePerGas: tip,
-}: Given): Effect.Effect<Fees, Transport.Error, Bundler | Transport.Transport> =>
-  cap !== undefined && tip !== undefined
-    ? Effect.succeed({ maxFeePerGas: cap, maxPriorityFeePerGas: tip })
-    : Effect.flatMap(Bundler, ({ fees }) =>
-        Effect.map(fees, (asked) => {
-          const maxFeePerGas =
-            cap ?? (tip === undefined || tip < asked.maxFeePerGas ? asked.maxFeePerGas : tip);
-          return {
-            maxFeePerGas,
-            maxPriorityFeePerGas: smaller(tip ?? asked.maxPriorityFeePerGas, maxFeePerGas),
-          };
-        }),
-      );
-
-/** The fees of an operation, under the `limit` of its send. */
-const feesOf = (given: Given, limit: bigint | undefined) =>
-  Effect.gen(function* () {
-    return yield* within(yield* suggested(given), given, baseFee, limit, yield* Marking);
-  });
-
 /** The failures of an operation, as those of a signer. */
 const asSigner = <A, E, R>(
   effect: Effect.Effect<A, E | UserOperationRefused | AbiError, R>,
 ): Effect.Effect<A, Exclude<E, UserOperationRefused | AbiError> | SignerError, R> =>
   Effect.mapError(effect, (error) => {
     if (Predicate.isTagged(error, "UserOperationRefused")) return asSignerError(error);
-    if (Predicate.isTagged(error, "AbiError")) return failed({ _tag: "Unknown" }, error.message);
+    if (Predicate.isTagged(error, "AbiError")) return unknown(error.message);
     return error as Exclude<E, UserOperationRefused | AbiError>;
   });
 
@@ -247,9 +275,10 @@ const make = Effect.fnUntraced(function* (
 
   /** The calls as an operation on its way. */
   const operate = (
+    ending: SmartAccount,
     calls: ReadonlyArray<Execution>,
     given: Given,
-    limit: bigint | undefined,
+    maxima: Tx.Maxima,
     passing?: Lanes.Lane,
   ): Effect.Effect<Tx.Handle, Failure, Bundler | Transport.Transport> => {
     let tried: Lanes.Lane | undefined;
@@ -263,11 +292,12 @@ const make = Effect.fnUntraced(function* (
             const { operation: unsigned, since } = yield* Effect.all(
               {
                 operation: prepared({
-                  account,
+                  account: ending,
                   calls,
                   nonce: lanes.nonce(lane),
                   arrival,
-                  fees: feesOf(given, limit),
+                  fees: given,
+                  maxima,
                   gas: given.gas === undefined ? {} : { callGasLimit: given.gas },
                   paymaster,
                 }),
@@ -322,7 +352,7 @@ const make = Effect.fnUntraced(function* (
         // The chain says that an operation of another program used the nonce, or deployed the
         // account: this one can never run, and is prepared again, once, where that one is not.
         return passing === undefined
-          ? Effect.andThen(leaves("nothing"), operate(calls, given, limit, tried))
+          ? Effect.andThen(leaves("nothing"), operate(ending, calls, given, maxima, tried))
           : Effect.fail(refusal);
       }),
     );
@@ -343,18 +373,45 @@ const make = Effect.fnUntraced(function* (
     return factory === undefined ? hex : yield* asSigner(wrapped(deployment, hex));
   });
 
+  /**
+   * Whether the account is the one of a key (EIP-7702): what it signs is good on any chain. One that
+   * is delegated already says so in its code alone.
+   */
+  const ofKey =
+    delegation !== undefined
+      ? Effect.succeed(true)
+      : deployment !== undefined
+        ? Effect.succeed(false)
+        : Delegation.get(address).pipe(
+            Effect.map(Option.isSome),
+            Effect.mapError(unanswered),
+            Effect.provideService(Transport.Transport, transport),
+          );
+
   const signer: Signer["Service"] = {
     accounts: Effect.succeed([address]),
     signMessage: (from, message) =>
       Effect.andThen(held(from), signature(account.signMessage(message, bundler.chainId))),
     signTypedData: (from, data) =>
-      Effect.andThen(held(from), signature(account.signTypedData(data, bundler.chainId))),
+      held(from).pipe(
+        Effect.andThen(
+          Effect.catch(signsOn(bundler.chainId, data), (mismatch) =>
+            Effect.flatMap(ofKey, (isKey) => (isKey ? Effect.void : Effect.fail(mismatch))),
+          ),
+        ),
+        Effect.andThen(signature(account.signTypedData(data, bundler.chainId))),
+      ),
   };
 
   const sender: Sender["Service"] = {
     accounts: Effect.succeed([address]),
     capabilities: (from) => Effect.as(held(from), capabilities),
-    picksFees: (from) => Effect.as(held(from), true),
+    capsFees: (from) => Effect.as(held(from), true),
+    delegates: (from) =>
+      Effect.andThen(
+        held(from),
+        never((delegate, verb) => (verb === "sent" ? undelegated(delegate) : unsigned())),
+      ),
     replace: irreplaceable(
       "an operation is for the bundler that has it. `Tx.wait` follows it, and says when it is dropped",
     ),
@@ -366,26 +423,15 @@ const make = Effect.fnUntraced(function* (
         capabilities: asked,
         delegate,
         fields,
-        limit,
+        ...maxima
       }) {
         yield* held(from);
-        if (delegate !== undefined) {
-          return yield* unsupported(
-            { _tag: "Signing" },
-            `A smart account does not take the code of ${delegate.address} as it sends: Tx.delegate is for a signer with a key, and SmartAccount.simple7702 delegates in its first operation`,
-          );
-        }
-        const lacking = required(asked);
-        if (lacking !== undefined) {
-          return yield* unsupported(
-            { _tag: "Capability" },
-            `A smart account has no capability "${lacking}": it is this program that makes its operations`,
-          );
-        }
+        if (delegate !== undefined) return yield* undelegated(delegate.address);
+        const ending = yield* endingWith(account, asked);
         const runs = yield* executions(calls);
         const given = yield* fieldsOf(fields);
         yield* callsOnChain(bundler, chainId);
-        return yield* operate(runs, given, limit).pipe(
+        return yield* operate(ending, runs, given, maxima).pipe(
           asSigner,
           Effect.provideService(Bundler, bundler),
         );
@@ -400,19 +446,11 @@ const make = Effect.fnUntraced(function* (
             ),
           )
         : statusOf(account, { lanes: seen, over, unknown, others }, handle).pipe(
+            asSigner,
+            Effect.mapError((error) => (error._tag === "SignerError" ? error : unanswered(error))),
             Effect.provideService(Bundler, bundler),
-            Effect.mapError((error) => {
-              if (error._tag === "SignerError") return error;
-              return error._tag === "AbiError"
-                ? failed({ _tag: "Unknown" }, error.message)
-                : unanswered(error);
-            }),
           ),
-    signTransaction: () =>
-      unsupported(
-        { _tag: "Signing" },
-        "A smart account signs user operations, and no transaction: UserOperation.prepare and sign give one",
-      ),
+    signTransaction: () => Effect.fail(unsigned()),
   };
   return { signer, sender } satisfies Both;
 });

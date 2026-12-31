@@ -77,8 +77,8 @@ export type Failure = SiweMalformed | SignerRejected | SignerError;
 
 /**
  * What a server expects of a sign-in. A rule that is left out is not checked, but for the scheme.
- * One that is there is, whatever it holds: `undefined`, from a setting that is missing or a session that is over,
- * refuses every message.
+ * One that is there is, whatever it holds: `undefined`, from a setting that is missing or a session
+ * that is over, refuses every message.
  */
 export interface Expected {
   /**
@@ -86,7 +86,10 @@ export interface Expected {
    * the request.
    */
   readonly domain: string;
-  /** What the user signs in to. */
+  /**
+   * What the user signs in to. Left out, a message with any URI is taken: give it when several
+   * services share your domain, or when you use the URI yourself.
+   */
   readonly uri?: string;
   /**
    * The scheme of your site. Default: `https`, which a message without one is for. A page on

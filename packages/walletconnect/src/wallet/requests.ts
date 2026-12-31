@@ -55,20 +55,21 @@ import type { Channel } from "../protocol/channel.ts";
 import * as Messages from "../protocol/messages.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
 import { noted } from "../protocol/noted.ts";
+import * as Params from "../protocol/params.ts";
 import * as Read from "../protocol/read.ts";
 import { seconds } from "../protocol/seconds.ts";
 import type * as Sessions from "../protocol/sessions.ts";
-import * as Store from "../protocol/store.ts";
+import { isUnreachable } from "../relay/errors.ts";
 import { alone } from "../relay/locks.ts";
 import { pauses } from "../relay/pauses.ts";
-import * as Asks from "./asks.ts";
+import { outside, reading } from "./allowed.ts";
 import { codes, internal, refusal } from "./codes.ts";
-import { methods, reads } from "./methods.ts";
-import { expiryOf, LATE, nameOf, withAnswer, Written } from "./records.ts";
+import * as Records from "./records.ts";
+import { expiryOf, LATE, nameOf, withAnswer, type Written } from "./records.ts";
 import type { Ask, Request, Session, Wallet } from "./service.ts";
 import * as Waiting from "./waiting.ts";
 
-type Kept = Sessions.Session<Sessions.Kept>;
+type Kept = Sessions.Session<Sessions.Record>;
 type Outcome = Result.Result<unknown, Messages.Refusal>;
 
 /** A request that waits for its answer in this program. */
@@ -117,24 +118,6 @@ interface Ended {
   readonly isUnread?: boolean;
 }
 
-/** Why a session does not allow a request, if it does not. */
-const outside = (
-  grants: ReadonlyArray<Namespaces.Grant>,
-  chainId: number | undefined,
-  method: string,
-): Messages.Refusal | undefined => {
-  if (chainId === undefined || !Namespaces.chainsOf(grants).includes(chainId)) {
-    return refusal(
-      codes.unauthorized,
-      `This session has no account on chain ${chainId ?? "of this name"}: connect again with this chain`,
-    );
-  }
-  if (Namespaces.allows(grants, chainId, method)) return undefined;
-  return methods.includes(method)
-    ? refusal(codes.unauthorized, `This session does not allow ${method} on chain ${chainId}`)
-    : refusal(codes.unsupported, `This wallet does not answer ${Read.short(method)}`);
-};
-
 /** How long a request is as text. */
 const sizeOf = (params: unknown): number => JSON.stringify(params ?? null).length;
 
@@ -157,21 +140,19 @@ export const make = ({
 }: {
   readonly batches: Wallet["Service"]["batches"];
   readonly channel: Channel;
-  readonly sessions: Sessions.Sessions<Sessions.Kept>;
+  readonly sessions: Sessions.Sessions<Sessions.Record>;
   readonly store: KeyValueStore;
   /** A session as the wallet sees it. */
   readonly seen: (session: Kept) => Session;
 }): Effect.Effect<Requests, never, Scope.Scope> =>
   Effect.gen(function* () {
     const scope = yield* Effect.scope;
-    const records = Store.collection(store, "walletconnect/wallet/request/", Written);
+    const records = Records.make(store);
+    const { done, isKept, lockOf, settled, unwritten } = records;
     const waiting = yield* Waiting.make<Request>();
     const lives = new Map<string, Live>();
     /** Open once what an earlier program left is read: until then nothing new is. */
     const ready = Latch.makeUnsafe(false);
-
-    const { lockOf } = records;
-    const isKept = ({ method }: Written) => !reads.has(method);
 
     /** Nobody is to answer it any more. */
     const close = Effect.fnUntraced(function* (live: Live) {
@@ -188,17 +169,14 @@ export const make = ({
       const left = Math.max(LATE, record.expiry - (yield* seconds));
       yield* channel.answer(session, request, outcome).pipe(
         Effect.retry({
-          while: (error) => error._tag === "RelayError" && error.reason._tag === "Unreachable",
+          while: isUnreachable,
           schedule: pauses,
         }),
         Effect.timeoutOption(left * 1000),
-        Effect.catchIf(
-          (error) => error._tag === "RelayError" && error.reason._tag === "TooLong",
-          () => {
-            const why = `The wallet did what ${record.method} asks, and its answer is too long for the relay`;
-            return channel.answer(session, request, Result.fail(internal(why)));
-          },
-        ),
+        Effect.catchReason("RelayError", "TooLong", () => {
+          const why = `The wallet did what ${record.method} asks, and its answer is too long for the relay`;
+          return channel.answer(session, request, Result.fail(internal(why)));
+        }),
       );
     });
 
@@ -219,44 +197,6 @@ export const make = ({
         noted,
       );
       yield* Effect.timeoutOption(Fiber.await(yield* Effect.forkIn(sending, scope)), "5 seconds");
-    });
-
-    /**
-     * Writes down what came of a request that was begun. If it cannot, its record still says that
-     * it was.
-     */
-    const done = Effect.fnUntraced(function* (name: string, begun: Written, outcome: Outcome) {
-      const record = withAnswer(begun, outcome);
-      if (isKept(record)) yield* noted(records.set(name, record));
-      return record;
-    });
-
-    /**
-     * Writes down the answer to a request of which nothing was done. A store that does not take it
-     * is to forget the request, or it would be asked again. `false` when it does not do that
-     * either.
-     */
-    const settled = (name: string, record: Written): Effect.Effect<boolean> =>
-      isKept(record)
-        ? records.set(name, record).pipe(
-            Effect.catch((error) =>
-              Effect.andThen(Effect.logWarning(error.message, error), records.remove(name)),
-            ),
-            Effect.as(true),
-            Effect.catch((error) => Effect.as(Effect.logWarning(error.message, error), false)),
-          )
-        : Effect.succeed(true);
-
-    /** The answer to a request the store could not take, of which nothing was done. */
-    const unwritten = Effect.fnUntraced(function* (name: string, record: Written) {
-      const nothing = withAnswer(
-        record,
-        Result.fail(internal("The wallet could not write down this request, and did nothing")),
-      );
-      if (yield* settled(name, nothing)) return nothing;
-      const again =
-        "The wallet could not write down this request, and has not done it. It may ask its user again when it next starts";
-      return withAnswer(record, Result.fail(internal(again)));
     });
 
     // --- an answer ------------------------------------------------------------------------------
@@ -491,22 +431,6 @@ export const make = ({
       if (isKept(record)) yield* forgetting(session, name, record.expiry);
     });
 
-    /** Reads what an app asks, for a session that allows it. */
-    const reading = (
-      grants: ReadonlyArray<Namespaces.Grant>,
-      chainId: number | undefined,
-      method: string,
-      params: unknown,
-    ): Result.Result<{ readonly ask: Ask; readonly chainId: number }, Messages.Refusal> => {
-      const why = outside(grants, chainId, method);
-      if (chainId === undefined || why !== undefined) return Result.fail(why!);
-      const accounts = Namespaces.accountsOn(grants, chainId);
-      return Result.map(Asks.read(method, params, { chainId, accounts }), (ask) => ({
-        ask,
-        chainId,
-      }));
-    };
-
     /** Why one more request of a session cannot wait beside the others. */
     const crowded = (session: Kept, ask: Ask, size: number): Messages.Refusal | undefined => {
       const others = [...lives.values()].filter((live) => live.session === session);
@@ -565,13 +489,11 @@ export const make = ({
       const state = yield* Effect.option(sessions.current(session));
       if (state._tag === "None") return;
 
-      const { chainId: chain, request } = Read.fields(message.params);
-      const fields = Read.fields(request);
-      const { params = null } = fields;
-      const method = Read.text(fields["method"]);
+      const { chainId: chain, request = {} } = Params.request(message.params);
+      const { method = "", params = null } = request;
       const since = yield* Clock.currentTimeMillis;
       const now = Math.floor(since / 1000);
-      const expiry = expiryOf(fields, id, now);
+      const expiry = expiryOf(request, id, now);
       const read =
         expiry <= now
           ? Result.fail(refusal(codes.expired, "Session request expired"))
@@ -608,13 +530,15 @@ export const make = ({
 
     const restore = Effect.gen(function* () {
       const byTopic = new Map((yield* sessions.all).map((session) => [session.topic, session]));
+      const topics = yield* sessions.topics;
       const now = yield* seconds;
       const left: Array<{ readonly name: string; readonly record: Written }> = [];
       for (const name of yield* records.names) {
         const record = yield* records.get(name);
         if (record === undefined) continue;
-        if (!byTopic.has(record.topic) || record.expiry + LATE <= now) yield* records.remove(name);
-        else left.push({ name, record });
+        if (!topics.has(record.topic) || record.expiry + LATE <= now) yield* records.remove(name);
+        // of a session that another version wrote, it is that one's to answer
+        else if (byTopic.has(record.topic)) left.push({ name, record });
       }
       left.sort((one, other) => one.record.since - other.record.since);
       for (const { name, record } of left) {

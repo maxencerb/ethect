@@ -285,7 +285,10 @@ describe("onSigned, with a signer that sends by itself", () => {
     const failure = yield* Effect.flip(sending);
     assert(failure instanceof Tx.Unsupported);
     assert.strictEqual(failure.reason._tag, "Signing");
-    assert.include(failure.message, "`onSigned` would never run");
+    assert.strictEqual(
+      failure.message,
+      "This signer works as a wallet does: it sends what it signs by itself, and `onSigned` would never run. Nothing was sent. Use a signer with a key. One of your own says with `signsHere` that it runs it",
+    );
   });
   const never = () => Effect.die("it is never signed here");
 

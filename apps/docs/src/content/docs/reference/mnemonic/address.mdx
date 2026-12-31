@@ -1,0 +1,183 @@
+---
+title: Mnemonic.address, xpub, xprv
+description: "The addresses of a seed phrase from its extended public key, on a machine that holds no secret. Also here: how extended keys are written and read."
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+The addresses of a seed phrase, one per index, on a machine that holds no secret. A shop gives each
+customer an address of its own to pay to, and its web server can move none of the money.
+
+What the server holds is an extended public key: a text that starts with `xpub`, which
+[BIP-32](https://github.com/bitcoin/bips/blob/master/bip-0032.mediawiki) describes. It gives every address
+below one path of the phrase, and no private key.
+
+## Usage
+
+Make the `xpub` once, where the phrase is, and check its first address:
+
+```ts title="xpub.ts"
+import { Config, Console, Effect } from "effect";
+import { Mnemonic } from "@ethect/core/mnemonic";
+import { english } from "@ethect/core/mnemonic/english";
+
+const program = Effect.gen(function* () {
+  const phrase = yield* Mnemonic.make(
+    yield* Config.Redacted("MNEMONIC"),
+    english,
+  );
+  const seed = yield* Mnemonic.toSeed(phrase);
+  // the accounts of MetaMask and Foundry are right below this path
+  const xprv = yield* Mnemonic.xprv(seed, "m/44'/60'/0'/0");
+  const xpub = yield* Mnemonic.xpub(xprv);
+  yield* Console.log(xpub); // xpub6…: for the server
+  // the first account of the phrase
+  yield* Console.log(yield* Mnemonic.address(xpub, 0));
+});
+```
+
+The server takes an index per customer:
+
+```ts title="server.ts"
+import { Config, Effect } from "effect";
+import { Mnemonic } from "@ethect/core/mnemonic";
+
+/** `customer` is the number of a row: 0, 1, 2… */
+export const depositAddress = (customer: number) =>
+  Effect.gen(function* () {
+    const xpub = yield* Config.String("DEPOSIT_XPUB");
+    return yield* Mnemonic.address(xpub, customer);
+  });
+```
+
+The account at that address is the one of [`Mnemonic.path(customer)`](/reference/mnemonic/private-key/#path):
+[`Mnemonic.signer`](/reference/mnemonic/signer/) moves its money, where the phrase is.
+
+:::caution[An xpub and one key below it are all the keys]
+Whoever has an `xpub`, and the private key of one account right below it, can compute the private keys of
+all the others. Never give away the key of a deposit address.
+:::
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Mnemonic.address(xpub, index)`](#address) | function | The address at an index of an extended public key. |
+| [`Mnemonic.xprv(seed, path)`](#xprv) | function | The extended private key at a path of a seed. A secret. |
+| [`Mnemonic.xpub(xprv)`](#xpub) | function | The extended public key of an extended private one. |
+| [`Mnemonic.xpubAt(xpub, path)`](#xpubat) | function | The extended public key at a path under another one. |
+| [`Mnemonic.privateKeyAt(xprv, path)`](#privatekeyat) | function | The private key at a path under an extended private key. |
+
+## address
+
+`Mnemonic.address(xpub, index)` gives `Effect<Address.Address, Mnemonic.Error>`. No node is asked.
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `xpub` | `string` | An extended public key: 111 characters that start with `xpub`. |
+| `index` | `number` | A whole number from 0 to 2,147,483,647, which is 2^31 - 1. |
+
+- **Give each customer an index once.** Two customers with one index share an address, and nobody can
+  say who paid.
+- **Leave no long gap.** Many wallets that open the phrase look at the accounts in order, and stop after some
+  that were never used: 20 in [BIP-44](https://github.com/bitcoin/bips/blob/master/bip-0044.mediawiki). The
+  money above is there, and they do not show it. Keep the highest index you gave.
+- **An `xpub` shows all its accounts.** Whoever reads it sees what each customer paid. Keep it on
+  the server, and out of a web page.
+- **Whoever changes the `xpub` of your server is paid in your place.** Compare the first address with the one
+  of your phrase when the server starts.
+
+About one index in 2^127 has no key. BIP-32 says to take the next one, and `InvalidPath` says it.
+
+## xprv
+
+`Mnemonic.xprv(seed, path)` gives `Effect<Redacted<string>, Mnemonic.Error>`: the text that starts with
+`xprv`, as other wallets read it. It holds every key below the path, and no other key of the phrase.
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `seed` | `Redacted<Uint8Array>` | What [`Mnemonic.toSeed`](/reference/mnemonic/private-key/#toseed) gives. |
+| `path` | `string` | `m`, then indexes, as [`Mnemonic.privateKey`](/reference/mnemonic/private-key/#privatekey) takes it. |
+
+It is always a [`Redacted`](https://effect.website/docs/data-types/redacted/), as the phrase is.
+
+## xpub
+
+`Mnemonic.xpub(xprv)` gives `Effect<string, Mnemonic.Error>`: the public half of an extended private key, at
+the same place of the phrase.
+
+## xpubAt
+
+`Mnemonic.xpubAt(xpub, path)` gives `Effect<string, Mnemonic.Error>`: a lower extended public key. The `m`
+of the path is the key you give.
+
+Use it for the `xpub` of a hardware wallet. Many give the one of the account, `m/44'/60'/0'`, which is one
+index above the addresses:
+
+```ts
+import { Effect } from "effect";
+import { Mnemonic } from "@ethect/core/mnemonic";
+
+/** `account` is the xpub of m/44'/60'/0'. */
+const depositAddress = (account: string, index: number) =>
+  Effect.gen(function* () {
+    const receiving = yield* Mnemonic.xpubAt(account, "m/0");
+    return yield* Mnemonic.address(receiving, index);
+  });
+```
+
+Ask your wallet for the first address, and compare: the `xpub` of another path gives other addresses, and
+nothing can say so.
+
+A public key has no hardened index below it. `m/0'` fails with the reason `Hardened`: derive that one from
+the phrase, with [`xprv`](#xprv).
+
+## privateKeyAt
+
+`Mnemonic.privateKeyAt(xprv, path)` gives `Effect<Redacted<string>, Mnemonic.Error>`: the key as
+[`Signer.privateKey`](/reference/signer/private-key/) takes it. The `m` of the path is the key you give, and
+hardened indexes are fine.
+
+A program that collects the deposits can then hold the `xprv` of these accounts, and not the phrase:
+
+```ts
+import { type Redacted, Effect, Layer } from "effect";
+import { Signer } from "@ethect/core";
+import { Mnemonic } from "@ethect/core/mnemonic";
+
+/** `xprv` is the one of m/44'/60'/0'/0. */
+const customer = (xprv: Redacted.Redacted<string>, index: number) =>
+  Layer.unwrap(
+    Effect.map(Mnemonic.privateKeyAt(xprv, `m/${index}`), (key) =>
+      Signer.privateKey(key),
+    ),
+  );
+```
+
+## Errors
+
+They fail with [`Mnemonic.Error`](/reference/mnemonic/#failures).
+
+| Reason | From | When |
+| --- | --- | --- |
+| `InvalidExtendedKey` | all but `xprv` | the text is no extended key of the kind that is asked for, or a character of it was changed |
+| `InvalidPath` | all but `xpub` | the path is not one of BIP-32, the index is out of range, or the key would be deeper than 255 |
+| `Hardened` | `xpubAt` | the path has a hardened index |
+| `InvalidSeed` | `xprv` | fewer than 16 or more than 64 bytes, all zero, or no master key |
+
+The message never repeats a key. An `xprv` given in the place of an `xpub` fails, and is not shown.
+
+Only `xpub` and `xprv` are read. The `ypub`, `zpub` and `tpub` of Bitcoin wallets are for other addresses.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`address`">
+    <Request to="program">the 111 characters are read as 82 bytes, and the last four are compared with their SHA-256, taken twice</Request>
+    <Request to="program">one HMAC-SHA512 of the public key and the index. What it gives is added to the public key</Request>
+    <Request to="program">the address is the end of the Keccak-256 of the new public key. No request</Request>
+  </Phase>
+  <Phase when="`xprv`">
+    <Request to="program">one HMAC-SHA512 for the root, then one per index of the path. The keys on the way are wiped</Request>
+  </Phase>
+</Requests>

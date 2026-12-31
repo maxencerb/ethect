@@ -12,7 +12,6 @@ import {
 import type { nullish as Nullish, optional as Optional } from "../rpc/Method.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import * as Quantity from "../primitives/Quantity.ts";
-import * as Plain from "./plain.ts";
 
 // Each of these reads a key set to `undefined` as an absent key. Only a provider in the page can
 // send one: JSON drops it. What is left out is dropped on the encoded side, before `schema` runs,
@@ -27,7 +26,7 @@ export const optional = <S extends Schema.Top>(schema: S): Optional<S> =>
     Schema.decodeTo(
       Schema.optionalKey(schema),
       SchemaTransformation.transformOptional<S["Encoded"], S["Encoded"] | undefined>({
-        decode: Plain.dropping(Option.filter(Predicate.isNotUndefined), Predicate.isUndefined),
+        decode: Option.filter(Predicate.isNotUndefined),
         encode: identity,
       }),
     ),
@@ -42,7 +41,7 @@ export const nullish = <S extends Schema.Top>(schema: S): Nullish<S> =>
     Schema.decodeTo(
       Schema.optionalKey(schema),
       SchemaTransformation.transformOptional<S["Encoded"], S["Encoded"] | null | undefined>({
-        decode: Plain.dropping(Option.filter(Predicate.isNotNullish), Predicate.isNullish),
+        decode: Option.filter(Predicate.isNotNullish),
         encode: identity,
       }),
     ),
@@ -63,10 +62,6 @@ export const absent = <S extends Schema.Top>(schema: S) =>
     ),
   );
 
-/** A field nothing depends on: an absent key when it is in another shape, and no failure. */
-export const unread = <S extends Schema.Top>(schema: S) =>
-  Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)));
-
 /**
  * A list some nodes leave out, or send as `null`, when it has nothing in it:
  * both decode to an empty one.
@@ -79,11 +74,7 @@ export const emptyIfAbsent = <Item extends Schema.Top>(item: Item) =>
         ReadonlyArray<Item["Encoded"]>,
         ReadonlyArray<Item["Encoded"]> | null | undefined
       >({
-        decode: Plain.dropping(
-          (list) => Option.orElseSome(Option.filter(list, Predicate.isNotNullish), () => []),
-          Predicate.isNullish,
-          () => [],
-        ),
+        decode: (list) => Option.orElseSome(Option.filter(list, Predicate.isNotNullish), () => []),
         encode: identity,
       }),
     ),
@@ -101,7 +92,7 @@ export const ifValid = <S extends Schema.Top>(schema: S) =>
  * A block number or a timestamp that a node writes as a JSON number rather
  * than in hex: a `bigint` all the same, as everywhere else.
  */
-export const bigintFromNumber = Schema.Number.pipe(
+export const bigintFromNumber = Schema.Int.pipe(
   Schema.decodeTo(
     Schema.BigInt.check(
       Schema.isBetweenBigInt({ minimum: 0n, maximum: BigInt(Number.MAX_SAFE_INTEGER) }),
@@ -135,15 +126,11 @@ const unpadded = (wire: string) => wire.replace(/^0x0+(?=[0-9a-fA-F])/, "0x");
 export const named = <const Names extends { readonly [wire: string]: string }>(
   names: Names,
 ): Schema.Codec<Names[keyof Names], string> => {
-  const wires = Object.fromEntries(Object.entries(names).map(([wire, name]) => [name, wire]));
+  const literals = Schema.Literals(Object.keys(names)).transform(Object.values(names));
   return Schema.String.pipe(
-    Schema.decodeTo(Schema.Literals(Object.keys(names)), {
+    Schema.decodeTo(literals, {
       decode: SchemaGetter.transform(unpadded),
       encode: SchemaGetter.passthrough(),
-    }),
-    Schema.decodeTo(Schema.Literals(Object.values(names)), {
-      decode: SchemaGetter.transform((wire) => names[wire]!),
-      encode: SchemaGetter.transform((name) => wires[name]!),
     }),
   ) as Schema.Codec<any, any>;
 };

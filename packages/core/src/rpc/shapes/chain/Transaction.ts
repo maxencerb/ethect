@@ -219,21 +219,13 @@ export const unknownSchema: unknownSchema = Schema.Struct(unknownFields);
 /** A transaction of a type this library does not know, such as an L2's deposit transaction. */
 export interface Unknown extends Schema.Struct.Type<typeof unknownFields> {}
 
-/** `type` as it is written for one type, `"0x2"` for `eip1559`, and no other way. */
-const exactly = <const Wire extends string, const Name extends string>(wire: Wire, name: Name) =>
-  Schema.Literal(wire).pipe(
-    Schema.decodeTo(Schema.Literal(name), {
-      decode: SchemaGetter.transform(() => name),
-      encode: SchemaGetter.transform(() => wire),
-    }),
-  );
-
+// `type` as it is written for one type, `"0x2"` for `eip1559`, and no other way.
 const members = [
-  legacySchema.mapFields(Struct.assign({ type: exactly("0x0", "legacy") })),
-  eip2930Schema.mapFields(Struct.assign({ type: exactly("0x1", "eip2930") })),
-  eip1559Schema.mapFields(Struct.assign({ type: exactly("0x2", "eip1559") })),
-  eip4844Schema.mapFields(Struct.assign({ type: exactly("0x3", "eip4844") })),
-  eip7702Schema.mapFields(Struct.assign({ type: exactly("0x4", "eip7702") })),
+  legacySchema.mapFields(Struct.assign({ type: Schema.Literal("0x0").transform("legacy") })),
+  eip2930Schema.mapFields(Struct.assign({ type: Schema.Literal("0x1").transform("eip2930") })),
+  eip1559Schema.mapFields(Struct.assign({ type: Schema.Literal("0x2").transform("eip1559") })),
+  eip4844Schema.mapFields(Struct.assign({ type: Schema.Literal("0x3").transform("eip4844") })),
+  eip7702Schema.mapFields(Struct.assign({ type: Schema.Literal("0x4").transform("eip7702") })),
   legacySchema,
   eip2930Schema,
   eip1559Schema,
@@ -252,13 +244,11 @@ export interface schema extends Schema.Union<typeof members> {
  * A union tries its members in turn, and each of the six decodes the fields
  * they share before it reads `type`. So the union starts with a copy of each
  * named type whose `type` is its literal on the wire, by which Effect's union
- * goes straight to the one member: an EIP-7702 transaction no longer decodes
- * as four others first. The six follow for what the copies do not take, a type
- * written with padding (`"0x02"`), no type, and types with no name, and decode
- * as before.
+ * goes straight to the one member. The six follow for what the copies do not
+ * take: a type written with padding (`"0x02"`), no type, and types with no name.
  */
 export const schema: schema = Schema.Union(members).annotate({
-  // what a value that is no object is told, as before the copies, which would be listed by type
+  // what a value that is no object is told: without it, the types of the copies would be listed
   expected: "object",
 });
 /** A transaction of any type, told apart by `type`. */

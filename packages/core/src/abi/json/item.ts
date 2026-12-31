@@ -8,9 +8,9 @@ import * as Err from "../../contract/Err.ts";
 import * as Ev from "../../contract/Ev.ts";
 import type * as Fn from "../../contract/Fn.ts";
 import { define } from "../../contract/internal/define.ts";
-import { nothing, one, type Outputs, several } from "../../contract/internal/function.ts";
+import { listed, nothing, one, type Outputs, several } from "../../contract/internal/function.ts";
 import { written } from "../../contract/internal/text.ts";
-import { AbiError } from "../../errors/AbiError.ts";
+import { abiError } from "../../internal/abiError.ts";
 import { refused } from "../types/make.ts";
 import type { Type } from "../Type.ts";
 import type { Fields } from "../types/struct.ts";
@@ -55,17 +55,9 @@ const mutabilityOf = (item: object): Fn.Mutability | undefined => {
  */
 const outputsOf = (outputs: ReadonlyArray<unknown>): Outputs => {
   const types = outputs.map(typeOf);
-  if (types.length === 0) return nothing;
   if (types.length === 1) return one(types[0]!);
   const fields = byName(outputs, types);
-  return fields === undefined
-    ? {
-        types,
-        result: (values) => values,
-        values: (result) => (Array.isArray(result) ? result : []),
-        refused: undefined,
-      }
-    : several(fields);
+  return fields === undefined ? listed(types) : several(fields);
 };
 
 /**
@@ -77,7 +69,8 @@ const fieldsOf = (
   typeOf: (input: unknown) => Type<any, any>,
 ): Fields => {
   const names = inputs.map((input, index) => nameOf(input) ?? `arg${index}`);
-  const twice = names.find((name, index) => names.indexOf(name) !== index);
+  const before = new Set<string>();
+  const twice = names.find((name) => before.size === before.add(name).size);
   return twice === undefined
     ? Object.fromEntries(names.map((name, index) => [name, typeOf(inputs[index])]))
     : { [twice]: refused(`Two fields are named ${twice}`) };
@@ -85,9 +78,9 @@ const fieldsOf = (
 
 /** The declaration of a kind, from its name and its fields. */
 const declare = {
-  event: (name: string, fields: Fields): Declared => ({
+  event: (name: string, fields: Fields, anonymous = false): Declared => ({
     kind: "event",
-    event: Ev.make(name, fields),
+    event: Ev.make(name, fields, { anonymous }),
   }),
   error: (name: string, fields: Fields): Declared => ({
     kind: "error",
@@ -101,12 +94,7 @@ const declare = {
  * whatever is done with it fails, and nothing throws.
  */
 export const failingFunction = (name: string, reason: string): Define => {
-  const outputs: Outputs = {
-    types: [],
-    result: () => undefined,
-    values: () => [],
-    refused: new AbiError({ message: reason }),
-  };
+  const outputs: Outputs = { ...nothing, refused: abiError("InvalidDefinition", reason) };
   return (errors) => define("view", name, { inputs: [refused(reason)], outputs, errors });
 };
 
@@ -138,18 +126,19 @@ const notAList = (name: string, key: string, item: object): string =>
 
 /**
  * What an item of a JSON ABI declares. Nothing for what declares no function,
- * event or error: a constructor, `fallback`, `receive`, an anonymous event,
- * and what has no name to be reached by.
+ * event or error: a constructor, `fallback`, `receive`, and what has no name
+ * to be reached by.
  */
 export const declared = (item: unknown): Declared | undefined => {
   if (!Predicate.hasProperty(item, "type") || !Predicate.hasProperty(item, "name")) return;
   const { type: kind, name } = item;
   if (typeof name !== "string") return;
   if (kind !== "function" && kind !== "event" && kind !== "error") return;
-  if (kind === "event" && flagged(item, "anonymous")) return;
   const inputs = listAt(item, "inputs");
   if (inputs === undefined) return failing(kind, name, notAList(name, "inputs", item));
-  if (kind === "event") return declare.event(name, fieldsOf(inputs, topicOf));
+  if (kind === "event") {
+    return declare.event(name, fieldsOf(inputs, topicOf), flagged(item, "anonymous"));
+  }
   if (kind === "error") return declare.error(name, fieldsOf(inputs, typeOf));
   const mutability = mutabilityOf(item);
   if (mutability === undefined) {

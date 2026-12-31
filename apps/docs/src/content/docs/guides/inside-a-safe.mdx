@@ -51,7 +51,8 @@ import type { Address, Tx } from "@ethect/core";
 import { Safe, SafeApp } from "@ethect/core/safe";
 import { sentence } from "./sentence";
 
-// Other apps ask the same owners: the queue names the one of each transaction.
+// Other apps ask the same owners: the queue names the one of each transaction,
+// as its proposer wrote it. The owners read the calls in Safe before they sign.
 const isOurs = ({ origin }: Safe.Transaction) =>
   URL.parse(origin?.url ?? "")?.origin === location.origin;
 

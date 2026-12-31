@@ -93,14 +93,8 @@ const show = (id: string) =>
 
 - **Codes come in hundreds.** A wallet may answer a more specific code, and it stays in the
   hundred of its kind: test `status >= 200 && status < 300`, not `status === 200`.
-- **No receipts is an empty list.** `receipts` is `[]` when the wallet leaves it out. Once
-  there, the receipts are in the order the transactions were included.
 - **Off-spec answers are read when they are unambiguous.** An `id` that is not a string, a
   missing `chainId`, block numbers as JSON numbers, keys set to `undefined`: see
   [`CallsStatus`](/rpc/types/calls-status/#behavior) for each.
-- **A receipt is a subset.** It has `logs`, `status`, `blockHash`, `blockNumber`, `gasUsed`
-  and `transactionHash`, and its logs are only those of the batch's own calls.
-- **Statuses are names.** The `status` of a receipt decodes from `"0x1"` and `"0x0"` to
-  `"success"` and `"reverted"`. The `status` of the batch stays a number.
 - **Atomic batches may share a receipt.** When `atomic` is `true`, all the calls may be in one
   receipt.

@@ -1,5 +1,5 @@
 import { assert, vi } from "@effect/vitest";
-import { Effect, Fiber, Layer } from "effect";
+import { Effect, Fiber, Layer, Struct } from "effect";
 import { createPublicClient, http } from "viem";
 import { toCoinbaseSmartAccount } from "viem/account-abstraction";
 import { anvil as viemAnvil } from "viem/chains";
@@ -53,6 +53,55 @@ const mail = {
   primaryType: "Mail",
   message: { contents: "hello" },
 } as const;
+
+anvil("Coinbase Smart Wallet, asked to sign for another chain", (it) => {
+  it.effect("refuses before its owner is asked: no contract there would take the signature", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      const asked: Array<string> = [];
+      const passkeys = TestPasskey.layer({ approve: ({ kind }) => asked.push(kind) > 0 });
+      yield* Effect.gen(function* () {
+        const account = SmartAccount.coinbasePasskey(yield* Passkey.create({ name: "Ada" }));
+        const { address } = yield* account;
+        const Ada = SmartAccount.signer(account).pipe(Layer.provide(TestBundler.layer()));
+        const elsewhere = { ...mail, domain: { ...mail.domain, chainId: 8453 } };
+        for (const chainId of [8453, 8453n, "0x2105"]) {
+          const data = { ...elsewhere, domain: { ...mail.domain, chainId } };
+          const error = yield* Effect.flip(Signer.signTypedData(data).pipe(Effect.provide(Ada)));
+          assert.deepInclude(error, { _tag: "SignerError", reason: { _tag: "ChainMismatch" } });
+          assert.include(error.message, "for chain 8453");
+          assert.include(error.message, `on chain ${CHAIN}`);
+        }
+        assert.deepStrictEqual(asked, ["create"]);
+        // the account still gives it to who asks it for that chain, and it is good there alone
+        const { signTypedData } = yield* account;
+        const claim = {
+          address,
+          data: elsewhere,
+          signature: yield* signTypedData(elsewhere, 8453),
+        };
+        const { factory, factoryData } = (yield* account).deployment!;
+        yield* Eth.sendTransactionSync({ from: bob, to: factory, data: factoryData });
+        assert.isFalse(yield* Signature.verifyTypedData(claim));
+        yield* Anvil.setChainId(8453);
+        assert.isTrue(yield* Signature.verifyTypedData(claim));
+        // the same for the account once it is there, given by its address
+        const There = SmartAccount.signer(
+          Effect.map(account, (whole) => Struct.omit(whole, ["deployment"])),
+        ).pipe(Layer.provide(TestBundler.layer()));
+        yield* Anvil.setChainId(CHAIN);
+        const there = yield* Effect.flip(
+          Signer.signTypedData(elsewhere).pipe(Effect.provide(There)),
+        );
+        assert.deepInclude(there, { _tag: "SignerError", reason: { _tag: "ChainMismatch" } });
+        // one with no chain in its domain is for whichever chain the account is on
+        const anywhere = { ...mail, domain: { name: "Mail" } };
+        const signature = yield* Signer.signTypedData(anywhere).pipe(Effect.provide(Ada));
+        assert.isTrue(yield* Signature.verifyTypedData({ address, data: anywhere, signature }));
+      }).pipe(Effect.provide(passkeys));
+    }),
+  );
+});
 
 anvil("Coinbase Smart Wallet, beside viem", (it) => {
   for (const version of ["1", "1.1"] as const) {

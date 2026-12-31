@@ -6,9 +6,11 @@
  * last one says nothing of the chain, and is waited for.
  */
 import { Duration, Effect, Schedule } from "effect";
-import { byNumber, type Head } from "../chain/heads.ts";
+import { byHash, byNumber, type Head } from "../chain/heads.ts";
 import { TransportError } from "../errors/TransportError.ts";
-import { numberOf } from "../internal/blockAt.ts";
+import { numberOf as height } from "../internal/blockAt.ts";
+import { growing } from "../internal/growing.ts";
+import { noBlock } from "../internal/noBlock.ts";
 import * as Now from "../internal/now.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
@@ -27,7 +29,35 @@ export type Blocks = ReadonlyArray<Block>;
 /** How many blocks are remembered: a reorg is followed that far back, and no further. */
 export const remembered = 64;
 
-export { numberOf };
+/** Read a hash as the watcher reads it: a header of another block is no answer. */
+export const numberOf = (block: BlockId.BlockId) =>
+  typeof block === "object" && "blockHash" in block
+    ? Effect.flatMap(byHash(block.blockHash.toLowerCase() as Hash.Hash), (head) =>
+        head === undefined ? Effect.fail(noBlock(block)) : Effect.succeed(head.number),
+      )
+    : height(block);
+
+/**
+ * The number of the block a program starts or ends with. One named by its hash has to be on the
+ * chain: a node still answers for a block that a reorg replaced, and what is at its height now is
+ * another block, with other logs.
+ */
+export const heightOf = (block: BlockId.BlockId): Effect.Effect<bigint, Error, Transport> =>
+  typeof block === "object" && "blockHash" in block
+    ? Effect.tap(numberOf(block), (number) =>
+        Effect.flatMap(byNumber(number), (now) => {
+          if (now?.hash === block.blockHash.toLowerCase()) return Effect.void;
+          return Effect.fail(
+            now === undefined
+              ? noBlock(number)
+              : new TransportError({
+                  reason: { _tag: "MalformedResponse", body: null },
+                  message: `Block ${block.blockHash} is not on the chain any more: block ${number} is ${now.hash} now`,
+                }),
+          );
+        }),
+      )
+    : numberOf(block);
 
 /**
  * A block as a request for logs names an end of its range: one named by an object is read for its
@@ -36,19 +66,19 @@ export { numberOf };
 export const bound = (
   block: BlockId.BlockId | undefined,
 ): Effect.Effect<bigint | BlockId.Tag | undefined, Error, Transport> =>
-  typeof block === "object" ? numberOf(block) : Effect.succeed(block);
+  typeof block === "object" ? heightOf(block) : Effect.succeed(block);
 
 /**
  * How long a node is given to get what another one behind the same URL has: a block, or its logs.
  * It is five blocks of Ethereum.
  */
-export const patience = Duration.seconds(60);
+const patience = Duration.seconds(60);
 
 /** When it is asked again meanwhile: after 250 ms, after 500 ms, then each second. */
-export const waiting = Schedule.min([
-  Schedule.exponential("250 millis"),
-  Schedule.spaced("1 second"),
-]).pipe(Schedule.upTo({ duration: patience }), Now.counted);
+export const waiting = growing("250 millis", "1 second").pipe(
+  Schedule.upTo({ duration: patience }),
+  Now.counted,
+);
 
 /**
  * The block at a height. A node that has none there yet is asked again, for {@link patience}. None

@@ -36,6 +36,8 @@ const viemAnswer = ({ lookup, args }: Exclude<Lookup, { lookup: "avatar" }>): Pr
       return client
         .getEnsAddress({ name: normalize(args[0]), ...coinType(args[1]) })
         .then((address) => address?.toLowerCase() ?? null);
+    case "coin":
+      return client.getEnsAddress({ name: normalize(args[0]), coinType: BigInt(args[1]) });
     case "name":
       return client.getEnsName({ address: args[0] as `0x${string}`, ...coinType(args[1]) });
     case "text":
@@ -63,7 +65,10 @@ describe.skipIf(httpUrl === undefined)("names on a real node", () => {
           );
           continue;
         }
-        const theirs = yield* Effect.promise(() => viemAnswer(lookup));
+        // viem says `null` too when the gateway of the name fails: it is asked once more then
+        const theirs = yield* Effect.promise(() => viemAnswer(lookup)).pipe(
+          Effect.repeat({ until: (theirs) => theirs !== null || ours === null, times: 1 }),
+        );
         if (JSON.stringify(ours) !== JSON.stringify(theirs)) different.push({ file, ours, theirs });
         yield* Effect.sleep(200);
       }

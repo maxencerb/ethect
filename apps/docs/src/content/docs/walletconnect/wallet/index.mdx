@@ -78,7 +78,8 @@ const wallet = Wallet.run({ onProposal, onRequest });
 | `metadata` | [`Wallet.Metadata`](/walletconnect/#metadata) | What apps show of your wallet. Its `redirect` is how an app opens it again on a phone. |
 
 The store it needs is the one of [an app's layer](/walletconnect/#layer), for the browser and for
-Node.
+Node. What an app asks to sign or send is written there before your screens see it. When the store refuses it, they
+never do, and the app hears that nothing was done.
 
 It gives its relay beside `Wallet`: your page can say that the network is away with
 [`Relay.changes`](/walletconnect/relay/#changes).
@@ -110,7 +111,7 @@ Reads the text of a code, `wc:…`. Once it is done, what the app proposes is on
 
 | It fails with | When |
 | --- | --- |
-| `InvalidUri` | The text is no code of WalletConnect version 2, or it is too old. On a device whose clock is five minutes ahead, every code is. |
+| `InvalidUri` | The text is no code of WalletConnect version 2, or it is too old. On a device whose clock is five minutes ahead of the app's, every code is. |
 | `Unreachable` | The relay did not answer in 10 seconds. The code may still be good: read it again once the network is back. |
 | `NoAnswer` | The relay is there, and no proposal came in 10 seconds: the code was used, or its page is closed. |
 | `Unsupported` | The app requires an account that is not on an Ethereum chain. The app is told. |

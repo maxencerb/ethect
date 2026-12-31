@@ -29,7 +29,7 @@ export const Network: Schema.Codec<Network> = Schema.Struct({
 });
 
 /**
- * `Wallets.Shown`, without what it does, which `openWindow` and `leave` of the service do, and without
+ * `Wallets.Shown`, without what it does, which `openWallet` and `leave` of the service do, and without
  * what nobody may write down: there is a key in the text of a code, see `Code`.
  */
 export const Shown = UiSchema.TaggedEnum({
@@ -101,18 +101,25 @@ export const Picked = Schema.Struct({
 });
 export type Picked = typeof Picked.Type;
 
-/** The network that was picked. The wallet is asked to go there for as long as it has no failure. */
-export const Moving = Schema.Struct({
-  chainId: Schema.Number,
+/** Why a wallet is not on the network that was picked. */
+export const MovingFailure = Schema.Struct({
   /**
    * ```text
    * "refused"   they said no
    * "pending"   the wallet still shows an older request, to answer first
-   * "cannot"    the wallet does not know the network, and does not take it
+   * "cannot"    the wallet does not know the network, and does not take it. Or it is a phone that
+   *             approved others as it connected: it has to connect again to have this one
    * "unknown"   anything else
    * ```
    */
-  failure: Schema.NullOr(Schema.Literals(["refused", "pending", "cannot", "unknown"])),
+  reason: Schema.Literals(["refused", "pending", "cannot", "unknown"]),
+});
+export type MovingFailure = typeof MovingFailure.Type;
+
+/** The network that was picked. The wallet is asked to go there for as long as it has no failure. */
+export const Moving = Schema.Struct({
+  chainId: Schema.Number,
+  failure: Schema.NullOr(MovingFailure),
 });
 export type Moving = typeof Moving.Type;
 

@@ -76,6 +76,30 @@ describe("openApp", () => {
     }),
   );
 
+  it.effect("is one more way, beside a press on the wallet, which follows the link each time", () =>
+    Effect.gen(function* () {
+      const phone = yield* showing("phone");
+      const openWallet = Effect.andThen(
+        WalletUi.WalletUi.use((ui) => ui.openWallet),
+        turn,
+      );
+      yield* Effect.gen(function* () {
+        yield* openWallet;
+        yield* pick;
+        yield* phone.code();
+        yield* openWallet;
+        assert.deepStrictEqual(followed, [], "a code with no link opens nothing");
+        yield* phone.code(link);
+        yield* openWallet;
+        yield* openWallet;
+        yield* openApp;
+        assert.lengthOf(followed, 2);
+        yield* WalletUi.WalletUi.use((ui) => ui.leave);
+        assert.strictEqual((yield* state).picked?.wallet, "phone", "the app may have the code");
+      }).pipe(page({ wallets: [phone.wallet] }));
+    }),
+  );
+
   it.effect("does nothing once the press is too old, and leaves the code to be given up", () =>
     Effect.gen(function* () {
       const phone = yield* showing("phone");
@@ -91,6 +115,57 @@ describe("openApp", () => {
         yield* openApp;
         assert.lengthOf(followed, 1);
       }).pipe(page({ wallets: [phone.wallet] }));
+    }),
+  );
+
+  /** The links that the page itself was sent to. */
+  const sent = () => {
+    const went: Array<string> = [];
+    vi.spyOn(window, "location", "get").mockReturnValue(
+      Object.defineProperty({} as Location, "href", {
+        set: (href: string) => {
+          went.push(href);
+        },
+      }),
+    );
+    return went;
+  };
+  const opens = (link: string) =>
+    Effect.gen(function* () {
+      const phone = yield* showing("phone");
+      yield* Effect.gen(function* () {
+        yield* watched;
+        yield* pick;
+        yield* phone.code(link);
+        yield* openApp;
+      }).pipe(page({ wallets: [phone.wallet] }));
+    });
+
+  it.effect("opens an app by a scheme of its own in the page, and a site in a tab", () =>
+    Effect.gen(function* () {
+      const went = sent();
+      yield* opens("phone://main/wc?uri=1");
+      assert.deepStrictEqual([went, followed], [["phone://main/wc?uri=1"], []]);
+      yield* opens("HTTPS://phone.example/wc?uri=1");
+      assert.lengthOf(went, 1);
+      assert.deepStrictEqual(followed, [`${link} _blank noopener noreferrer`]);
+    }),
+  );
+
+  it.effect("follows no link that a browser would run in the page", () =>
+    Effect.gen(function* () {
+      const went = sent();
+      for (const script of [
+        "javascript:void 0",
+        " JavaScript:void 0",
+        "java\nscript:void 0",
+        "vbscript:void 0",
+        "data:text/html,a",
+        "blob:https://example.com/1",
+      ]) {
+        yield* opens(script);
+        assert.deepStrictEqual([went, followed], [[], []], script);
+      }
     }),
   );
 

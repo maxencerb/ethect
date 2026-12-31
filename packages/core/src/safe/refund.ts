@@ -2,15 +2,11 @@
 import { Effect } from "effect";
 import { SafeError } from "../internal/safeError.ts";
 import * as Address from "../primitives/Address.ts";
+import * as Amount from "../primitives/Amount.ts";
 import type * as Safe from "./Safe.ts";
 
-const WEI = 10n ** 18n;
-
 /** An amount of the coin of the chain, as a person reads it. */
-export const ether = (wei: bigint): string => {
-  const part = (wei % WEI).toString().padStart(18, "0").replace(/0+$/, "");
-  return `${wei / WEI}${part && `.${part}`} ether`;
-};
+export const ether = (wei: bigint): string => `${Amount.format(wei, 18)} ether`;
 
 /**
  * More gas than it takes to make the call of a transaction, whatever that call does. It is a part

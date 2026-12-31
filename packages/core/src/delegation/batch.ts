@@ -15,24 +15,30 @@
  */
 import { Effect } from "effect";
 import type * as Call from "../call/Call.ts";
-import { AbiError } from "../errors/AbiError.ts";
+import type { AbiError } from "../errors/AbiError.ts";
+import { abiError } from "../internal/abiError.ts";
 import { word } from "../internal/integer.ts";
+import { unwritable } from "../internal/unwritable.ts";
 import * as Address from "../primitives/Address.ts";
-import type * as Hex from "../primitives/Hex.ts";
+import * as Hex from "../primitives/Hex.ts";
 import type { Delegate, Execution } from "./Delegation.ts";
 
 /** `executeBatch((address target, uint256 value, bytes data)[])`, of `Simple7702Account`. */
-export const EXECUTE_BATCH = "0x34fcd5be";
+const EXECUTE_BATCH = "0x34fcd5be";
 /** `execute(bytes32 mode, bytes executionData)`, of ERC-7821. */
 const EXECUTE = "0xe9ae5c53";
 /** The mode of ERC-7821 for calls that all succeed or all fail. */
 const TOGETHER = "01".padEnd(64, "0");
+/** The same, with bytes beside the calls. */
+const WITH_BYTES = "01000000000078210001".padEnd(64, "0");
+/** Several batches, each with bytes beside its calls or none. All succeed or all fail. */
+const BATCHES = "01000000000078210002".padEnd(64, "0");
 /**
  * What a contract of ERC-7821 is asked before it is sent a batch: `supportsExecutionMode(bytes32)`.
  */
 export const SUPPORTS = { function: EXECUTE, data: `0xd03c7914${TOGETHER}` } as const;
 /** `true`, as a contract answers it. */
-export const YES = `0x${"1".padStart(64, "0")}`;
+export const YES = `0x${word(1)}`;
 /**
  * `execute(((address to, uint256 value, bytes data)[] calls, bool revertOnFailure))`, of Calibur.
  */
@@ -49,54 +55,108 @@ const WORD = 64;
 const padded = (digits: string): string =>
   digits.padEnd(Math.ceil(digits.length / WORD) * WORD, "0");
 
-/** `(address, uint256, bytes)[]` as the only argument of a function: where it starts, then it. */
-const list = (calls: ReadonlyArray<Call.Encoded>): string => {
-  const items = calls.map(({ to = "0x", value, data }) => {
-    const digits = data.slice(2);
-    const head = `${to.slice(2).padStart(WORD, "0")}${word(value)}${word(96)}`;
-    return `${head}${word(digits.length / 2)}${padded(digits)}`;
-  });
+/** Bytes as an argument: how many, then the bytes. */
+const bytes = (digits: string): string => `${word(digits.length / 2)}${padded(digits)}`;
+
+/** An array of what has no fixed size: how many, where each starts, then each. */
+const array = (items: ReadonlyArray<string>): string => {
   let at = items.length * 32;
   const offsets = items.map((item) => {
     const offset = word(at);
     at += item.length / 2;
     return offset;
   });
-  return `${word(32)}${word(items.length)}${offsets.join("")}${items.join("")}`;
+  return `${word(items.length)}${offsets.join("")}${items.join("")}`;
 };
+
+/** `(address, uint256, bytes)[]`. */
+const list = (calls: ReadonlyArray<Call.Encoded>): string =>
+  array(
+    calls.map(
+      ({ to = "0x", value, data }) =>
+        `${to.slice(2).padStart(WORD, "0")}${word(value)}${word(96)}${bytes(data.slice(2))}`,
+    ),
+  );
+
+/** What is the only argument of a function: where it starts, then it. */
+const alone = (argument: string): string => `${word(32)}${argument}`;
 
 /** The first call that is not run as it is written, and why. */
 const misread = (
   calls: ReadonlyArray<Call.Encoded>,
   isItself: boolean,
+  batch = "",
 ): Effect.Effect<never, AbiError> | undefined => {
-  const index = calls.findIndex(({ to }) => !to || (isItself && to === Address.zero));
-  return index < 0
-    ? undefined
-    : Effect.fail(
-        new AbiError({
-          message: `calls[${index}] ${
-            calls[index]!.to
-              ? "is to the zero address, and an account of ERC-7821 reads that as a call to itself"
-              : "deploys a contract, and an account that runs a batch creates none"
-          }`,
-        }),
-      );
+  for (const [index, call] of calls.entries()) {
+    const why = !call.to
+      ? "deploys a contract, and an account that runs a batch creates none"
+      : isItself && call.to === Address.zero
+        ? "is to the zero address, and an account of ERC-7821 reads that as a call to itself"
+        : unwritable(call);
+    if (why !== undefined) {
+      return Effect.fail(abiError("InvalidValue", `${batch}calls[${index}] ${why}`));
+    }
+  }
+  return undefined;
 };
 
 type Written = Effect.Effect<Hex.Hex, AbiError>;
 
 /** A batch for `Simple7702Account`. */
 export const executeBatch = (calls: ReadonlyArray<Call.Encoded>): Written =>
-  misread(calls, false) ?? Effect.sync(() => `${EXECUTE_BATCH}${list(calls)}` as const);
+  misread(calls, false) ?? Effect.sync(() => `${EXECUTE_BATCH}${alone(list(calls))}` as const);
+
+/** A batch for an account of ERC-7821, and the bytes beside its calls. */
+export interface Batch {
+  readonly calls: ReadonlyArray<Call.Encoded>;
+  readonly opData?: Hex.Hex;
+}
+
+/** Why a batch cannot be written. `name` says which of several it is. */
+const unwritten = ({ calls, opData }: Batch, name = "") =>
+  opData === undefined || (Hex.isHex(opData) && opData.length % 2 === 0)
+    ? misread(calls, true, name)
+    : Effect.fail(abiError("InvalidValue", `${name}opData is not whole bytes of hex`));
+
+/** Whether there are bytes beside the calls. ERC-7821 has no bytes for `0x`. */
+const isBeside = (opData: Hex.Hex | undefined): opData is Hex.Hex =>
+  opData !== undefined && opData !== "0x";
+
+/** The `executionData` of one batch: `abi.encode(calls)`, or `abi.encode(calls, opData)`. */
+const executionData = ({ calls, opData }: Batch): string => {
+  const written = list(calls);
+  return isBeside(opData)
+    ? `${word(64)}${word(64 + written.length / 2)}${written}${bytes(opData.slice(2))}`
+    : alone(written);
+};
+
+const executing = (mode: string, data: string) =>
+  `${EXECUTE}${mode}${word(64)}${bytes(data)}` as const;
 
 /** A batch for an account of ERC-7821, all or nothing. */
-export const execute = (calls: ReadonlyArray<Call.Encoded>): Written =>
-  misread(calls, true) ??
-  Effect.sync(() => {
-    const data = list(calls);
-    return `${EXECUTE}${TOGETHER}${word(64)}${word(data.length / 2)}${data}` as const;
-  });
+export const execute = (
+  calls: ReadonlyArray<Call.Encoded>,
+  options?: Pick<Batch, "opData">,
+): Written => {
+  const batch = { ...options, calls };
+  return (
+    unwritten(batch) ??
+    Effect.sync(() =>
+      executing(isBeside(batch.opData) ? WITH_BYTES : TOGETHER, executionData(batch)),
+    )
+  );
+};
+
+/** Several batches for an account of ERC-7821, all or nothing. */
+export const executeBatches = (batches: ReadonlyArray<Batch>): Written => {
+  for (const [index, batch] of batches.entries()) {
+    const why = unwritten(batch, `batches[${index}].`);
+    if (why !== undefined) return why;
+  }
+  return Effect.sync(() =>
+    executing(BATCHES, alone(array(batches.map((batch) => bytes(executionData(batch)))))),
+  );
+};
 
 /**
  * What `encode` of a delegate gives. Fewer than 4 bytes name no function: an account takes them as
@@ -109,9 +169,10 @@ export const encoded = (
   Effect.flatMap(encode(calls), (data) =>
     data.length < 10
       ? Effect.fail(
-          new AbiError({
-            message: `\`encode\` of the delegate ${address} gave ${data}, which calls no function: the calls would not run`,
-          }),
+          abiError(
+            "InvalidValue",
+            `\`encode\` of the delegate ${address} gave ${data}, which calls no function: the calls would not run`,
+          ),
         )
       : Effect.succeed(data),
   );

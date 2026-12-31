@@ -20,10 +20,12 @@ import { SignerError } from "../signer/errors.ts";
 import { Reverted } from "../signer/Estimate.ts";
 import { irreplaceable } from "../signer/irreplaceable.ts";
 import { feesOf } from "../signer/local/drafts.ts";
-import { market } from "../signer/local/fees.ts";
+import * as Gas from "../signer/local/gas.ts";
+import { fitted, type Market, market, twice } from "../signer/local/fees.ts";
 import { type Both, both, type Sender, type Signer } from "../signer/service.ts";
 import { isRefusal } from "../signer/refusals.ts";
 import { unanswered } from "../signer/unanswered.ts";
+import { never } from "../signer/undelegated.ts";
 import { explained } from "../signer/unsent.ts";
 import type { Error } from "../transport/service.ts";
 import { reverted } from "../tx/declared.ts";
@@ -123,16 +125,25 @@ const gasOf = (
       );
 
 /**
- * The fields of each transaction, with the fees a signer with a key picks under this limit, or its
- * `FeeTooHigh`. Without a limit the node picks them.
+ * The fields of each transaction, with the fees a signer with a key picks under the maxima and by
+ * `Tx.Fees`, or its `GasPriceTooHigh` and `FeeTooHigh`. With none of these the node picks them. A
+ * `maxFee` is for the gas too, so `measure` gives that first, for all of them.
  */
-const priced = Effect.fnUntraced(function* (fields: ReadonlyArray<Tx.Fields>, limit?: bigint) {
-  if (limit === undefined) return fields;
+const priced = Effect.fnUntraced(function* <E, R>(
+  fields: ReadonlyArray<Tx.Fields>,
+  { maxGasPrice, maxFee }: Tx.Maxima,
+  measure: (blockGas: Market["blockGas"]) => Effect.Effect<ReadonlyArray<bigint>, E, R>,
+) {
   const suggested = yield* market;
+  if ((maxGasPrice ?? maxFee) === undefined && suggested.rule === twice) return fields;
   const mark = yield* Marking;
-  return yield* Effect.forEach(fields, (one) =>
-    Effect.map(feesOf(one, suggested, limit, mark), (fees) => ({ ...one, ...fees })),
+  const all = yield* Effect.forEach(fields, (one) =>
+    Effect.map(feesOf(one, suggested, maxGasPrice, mark), (fees) => ({ ...one, ...fees })),
   );
+  if (maxFee === undefined) return all;
+  const gas = yield* measure(suggested.blockGas);
+  const drafts = all.map((one, index) => ({ ...one, gas: gas[index]! }));
+  return yield* fitted(drafts, fields, suggested.base, maxFee, mark);
 });
 
 /** The node was asked to send: what is no refusal is no answer. */
@@ -160,6 +171,15 @@ const noKey = (what: string) =>
 
 const unsupported = (reason: TxUnsupported["reason"], message: string) =>
   new TxUnsupported({ reason, message });
+
+const undelegated = () =>
+  unsupported(
+    { _tag: "Signing" },
+    "TestSigner holds no key: its account signs no authorization, so it delegates to nothing",
+  );
+
+const unsigned = () =>
+  unsupported({ _tag: "Signing" }, "TestSigner holds no key: it signs nothing without sending");
 
 const service = (
   { atomic = "unsupported", unattended = false, accounts: given = accounts }: Options,
@@ -220,7 +240,7 @@ const service = (
     chainId: number,
     calls: ReadonlyArray<Call.Encoded>,
     fields?: Tx.Fields | ReadonlyArray<Tx.Fields>,
-    limit?: bigint,
+    maxima: Tx.Maxima = {},
   ) =>
     Effect.gen(function* () {
       if (atomic === "unsupported") {
@@ -231,16 +251,20 @@ const service = (
       }
       const refused = listed(fields);
       if (refused !== undefined) return yield* refused;
-      const [first] = yield* priced([(fields as Tx.Fields | undefined) ?? {}], limit);
-      const shared = set(first);
       const batch = calls.flatMap(({ to, ...call }) => (to === undefined ? [] : [{ to, ...call }]));
       if (batch.length < calls.length) return yield* creation();
-      const request = { ...Batch.request(from, batch), ...shared };
-      const gas = yield* gasOf(
-        request,
-        ({ data, cause }) => new Reverted({ ...Batch.failure(data), ...(cause && { cause }) }),
-        Batch.override(from),
+      const measured = (more: Tx.Fields | undefined) =>
+        gasOf(
+          { ...Batch.request(from, batch), ...set(more) },
+          ({ data, cause }) => new Reverted({ ...Batch.failure(data), ...(cause && { cause }) }),
+          Batch.override(from),
+        );
+      const given = (fields as Tx.Fields | undefined) ?? {};
+      const [first] = yield* priced([given], maxima, () =>
+        Effect.map(measured(given), (gas) => [gas]),
       );
+      const shared = set(first);
+      const gas = yield* measured(first);
       const id = yield* batches.send(from, batch, { ...shared, gas }, sending);
       const handle: Tx.Handle = { _tag: "Handle", kind: KIND, id, from, chainId };
       return handle;
@@ -256,7 +280,8 @@ const service = (
     sender: {
       accounts: held,
       capabilities: () => Effect.succeed({ atomic, unattended, all: {} }),
-      picksFees: () => Effect.succeed(true),
+      capsFees: () => Effect.succeed(true),
+      delegates: () => never((_delegate, verb) => (verb === "sent" ? undelegated() : unsigned())),
       submit: own(
         ({
           calls,
@@ -265,16 +290,11 @@ const service = (
           chainId,
           capabilities,
           fields: given,
-          limit,
           delegate,
+          ...maxima
         }) =>
           Effect.gen(function* () {
-            if (delegate !== undefined) {
-              return yield* unsupported(
-                { _tag: "Signing" },
-                "TestSigner holds no key: its account signs no authorization, so it delegates to nothing",
-              );
-            }
+            if (delegate !== undefined) return yield* undelegated();
             const lacking = Batch.required(capabilities);
             if (lacking !== undefined) {
               return yield* unsupported(
@@ -294,8 +314,15 @@ const service = (
               .find(Predicate.isNotUndefined);
             if (refused !== undefined) return yield* refused;
             return calls.length > 1 && together
-              ? yield* asOne(from, chainId, calls, given, limit)
-              : yield* each(from, chainId, calls, yield* priced(fields, limit));
+              ? yield* asOne(from, chainId, calls, given, maxima)
+              : yield* each(
+                  from,
+                  chainId,
+                  calls,
+                  yield* priced(fields, maxima, (blockGas) =>
+                    Effect.mapError(Gas.of(from, calls, fields, blockGas), explained),
+                  ),
+                );
           }),
       ),
       replace: irreplaceable("test it with `Signer.privateKey`, on anvil"),
@@ -326,13 +353,7 @@ const service = (
         }).pipe(
           Effect.mapError((error) => (error._tag === "SignerError" ? error : unanswered(error))),
         ),
-      signTransaction: () =>
-        Effect.fail(
-          unsupported(
-            { _tag: "Signing" },
-            "TestSigner holds no key: it signs nothing without sending",
-          ),
-        ),
+      signTransaction: () => Effect.fail(unsigned()),
     },
   };
 };

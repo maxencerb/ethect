@@ -195,7 +195,9 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
     Effect.gen(function* () {
       const { send, asked, store } = page(() => Effect.die("It signs"));
       store.held.set(key, "{}");
-      assert.strictEqual((yield* Effect.flip(send()))._tag, "TxLost");
+      const error = yield* Effect.flip(send());
+      assert(error._tag === "TxLost");
+      assert.deepStrictEqual(error.reason, { _tag: "Unreadable", begins: "{}" });
       assert.strictEqual(asked(), 0);
       assert.strictEqual(store.held.get(key), "{}");
     }),
@@ -443,6 +445,21 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
           effect.pipe(signer.provide, store.provide, MockPool.make().provide),
       };
     };
+
+    it.effect("the signer never says where it signs: the key may hold a payment already", () =>
+      Effect.gen(function* () {
+        const store = storing();
+        const signer = scripted({ signsHere: () => Effect.never });
+        const send = Tx.sendOnce(pay, { key, timeout }).pipe(
+          signer.provide,
+          store.provide,
+          MockPool.make().provide,
+        );
+        assert.isUndefined(isLost(yield* after(yield* Effect.forkChild(send))).pending);
+        assert.deepStrictEqual(store.wrote, []);
+        assert.deepStrictEqual(signer.asked.submits, []);
+      }),
+    );
 
     it.effect("nothing was asked yet: nothing was sent, and the key is free", () =>
       Effect.gen(function* () {

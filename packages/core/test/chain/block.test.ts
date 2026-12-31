@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Layer, Option, Schedule, Stream, Tracer } from "effect";
+import { Duration, Effect, Fiber, Latch, Layer, Option, Schedule, Stream, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 import { Block, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
@@ -8,10 +8,7 @@ import { cut } from "../harness/cut.ts";
 import * as MockChain from "../harness/mockChain.ts";
 import * as MockSocket from "../harness/mockSocket.ts";
 import { alone } from "../harness/transports.ts";
-
-/** Lets the other fibers run until `condition` holds. Everything here is in memory. */
-const until = (condition: () => boolean) =>
-  Effect.repeat(Effect.yieldNow, { until: () => condition() });
+import { until, settled } from "../harness/waits.ts";
 
 /** Watches the blocks in a fiber of its own, and notes each one. */
 const watching = Effect.gen(function* () {
@@ -24,11 +21,6 @@ const watching = Effect.gen(function* () {
 });
 
 const numbers = (heads: ReadonlyArray<Block.Head>) => heads.map((head) => Number(head.number));
-
-/** Lets the other fibers run for a while: long enough for anything that is not waiting to be done. */
-const settled = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, {
-  discard: true,
-});
 
 /** Runs over a node that cannot push, asked every second unless told otherwise. */
 const polling = (node: MockChain.MockChain, every: Duration.Input | "auto" = "1 second") =>
@@ -555,8 +547,8 @@ describe("Block.watch, over a transport that pushes", () => {
         }
         yield* until(() => heads.length === 4);
         assert.deepStrictEqual(heads, [node.at(4), node.at(5), node.at(6), node.at(7)]);
-        // nothing is polled: the one block asked for is the first
-        yield* TestClock.adjust("1 minute");
+        // nothing is polled: the one block asked for is the first, until the node is silent for long
+        yield* TestClock.adjust("15 seconds");
         assert.strictEqual(latestAsked(node), 1);
       }).pipe(run);
     }),
@@ -585,6 +577,60 @@ describe("Block.watch, over a transport that pushes", () => {
         yield* second.stop;
         yield* until(() => sent("eth_unsubscribe") === 1);
         assert.strictEqual(sent("eth_subscribe"), 1);
+      }).pipe(run);
+    }),
+  );
+
+  it.effect("is joined however long the node had no block to push", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      const { sent, run } = pushing(node);
+      yield* Effect.gen(function* () {
+        const first = yield* watching;
+        yield* until(() => first.heads.length === 1 && sent("eth_subscribe") === 1);
+        // a subscription is not late, as a poller that has not asked for so long is
+        yield* TestClock.adjust("1 hour");
+        const asked = latestAsked(node);
+        const second = yield* watching;
+        yield* until(() => second.heads.length === 1);
+        yield* settled;
+        assert.deepStrictEqual(second.heads, [node.at(4)]);
+        assert.strictEqual(sent("eth_subscribe"), 1);
+        assert.strictEqual(latestAsked(node), asked);
+      }).pipe(run);
+    }),
+  );
+
+  it.effect("keeps 4,096 blocks for a slow reader, who starts over from the oldest of them", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 1 });
+      const { push, sent, run } = pushing(node);
+      const pushed = 5_000;
+      yield* Effect.gen(function* () {
+        const slow = Latch.makeUnsafe(false);
+        const heads: Array<bigint> = [];
+        yield* Block.watch.pipe(
+          Stream.runForEach(({ number }) =>
+            Effect.andThen(
+              Effect.sync(() => heads.push(number)),
+              slow.await,
+            ),
+          ),
+          Effect.forkChild,
+        );
+        const quick = yield* watching;
+        yield* until(() => heads.length === 1 && sent("eth_subscribe") === 1);
+        for (let block = 0; block < pushed; block++) {
+          node.mine();
+          push();
+        }
+        yield* until(() => quick.heads.length === pushed + 1);
+        slow.openUnsafe();
+        yield* until(() => heads.at(-1) === BigInt(pushed));
+        assert.deepStrictEqual(heads.slice(0, 2), [0n, BigInt(pushed - 2 ** 12 + 1)]);
+        assert.strictEqual(heads.length, 1 + 2 ** 12);
+        // whoever is fast has them all
+        assert.isTrue(quick.heads.every(({ number }, index) => number === BigInt(index)));
       }).pipe(run);
     }),
   );

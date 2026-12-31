@@ -125,6 +125,7 @@ const TO = Address.makeUnsafe("0x…"); // who is paid
 
 const sent = await Effect.gen(function* () {
   const [from] = yield* Eth.accounts();
+  if (!from) return { sent: false as const };
   return yield* Eth.sendTransaction({ from, to: TO, value: 10n ** 16n }).pipe(
     Effect.map((hash) => ({ sent: true as const, hash })),
     Effect.catchReason("RpcError", "UserRejectedRequest", () =>
@@ -147,7 +148,7 @@ transaction, not that it is mined or that it succeeded.
 
 - **Type:** [`TransactionRequest.TransactionRequest`](/rpc/types/transaction-request/)
 
-The transaction to send. Every field is optional: the node or wallet fills in what is missing.
+The type makes every field optional. Give `from` and the call or creation code. The node or wallet can fill in gas, fees and nonce.
 
 | Field | Type | Description |
 | --- | --- | --- |
@@ -196,8 +197,8 @@ const hash = Eth.sendTransaction({
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

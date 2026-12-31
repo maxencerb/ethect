@@ -7,6 +7,7 @@ import { base } from "../../src/chains.ts";
 import { CoinbaseWallet } from "../../src/coinbase.ts";
 import { Connection, Signer, Wallets } from "../../src/index.ts";
 import type { TestCoinbase } from "../../src/testing.ts";
+import { turn } from "../harness/waits.ts";
 import { HASH, node, submission } from "../signer/wallet/scripted.ts";
 import { followed } from "../wallets/app.ts";
 import { ask, options, SIGNATURE, until, wallet } from "./app.ts";
@@ -29,11 +30,6 @@ const button = (seen: ReadonlyArray<Connection.Waiting | undefined>) => {
   const shows = Option.getOrUndefined(seen.at(-1)?.shows ?? Option.none());
   return shows?._tag === "Window" ? shows : undefined;
 };
-
-/** Lets a request reach the browser, and its refusal come back. */
-const turn = Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve))).pipe(
-  Effect.repeat({ times: 20 }),
-);
 
 /** How long a request waits before it fails, in ms, and what it fails with. */
 const failing = Effect.fnUntraced(function* <E extends { readonly message: string }, R>(

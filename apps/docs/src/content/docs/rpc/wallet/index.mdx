@@ -50,7 +50,11 @@ The exception is `wallet_sendTransaction`, which is
 | [`getPermissions`](/rpc/wallet/permissions/#getpermissions) | `Permission[]` | The permissions the user gave the app (EIP-2255). |
 | [`requestPermissions`](/rpc/wallet/permissions/#requestpermissions) | `Permission[]` | Asks the user for permissions (EIP-2255). |
 | [`revokePermissions`](/rpc/wallet/permissions/#revokepermissions) | `void` | Gives permissions back. |
-| [`grantPermissions`](/rpc/wallet/permissions/#grantpermissions) | `PermissionGrant` | Asks the user to let a session key or account act for them (ERC-7715, a draft). |
+| [`requestExecutionPermissions`](/rpc/wallet/permissions/#requestexecutionpermissions) | `ExecutionPermission[]` | Asks the user to let another account act for them (ERC-7715, a draft). |
+| [`getGrantedExecutionPermissions`](/rpc/wallet/permissions/#getgrantedexecutionpermissions) | `ExecutionPermission[]` | The ones the user granted and has not taken back. |
+| [`getSupportedExecutionPermissions`](/rpc/wallet/permissions/#getsupportedexecutionpermissions) | by type | The ones the wallet can grant. |
+| [`revokeExecutionPermission`](/rpc/wallet/permissions/#revokeexecutionpermission) | `void` | Takes one back. |
+| [`grantPermissions`](/rpc/wallet/permissions/#grantpermissions) | `PermissionGrant` | Asks for one in the first form of ERC-7715. |
 
 ## Chains and assets
 
@@ -109,11 +113,11 @@ for them.
 
 ## Behavior
 
-- **Nothing to return.** `disconnect`, `revokePermissions`, `switchEthereumChain`,
-  `addEthereumChain` and `showCallsStatus` have no result. Whatever the wallet answers is
+- **Nothing to return.** `disconnect`, `revokePermissions`, `revokeExecutionPermission`,
+  `switchEthereumChain`, `addEthereumChain` and `showCallsStatus` have no result. Whatever the wallet answers is
   ignored, and the effect succeeds with `void`.
-- **Drafts.** `connect`, `disconnect`, `addSubAccount`, `grantPermissions` and `getAssets`
-  follow ERCs that are still drafts. Their shapes can change, and a wallet may not serve them.
+- **Drafts.** `connect`, `disconnect`, `addSubAccount`, `grantPermissions`, `getAssets` and the
+  methods of execution permissions follow ERCs that are still drafts. Their shapes can change, and a wallet may not serve them.
 - **A node is not a wallet.** anvil 1.11 serves `requestAccounts`, `personalSign` and
   `sendTransaction`, and answers every `wallet_` method with the reason `MethodNotFound`.
 - **Events are streams.** The accounts and the chain of a wallet change without a call. Follow

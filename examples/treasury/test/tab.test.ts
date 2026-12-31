@@ -97,6 +97,31 @@ describe.runIf(process.env["NIGHT"]).concurrent("in a tab, at night", () => {
     await expect(status(app)).toContainText("0 of 3 payments made, 3 left");
   });
 
+  test("keeps a list that it cannot read, and pays no other until its user looked", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await connect(app, "Plain Wallet");
+    const kept = () =>
+      page.evaluate(() =>
+        Object.entries(localStorage).filter(([key]) => key.startsWith("sending:")),
+      );
+    await pay(app);
+    await expect(prompt(app)).toBeVisible();
+    const [[key]] = (await kept()) as [[string, string]];
+    const later = `{"version":9,"to":"ada.eth"}`; // of a page that came after this one
+    await page.evaluate(([key, text]) => localStorage.setItem(key!, text!), [key, later]);
+    await page.reload();
+    await expect(page.getByRole("alert")).toContainText("cannot read");
+    await expect(page.getByRole("alert")).toContainText("ada.eth");
+    await expect(page.getByLabel("Payments, one on each line")).toHaveCount(0);
+    expect(await kept()).toEqual([[key, later]]);
+    await app.reject(); // the window of the wallet is still there
+    await page.getByRole("button", { name: "I looked. Start a new list" }).click();
+    await expect(page.getByLabel("Payments, one on each line")).toBeVisible();
+    expect(await kept()).toEqual([]);
+  });
+
   test("waits again for what was sent before a reload", async ({ app }) => {
     await connect(app, "Batching Wallet");
     await app.run(Anvil.setAutomine(false));

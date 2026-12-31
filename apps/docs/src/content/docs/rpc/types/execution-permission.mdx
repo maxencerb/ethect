@@ -1,0 +1,96 @@
+---
+title: ExecutionPermission
+description: A permission for another account to act for a user, as wallet_requestExecutionPermissions and the methods beside it exchange it (ERC-7715, a draft). What an app asks for, what the user granted, and what a wallet can grant.
+---
+
+A permission for another account to act for a user, as
+[`Wallet.requestExecutionPermissions`](/rpc/wallet/permissions/#requestexecutionpermissions) and
+the methods beside it exchange it (ERC-7715, a draft).
+
+```ts
+import { Address } from "@ethect/core";
+import type { ExecutionPermission } from "@ethect/core/rpc";
+
+const monthly = (to: Address.Address, until: number) => {
+  const expiry: ExecutionPermission.Expiry = {
+    type: "expiry",
+    data: { timestamp: until },
+  };
+  const request: ExecutionPermission.Request = {
+    chainId: 8453,
+    to,
+    permission: {
+      type: "erc20-token-periodic",
+      isAdjustmentAllowed: false,
+      data: {
+        tokenAddress: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        // 10 USDC, in hex, every 30 days
+        periodAmount: "0x989680",
+        periodDuration: 30 * 86_400,
+      },
+    },
+    rules: [expiry],
+  };
+  return request;
+};
+```
+
+## Schemas
+
+| Schema, type | Describes |
+| --- | --- |
+| `ExecutionPermission.requestSchema`, `ExecutionPermission.Request` | what to ask for. Passed to [`Wallet.requestExecutionPermissions`](/rpc/wallet/permissions/#requestexecutionpermissions) |
+| `ExecutionPermission.schema`, `ExecutionPermission.ExecutionPermission` | what the user granted. Returned by the same, and by [`Wallet.getGrantedExecutionPermissions`](/rpc/wallet/permissions/#getgrantedexecutionpermissions) |
+| `ExecutionPermission.permissionSchema`, `ExecutionPermission.Permission` | what the account may do: the `permission` of both |
+| `ExecutionPermission.ruleSchema`, `ExecutionPermission.Rule` | what narrows it: the `rules` of both |
+| `ExecutionPermission.expirySchema`, `ExecutionPermission.Expiry` | the one rule that the ERC defines. Written as a rule, and read from the rules |
+| `ExecutionPermission.supportedSchema`, `ExecutionPermission.Supported` | what a wallet can grant, by type. Returned by [`Wallet.getSupportedExecutionPermissions`](/rpc/wallet/permissions/#getsupportedexecutionpermissions) |
+
+## Request fields
+
+`ExecutionPermission.Request`, what an app asks for.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `chainId` | `number` | the chain the permission is for |
+| `from` | [`Address`](/reference/primitives/address/) (optional) | the account of the user. Without it, the user picks one |
+| `to` | [`Address`](/reference/primitives/address/) | the account that may act |
+| `permission` | `ExecutionPermission.Permission` | in the shape below |
+| `rules` | `ReadonlyArray<ExecutionPermission.Rule>` (optional) | each a `type` and its `data` |
+
+## Granted fields
+
+`ExecutionPermission.ExecutionPermission` has the fields of the request, with the values the user
+granted, and these.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `context` | [`Hex`](/reference/primitives/hex/) | names the permission: to use it (ERC-7710), and to take it back |
+| `delegationManager` | [`Address`](/reference/primitives/address/) | the contract that `to` calls with the `context` |
+| `dependencies` | `ReadonlyArray<{ factory: Address, factoryData: Hex }>` | the accounts to deploy first, each with one call to its `factory` |
+
+## Permission fields
+
+`ExecutionPermission.Permission`.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `type` | `string` | the kind of permission |
+| `isAdjustmentAllowed` | `boolean` | whether the wallet may grant more, or less, than what is asked |
+| `data` | `{ [name: string]: unknown }` | what it holds depends on `type` |
+
+## Behavior
+
+- **The types are open.** The ERC defines the envelope and the rule `expiry`, and names no list
+  of permissions. MetaMask has `native-token-stream`, `native-token-periodic`,
+  `native-token-allowance`, the same three for `erc20-token-…`, and two that take approvals back.
+  Its fields are not those of the examples of the ERC: an allowance is `allowanceAmount` in
+  MetaMask, and `allowance` in the text.
+- **Amounts are written as the wallet reads them.** What is in `data` goes out as you wrote it: a
+  hex string for MetaMask. A `bigint` is no JSON, and the request fails before it is sent.
+- **An expiry is in seconds.** `timestamp` is a JSON number, in seconds of Unix time.
+- **Read a rule with its schema.** `Schema.is(ExecutionPermission.expirySchema)` finds the
+  expiry among the `rules`, with its type. One whose `timestamp` is no number is not found.
+- **No rule.** A wallet may write `null` for `rules`: it is read as an absent key.
+- **Lowercase addresses.** The addresses of an answer decode to lowercase, whatever case the
+  wallet sent. Those inside a `data` stay as they are.

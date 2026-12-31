@@ -4,7 +4,7 @@ import { anvil } from "../../../src/chains.ts";
 import { Abi, type Address, Call, Chain, Fn } from "../../../src/index.ts";
 import { register } from "../../../src/internal/chain.ts";
 import * as FakeNode from "../fakeNode.ts";
-import { ran, wire } from "./machines.ts";
+import { ran, recording, wire } from "./machines.ts";
 
 const AT = "0x00000000000000000000000000000000000000a1" as Address.Address;
 
@@ -20,17 +20,6 @@ const started = (chain: Chain.Chain, value: number) => {
   const node = FakeNode.make({ chainId: chain.id, contract: () => FakeNode.word(value) });
   register(node.transport, chain);
   return node;
-};
-
-/** A store in memory that says what it was asked and given. */
-const recording = () => {
-  const asked: Array<string> = [];
-  const written: Array<string> = [];
-  const store: Call.Store = {
-    get: (key) => Effect.sync(() => void asked.push(key)),
-    set: (key) => Effect.sync(() => void written.push(key)),
-  };
-  return { asked, written, store };
 };
 
 describe("a local chain, as anvil", () => {

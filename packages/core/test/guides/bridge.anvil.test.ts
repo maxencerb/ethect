@@ -47,11 +47,11 @@ interface Guide {
     amount: bigint,
   ) => Program<ReadonlyArray<Tx.Receipt>>;
   readonly start: (value: bigint) => Program<void>;
-  readonly started: (hash: Hash.Hash) => Program<Withdrawal.Withdrawal>;
-  readonly next: (hash: Hash.Hash) => Program<Withdrawal.Status>;
+  readonly started: (hash: Hash.Hash, by?: Address.Address) => Program<Withdrawal.Withdrawal>;
+  readonly next: (hash: Hash.Hash, by?: Address.Address) => Program<Withdrawal.Status>;
   readonly back: (what: string) => Program<void>;
   readonly sentence: (status: Withdrawal.Status) => string;
-  readonly show: (hash: Hash.Hash) => Program<string>;
+  readonly show: (hash: Hash.Hash, me: Address.Address) => Program<string>;
 }
 
 /** `back.ts` is given what is typed after its name, and is run by the test. */
@@ -70,6 +70,8 @@ const DAY = 86_400n;
 
 /** A withdrawal of Base that was recorded, by the transaction that started it. */
 const ON_BASE = "0x71bf47148e05d48cc94e9ee70f3f382193390d469da86c4ec68a41ec96d74bdf" as Hash.Hash;
+/** Who started it. */
+const STARTER = "0xff77c0ed0b6b13a20446969107e5867abc46f53a" as Address.Address;
 
 /** Runs a program and keeps what it prints in `lines`. */
 const printing =
@@ -112,19 +114,21 @@ const away = new TransportError.TransportError({
 
 /**
  * Runs a program to its end. Its clock moves while it waits and asks nothing: minutes and pauses go
- * by at once, and no request takes too long. A block comes every twelve seconds of it, unless
- * `isHeld` says no.
+ * by at once, and no request takes too long. A block comes for what the program asked, twelve seconds of
+ * its clock later. While it asks nothing none comes, since nobody would see it: ten minutes of a pause
+ * are fifty blocks.
  */
 const hurried = <A, E, R>(
   program: Effect.Effect<A, E, R>,
-  hand: (request: Request) => Effect.Effect<any, Transport.Error> = ({ ask }) => ask,
-  isHeld: () => boolean = () => false,
+  hand: (request: Request) => Effect.Effect<any, Transport.Error>,
 ) =>
   Effect.gen(function* () {
     let asking = 0;
+    let hasAsked = false;
     const counted = (request: Request) =>
       Effect.suspend(() => {
         asking += 1;
+        hasAsked = true;
         return Effect.ensuring(
           hand(request),
           Effect.sync(() => (asking -= 1)),
@@ -132,9 +136,13 @@ const hurried = <A, E, R>(
       });
     const fiber = yield* Effect.forkChild(program.pipe(through(counted)));
     while (fiber.pollUnsafe() === undefined) {
-      yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 2)));
+      // the program goes as far as it can: to its next request, or to its next wait
+      yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
       if (asking > 0) continue;
-      if (!isHeld()) yield* Anvil.mine().pipe(Transport.on(mainnet));
+      if (hasAsked) {
+        hasAsked = false;
+        yield* Anvil.mine().pipe(Transport.on(mainnet));
+      }
       yield* TestClock.adjust("12 seconds");
     }
     return yield* Fiber.join(fiber);
@@ -224,10 +232,15 @@ recorded(
   "a withdrawal, one visit after the other: proved, waited for, finalised",
   Effect.gen(function* () {
     const withdrawal = yield* started(ON_BASE);
-    assert.strictEqual(yield* show(ON_BASE), "Prove your withdrawal");
+    assert.strictEqual(Withdrawal.describe(withdrawal).from, STARTER);
+    assert.strictEqual(yield* show(ON_BASE, STARTER), "Prove your withdrawal");
+    // of a transaction that several people share, each has their own
+    assert.deepStrictEqual(yield* started(ON_BASE, STARTER), withdrawal);
+    const others = yield* Effect.flip(started(ON_BASE, alice.address));
+    assert.strictEqual(others._tag, "NotStarted");
     const { until, proof } = waitOf(yield* next(ON_BASE));
-    assert.strictEqual(yield* show(ON_BASE), sentence(yield* statusOf(withdrawal)));
-    assert.match(yield* show(ON_BASE), /^Ready to finish on /);
+    assert.strictEqual(yield* show(ON_BASE, STARTER), sentence(yield* statusOf(withdrawal)));
+    assert.match(yield* show(ON_BASE, STARTER), /^Ready to finish on /);
     // a turn too early: nothing is sent, and the wait is the same
     assert.strictEqual(waitOf(yield* next(ON_BASE)).until, until);
 
@@ -239,9 +252,9 @@ recorded(
 
     yield* daysLater(withdrawal);
     const ready = yield* statusOf(withdrawal);
-    assert.strictEqual(yield* show(ON_BASE), "Finish your withdrawal");
+    assert.strictEqual(yield* show(ON_BASE, STARTER), "Finish your withdrawal");
     yield* next(ON_BASE);
-    assert.strictEqual(yield* show(ON_BASE), "Finished");
+    assert.strictEqual(yield* show(ON_BASE, STARTER), "Finished");
     // once more: nothing is sent
     yield* next(ON_BASE);
     assert.deepStrictEqual(yield* onChain, { proven: 1, finalized: 1 });
@@ -324,11 +337,13 @@ recorded(
   Effect.gen(function* () {
     const withdrawal = yield* started(ON_BASE);
     const lines: Array<string> = [];
-    // no node answers during the first turn, nor right after each send
+    // no node answers for thirty turns, nor right after each send
     let silent = 30;
+    let refused = 0;
     const hand = ({ method, ask }: Request) => {
       if (silent > 0) {
         silent -= 1;
+        refused += 1;
         return Effect.fail(away);
       }
       if (method === "eth_sendRawTransaction") silent = 3;
@@ -342,6 +357,7 @@ recorded(
       yield* Effect.sleep("20 millis");
     yield* daysLater(withdrawal);
     yield* Fiber.join(fiber);
+    assert.strictEqual(refused, 30 + 3 + 3);
     assert.strictEqual(lines[0], away.message);
     assert.strictEqual(lines.at(-1), "Finalized");
     assert.isTrue(
@@ -358,7 +374,7 @@ recorded(
     const withdrawal = yield* started(ON_BASE);
     const first = waitOf(yield* next(ON_BASE)).proof;
     yield* settled(first.game, 1, yield* Call.timestamp.pipe(Transport.on(mainnet)));
-    assert.strictEqual(yield* show(ON_BASE), "Prove your withdrawal again");
+    assert.strictEqual(yield* show(ON_BASE, STARTER), "Prove your withdrawal again");
     const second = waitOf(yield* next(ON_BASE)).proof;
     assert.notStrictEqual(second.game, first.game);
     yield* daysLater(withdrawal);

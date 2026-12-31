@@ -47,6 +47,17 @@ describe("types of delegation", () => {
     void device.pipe(Delegation.batching(Delegation.simple7702));
   });
 
+  it("a sender of a program may leave out whether it delegates, and answers with a boolean", () => {
+    type Sender = Signer.Sender["Service"];
+    expectTypeOf<Pick<Sender, "delegates">>().toEqualTypeOf<{
+      readonly delegates?: (account: Address.Address) => Effect.Effect<boolean, Signer.Error>;
+    }>();
+    const { delegates: _delegates, ...without } = {} as Sender;
+    expectTypeOf(without).toExtend<Sender>();
+    // @ts-expect-error the words of a refusal are those of `submit`: this one says yes or no
+    void ({ ...without, delegates: () => Effect.succeed("no") } satisfies Sender);
+  });
+
   it("the verbs that delegate need an Authorizer, and those that read a node alone", () => {
     const sent = Tx.send({ to: Address.zero });
     const delegating = sent.pipe(Tx.delegate(Address.zero));
@@ -109,6 +120,16 @@ describe("types of delegation", () => {
       expectTypeOf(encode).returns.toEqualTypeOf<Effect.Effect<Hex.Hex, Abi.Error>>();
       expectTypeOf(encode).parameter(0).toEqualTypeOf<ReadonlyArray<Call.Encoded>>();
     }
+    // bytes beside the calls are for a contract of ERC-7821 that one names
+    const { encode, encodeBatches } = Delegation.erc7821(Address.zero);
+    expectTypeOf(encode).toBeCallableWith([], { opData: "0x12" });
+    expectTypeOf(encodeBatches).toBeCallableWith([{ calls: [] }, { calls: [], opData: "0x12" }]);
+    // @ts-expect-error bytes, and no text
+    void encode([], { opData: "12" });
+    // @ts-expect-error this contract reads none
+    void Delegation.simple7702.encode([], { opData: "0x12" });
+    // @ts-expect-error `Effect.forEach` gives an index
+    void Effect.forEach([[]], encode);
     const batching = key.pipe(Delegation.batching(own));
     expectTypeOf(batching).toEqualTypeOf<Layer.Layer<Services, Signer.Error>>();
   });

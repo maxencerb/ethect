@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing";
 import { Abi, Call, Fn, type Transport, TransportError } from "../../../src/index.ts";
 import { register } from "../../../src/internal/chain.ts";
 import { chain, multicall3 } from "../../harness/chains.ts";
+import { dated } from "../../harness/dateSet.ts";
 import { callsOf } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
 import { TOKEN } from "../reads.ts";
@@ -113,6 +114,44 @@ describe("the same read at once, over transports of one chain", () => {
       assert.lengthOf(callsOf(node), 2);
       // and is kept, as any other
       assert.strictEqual(yield* read(node), 4n);
+      assert.lengthOf(callsOf(node), 2);
+    }),
+  );
+
+  /** A node whose first answer never comes, as one asked by a request of a server that was cut. */
+  const cutOnce = (price: bigint) => {
+    let asked = 0;
+    return nodeOf(
+      price,
+      Effect.suspend(() => (asked++ === 0 ? Effect.never : Effect.void)),
+    );
+  };
+
+  it.effect("nor on a transport asked aside, while the read of another one never ends", () =>
+    Effect.gen(function* () {
+      const { read } = memory();
+      const node = cutOnce(4n);
+      yield* Effect.forkChild(read(nodeOf(1n, Effect.never)), { startImmediately: true });
+      yield* Effect.forkChild(read(node), { startImmediately: true });
+      yield* TestClock.adjust("5 seconds");
+      const next = yield* Effect.forkChild(read(node), { startImmediately: true });
+      yield* TestClock.adjust("1 millis");
+      assert.deepStrictEqual(next.pollUnsafe(), Exit.succeed(4n));
+      assert.lengthOf(callsOf(node), 2);
+    }),
+  );
+
+  it.effect("nor on a machine whose date was set back meanwhile", () =>
+    Effect.gen(function* () {
+      const { read } = memory();
+      const node = cutOnce(4n);
+      yield* Effect.forkChild(read(node), { startImmediately: true });
+      yield* TestClock.adjust("5 seconds");
+      const next = yield* Effect.forkChild(dated(-3_600_000)(read(node)), {
+        startImmediately: true,
+      });
+      yield* TestClock.adjust("1 millis");
+      assert.deepStrictEqual(next.pollUnsafe(), Exit.succeed(4n));
       assert.lengthOf(callsOf(node), 2);
     }),
   );

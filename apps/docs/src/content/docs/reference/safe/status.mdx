@@ -35,12 +35,12 @@ A [`Safe.Status`](/reference/safe/#safestatus): `Confirming`, `Confirmed`, `Nonc
 
 ### Safe.Missing
 
-The queue does not have the transaction, and the Safe did not run it. Its answer was lost when it was
+The queue does not have the transaction, and the Safe did not run it. It never arrived when it was
 proposed, or an owner deleted it. It has the fields of a [`Safe.Progress`](/reference/safe/#safeprogress),
 and the `_tag` `"Missing"`.
 
-**Propose the same transaction again.** With the same calls and the same nonce it has the same hash, so
-it runs once, whether the first one arrived or not.
+**Propose the same transaction again.** With the same fields, including the nonce, it has the same
+hash. Only one transaction can run at that nonce, whether the first one arrived or not.
 
 ```ts
 import { Effect } from "effect";
@@ -126,6 +126,7 @@ count while it is `Confirming`.
 | `SafeError` | `NotASafe` | no Safe at this address |
 | `SafeQueueError` | | the queue failed, and the node does not say that it is over: see [its reasons](/reference/safe/queue/#failures) |
 | `TransportUnknownChain` | | the transaction is for another chain than the `Transport` |
+| `TransportError` | `WrongChain` | the user moved the wallet it is read through to another chain. It says nothing of the transaction |
 
 ## Under the hood
 
@@ -140,6 +141,7 @@ count while it is `Confirming`.
     </Case>
     <Case when="an owner sent it at once">
       <Request to="node" method="eth_getTransactionReceipt">of that transaction. When it reverted, the logs say if the Safe ran it later</Request>
+      <Request to="node" method="eth_getBlockByNumber">does the chain have its block?</Request>
     </Case>
   </Phase>
   <Phase when="then, for the owners who did not sign">

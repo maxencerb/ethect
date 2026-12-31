@@ -6,7 +6,7 @@
  * ```text
  * built              every member, with the transport made of them, and closed with it
  * a request          goes where the strategy sends it. A question that one member alone can
- *                    answer goes to each: ofOne.ts
+ *                    answer goes to each: ofOne.ts. A filter says which member made it: filters.ts
  * the first use of   its chain is checked: one on another chain serves no request. A wrap
  * a member           asks nothing: whoever holds it checks it, through it. One that is made of
  *                    several checks its own, and is not checked again
@@ -17,9 +17,11 @@
 import { Context, Effect, Layer, Option, type Scope } from "effect";
 import type * as Chain from "../chain/Chain.ts";
 import { checked } from "./checked.ts";
-import { type Connected, connect, goingTo, nodeOf } from "./connector.ts";
+import { type Connected, connect } from "./connector.ts";
+import { marking } from "./filters.ts";
 import { gated, heldBy } from "./held.ts";
 import { checking, type Here, hereOf } from "./here.ts";
+import { goingTo, nodeOf } from "./nodes.ts";
 import { askEach, OfOne } from "./ofOne.ts";
 import { type Error, Subscriptions, Transport } from "./service.ts";
 import { remade } from "./through.ts";
@@ -107,6 +109,7 @@ export const merged =
     const connected = members.map((member) => member(chain));
     return assembled(chain, connected, (built, pushers) =>
       Effect.gen(function* () {
+        // `built`, `pushers`, `nodes` and `checks` have one item for each member, in the same order
         const nodes = built.map(nodeOf);
         // Each member is checked against the chain, the first time it is used.
         const checks = yield* Effect.forEach(built, (transport, index) => {
@@ -139,10 +142,15 @@ export const merged =
           };
         };
         return {
-          node: { name: `${kind}(${nodes.map(({ name }) => name).join(", ")})` },
+          node: {
+            name: `${kind}(${nodes.map(({ name }) => name).join(", ")})`,
+            // whichever of them answered
+            clean: (answer, call) =>
+              nodes.reduce((said, { clean }) => clean?.(said, call) ?? said, answer),
+          },
           request: members((index) => {
             const send = checks[index]!.through(built[index]!.request);
-            return ({ method, params }) => send(method, params);
+            return marking(index, ({ method, params }) => send(method, params));
           }),
           // Nothing is sent: whichever member a request would go to is on the right chain.
           here: Effect.asVoid(

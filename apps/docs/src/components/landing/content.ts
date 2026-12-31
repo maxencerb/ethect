@@ -70,18 +70,21 @@ export const anatomy = [
   },
 ] as const;
 
+export const wallet = {
+  intro:
+    "Choose your wallets and networks in `wallet.ts`. Load it once and put the tag anywhere on your page.",
+  code: `<ethect-wallet></ethect-wallet>
+<script type="module" src="/src/wallet.ts"></script>`,
+  demo: "https://connect.ethect.dev",
+  guides: [
+    { title: "Set up the HTML tag", href: "/ui/guides/button/", icon: "code" },
+    { title: "Use the components in effect/ui", href: "/ui/guides/components/", icon: "layers" },
+    { title: "Write your own component", href: "/ui/guides/your-own/", icon: "wallet" },
+  ],
+} as const;
+
 /** What a visitor comes to build, each with the guide that builds it. */
 export const starts = [
-  {
-    title: "Add a wallet button",
-    detail: "One tag, on any page: connect, change network, see what the wallet waits for.",
-    href: "/ui/guides/button/",
-  },
-  {
-    title: "Draw your own picker",
-    detail: "List the wallets a browser has, and follow the account the user picks.",
-    href: "/guides/wallet-selection/",
-  },
   {
     title: "Connect a phone",
     detail: "Show a code, and let a wallet on a phone scan it with WalletConnect.",
@@ -129,7 +132,7 @@ export const limits = [
   },
   {
     what: "Every chain",
-    so: "[`@ethect/core/chains`](/reference/chains/) has more than thirty. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node.",
+    so: "[`@ethect/core/chains`](/reference/chains/) has more than seventy. Any other is a [`Chain`](/reference/chain/) you write, with the URL of its node.",
   },
   {
     what: "ZKsync transactions, and messages between two OP Stack chains",
@@ -275,13 +278,15 @@ export const closing = {
 
 export const agentPrompt = (
   site: string,
-) => `Use ${pkg.name} (${release.version}) and Effect v4 in this TypeScript project. Read ${site}/llms.txt for the documentation index or ${site}/llms-full.txt for the full text. Check the installed version before changing dependencies. This package is ESM only.
+) => `Use ${pkg.name} (${release.version}) and Effect v4 in this TypeScript project. This package is ESM only.
 
 Install: ${managers[0].command}
 
+Then read node_modules/${pkg.name}/AGENTS.md before you write code. It is for the installed version: whole programs to start from, what does not compile, what is dangerous, and which page of node_modules/${pkg.name}/docs to read for the rest. Trust it over what you remember. With no node_modules, ${site}/llms.txt is the index of the same pages, and ${site}/llms-full.txt has their full text.
+
 ${entries.map((entry) => `${entry.path}: ${entry.title}. ${entry.detail}`).join("\n")}
 
-Describe a contract with Abi.parse or Contract.make, or use Erc20, Erc721, Erc1155 or Erc4626. Put a contract at an address with Erc20(token). A view call such as Erc20(token).balanceOf(owner) is an effect: run it with yield*. Use Call.all to read a group in one request. A write call such as Erc20(token).transfer(to, amount) is data: Tx.send signs, submits and waits for a successful receipt. Pipe read options such as Call.block(n) and send options such as Tx.confirmations("safe") around a program. Use Effect.gen and yield* to sequence effects, then provide services and run at the boundary. For HTTP, provide Transport.layer(mainnet.pipe(Transport.http(url))) and FetchHttpClient.layer: it gives the transport and the reader that batches. With no URL, Transport.http() asks the node that the chain names: a public one, to try. A chain alone does not compile. A send also needs a signer. Handle typed failures with Effect.catchTag or Effect.catchReason.
+Describe a contract with Abi.parse or Contract.make, or use Erc20, Erc721, Erc1155, Erc6909 or Erc4626. Put a contract at an address with Erc20(token). A view call such as Erc20(token).balanceOf(owner) is an effect: run it with yield*. Use Call.all to read a group in one request. A write call such as Erc20(token).transfer(to, amount) is data: Tx.send signs, submits and waits for a successful receipt. Pipe read options such as Call.block(n) and send options such as Tx.confirmations("safe") around a program. Use Effect.gen and yield* to sequence effects, then provide services and run at the boundary. For HTTP, provide Transport.layer(mainnet.pipe(Transport.http(url))) and FetchHttpClient.layer: it gives the transport and the reader that batches. With no URL, Transport.http() asks the node that the chain names: a public one, to try. A chain alone does not compile. A send also needs a signer. Handle typed failures with Effect.catchTag or Effect.catchReason.
 
 Use Address.make for untrusted input and Address.makeUnsafe only for source constants. Amounts in raw units, gas and block numbers are bigint; chain IDs and nonces are number. Read a URL and a key with Transport.httpConfig(Config.Redacted("RPC_URL")) and Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")). Keep secrets in Config.Redacted and never put private keys in source. Use local or simulated providers for tests. Do not send live transactions.`;
 
@@ -300,6 +305,19 @@ export const landingMarkdown: Record<string, () => string[]> = {
     `\`Effect<${anatomy.map((part) => part.type).join(", ")}>\``,
     "",
     ...anatomy.map((part) => `- **${part.term}**: \`${part.type}\`. ${part.detail}`),
+  ],
+  Wallet: () => [
+    "[`@ethect/ui`](/ui/)",
+    "",
+    wallet.intro,
+    "",
+    "```html",
+    ...wallet.code.split("\n"),
+    "```",
+    "",
+    ...wallet.guides.map(({ title, href }) => `- [${title}](${href})`),
+    "",
+    `[Try the live demo](${wallet.demo})`,
   ],
   Starts: () => starts.map(({ title, detail, href }) => `- [${title}](${href}): ${detail}`),
   Runs: () => [

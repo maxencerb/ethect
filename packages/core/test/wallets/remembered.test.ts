@@ -74,7 +74,6 @@ const framed = Effect.fnUntraced(function* (keeps: (cookie: string) => boolean) 
 
 describe("Connection.remembered, in a frame", () => {
   const partitioned = { partitioned: true };
-  const first = Connection.toCookie({ _tag: "Disconnected" });
   const connecting = { _tag: "Connecting", wallet: "one" } as const;
   const visits = (options?: Parameters<typeof Connection.remembered>[0]) =>
     Effect.gen(function* () {
@@ -88,8 +87,7 @@ describe("Connection.remembered, in a frame", () => {
       const written = yield* framed((cookie) => cookie.includes("Partitioned"));
       yield* visits();
       assert.deepStrictEqual(written, [
-        `refused ${first}`,
-        Connection.toCookie({ _tag: "Disconnected" }, partitioned),
+        `refused ${Connection.toCookie(connecting)}`,
         Connection.toCookie(connecting, partitioned),
         Connection.toCookie(connected, partitioned),
       ]);
@@ -105,8 +103,7 @@ describe("Connection.remembered, in a frame", () => {
       const written = yield* framed((cookie) => cookie.includes("Partitioned"));
       yield* visits({ sameSite: "none" });
       assert.deepStrictEqual(written, [
-        `refused ${Connection.toCookie({ _tag: "Disconnected" }, { sameSite: "none" })}`,
-        Connection.toCookie({ _tag: "Disconnected" }, partitioned),
+        `refused ${Connection.toCookie(connecting, { sameSite: "none" })}`,
         Connection.toCookie(connecting, partitioned),
         Connection.toCookie(connected, partitioned),
       ]);
@@ -118,7 +115,6 @@ describe("Connection.remembered, in a frame", () => {
       const written = yield* framed(() => true);
       yield* visits();
       assert.deepStrictEqual(written, [
-        first,
         Connection.toCookie(connecting),
         Connection.toCookie(connected),
       ]);
@@ -185,9 +181,7 @@ describe("Connection.remembered, in a frame", () => {
         yield* visits(options);
         assert.deepStrictEqual(
           written,
-          [{ _tag: "Disconnected" } as const, connecting, connected].map(
-            (state) => `refused ${Connection.toCookie(state, options)}`,
-          ),
+          [connecting, connected].map((state) => `refused ${Connection.toCookie(state, options)}`),
         );
       }
     }),
@@ -358,6 +352,25 @@ describe("Connection.remembered: what the cookie has", () => {
           yield* turn;
           assert.deepStrictEqual<unknown>(held(), stored);
         }).pipe(visit(wallets));
+      }
+    }),
+  );
+
+  it.effect("nothing new, as long as the user connected nothing here", () =>
+    Effect.gen(function* () {
+      // no cookie, or one of the next release, which this one cannot read
+      for (const held of [{}, { connection: encodeURIComponent('{"v":2,"wallet":"one"}') }]) {
+        const { document, written } = browser(held);
+        yield* page(document);
+        const before = document.cookie;
+        yield* turn.pipe(visit(Wallets.of([listed("one", willing())])));
+        assert.deepStrictEqual(written, []);
+        assert.strictEqual(document.cookie, before);
+        yield* Effect.gen(function* () {
+          yield* Connection.connect(listed("one", willing()));
+          yield* turn;
+        }).pipe(visit(Wallets.of([listed("one", willing())])));
+        assert.deepStrictEqual<unknown>(Connection.fromCookie(document.cookie), stored);
       }
     }),
   );
@@ -908,6 +921,21 @@ describe("Connection.remembered: what another page did meanwhile", () => {
       // It goes on as any other page: what its user does is written.
       yield* first.run(Connection.disconnect);
       assert.deepStrictEqual(next(), { _tag: "Disconnected", left: "two" });
+    }),
+  );
+
+  it.effect("or has it once the wallet that is still asked was given its time", () =>
+    Effect.gen(function* () {
+      yield* jar;
+      const silent = scripted({ eth_accounts: () => Effect.never, eth_chainId: gives("0x1") });
+      const two = listed("two", willing([wire.bob]));
+      const first = yield* open(listed("one", silent), two);
+      const second = yield* open(two);
+      yield* second.run(Connection.connect(two));
+      yield* first.show(true);
+      assert.deepInclude(yield* first.state, { _tag: "Reconnecting", wallet: "two" });
+      yield* TestClock.adjust("2 seconds");
+      assert.deepInclude(yield* first.state, { _tag: "Connected", wallet: "two", accounts: [bob] });
     }),
   );
 

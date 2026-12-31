@@ -165,7 +165,7 @@ missing from a session never means "any account".
 | Field | Type | The message has to be |
 | --- | --- | --- |
 | `domain` | `string` | for this host, with its port when it has one |
-| `uri` | `string`, optional | for this URI |
+| `uri` | `string`, optional | for this URI. Left out, a message with any URI is taken: give it when several services share your domain, or when you use the URI yourself |
 | `scheme` | `string`, optional | for this scheme. Default: `https`, which a message without one is for |
 | `address` | [`Address`](/reference/primitives/address/), optional | of this account |
 | `chainId` | `number`, optional | for this chain |
@@ -205,8 +205,8 @@ Some wallets go on writing it once the account is there. They are refused too.
 
 - **The cheapest rules come first.** The text, your rules, the times. Then the signature, and
   the nonce last.
-- **Only a sign-in that passes uses up the nonce.** After any other failure, it can be sent
-  again.
+- **A failure before the nonce check leaves it alone.** If the store fails while taking it,
+  it may already be gone. Ask the user to sign in again with a fresh nonce.
 - **It takes whatever the browser sent.** A message has 65,536 characters at most and a signature
   32,768 bytes. Beyond, or when one is not what it should be, it fails with `SiweMalformed`
   before anything reads it. See [the two limits](#the-two-limits).

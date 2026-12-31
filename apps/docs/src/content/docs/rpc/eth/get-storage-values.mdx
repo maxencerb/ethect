@@ -42,8 +42,7 @@ const values = await program.pipe(
 // }
 ```
 
-The call works over every [transport](/guides/transports/). The examples below leave the
-transport out.
+The examples below leave the transport out.
 
 ### Several contracts
 
@@ -109,44 +108,15 @@ For each address asked, the values of its slots as 32-byte
 The slots to read, by contract. A slot may be written short: `"0x1"` is sent as the 32-byte
 word of slot 1.
 
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const CONTRACT = Address.makeUnsafe(
-  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-);
-
-const values = Eth.getStorageValues({ [CONTRACT]: ["0x0", "0x1"] }, "latest");
-```
-
 ### block (optional)
 
 - **Type:** [`BlockId.BlockId`](/rpc/types/block-id/)
 
-The block to read at: a number, a tag (`"latest"`, `"earliest"`, `"pending"`, `"safe"`,
-`"finalized"`), or an object that names the block by hash.
-
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const slot0 =
-  "0x0000000000000000000000000000000000000000000000000000000000000000";
-
-const CONTRACT = Address.makeUnsafe(
-  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-);
-
-const before = Eth.getStorageValues({ [CONTRACT]: [slot0] }, 1n);
-```
+The block to read at: a number, a tag, or an object that names the block by hash. Left out,
+[the node chooses](/rpc/guides/calling-methods/#naming-a-block).
 
 ## Behavior
 
-- **No default block.** Left out, the param is not sent and the node chooses the block:
-  see [Naming a block](/rpc/guides/calling-methods/#naming-a-block).
-- **In the order asked.** The value at position `i` of an address is the value of the slot at
-  position `i` of the request.
 - **Zero for what is not there.** A slot that was never written holds zero, and so does every
   slot of an account without storage.
 - **One slot, one account.** [`Eth.getStorageAt`](/rpc/eth/get-storage-at/) reads a single
@@ -156,8 +126,8 @@ const before = Eth.getStorageValues({ [CONTRACT]: [slot0] }, 1n);
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

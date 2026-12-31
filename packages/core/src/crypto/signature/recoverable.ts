@@ -29,6 +29,6 @@ export const recoverable = (
       (candidate) => Result.getOrUndefined(Secp256k1.recover(digest, candidate)) === address,
     );
     return found === undefined
-      ? fail(`The signature does not recover ${address} from the digest ${digest}`)
+      ? fail("NoSigner", `The signature does not recover ${address} from the digest ${digest}`)
       : Result.succeed(found);
   });

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { existsSync, readFileSync } from "node:fs";
 import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { assert, layer } from "@effect/vitest";
@@ -49,6 +50,7 @@ const start = (file: string) =>
         return {
           status: response.status,
           body: (await response.json()) as any,
+          frames: response.headers.get("content-security-policy"),
           cookie,
           session: { cookie: cookie.split(";")[0]! },
         };
@@ -129,6 +131,27 @@ layer(NoNode)("a key", (it) => {
       const { body } = yield* ask("GET", "/api/session", undefined, session);
       assert.deepStrictEqual(body, { address: ALICE, following: [] });
     }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("leaves nothing in the database that opens a session", () =>
+    Effect.gen(function* () {
+      const file = yield* database;
+      const ask = yield* start(file);
+      const { session } = yield* ask("POST", "/api/session", yield* sign(ask));
+      const id = session.cookie.split("=")[1]!;
+      const files = [file, `${file}-wal`].filter(existsSync).map((each) => readFileSync(each));
+      const kept = Buffer.concat(files).toString("latin1");
+      assert.include(kept.toLowerCase(), ALICE.toLowerCase());
+      assert.notInclude(kept, id);
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("asks the browser that no other site shows its page", () =>
+    Effect.gen(function* () {
+      const ask = yield* start(yield* database);
+      const { frames } = yield* ask("GET", "/api/session");
+      assert.strictEqual(frames, "frame-ancestors 'none'");
+    }),
   );
 
   it.effect("ends the session before it when it signs in again", () =>
@@ -306,7 +329,9 @@ layer(Local.chain(mainnet), { excludeTestServices: true })("in production", (it)
             headers: { origin: site.origin },
             ...(body !== undefined && { body: JSON.stringify(body) }),
           });
+        // It listens a moment before its routes are there, and answers 503 until then.
         yield* Effect.tryPromise(() => ask("GET", "session")).pipe(
+          Effect.filterOrFail(({ status }) => status !== 503),
           Effect.retry(Schedule.spaced("50 millis")),
         );
         return ask;

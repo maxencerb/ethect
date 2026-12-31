@@ -25,6 +25,7 @@ import { Connection, noWallet, type Session } from "../wallets/connection/servic
 import { SignerError } from "./errors.ts";
 import { both, type Sender, Signer } from "./service.ts";
 import type { WalletOptions } from "./Signer.ts";
+import { delegates } from "./undelegated.ts";
 import { make, signer } from "./wallet/make.ts";
 
 /** What asking for an account that the wallet does not share fails with. The wallet is not asked. */
@@ -108,6 +109,8 @@ export const connected = (
           accounts,
           capabilities: (account, chainId) =>
             Effect.flatMap(current, ({ sender }) => sender.capabilities(account, chainId)),
+          delegates: (account) =>
+            Effect.flatMap(as(account), ({ sender }) => delegates(sender, account)),
           // the wallet may have to be found first, and nothing is asked of it before
           submit: own((request) =>
             Effect.flatMap(as(request.from), ({ sender }) => asking(sender, "submit", request)),

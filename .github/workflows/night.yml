@@ -62,27 +62,71 @@ jobs:
           path: packages/wallet-tests/artifacts
           retention-days: 14
 
-  # Each profile of `TestWallet` (`packages/core/src/testing/profiles.ts`) cites the files of a
-  # wallet its behaviour was read in, at the commit of a release. Each file is fetched again at the
-  # wallet's latest release: a file that differs fails the job, and its summary says which, and
-  # whether the lines cited are still there.
-  drift:
-    name: Wallet profiles against the latest releases
+  # The core as it is packed and installed, with one program that reads, signs, sends and listens.
+  runtimes:
+    name: Node, Bun, Deno and Workers
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/foundry
+      - name: The same program on each
+        run: vp run test:runtimes
+
+  # Each profile of `TestWallet` (`packages/core/src/testing/profiles.ts`) cites the files of a
+  # wallet its behaviour was read in, at the commit of a release. Each file is fetched again at the
+  # wallet's latest release: a file that differs fails the job, and its summary says which, and
+  # whether the lines cited are still there.
+  #
+  # Before that, it says which wallet has a newer version than the one the tests run: that is news, for
+  # the summary and for the issue of a job that failed, and it fails nothing.
+  drift:
+    name: Wallet profiles against the latest releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      news: ${{ steps.latest.outputs.news }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: latest
+        name: Say which wallets have a newer version than the one the tests run
+        run: node packages/wallet-tests/scripts/latest.ts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - name: Fetch each cited file at the latest release, and compare
         run: node packages/core/scripts/wallet-drift.ts
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
+  # The packages accept each later 4.x of Effect, and the lockfile holds one version. The newest and the
+  # first one that they accept are taken in a copy of the repository, whatever the catalog says: the build,
+  # the types, the tests that need no node, and the page with the wallet button. When the lockfile has that
+  # one, the job ends at once.
+  effect:
+    name: The ${{ matrix.version }} Effect
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [newest, oldest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/foundry
+      - run: node packages/core/scripts/try-effect.ts ${{ matrix.version }}
+
   # GitHub tells nobody that a scheduled run failed but who wrote its schedule. An issue is seen.
   report:
     name: An issue for each job that failed
-    needs: [checks, wallets, drift]
+    needs: [checks, wallets, runtimes, drift, effect]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

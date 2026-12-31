@@ -20,7 +20,7 @@ export type Reader<A> = (name: string, item: Rlp.Item) => Result.Result<A, Trans
 export const unreadable = (message: string) =>
   Result.fail(new TransactionError({ reason: { _tag: "InvalidBytes" }, message }));
 
-const bytes: Reader<Uint8Array> = (name, item) =>
+export const bytes: Reader<Uint8Array> = (name, item) =>
   item instanceof Uint8Array ? Result.succeed(item) : unreadable(`${name} is a list`);
 
 /** An integer, in a field that has room for `size` bytes. */
@@ -35,11 +35,11 @@ const unsigned =
     });
 
 export const uint = unsigned(32);
-const uint64 = unsigned(8);
+export const uint64 = unsigned(8);
 const uint8 = unsigned(1);
 
 /** What is held as a `number`: the nonce and the chain id of the transaction. */
-export const count: Reader<number> = (name, item) =>
+const count: Reader<number> = (name, item) =>
   Result.flatMap(uint(name, item), (value) =>
     value > BigInt(Number.MAX_SAFE_INTEGER)
       ? unreadable(`${name} is ${value}, more than a number holds exactly`)
@@ -56,7 +56,11 @@ const sized =
     );
 
 export const address = sized<Address.Address>(20);
-const word = sized<Hash.Hash>(32);
+export const word = sized<Hash.Hash>(32);
+
+/** What is called. No byte at all is a deployment. */
+export const target: Reader<Address.Address | undefined> = (name, item) =>
+  item instanceof Uint8Array && item.length === 0 ? Result.succeed(undefined) : address(name, item);
 
 /** The name of a blob: 32 bytes, the first of them its version (EIP-4844). */
 const versioned: Reader<Hash.Hash> = (name, item) =>
@@ -71,7 +75,7 @@ const scalar: Reader<Hex.Hex> = (name, item) =>
   Result.map(uint(name, item), (value): Hex.Hex => `0x${value.toString(16)}`);
 
 /** A list, each of its entries read by `read`. It stops at the first failure. */
-export const list =
+const list =
   <A>(read: Reader<A>): Reader<ReadonlyArray<A>> =>
   (name, item) => {
     if (item instanceof Uint8Array) return unreadable(`${name} is not a list`);
@@ -112,11 +116,7 @@ export const readers: { readonly [F in Field]: Reader<Unsigned[F]> } = {
   maxPriorityFeePerGas: uint,
   maxFeePerGas: uint,
   gas: uint64,
-  // no byte at all is a deployment
-  to: (name, item) =>
-    item instanceof Uint8Array && item.length === 0
-      ? Result.succeed(undefined)
-      : address(name, item),
+  to: target,
   value: uint,
   data: (name, item) => Result.map(bytes(name, item), Hex.fromBytes),
   accessList: list(

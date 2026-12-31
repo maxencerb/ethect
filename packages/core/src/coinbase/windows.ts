@@ -15,7 +15,7 @@
  *                                                            for 150 ms. Later, another one opens. The
  *                                                            browser refuses, with no click: it is used
  *                                                            again if it is still there after a second
- *   it closes itself before the request is ready             another one opens for it, in the same way
+ *   after an answer, it closes before the next request       another one opens for it, in the same way
  *   given up while it waits for the first one to go          fails, and none opens
  * PopupLoaded        the page says who it is, and the requests go out
  * PopupUnload, or the window is gone                         what waits is refused: 4001. A payment
@@ -40,6 +40,8 @@ import {
 import type * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { type Ask, asking } from "../internal/client.ts";
+import { asDuration } from "../internal/duration.ts";
+import { now } from "../internal/now.ts";
 import { failureOf } from "../internal/rejection.ts";
 import { notSent } from "../signer/refusals.ts";
 import type { Blocked } from "./CoinbaseWallet.ts";
@@ -71,8 +73,8 @@ export interface Conversation {
   /**
    * Posts a request, once the window is loaded, and waits for its answer. A window that is over
    * says no for the person, except to what `pays` and was posted: that one may be sent. One that
-   * `pays` and was not posted says that it was not sent. A window that closed itself before is a
-   * `Left`.
+   * `pays` and was not posted says that it was not sent. A window that had answered another request
+   * and closed before this one was posted is a `Left`.
    */
   readonly ask: (
     sender: string,
@@ -180,7 +182,8 @@ const cutting = Effect.fnUntraced(
     const here = globalThis.location as Location | undefined;
     if (here === undefined) return undefined;
     const { headers } = yield* ask(HttpClientRequest.head(`${here.origin}${here.pathname}`));
-    const policy = (headers["cross-origin-opener-policy"] ?? "").split(";")[0]!.trim();
+    const [said = ""] = (headers["cross-origin-opener-policy"] ?? "").split(";");
+    const policy = said.trim();
     return sharing.includes(policy) ? undefined : policy;
   },
   Effect.timeoutOption(HEADERS),
@@ -232,6 +235,10 @@ export const make = Effect.fnUntraced(function* (options: {
     // In the click: nothing here waits.
     yield* Sealing.available;
     const url = yield* addressOf(options.url);
+    const timeout = asDuration(options.loadTimeout);
+    if (Option.isNone(timeout)) {
+      return yield* Effect.fail(unopened("The loadTimeout of the wallet is not a duration"));
+    }
     const loaded = Deferred.makeUnsafe<string>();
     const ready = Deferred.makeUnsafe<void>();
     const over = Deferred.makeUnsafe<never, Failure>();
@@ -254,10 +261,10 @@ export const make = Effect.fnUntraced(function* (options: {
       }
       const answer = Protocol.answer(message);
       const asked = answer && answers.get(answer.to);
-      if (asked === undefined) return;
+      if (answer === undefined || asked === undefined) return;
       Deferred.doneUnsafe(
         asked,
-        Option.match(answer!.answer, {
+        Option.match(answer.answer, {
           onSome: Effect.succeed,
           onNone: () => Effect.fail(internal("The wallet answered what is not of its protocol")),
         }),
@@ -297,7 +304,7 @@ export const make = Effect.fnUntraced(function* (options: {
           posted = true;
           yield* page.post(request);
           const said = yield* Deferred.await(answer);
-          if (!("handshake" in content)) opened.answered = yield* Clock.currentTimeMillis;
+          if (!("handshake" in content)) opened.answered = yield* now;
           return said;
         });
         return Effect.raceFirst(ended, answered);
@@ -313,7 +320,7 @@ export const make = Effect.fnUntraced(function* (options: {
       Effect.flatMap((id) => page.post(Protocol.introduction(id, options.app))),
       Effect.andThen(Deferred.succeed(ready, undefined)),
       Effect.timeoutOrElse({
-        duration: options.loadTimeout,
+        duration: timeout.value,
         orElse: () => end(unopened(`The wallet did not load in its popup: ${url.origin}`)),
       }),
     );
@@ -413,7 +420,7 @@ export const make = Effect.fnUntraced(function* (options: {
 
   /** Whether a window still hears what it is asked now. */
   const hears = ({ answered, users }: Opened) =>
-    Effect.map(Clock.currentTimeMillis, (now) => users > 0 || now - answered < HEARS);
+    Effect.map(now, (at) => users > 0 || at - answered < HEARS);
 
   /** The window of the wallet: the one that is there, or a new one. */
   const open: (method: string) => Effect.Effect<Opened, Failure> = Effect.fnUntraced(

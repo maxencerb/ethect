@@ -8,9 +8,11 @@
 import { Effect, Schema } from "effect";
 import * as Hex from "../primitives/Hex.ts";
 import type { SignerError, SignerRejected } from "../signer/errors.ts";
+import type { PasskeyExists } from "./passkey/exists.ts";
 import { Passkey } from "./passkey/service.ts";
 
 export { browser } from "./passkey/browser.ts";
+export { PasskeyExists as Exists } from "./passkey/exists.ts";
 export { Passkey } from "./passkey/service.ts";
 
 /**
@@ -48,6 +50,13 @@ export interface CreateOptions {
    * passkey made for `example.com` signs on `app.example.com` too.
    */
   readonly rpId?: string;
+  /**
+   * The passkeys the person has for this account, or their ids. A device that has one of them makes
+   * no other, and `create` fails with {@link Exists}. Give the owners as they are: an address among
+   * them goes to the browser as the id of a passkey that no device has, and changes nothing. A
+   * browser looks for passkeys of one domain, so give the `rpId` they were made with.
+   */
+  readonly exclude?: ReadonlyArray<string | Pick<Credential, "id" | "rpId">>;
 }
 
 /** Among which passkeys a person picks. */
@@ -71,6 +80,15 @@ export interface Assertion {
  * Makes a passkey. The browser shows its dialog, and a person who closes it is a
  * `Signer.Rejected`. Store what comes back.
  *
+ * To add a second device to an account, give its passkeys as `exclude`:
+ *
+ * ```ts
+ * Passkey.create({ name, exclude: owners });
+ * ```
+ *
+ * On a device that has one of them this is a {@link Exists}, and nothing is made: two passkeys of
+ * one device are lost together.
+ *
  * ```text
  * service   Passkey
  * RPC       none
@@ -78,7 +96,7 @@ export interface Assertion {
  */
 export const create = (
   options: CreateOptions,
-): Effect.Effect<Credential, SignerRejected | SignerError, Passkey> =>
+): Effect.Effect<Credential, PasskeyExists | SignerRejected | SignerError, Passkey> =>
   Effect.flatMap(Passkey, ({ create }) => create(options));
 
 /**

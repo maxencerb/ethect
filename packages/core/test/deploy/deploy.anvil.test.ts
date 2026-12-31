@@ -262,7 +262,8 @@ anvil("Deploy.deterministic", (it) => {
     () =>
       Effect.gen(function* () {
         yield* Anvil.setCode(Deploy.factory, "0x");
-        const deployment = treasury(1n).pipe(Deploy.deterministic(salt));
+        const before = yield* Eth.getBalance(Deploy.factory, "latest");
+        const deployment = treasury(1n).pipe(Tx.value(7n), Deploy.deterministic(salt));
         const simulated = yield* Effect.flip(Tx.simulate(deployment));
         assert.strictEqual(simulated._tag, "AbiError");
         assert.include(simulated.message, "may not have it");
@@ -274,6 +275,7 @@ anvil("Deploy.deterministic", (it) => {
           receipts.map(({ status }) => status),
           ["success", "success"],
         );
+        assert.strictEqual(yield* Eth.getBalance(Deploy.factory, "latest"), before + 7n);
         const error = yield* Effect.flip(Deploy.find(deployment));
         assert.strictEqual(error._tag, "NotDeployed");
         assert.include(error.message, Deploy.factory);
@@ -350,7 +352,7 @@ anvil("Deploy: the block a contract was deployed at", (it) => {
 anvil("Deploy: in a wallet", (it) => {
   const wallet = Effect.gen(function* () {
     const alice = yield* first;
-    const made = yield* TestWallet.make({ accounts: [alice] });
+    const made = yield* TestWallet.make({ accounts: [alice], permitted: true });
     const signed = Effect.map(made.requests, (requests) =>
       requests
         .map(({ method }) => method)

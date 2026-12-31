@@ -3,6 +3,7 @@
  * it pays to publish the transaction on the L1 and, on some chains, a fee of its operator.
  */
 import { Effect, Option } from "effect";
+import { sumAll } from "effect/BigInt";
 import * as Call from "../call/Call.ts";
 import * as Fn from "../contract/Fn.ts";
 import * as Transaction from "../crypto/Transaction.ts";
@@ -72,15 +73,11 @@ const SIGNATURE = {
   yParity: 0,
 } as const;
 
-const sum = (parts: ReadonlyArray<bigint>): bigint =>
-  parts.reduce((total, part) => total + part, 0n);
-
 /**
  * What calls would cost, sent now, with what the chain charges beside their gas: `Tx.estimate` of
  * an L2. Sends nothing, and works even when the account cannot pay. The sender is the one of
- * `Tx.estimate`: with `{ from }` no signer is needed. `Tx.delegate`
- * and `Call.stateOverride` piped around it hold. `Tx.delegate` asks for the key of the account, and
- * nothing is signed with it here.
+ * `Tx.estimate`: with `{ from }` no signer is needed. `Tx.delegate` and `Call.stateOverride` piped
+ * around it hold. `Tx.delegate` asks for the key of the account, and nothing is signed with it here.
  *
  * ```text
  * service   Call.Reader, Transport, and Sender when no `from` is given
@@ -160,10 +157,10 @@ export const estimate: <
     { concurrency: "unbounded" },
   );
   const gas = summed(each);
-  const l1 = sum(read.map((one) => one.l1));
+  const l1 = sumAll(read.map((one) => one.l1));
   return {
-    ...feeOf(gas.fee, l1, sum(read.map(({ operator }) => operator))),
-    maxFee: gas.maxFee + RISE * l1 + sum(read.map(({ most }) => most)),
+    ...feeOf(gas.fee, l1, sumAll(read.map(({ operator }) => operator))),
+    maxFee: gas.maxFee + RISE * l1 + sumAll(read.map(({ most }) => most)),
     fields: gas.fields,
   } satisfies Estimate;
 }) as never;

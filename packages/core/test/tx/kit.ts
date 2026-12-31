@@ -1,5 +1,5 @@
 /** What the tests of sending share: a token and a vault on a fresh anvil, and a few calls. */
-import { Clock, Effect, Fiber } from "effect";
+import { Clock, Effect, Fiber, Schedule } from "effect";
 import { type Address, Block, Call, Signer, Transport, type Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { Token } from "../contract/definitions.ts";
@@ -8,6 +8,9 @@ import * as VaultCode from "../fixtures/contracts/Vault.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
+import { eventually } from "../harness/waits.ts";
+
+export { eventually } from "../harness/waits.ts";
 
 /** The chain id of an anvil started with no option. */
 export const ANVIL = 31337;
@@ -101,10 +104,6 @@ export const onChain = (chainId: number) =>
  */
 export const aLook = Effect.sleep("50 millis");
 
-/** Waits for something to hold, however busy the machine is. */
-export const eventually = (condition: () => boolean) =>
-  Effect.repeat(Effect.sleep("5 millis"), { until: () => condition() });
-
 /**
  * A wait that begins once a nonce is taken: it sees it at the head the chain is at, and looks for
  * what took it at the next one, which is mined here, ten seconds later.
@@ -190,3 +189,12 @@ export const FIFTEEN_SECONDS = 15_000;
 
 /** How long a hash the node knows nothing of is waited for, whatever the heads: two minutes. */
 export const TWO_MINUTES = 120_000;
+
+/** Mines a block every 30 ms beside the test, on a node that mines none by itself. */
+export const mining = Effect.gen(function* () {
+  yield* Chain.automine(false);
+  yield* Effect.forkScoped(Effect.repeat(Chain.mine(), Schedule.spaced("30 millis")));
+});
+
+/** Whether a fiber has ended, however it did. */
+export const isDone = (fiber: Fiber.Fiber<unknown, unknown>) => fiber.pollUnsafe() !== undefined;

@@ -90,6 +90,15 @@ describe("Mnemonic.privateKey", () => {
     }),
   );
 
+  it.effect("what is no text is no path either", () =>
+    Effect.gen(function* () {
+      for (const path of [null, 1, ["m/0"], {}]) {
+        const error = yield* Effect.flip(Mnemonic.privateKey(seed, path as never));
+        assert.strictEqual(error.reason._tag, "InvalidPath");
+      }
+    }),
+  );
+
   it.effect("a seed of zeros is none: its bytes were wiped before the key was asked for", () =>
     Effect.gen(function* () {
       const bytes = new Uint8Array(64).fill(7);

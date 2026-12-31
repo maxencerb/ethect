@@ -76,7 +76,8 @@ const early = (delegate: Address.Address) =>
   Signer.signAuthorization(delegate, { deployedLater: true });
 ```
 
-An address with no contract is refused with `Tx.NoContract`: the account would lose the code it runs.
+If the node reports no contract, signing fails with `Tx.NoContract`. The zero address,
+`everyChain` and `deployedLater` skip the check.
 Say `deployedLater` when whoever sends the authorization deploys the contract first.
 
 ## Returns
@@ -142,8 +143,8 @@ given one.
 - **It is good until the account sends something else.** Its nonce is then taken, and the
   chain passes over the authorization without a word. [`Delegation.check`](/reference/delegation/check/)
   says so.
-- **No answer is no refusal.** The contract is looked for three times in a second. When the
-  node fails or takes more than two seconds, the authorization is signed.
+- **If the node does not answer, signing goes on.** The contract is looked for three times
+  in a second. If the node fails or takes more than two seconds, the authorization is signed.
 - **The counter of the signer does not know it.** An account that signs for others to send, and
   sends too, sets the nonce itself.
 

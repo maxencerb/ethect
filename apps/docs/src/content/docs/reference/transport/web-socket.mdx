@@ -163,6 +163,7 @@ URL that was left out.
 | `reconnect` | a `Schedule` | exponential backoff from 500 ms, capped at 5 s, forever | The pauses between attempts to connect, after one fails or a connection ends within 5 seconds of opening. When the schedule ends, the transport gives up. |
 | `keepAlive` | a `Duration` input, or `false` | `"30 seconds"` | How often `net_version` is called to keep the connection open. `false` turns it off. |
 | `timeout` | a `Duration` input | `"30 seconds"` | How long the node has to answer one request. `"Infinity"` is no limit. The wait for a connection counts. |
+| `maxAnswerBytes` | `number` | `268435456`, 256 MiB | The most characters that are read of one message of the node. A longer one ends the connection, and another one is made. No more than these wait for [a slow reader](/reference/transport/reconnecting/#the-gap) of a subscription. `Infinity` is no limit. |
 
 ```ts
 import { Layer, Schedule } from "effect";
@@ -222,6 +223,9 @@ It is read, and a variable that is missing or wrong is named, as with
 - **Subscriptions survive a reconnection.** Each one is issued again on the new connection,
   one whose `eth_subscribe` was still unanswered included. What the node emitted in between
   is not replayed: [`opened`](/reference/transport/#opened) says when to read it.
+- **A node may take a subscription and push nothing**, and never say so. [`Block.watch`](/reference/block/#a-node-that-pushes-nothing)
+  and [`Ev.watch`](/reference/ev/source/#a-node-that-pushes-no-event) ask it then. `Eth.subscribe` gives
+  what is pushed, and asks nothing.
 - **A URL is written by its host, and a secret one never.** With a `Redacted` URL, no failure
   of the transport holds anything of it: see [`url`](#url).
 - **Keep-alive.** A `net_version` call goes out every `keepAlive`. Any answer counts, an error

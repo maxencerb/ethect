@@ -25,7 +25,17 @@ import { TransportUnknownChain } from "../../transport/unknownChain.ts";
 import * as Revert from "../Revert.ts";
 
 export const abiError = once<typeof AbiError>(() =>
-  ofClass(AbiError, "AbiError", { message: Schema.String }),
+  ofClass(AbiError, "AbiError", {
+    reason: bare<AbiError["reason"]["_tag"]>([
+      "OutOfRange",
+      "InvalidValue",
+      "InvalidData",
+      "NoData",
+      "InvalidDefinition",
+      "NotFound",
+    ]),
+    message: Schema.String,
+  }),
 );
 
 export const evReplaced = once<typeof EvReplaced>(() =>
@@ -73,7 +83,11 @@ export const signerError = once<typeof SignerError>(() =>
     reason: Schema.Union([
       Schema.TaggedStruct("MissingNonce", { nonce: Schema.Number }),
       Schema.TaggedStruct("MissingKey", { variable: Schema.String }),
-      Schema.TaggedStruct("FeeTooHigh", { fee: Schema.BigInt, limit: Schema.BigInt }),
+      Schema.TaggedStruct("GasPriceTooHigh", {
+        gasPrice: Schema.BigInt,
+        maxGasPrice: Schema.BigInt,
+      }),
+      Schema.TaggedStruct("FeeTooHigh", { fee: Schema.BigInt, maxFee: Schema.BigInt }),
       bare<SignerError["reason"]["_tag"]>([
         "Unauthorized",
         "ChainMismatch",

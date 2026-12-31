@@ -74,6 +74,25 @@ const signed = (wallet: Address.Address, digest: Hash.Hash, wrapped: Hex.Hex) =>
   Signature.verify({ address: wallet, digest, signature: wrapped });
 ```
 
+To give such a signature to a contract, take it apart with
+[`Signature.unwrap`](/reference/signature/unwrap/).
+
+### An account that has not delegated yet
+
+A wallet can sign with the code its account will have (EIP-7702), before the account has it. The
+signature then carries the authorization the account signed (ERC-8010), and nothing changes in the
+call either. The standard is [a draft](https://github.com/ethereum/ERCs/pull/1186): the bytes are read
+in the order wallets and viem write them today.
+
+```ts
+import { Signature, type Address, type Hex } from "@ethect/core";
+
+const signed = (account: Address.Address, message: string, carrying: Hex.Hex) =>
+  Signature.verifyMessage({ address: account, message, signature: carrying });
+```
+
+[`Signature.unwrap`](/reference/signature/unwrap/#an-account-that-has-not-delegated-yet) takes that one apart too.
+
 ## Returns
 
 `Effect<boolean, Transport.Error, Transport.Transport>`
@@ -116,10 +135,21 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
 - **An account that is not deployed yet belongs to whoever deploys it.** The sender of the signature
   chose how. Most wallets have an address made of their first owner, which nobody else can take. The
   account of an NFT that is for sale is not one of them: a stranger can buy it in that same call.
+- **An account that has not delegated yet is checked too.** Its signature ends with the 32 bytes
+  `8010…8010` and carries an authorization, and a call that makes the account ready (ERC-8010).
+  When there is no code at the address, the node gives it that code for the length of the
+  `eth_call`, and the account is asked. When it says no, the call is made and it is asked again.
+  Nothing is delegated on the chain.
+- **Such an account is as safe as the code it signed for.** The sender of the signature chose the call.
+  When the code lets anyone say who signs for a new account, a sender who has the authorization
+  can say it is them. Good code asks for a signature of the account's key first.
+- **An authorization that does not count here is `false`.** It is of another account, of another
+  chain, or of a nonce the account has passed. So is every one on a chain without EIP-7702.
 - **A deployed account is asked as it is.** How to deploy an account is a call that whoever sent
   the signature chose. It runs only when there is no code at the address. Run on an account that
   is there, it could change who owns it for the length of the check. The signature inside is
-  asked of the account alone, so a wallet can go on wrapping its signatures.
+  asked of the account alone, so a wallet can go on wrapping its signatures. An account that delegates,
+  to any code, is one that is there.
 - **A deployed account that needs a call first is `false`.** ERC-6492 also lets that call prepare
   an account that is there, such as one that has to learn a new owner before it knows the
   signature. Or one whose owner is a contract that is not deployed. Send that call in a transaction,
@@ -148,7 +178,7 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
 | Error | When |
 | --- | --- |
 | [`Transport.Error`](/reference/transport/) | the node does not answer |
-| [`TransportError`](/reference/errors/transport-error/), `MalformedResponse` | the node answered the call with something else than one byte, `0x00` or `0x01`: it does not run a call with no `to` as a deployment |
+| [`TransportError`](/reference/errors/transport-error/), `MalformedResponse` | the node answered the call with something else than one byte, `0x00` or `0x01`: it does not run a call with no `to` as a deployment, or takes no state override |
 
 ## Under the hood
 
@@ -162,6 +192,16 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
       <Request to="node" method="eth_call({ data }, block)">with no `to`: a few bytes of code that make the same call, and say whether it ended well</Request>
       <Case when="it did not" gives="`false`">the account crashes</Case>
       <Case when="it did, or no answer" fails="the error of the first call" />
+    </Case>
+  </Case>
+  <Case when="it ends in `8010…8010`">
+    <Case when="the signature inside recovers to the address" gives="`true`">no request</Case>
+    <Request to="node" method="eth_getCode(address, block)">does the account have code?</Request>
+    <Case when="it does">
+      <Request to="node" method="eth_call({ to: address, data }, block)">`isValidSignature(digest, signature)` with the signature inside, asked of the account itself. An error is looked at as above</Request>
+    </Case>
+    <Case when="it does not">
+      <Request to="node" method="eth_call({ to: 0x…801080, authorizationList }, block, stateOverride)">the state override puts the validator's code at an address with nothing, since no node takes an authorization with a call that has no `to`. The answer is read as below</Request>
     </Case>
   </Case>
   <Case when="it ends in `6492…6492`">
@@ -186,6 +226,6 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
 
 The validator is the reference implementation of
 [ERC-6492](https://eips.ethereum.org/EIPS/eip-6492), from the text of the standard, compiled
-into the library: 3.4 kB that only a program that calls `verify*` ships. The call is sent to
+into the library: 2 kB, gzipped, that only a program that calls `verify*` ships. The call is sent to
 the node by the transport itself, alone, with no reader: a [`Call.Reader`](/reference/call/reader/)
 never sees it.

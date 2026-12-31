@@ -4,7 +4,7 @@
  * Compound market, `UNDERLYING_ASSET_ADDRESS()` under an Aave token. Shipped only by a program
  * that imports `Fn.firstOf`.
  */
-import { Cause, Effect, Exit, Result } from "effect";
+import { Cache, Context, Effect, Exit, Option, Result } from "effect";
 import { bytesOf } from "../../abi/codec/hex.ts";
 import { decodeParameters, unwrap } from "../../abi/codec/parameters.ts";
 import type { Request } from "../../call/Call.ts";
@@ -22,6 +22,7 @@ import {
   type Remembering,
   TypeId,
 } from "./function.ts";
+import { revertIn } from "./revert.ts";
 
 /** One function asked: the bytes it answered, or why it gave none. */
 type Outcome = Exit.Exit<Hex.Hex, unknown>;
@@ -34,9 +35,7 @@ type Found = readonly [index: number, outcome: Outcome, answered: boolean];
  * though it is none of the node, which `ofNode` of `call/cache/memory.ts` tells apart.
  */
 const isFatal = (outcome: Outcome): boolean =>
-  Exit.isFailure(outcome) &&
-  (outcome.cause.reasons.find(Cause.isFailReason)?.error as { readonly _tag?: unknown } | undefined)
-    ?._tag !== "RevertUnknown";
+  Exit.isFailure(outcome) && revertIn(outcome) === undefined;
 
 /**
  * Makes a function of functions: its name, selector and arguments are the first's. Its read
@@ -57,10 +56,21 @@ export const firstOf = (
   const every = functions.map((_, index) => index);
   /**
    * The place of the function that answered at an address, by memory: per chain, or per
-   * transport. At most as many addresses as the memory keeps answers, the one used the longest
-   * ago leaving first.
+   * transport. It holds as many addresses as the memory keeps answers.
    */
-  const remembered = new WeakMap<Remembering, Map<string, number>>();
+  const remembered = new WeakMap<Remembering, Cache.Cache<string, number>>();
+  const placesOf = Effect.fnUntraced(function* (memory: Remembering) {
+    const known = remembered.get(memory);
+    if (known !== undefined) return known;
+    // `ask` fills it: nothing is looked up. A cache holds the context it is made in for as long
+    // as it lives, so that of the first read is not given to it
+    const places = yield* Cache.make<string, number>({
+      capacity: memory.cache.capacity,
+      lookup: () => Effect.never,
+    }).pipe(Effect.updateContext(() => Context.empty()));
+    remembered.set(memory, places);
+    return places;
+  });
 
   /**
    * The functions at `places`, asked together or in turn, each as itself: its own request, its
@@ -139,47 +149,32 @@ export const firstOf = (
           failedIn(functions[index]!, revert),
         );
 
-  const ask: Ask = (request, sink, memory) => {
+  const ask: Ask = Effect.fnUntraced(function* (request, sink, memory) {
+    if (memory === undefined) return yield* settled(yield* search(request, sink, every));
+    const places = yield* placesOf(memory);
     const where = request.to?.toLowerCase() ?? "";
-    const capacity = memory?.cache.capacity ?? 0;
-    let known = memory === undefined ? undefined : remembered.get(memory);
-    const one = known?.get(where);
-    const everyOne = Effect.flatMap(search(request, sink, every), (found) => {
-      if (found[2] && memory !== undefined && capacity > 0) {
-        if (known === undefined) remembered.set(memory, (known = new Map()));
-        known.delete(where);
-        known.set(where, found[0]);
-        // the address used the longest ago leaves first
-        if (known.size > capacity) known.delete(known.keys().next().value!);
-      }
-      return settled(found);
-    });
-    if (one === undefined) return everyOne;
-    // the one that answered there, alone, and now the address used last: all again when it
-    // gives no answer
-    known!.delete(where);
-    known!.set(where, one);
-    return Effect.flatMap(search(request, sink, [one]), (found) => {
-      if (found[2]) return settled(found);
-      known!.delete(where);
-      return everyOne;
-    });
-  };
+    // the one that answered there, alone: all again when it gives no answer
+    const one = yield* Cache.getOption(places, where);
+    if (Option.isSome(one)) {
+      const found = yield* search(request, sink, [one.value]);
+      if (found[2]) return yield* settled(found);
+      yield* Cache.invalidate(places, where);
+    }
+    const found = yield* search(request, sink, every);
+    if (found[2]) yield* Cache.set(places, where, found[0]);
+    return yield* settled(found);
+  });
 
   /**
    * The answer of a read, marked with its place, decoded with the function that gave it; bytes a
    * node answered, with the first function they fit, else as the last fails.
    */
   const decode = (data: Hex.Hex, to: Parameters<typeof decodeOutput>[2]) => {
-    // the last mark is this one's: a Fn.firstOf among its functions marks its own before it
+    // the last mark is this one's: a Fn.firstOf among its functions marks its own before it. What
+    // names none of its functions is no mark: it is text that is no bytes, which decodes with none
     const mark = data.lastIndexOf(":");
-    if (mark !== -1) {
-      return decodeOutput(
-        functions[Number(data.slice(mark + 1))]!,
-        data.slice(0, mark) as Hex.Hex,
-        to,
-      );
-    }
+    const marked = mark === -1 ? undefined : functions[Number(data.slice(mark + 1))];
+    if (marked !== undefined) return decodeOutput(marked, data.slice(0, mark) as Hex.Hex, to);
     let decoded = decodeOutput(first, data, to);
     for (let index = 1; index < functions.length && Result.isFailure(decoded); index++) {
       decoded = decodeOutput(functions[index]!, data, to);

@@ -5,13 +5,13 @@
  */
 import { assert } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber } from "effect";
-import { Address, Delegation, type Hex, RpcError, Signer, Transport, Tx } from "../../src/index.ts";
+import { Address, Delegation, type Hex, RpcError, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
-import { anvil } from "../harness/anvil.ts";
+import { hurriedAnvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { Alice, alice, keyOf } from "../signer/local/kit.ts";
 import { fees, more, quickly } from "../tx/kit.ts";
-import { Basic, Batching, delegateOf, deployed } from "./kit.ts";
+import { answering, Basic, Batching, delegateOf, deployed } from "./kit.ts";
 
 const Pipelined = Signer.privateKey(keyOf(alice), {
   nonces: Signer.Nonces.pipelined({ inFlight: 8, gap: "fill" }),
@@ -41,14 +41,7 @@ const takes = (delegate: Address.Address, fields: Tx.Fields = fees) =>
     Effect.map((pending) => pending as Tx.Transactions),
   );
 
-type Ask = Transport.Transport["Service"]["request"];
-/** Changes what the node answers. */
-const answering = (change: (ask: Ask) => (method: string, params: any) => any) =>
-  Effect.updateService(Transport.Transport, (inner) =>
-    Transport.Transport.of({ request: change(inner.request) as Ask }),
-  );
-
-anvil("a batch, and a revoke by another layer of the same key", (it) => {
+hurriedAnvil("a batch, and a revoke by another layer of the same key", (it) => {
   it.effect("the revoke waits until the batch is out", () =>
     Effect.gen(function* () {
       yield* deployed;
@@ -80,7 +73,7 @@ anvil("a batch, and a revoke by another layer of the same key", (it) => {
   );
 });
 
-anvil("a batch that waits", (it) => {
+hurriedAnvil("a batch that waits", (it) => {
   it.effect.each([
     ["a revoke", Address.zero],
     ["a delegation to another contract", Basic.address],
@@ -162,7 +155,7 @@ anvil("a batch that waits", (it) => {
   );
 });
 
-anvil("a batch after a change that is mined, on a node one block behind", (it) => {
+hurriedAnvil("a batch after a change that is mined, on a node one block behind", (it) => {
   /** The same transport for all of it, whose node is behind once the change is mined. */
   const after = Effect.fnUntraced(function* (
     delegate: Address.Address,
@@ -216,7 +209,7 @@ anvil("a batch after a change that is mined, on a node one block behind", (it) =
   );
 });
 
-anvil("a batch with authorizations in its fields", (it) => {
+hurriedAnvil("a batch with authorizations in its fields", (it) => {
   it.effect.each([
     ["a revoke", Address.zero],
     ["another contract", Basic.address],
@@ -266,6 +259,19 @@ anvil("a batch with authorizations in its fields", (it) => {
     }).pipe(Effect.provide(Batching), quickly),
   );
 
+  it.effect("is refused with one the chain would pass over, and the refusal says which", () =>
+    Effect.gen(function* () {
+      yield* deployed;
+      const nonce = yield* Eth.getTransactionCount(alice.address, "latest");
+      const own = yield* Signer.signAuthorization(Address.zero, { nonce: nonce + 1 });
+      const fields = { nonce, authorizationList: [{ ...own, chainId: 1n }] };
+      const refused = yield* Effect.flip(Tx.send(calls(1), { batch: "atomic", fields }));
+      assert(refused._tag === "TxUnsupported" && refused.reason._tag === "Signing");
+      assert.include(refused.message, "authorizationList[0] is signed for chain 1");
+      assert.strictEqual(yield* Eth.getTransactionCount(alice.address, "latest"), nonce);
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+
   it.effect("a revoke in a list is known to the batches after it", () =>
     Effect.gen(function* () {
       yield* deployed;
@@ -292,7 +298,7 @@ const reverting = (text: string): Hex.Hex => {
   return `0x60${size}600c60003960${size}6000fd${data}`;
 };
 
-anvil("a batch that is refused", (it) => {
+hurriedAnvil("a batch that is refused", (it) => {
   it.effect.each(["auto", "atomic"] as const)(
     "by a contract, in words a node has for its chain (%s): nobody is paid",
     (batch) =>

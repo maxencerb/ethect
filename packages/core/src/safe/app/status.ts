@@ -15,8 +15,8 @@
  * answer is asked again, after 0.5 s, then twice as long each time, up to a minute:
  *
  * ```text
- * a question of the app          four times more, over 7.5 seconds
- * the status of a batch          for ten minutes, or one: `provider.ts` says when
+ * a question of the app          four retries, 7.5 seconds of pauses
+ * the status of a batch          for ten minutes, or one: `batches.ts` says when
  * what waits for its owners      for as long as it takes: an outage never ends the wait
  * ```
  *
@@ -144,7 +144,7 @@ const ofSafe = (pending: Tx.Pending): Effect.Effect<string, SafeAppError, SafeAp
         ),
   );
 
-/** Where what was submitted stands. It fails when Safe{Wallet} cannot say for 7.5 seconds. */
+/** Where what was submitted stands. The pauses between attempts total 7.5 seconds. */
 export const status = (pending: Tx.Pending): Asked =>
   again(
     Effect.flatMap(ofSafe(pending), (safeTxHash) => asked(safeOf(pending), safeTxHash)),

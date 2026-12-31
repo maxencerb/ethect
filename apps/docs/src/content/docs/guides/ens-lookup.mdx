@@ -91,6 +91,8 @@ const recipient = (typed: string) => Ens.lookup(typed, { chainId: base.id });
 
 When there is none, do not send to the one on Ethereum: on Base, it may be the address of nobody.
 
+[`Ens.address`](/reference/ens/address/#the-address-on-bitcoin-solana-and-others) also reads the address on Bitcoin or Solana.
+
 **Your app reads Ethereum too.** Share its node in place of a second one, and a lookup joins the reads of the same
 moment:
 
@@ -122,7 +124,7 @@ const links = (name: string) =>
   );
 ```
 
-**A page where few people type a name.** Names add about 28 kB, compressed. [Load them](/getting-started/bundle-size/#load-it-later) when somebody types the first one.
+**A page where few people type a name.** Names add about 25 kB, compressed. [Load them](/getting-started/bundle-size/#load-it-later) when somebody types the first one.
 
 ## When it fails
 

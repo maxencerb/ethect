@@ -24,6 +24,7 @@ import { Hash, type Erc4626, type Ev } from "@ethect/core";
 // one file per chain and per vault
 const db = new DatabaseSync(process.env.DATABASE ?? "deposits.db");
 db.exec(`
+  PRAGMA busy_timeout = 5000; -- another program may be reading it
   CREATE TABLE IF NOT EXISTS deposits (block INTEGER, logIndex INTEGER,
     owner TEXT, assets TEXT, PRIMARY KEY (block, logIndex));
   CREATE TABLE IF NOT EXISTS ends (toBlock INTEGER, hash TEXT);
@@ -85,8 +86,8 @@ export const index = (vault: Address.Address, fromBlock: bigint) =>
   );
 ```
 
-A reorg replaces the last blocks of the chain. The next page then starts at the first block that changed, and `save`
-puts it in the place of the old ones. It works the same for a reorg that came while the program was stopped.
+After a reorg, the next page starts after the last saved end still on the chain, or at `fromBlock` if none remain.
+`save` replaces the old rows. This works across restarts too.
 
 <IndexerPages />
 
@@ -129,8 +130,8 @@ Stop it with Ctrl+C and run it again: it goes on after the last page.
 
 ## Variations
 
-**Only blocks that stay.** With more confirmations than any reorg of your chain, nothing you saved is ever replaced.
-The table is that many blocks late: 64 are 13 minutes on Ethereum.
+**Wait for confirmations.** A deeper reorg can still replace saved blocks. Waiting 64 blocks puts the table about
+13 minutes behind on Ethereum.
 
 ```ts
 import { Erc4626, Ev, type Address } from "@ethect/core";
@@ -166,6 +167,8 @@ const both = (vault: Address.Address, fromBlock: bigint) =>
   Ev.pages([Deposit, Withdraw], { address: vault, fromBlock });
 ```
 
+An event added to a database that is already filled has no past there: start again with an empty one.
+
 **Has it caught up?** `page.head` is the last block of the chain when the page was read. The table is up to date when
 `page.toBlock` is the same.
 
@@ -187,5 +190,6 @@ const both = (vault: Address.Address, fromBlock: bigint) =>
 ## Next
 
 - [Watch events](/guides/events/): one event after the other, with nothing to save
+- [Anonymous events](/reference/ev/make/#an-anonymous-event): those of older contracts, which no topic names
 - [Choose a node](/guides/transports/): a node of your own for a long history
 - [Example apps](/getting-started/examples/): an indexer of several chains, with an HTTP API

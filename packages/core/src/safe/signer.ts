@@ -11,7 +11,7 @@
  *   otherwise            the owner signs, and the queue keeps it for the others
  *   the answer           a handle of kind "safe" either way                        handle.ts
  *
- * Tx.wait(handle)      the node says what became of it, whoever executed it        outcome.ts
+ * Tx.wait(handle)      the node says what became of it, whoever executed it        following.ts
  *   sent by the owner    also when its wallet sent it again with more fees: the Safe hash is the same
  *   nobody has it        the queue, asked now and then, or the node after two minutes: the wait ends
  *                        with UnknownBatch. It is no proof that nothing will run
@@ -22,38 +22,37 @@
  * What is submitted is prepared, signed and proposed one at a time: two transactions at once would
  * take the same nonce, and one of them would never run.
  */
-import { Context, Effect, type Layer, Option, Predicate, Result } from "effect";
+import { Context, Effect, type Layer, Predicate, Result } from "effect";
 import * as Call from "../call/Call.ts";
 import * as Message from "../crypto/Message.ts";
 import * as TypedData from "../crypto/TypedData.ts";
 import { turns } from "../internal/alive.ts";
-import * as Now from "../internal/now.ts";
 import { required } from "../internal/capability.ts";
 import { chainId as transportChainId } from "../internal/chainId.ts";
-import { ask } from "../internal/ask.ts";
 import { setIn } from "../internal/fields.ts";
 import { leaves, own, relaying } from "../internal/limit.ts";
-import { Runs } from "../internal/runs.ts";
 import type { SafeError, SafeQueueError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
-import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
 import { SignerError, type SignerRejected } from "../signer/errors.ts";
 import { irreplaceable } from "../signer/irreplaceable.ts";
 import { sender as senderOf } from "../signer/local/sender.ts";
-import { type Both, both, Sender, Signer } from "../signer/service.ts";
+import { type Both, both, Sender, Signer, type TypedData as Typed } from "../signer/service.ts";
+import { onChain } from "../signer/onChain.ts";
+import { signsOn } from "../signer/signsOn.ts";
 import { unanswered } from "../signer/unanswered.ts";
+import { never, wanted } from "../signer/undelegated.ts";
 import * as Transport from "../transport/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import { changed, type TxLost, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
-import { type Reads, standing } from "./account.ts";
+import { standing } from "./account.ts";
 import { send } from "./execute.ts";
-import { handleOf, read, type Sent } from "./handle.ts";
+import { following } from "./following.ts";
+import { handleOf } from "./handle.ts";
 import { messageTypedData } from "./hash.ts";
 import { bytesOf as messageBytesOf } from "./message.ts";
-import { outcome } from "./outcome.ts";
 import { after, leave } from "./propose.ts";
 import type * as Safe from "./Safe.ts";
 import { SafeQueue } from "./queue/service.ts";
@@ -123,22 +122,6 @@ const nonceIn = (
       );
 };
 
-/** When what a handle needs is asked about, in milliseconds, and how often it has to be missing. */
-interface Patience {
-  /** After it is first waited for. */
-  readonly first: number;
-  /** Answers in a row that do not have it, 15 seconds apart. */
-  readonly times: number;
-}
-
-/** A queue may show what it was given a moment later, and lets go of what was executed. */
-const QUEUE: Patience = { first: 0, times: 2 };
-/** A node may hear of a transaction later than the one it was sent to. */
-const NODE: Patience = { first: 120_000, times: 3 };
-/** How long before it is asked again: it has it, or it does not. */
-const LATER = 60_000;
-const SOON = 15_000;
-
 /** The two services of a Safe. With no sender, its owner signs and executes nothing. */
 const build = Effect.fnUntraced(function* (
   safe: Address.Address,
@@ -153,29 +136,7 @@ const build = Effect.fnUntraced(function* (
   /** What reads a Safe and its queue, on the transport of whoever asks. */
   const around = Context.add(Context.make(Call.Reader, reader), SafeQueue, queue);
 
-  /** By the id of a handle that is open: when what it needs is asked about next. */
-  const asked = new Map<string, { readonly at: number; readonly missing: number }>();
-  const sureOf = (id: string) =>
-    Effect.map(Now.now, (now) => {
-      asked.set(id, { at: now + LATER, missing: 0 });
-    });
-
-  /**
-   * Whether what a handle needs is gone. `isThere` is asked now and then, and not at each block.
-   */
-  const isGone = Effect.fnUntraced(function* <E, R>(
-    id: string,
-    { first, times }: Patience,
-    isThere: Effect.Effect<boolean, E, R>,
-  ) {
-    const now = yield* Now.now;
-    const before = asked.get(id) ?? { at: now + first, missing: 0 };
-    asked.set(id, before);
-    if (now < before.at) return false;
-    const missing = (yield* isThere) ? 0 : before.missing + 1;
-    asked.set(id, { at: now + (missing === 0 ? LATER : SOON), missing });
-    return missing >= times;
-  });
+  const { status, sureOf } = following(safe, queue, sender);
 
   const isItself = (account: Address.Address): Effect.Effect<void, SignerError> =>
     account === safe
@@ -209,6 +170,21 @@ const build = Effect.fnUntraced(function* (
       ),
     );
 
+  const undelegated = (delegate: Address.Address) => {
+    const [what, by] = wanted(delegate);
+    return new TxUnsupported({
+      reason: { _tag: "Signing" },
+      message: `The Safe ${safe} is a contract, and cannot ${what}: ${by} is for the account of a key`,
+    });
+  };
+
+  const unsigned = () =>
+    new TxUnsupported({
+      reason: { _tag: "Signing" },
+      message:
+        "A Safe signs no transaction of a node: Safe.sign gives the signature of an owner, for Safe.execute",
+    });
+
   const submit = Effect.fnUntraced(function* ({
     calls,
     capabilities,
@@ -217,28 +193,17 @@ const build = Effect.fnUntraced(function* (
     fields,
     from,
   }: Parameters<Sender["Service"]["submit"]>[0]) {
-    if (delegate !== undefined) {
-      return yield* new TxUnsupported({
-        reason: { _tag: "Signing" },
-        message: `The Safe ${safe} is a contract, and cannot take the code of ${delegate.address}: Tx.delegate is for the account of a key`,
-      });
-    }
+    if (delegate !== undefined) return yield* undelegated(delegate.address);
     yield* isItself(from);
-    const asked = required(capabilities);
-    if (asked !== undefined) {
+    const lacking = required(capabilities);
+    if (lacking !== undefined) {
       return yield* new TxUnsupported({
         reason: { _tag: "Capability" },
-        message: `The Safe ${safe} does not have the capability ${asked}`,
+        message: `The Safe ${safe} does not have the capability ${lacking}`,
       });
     }
     const given = yield* nonceIn(fields);
-    const actual = yield* transportChainId;
-    if (actual !== chainId) {
-      return yield* new SignerError({
-        reason: { _tag: "ChainMismatch" },
-        message: `The calls are for chain ${chainId}, and the transport in context is on chain ${actual}`,
-      });
-    }
+    yield* onChain(chainId);
     const now = yield* standing(safe);
     const nonce = given ?? (yield* unlessGiven(after(safe, now)));
     const transaction = yield* Effect.mapError(
@@ -275,103 +240,16 @@ const build = Effect.fnUntraced(function* (
     );
   });
 
-  /** Where a handle stands that the Safe did not run, as far as the node says. */
-  const waiting = Effect.fnUntraced(function* (
-    { id }: Tx.Handle,
-    of: Sent,
-    isUsed: boolean,
-  ): Effect.fn.Return<Tx.Handle.Status, SignerError | Transport.Error, Transport.Transport> {
-    const { asked, execution, safeTxHash } = of;
-    const pending = { _tag: "Pending" } as const;
-    if (asked !== undefined) {
-      // its prompt may be open, and what it sent may be anywhere
-      if (!(yield* isGone(id, NODE, Effect.succeed(false)))) return pending;
-      const again =
-        of.signedBy === undefined || isUsed
-          ? `It may have run at another nonce, or still may: look at what the Safe did, and at the wallet of ${asked}, before you pay again`
-          : `Its owner signed it: submit the same calls with Tx.fields({ nonce: ${of.nonce} }), and only one of the two can run`;
-      return yield* new SignerError({
-        reason: { _tag: "UnknownBatch" },
-        message: `${asked} was asked to execute ${safeTxHash}, and did not say whether it sent it. ${again}`,
-      });
-    }
-    if (execution === undefined) {
-      const isThere = queue.get({ ...of }).pipe(
-        Effect.as(true),
-        // a queue that cannot say has it: the node says what becomes of the transaction
-        Effect.catch((error) => Effect.succeed(error.reason._tag !== "NotFound")),
-      );
-      if (!(yield* isGone(id, QUEUE, isThere))) return pending;
-      if (isUsed) {
-        return yield* new SignerError({
-          reason: { _tag: "UnknownBatch" },
-          message: `The queue does not have the transaction ${safeTxHash} of ${safe}, and the Safe has used its nonce ${of.nonce}. The node does not say yet whether it was with this one: look at the Safe before you pay again`,
-        });
-      }
-      return yield* new SignerError({
-        reason: { _tag: "UnknownBatch" },
-        message: `The queue does not have the transaction ${safeTxHash} of ${safe}, and the Safe did not run it. Submit the same calls with Tx.fields({ nonce: ${of.nonce} }): it is the same transaction, which can run once`,
-      });
-    }
-    if (execution._tag === "Handle") {
-      if (sender === undefined) return pending;
-      const told = yield* sender.status(execution);
-      // who was to send it did something else: the signature that is in it can still be used
-      return told._tag === "Dropped" && of.signedBy !== undefined
-        ? yield* new SignerError({
-            reason: { _tag: "UnknownBatch" },
-            message: `What was to execute ${safeTxHash} was dropped. Its owner signed it: submit the same calls with Tx.fields({ nonce: ${of.nonce} }), and only one of the two can run`,
-          })
-        : told;
-    }
-    const [hash] = execution.hashes;
-    const isThere = Effect.map(ask(getTransactionByHash(hash!)), (found) => found !== null);
-    if (!(yield* isGone(id, NODE, isThere))) return pending;
-    return yield* new SignerError({
-      reason: { _tag: "UnknownBatch" },
-      message: `The node does not know the transaction ${hash}, which ${execution.from} sent to execute ${safeTxHash}, and the Safe did not run it. It may still be mined: look at that account before you submit again`,
-    });
-  });
-
-  /** Where a handle of this signer stands. */
-  const status = Effect.fnUntraced(function* (
-    handle: Tx.Handle,
-  ): Effect.fn.Return<Tx.Handle.Status, Failure | SignerError | Transport.Error, Reads> {
-    const sent = read(handle);
-    if (Option.isNone(sent) || sent.value.safe !== safe) {
-      return yield* new SignerError({
-        reason: { _tag: "UnknownBatch" },
-        message: `This handle was not given by the signer of the Safe ${safe}`,
-      });
-    }
-    const found = yield* outcome(sent.value);
-    // what was sent did come to nothing, also when someone can execute it again
-    const ended = found._tag === "Open" ? found.sent : found;
-    const isUsed = found._tag === "Open" && found.isUsed === true;
-    if (ended === undefined) return yield* waiting(handle, sent.value, isUsed);
-    asked.delete(handle.id);
-    const runs = isUsed ? "used" : found._tag === "Open" ? sent.value.nonce : "never";
-    (yield* Runs)?.(handle.id, runs);
-    switch (ended._tag) {
-      case "Executed":
-        return { _tag: "Included", hashes: [ended.hash] };
-      case "Replaced":
-        return { _tag: "Dropped", replacedBy: ended.by };
-      case "Reverted":
-        return { _tag: "Reverted", hashes: [ended.hash] };
-      case "Failed":
-        // its transaction is a success, which says nothing of the calls: this does. The Safe does
-        // not say what they reverted with
-        return { _tag: "Reverted", hashes: [ended.hash], data: "0x" };
-    }
-  });
-
   // --- what is signed ----------------------------------------------------------------
 
-  /** The signature of the Safe for a digest: that of its one owner who has to sign. */
+  /**
+   * The signature of the Safe for a digest: that of its one owner who has to sign. `data` is what
+   * the digest is of, when it can name a chain.
+   */
   const signed = (
     account: Address.Address,
     digest: Result.Result<Hash.Hash, { readonly message: string }>,
+    data?: Typed,
   ): Effect.Effect<Hex.Hex, SignerRejected | SignerError> =>
     Effect.gen(function* () {
       yield* isItself(account);
@@ -379,6 +257,8 @@ const build = Effect.fnUntraced(function* (
         Effect.fromResult(digest),
         ({ message }) => new SignerError({ reason: { _tag: "Unknown" }, message }),
       );
+      const of = { safe, chainId: yield* transportChainId };
+      if (data !== undefined) yield* signsOn(of.chainId, data);
       const now = yield* standing(safe);
       if (now.threshold > 1) {
         return yield* new SignerError({
@@ -386,7 +266,6 @@ const build = Effect.fnUntraced(function* (
           message: `The Safe ${safe} signs with ${now.threshold} owners, and this signer is one: have each of them sign Safe.messageTypedData, and make one signature of theirs with Safe.pack`,
         });
       }
-      const of = { safe, chainId: yield* transportChainId };
       const by = yield* ownerAmong(safe, now.owners, yield* signer.accounts, owner);
       const confirmation = yield* signedBy(signer, by, now.version, {
         data: messageTypedData({ ...of, digest: hash }),
@@ -403,7 +282,7 @@ const build = Effect.fnUntraced(function* (
     signer: {
       accounts: Effect.succeed([safe]),
       signMessage: (account, message) => signed(account, Message.digest({ raw: message })),
-      signTypedData: (account, data) => signed(account, TypedData.digest(data)),
+      signTypedData: (account, data) => signed(account, TypedData.digest(data), data),
     },
     sender: {
       accounts: Effect.succeed([safe]),
@@ -426,29 +305,24 @@ const build = Effect.fnUntraced(function* (
         ),
       ),
       status: (handle) => Effect.provide(ofSigner(status(handle)), around),
-      signTransaction: () =>
-        Effect.fail(
-          new TxUnsupported({
-            reason: { _tag: "Signing" },
-            message:
-              "A Safe signs no transaction of a node: Safe.sign gives the signature of an owner, for Safe.execute",
-          }),
-        ),
+      delegates: () =>
+        never((delegate, verb) => (verb === "sent" ? undelegated(delegate) : unsigned())),
+      signTransaction: () => Effect.fail(unsigned()),
     },
   };
 });
 
+const isOfQueue = (error: unknown): error is SafeQueueError =>
+  Predicate.isTagged(error, "SafeQueueError");
+
 /** Says what to do when the queue cannot tell the next nonce. */
 const unlessGiven = <A, E, R>(nonce: Effect.Effect<A, E | SafeQueueError, R>) =>
   Effect.mapError(nonce, (error) =>
-    typeof error === "object" &&
-    error !== null &&
-    "_tag" in error &&
-    error._tag === "SafeQueueError"
+    isOfQueue(error)
       ? new SignerError({
           reason: { _tag: "Unknown" },
-          message: `${(error as SafeQueueError).message}. The next nonce of the Safe is read there: give one with Tx.fields({ nonce }) to go on without it`,
-          cause: error as SafeQueueError,
+          message: `${error.message}. The next nonce of the Safe is read there: give one with Tx.fields({ nonce }) to go on without it`,
+          cause: error,
         })
       : (error as Exclude<E, SafeQueueError>),
   );

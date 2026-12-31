@@ -14,19 +14,21 @@
  */
 import { Effect, Exit } from "effect";
 import { numberOf } from "../../internal/blockAt.ts";
+import { hereNow } from "../../internal/onChain.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import { isTransient, refusesAll } from "../../transport/failures.ts";
+import { isMismatch } from "../../transport/mismatch.ts";
 import type * as Transport from "../../transport/service.ts";
+import { Staying } from "../../transport/staying.ts";
 import { direct } from "../direct.ts";
 import type { Request } from "../Reader.ts";
 import { aggregateOf, type Failure, refusalAt, unreached } from "./aggregate.ts";
 import * as Memory from "./memory.ts";
 import * as Multicall3 from "./multicall3.ts";
-import type { Outcome } from "./outcome.ts";
+import type { Outcomes } from "./outcome.ts";
 
 type Requests = ReadonlyArray<Request>;
-type Outcomes = Effect.Effect<ReadonlyArray<Outcome>, never, Transport.Transport>;
 
 /** Runs calls at a block, in one `eth_call` where the node allows. */
 export type Piece = (requests: Requests, block: BlockId.BlockId) => Outcomes;
@@ -43,7 +45,12 @@ const isPinnable = (block: BlockId.BlockId): block is "latest" | "safe" | "final
  * or the id of that one request.
  */
 const alike = (one: Failure, other: Failure) => {
-  const said = ({ message }: Failure) => message.replace(/\S*\d\S*/g, "");
+  // word by word: a pattern for a word with a digit is tried anew at each of its characters
+  const said = ({ message }: Failure) =>
+    message
+      .split(/\s+/)
+      .filter((word) => !/\d/.test(word))
+      .join(" ");
   return said(one) === said(other);
 };
 
@@ -68,18 +75,30 @@ const unanswered = (error: Transport.Error): boolean =>
  *
  * A node that does not give the number is read at the tag. One that gave no answer at all is not
  * asked again: every call would wait for it as long as was just waited.
+ *
+ * So is the chain, over a wallet given for no chain: one that its user moves between two requests
+ * would answer some of the calls for the next one.
  */
 export const pinned = (
   requests: Requests,
   block: BlockId.BlockId,
   read: (at: BlockId.BlockId) => Outcomes,
 ): Outcomes =>
-  isPinnable(block)
-    ? Effect.matchEffect(numberOf(block), {
-        onFailure: (error) => (unanswered(error) ? lost(requests, error) : read(block)),
-        onSuccess: read,
-      })
-    : read(block);
+  Effect.matchEffect(hereNow, {
+    onFailure: (error) => lost(requests, error),
+    onSuccess: (chain) =>
+      Effect.provideService(
+        isPinnable(block)
+          ? Effect.matchEffect(numberOf(block), {
+              onFailure: (error) =>
+                unanswered(error) || isMismatch(error) ? lost(requests, error) : read(block),
+              onSuccess: read,
+            })
+          : read(block),
+        Staying,
+        chain,
+      ),
+  });
 
 /** The pieces of one node: its aggregator is at `address`, and `memory` is what was found of it. */
 export const pieceOf = (address: Address.Address, memory: Memory.Memory): Piece => {

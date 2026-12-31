@@ -113,10 +113,8 @@ export const settle = (signed: Signer.Signed, calls: Calls) =>
 
 ### Every field set
 
-What `fields` sets is used as it is, and nothing is asked for it. With the nonce, the gas and the
-fees set, two questions are left: the chain of the node, once for a transport, and whether there is a
-contract where the call goes. [`Call.encode`](/reference/call/encode/) gives bytes, for which the
-second is not asked.
+With nonce, gas and fees set and no fee caps piped around the call, a key checks the chain and the
+contract. Give it raw bytes from [`Call.encode`](/reference/call/encode/) to skip the contract check.
 
 With no network, a transport that says its chain is enough:
 
@@ -168,7 +166,7 @@ const upgrading = (call: Call.Call<unknown>, me: Address.Address) =>
 | --- | --- |
 | [`Tx.from`](/reference/tx/options/#from) | yes: the account that signs. `options.from` wins |
 | [`Tx.fields`](/reference/tx/options/#fields) | yes: its fields. A list has one set, for the one call. `options.fields` wins |
-| [`Tx.limit`](/reference/tx/options/#limit) | yes: its fees are under it, or nothing is signed |
+| [`Tx.maxGasPrice`](/reference/tx/options/#maxgasprice), [`Tx.maxFee`](/reference/tx/options/#maxfee) | yes: its fees are under them, or nothing is signed |
 | [`Tx.delegate`](/reference/tx/options/#delegate) | yes: the account delegates in it, and it takes two nonces. Its gas is measured with the new code |
 | [`Tx.capabilities`](/reference/tx/options/#capabilities) | no: one that is not `optional` fails with `Tx.Unsupported` |
 | `Tx.confirmations`, `Tx.batch` | no: one transaction is signed, and nothing is sent |
@@ -228,9 +226,10 @@ const early = (call: Call.Call<unknown>, nonce: number) =>
 
 ### call
 
-- **Type:** [`Call.Call`](/reference/call/#what-a-call-is)
+- **Type:** [`Tx.Sendable`](/reference/tx/send/#txsendable)
 
-The call to sign: of a function, a raw one, or a deployment.
+The call to sign: of a function that writes, a raw one, or a deployment. A `from` or a `gas` on it
+does not compile: they go in the options.
 
 ### options.from (optional)
 
@@ -264,11 +263,12 @@ Signs for an address that has [no contract yet](#a-contract-that-the-bundle-depl
   is not known to the counter. Once that transaction is mined, the next send finds
   "nonce too low", reads the count again and goes on.
 - **The chain is the one of the transport.** The transaction is good for that chain only.
-- **It looks for the contract, as a send does.** With no code where a function is called, it fails with
-  `Tx.NoContract`. Raw bytes and ether alone are signed as they are.
+- **It looks for the contract, as a send does.** If the node reports no code where a function
+  is called, it fails with `Tx.NoContract`. If the node does not answer, signing goes on.
+  Raw bytes and ether alone skip the check.
 - **A call that would revert fails with `Tx.Reverted`** when its gas is estimated, and nothing is
   signed. Set `gas` to sign it anyway.
-- **It asks for [a fifth more gas](/reference/tx/gas-margin/) than the estimate,** as a send does.
+- **It uses the [gas margin](/reference/tx/gas-margin/) of a send.**
 - **The type follows the fees.** EIP-1559 where the chain has a base fee, unless `gasPrice` or
   `type` says otherwise. `legacy`, `eip2930` and `eip1559` are signed, `eip7702` when
   `fields` holds an `authorizationList`, and `eip4844` when it holds a `sidecar`.
@@ -286,8 +286,9 @@ Signs for an address that has [no contract yet](#a-contract-that-the-bundle-depl
 | `Tx.Unsupported` | `Creation` | a deployment, with `Tx.delegate` or an `authorizationList` |
 | `Signer.Rejected` | | the user refused in the wallet, or on the device |
 | `Signer.Error` | `Unauthorized` | the signer does not hold `from`, or holds no account |
-| `Signer.Error` | `Unknown` | a field cannot be serialised, such as a tip above its cap |
-| `Signer.Error` | `FeeTooHigh` | a unit of gas costs more than the limit of `Tx.limit` |
+| `Signer.Error` | `Unknown` | a field cannot be serialised, such as a tip above its cap. Or a wallet signed another call than it was asked |
+| `Signer.Error` | `GasPriceTooHigh` | a unit of gas costs more than `Tx.maxGasPrice` |
+| `Signer.Error` | `FeeTooHigh` | the transaction costs more than `Tx.maxFee` |
 | `Signer.Error` | `InsufficientFunds` | the account cannot pay, found while the gas is estimated |
 | `AbiError` | | the call cannot be encoded |
 | `Tx.NoContract` | | [there is no contract](/reference/tx/failures/#txnocontract) where the call goes, or at the address `Tx.delegate` names |
@@ -298,14 +299,14 @@ Signs for an address that has [no contract yet](#a-contract-that-the-bundle-depl
 
 <Trace />
 
-For a signer that signs here. Each line is skipped when `fields` sets what it is for.
+A key looks up the fields you leave out. A piped `Tx.maxGasPrice` also checks the latest base fee.
 
 <Requests>
   <Request to="node" method="eth_chainId">for a transport provided without a chain, once, and each time for a wallet given for no chain. The transport of a chain was asked with its first request</Request>
   <Request to="node" method='eth_getCode(to, "pending")'>is there a contract? For a function, the first time on this transport, and not with `deployedLater`. No code: twice more in a second. No answer in two seconds: it signs</Request>
   <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee, and the limit of a block, read when either is needed</Request>
-  <Request to="node" method="eth_maxPriorityFeePerGas">the tip. The cap is twice the base fee plus the tip</Request>
   <Request to="node" method="eth_estimateGas(call)">the gas, and a fifth more</Request>
+  <Request to="node" method="eth_maxPriorityFeePerGas">the tip. The cap is twice the base fee plus the tip</Request>
   <Request to="node" method='eth_getTransactionCount(from, "pending")'>the nonce, when the signer has sent nothing yet</Request>
   <Request to="program">the transaction is signed, in the process: nothing is sent</Request>
 </Requests>
@@ -317,4 +318,4 @@ that runs the Glamsterdam fork, the limit has
 [35,190 more](/reference/tx/gas-margin/#the-limit) for the code that the account takes. The
 authorization is signed next, and the transaction last.
 
-A wallet is asked `eth_signTransaction`.
+A wallet is asked for `eth_accounts` unless `from` is given, then for `eth_chainId` before `eth_signTransaction`.

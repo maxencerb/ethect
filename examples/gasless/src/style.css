@@ -126,7 +126,8 @@ button.link {
 .done {
   color: light-dark(#067647, #6ce9a6);
 }
-[role="status"] {
+[role="status"],
+.notice {
   display: grid;
   justify-items: start;
   gap: 0.5rem;

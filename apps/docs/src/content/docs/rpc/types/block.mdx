@@ -1,6 +1,6 @@
 ---
 title: Block
-description: A block as a node returns it, in three shapes. The header alone, the block with the hashes of its transactions, and the block with its transactions in full.
+description: A block as a node returns it, as a header, with the hashes of its transactions or with them in full, and Block.verify, which checks a header against a hash.
 ---
 
 A block as a node returns it, in three shapes: the header alone, the block with the hashes of
@@ -18,6 +18,67 @@ const latest = Effect.gen(function* () {
 });
 ```
 
+What a node says of a block is its word. [`Block.verify`](#verify) checks it against a hash you
+trust.
+
+## verify
+
+Checks that the fields of a block are those of a hash, and gives them back. It asks no node.
+
+The hash of a block is made of its header: change one field, and the hash is another. So a node you do
+not trust can give you the block, as long as the hash comes from elsewhere: your own node, or a hash
+you kept.
+
+```ts
+import { Effect } from "effect";
+import type { Address, Hash } from "@ethect/core";
+import { Block, Eth, Proof } from "@ethect/core/rpc";
+
+/** What an account holds at a block whose hash you trust, from any node. */
+const balanceAt = (account: Address.Address, blockHash: Hash.Hash) =>
+  Effect.gen(function* () {
+    const untrusted = yield* Eth.getBlockByHash(blockHash);
+    if (untrusted === null) return undefined;
+    // the fields are those of the hash, the state root among them
+    const block = yield* Block.verify(untrusted, blockHash);
+    // and the balance is the one of the state root
+    const proof = yield* Eth.getProof(account, [], { blockHash });
+    return (yield* Proof.verify(proof, block.stateRoot)).balance;
+  });
+```
+
+**Returns** `Effect<Block.Verified, Block.Invalid>`
+
+| Parameter | Type | Is |
+| --- | --- | --- |
+| `header` | `Block.Header` | a header or a block, from any node |
+| `trusted` | `Hash` | the hash it has to give |
+
+### Block.Verified
+
+The header with the fields its hash is made of, and no other. None of them is `null`.
+
+- **Use what it gives, and not what you gave it.** `size`, `totalDifficulty`, `uncles`, `withdrawals`
+  and `transactions` are not in the result: the hash does not say that they are right. Of the
+  transactions, it says `transactionsRoot`.
+- **The `hash` the block says of itself is not looked at.** Any node can write any.
+- **It knows the headers of Ethereum,** at every fork up to Amsterdam ([EIP-7928](https://eips.ethereum.org/EIPS/eip-7928)
+  and [EIP-7843](https://eips.ethereum.org/EIPS/eip-7843), both drafts), and of the chains that kept
+  them: those of the OP Stack, Arbitrum, Gnosis since its merge, Polygon, BSC and others.
+- **A chain with a header of its own is refused.** Avalanche and Berachain hash fields that Ethereum
+  does not have, as did Gnosis before its merge and Celo before it was a rollup. A header is never
+  taken for right when a part of it was not hashed.
+
+### Block.Invalid
+
+The one error of `Block.verify`. Its `_tag` is `"BlockInvalid"`, and `reason` says why:
+
+| `reason._tag` | It also has | Means |
+| --- | --- | --- |
+| `OtherHash` | `hash` | the fields give this hash. The node changed one, it is another block, or the chain hashes a field that this version does not know |
+| `Missing` | `field` | the hash is of this field too, and it is not there: a pending block, or a chain with headers of its own |
+| `Malformed` | `field` | the field holds what no header can, such as a hash of 31 bytes |
+
 ## Schemas
 
 | Schema, type | Describes | Returned by |
@@ -26,8 +87,6 @@ const latest = Effect.gen(function* () {
 | `Block.schema`, `Block.Block` | the header, the body, and `transactions` as hashes | [`Eth.getBlockByNumber(id)`](/rpc/eth/get-block-by-number/) |
 | `Block.fullSchema`, `Block.Full` | the same with `transactions` as [`Transaction`](/rpc/types/transaction/) objects | [`Eth.getBlockByNumber(id, true)`](/rpc/eth/get-block-by-number/) |
 | `Block.anySchema`, `Block.Any` | either of the two: `Block.Block \| Block.Full` | [`Eth.getBlockByNumber(id, full)`](/rpc/eth/get-block-by-number/#a-flag-known-at-run-time) with a `boolean` |
-
-Import a type to name it in your own signatures.
 
 ```ts
 import type { Block } from "@ethect/core/rpc";
@@ -83,18 +142,8 @@ const gasUsedPercent = (block: Block.Header): number =>
 
 ## Behavior
 
-- **Optional means absent.** A field marked optional is left out of the object when the node
-  omits it or sends `null`. Test it with `block.baseFeePerGas !== undefined`.
-- **`null` means pending.** `hash`, `miner`, `number` and `logsBloom` can be `null` only for a
-  block that is not mined yet, and which of them are depends on the node: anvil 1.11 gives its
-  pending block a hash, a miner and a number. They are always present, so they are typed
-  `| null`, not optional.
-- **A pending block may have no `nonce`.** The field is optional, and absent when the node
-  sends `null`.
 - **Unknown fields are dropped.** A chain that adds fields to its blocks still decodes. The
   extra fields are not in the result: [extend the schema](#extending-the-schema) to read them.
-- **Numbers.** Every quantity of a block is a `bigint`. See
-  [values on the wire](/rpc/guides/values/).
 
 ### Extending the schema
 

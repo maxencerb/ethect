@@ -44,9 +44,10 @@ export interface Channel {
     options?: Listening,
   ) => Effect.Effect<void, RelayError, Scope.Scope>;
   /**
-   * Done once the relay has the question, or the other side answered it. What it gives waits for
-   * the answer: it fails with `late` when the question is over, and with `over` when the topic is
-   * no longer listened to. A failure of `ask` itself is of a question nobody got.
+   * Done once the relay confirms the question, the other side answers or the relay gives up
+   * confirming it. What it gives waits for the answer: it fails with `late` when the question is
+   * over, and with `over` when the topic is no longer listened to. A failure of `ask` itself is of
+   * a question nobody got.
    */
   readonly ask: (
     room: Room,
@@ -249,10 +250,7 @@ export const make = (relay: Relay["Service"]): Effect.Effect<Channel> =>
         const until = end ?? (yield* Clock.currentTimeMillis) + posting.ttl * 1000;
         yield* publish(room, text, posting).pipe(
           // It went out, and may have come: only the other side can say.
-          Effect.catchIf(
-            (error) => error._tag === "RelayError" && error.reason._tag === "Unconfirmed",
-            () => Effect.void,
-          ),
+          Effect.catchReason("RelayError", "Unconfirmed", () => Effect.void),
           // The answer may come before the relay says that it has the question, or in its place.
           Effect.raceFirst(Effect.exit(answer)),
           Effect.onError(() => forget),

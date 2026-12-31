@@ -1,7 +1,7 @@
 import type { Language } from "./language.ts";
 
 /** German. */
-export const de: Language = {
+export const de: Required<Language> = {
   locale: "de",
 
   "button.connect": "Wallet verbinden",

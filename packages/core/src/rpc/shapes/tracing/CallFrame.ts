@@ -1,8 +1,9 @@
 /** The `callTracer`: an execution as the tree of the calls it made. */
-import { Schema, SchemaGetter } from "effect";
+import { Effect, Schema, SchemaGetter, SchemaTransformation } from "effect";
 import * as Address from "../../../primitives/Address.ts";
 import * as Hash from "../../../primitives/Hash.ts";
 import * as Hex from "../../../primitives/Hex.ts";
+import { TOO_DEEP } from "../../../internal/codec.ts";
 import { nullish, optional } from "../../../internal/schema.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 
@@ -90,8 +91,38 @@ export interface Encoded extends Schema.Codec.Encoded<typeof own> {
   readonly calls?: ReadonlyArray<Encoded> | undefined;
 }
 
-/** A call frame, with the frames of the calls it made under `calls`. */
-export const schema: Schema.Codec<CallFrame, Encoded> = Schema.Struct({
+// The calls of a frame are read once the frames above have left the stack: the EVM allows a
+// thousand frames, each inside the one before, and read in one go they would fill it.
+const later = SchemaGetter.transformEffect<any, any>((calls: ReadonlyArray<unknown>) =>
+  calls.length === 0 ? Effect.succeed(calls) : Effect.suspend(() => Effect.succeed(calls)),
+);
+
+// `frame` and `schema` are cast: on the wire, TypeScript sees their `calls` as `unknown`.
+const frame: Schema.Codec<CallFrame, Encoded> = Schema.Struct({
   ...own.fields,
-  calls: optional(Schema.Array(Schema.suspend((): Schema.Codec<CallFrame, Encoded> => schema))),
+  calls: optional(
+    Schema.Array(Schema.Unknown).pipe(
+      Schema.decodeTo(Schema.Array(Schema.suspend((): Schema.Codec<CallFrame, Encoded> => frame)), {
+        decode: later,
+        encode: later,
+      }),
+    ),
+  ),
+}) as never;
+
+// Twice what the EVM allows. A node could send more, which no program could write or compare.
+const DEEPEST = 2_048;
+
+const isShallow = Schema.makeFilter((top: unknown) => {
+  let level: ReadonlyArray<any> = [top];
+  for (let depth = 0; level.length > 0; depth++) {
+    if (depth === DEEPEST) return TOO_DEEP;
+    level = level.flatMap((each) => (Array.isArray(each?.calls) ? each.calls : []));
+  }
+  return true;
 });
+
+/** A call frame, with the frames of the calls it made under `calls`. */
+export const schema: Schema.Codec<CallFrame, Encoded> = Schema.Unknown.check(isShallow).pipe(
+  Schema.decodeTo(frame, SchemaTransformation.passthrough({ strict: false })),
+) as never;

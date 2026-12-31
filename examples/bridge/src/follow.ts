@@ -27,22 +27,28 @@ const patiently = <A, E extends { readonly _tag: string }, R>(effect: Effect.Eff
   });
 
 /**
- * Keeps the transactions as the chain has them, once they are in a block. The nonce tells soon when
- * a block that is undone takes one with it. A batch is known by its wallet alone until then.
+ * Keeps the transactions as the chain has them, once they are in a block. A batch is known by its
+ * wallet alone until then. The nonce tells soon when a block that is undone takes one with it.
+ *
+ * A bundler may have sent them, with the calls of others. They stay those of the account: a wait then
+ * gives its logs alone. The nonce of a bundler is left out: it may send the calls again.
  */
-const settled = ({ id }: Transfer, receipts: ReadonlyArray<Receipt.Receipt>) =>
+const settled = (
+  { id }: Transfer,
+  { from }: Tx.Pending,
+  receipts: ReadonlyArray<Receipt.Receipt>,
+) =>
   Effect.gen(function* () {
     const hashes = receipts.map(({ transactionHash }) => transactionHash);
     const sent = yield* Effect.forEach(hashes, (hash) => Eth.getTransactionByHash(hash));
-    const [transaction] = sent;
-    const nonces = sent.flatMap((one) => one?.nonce ?? []);
-    if (!transaction || nonces.length < hashes.length) return undefined;
+    if (sent.length === 0 || sent.includes(null)) return undefined;
+    const nonces = sent.flatMap((one) => (one?.from === from ? (one.nonce ?? []) : []));
     const chainId = yield* Transport.chainId;
     const first: Tx.Transactions = {
       _tag: "Transactions",
       hashes,
-      nonces,
-      from: transaction.from,
+      ...(nonces.length === hashes.length && { nonces }),
+      from,
       chainId,
     };
     update(id, (kept) => ({ ...kept, first }));
@@ -53,7 +59,7 @@ const followDeposit = (transfer: Transfer, first: Tx.Pending, tell: (place: Plac
   Effect.gen(function* () {
     tell({ _tag: "Mining" });
     const mined = yield* Tx.wait(first).pipe(patiently);
-    const known = yield* settled(transfer, mined).pipe(patiently);
+    const known = yield* settled(transfer, first, mined).pipe(patiently);
     tell({ _tag: "Crossing" });
     // The hash on the L2 is made of the block on Ethereum: that block has to stay.
     const receipts = yield* Tx.wait(known ?? first, { confirmations: 5 }).pipe(patiently);
@@ -74,7 +80,7 @@ const followWithdrawal = (transfer: Transfer, first: Tx.Pending, tell: (place: P
   Effect.gen(function* () {
     tell({ _tag: "Mining" });
     const receipts = yield* Tx.wait(first).pipe(patiently);
-    yield* settled(transfer, receipts).pipe(patiently);
+    yield* settled(transfer, first, receipts).pipe(patiently);
     const logs = receipts.flatMap(({ logs }) => logs);
     const withdrawals = yield* Withdrawal.of(l2, { logs }).pipe(patiently);
     tell({ _tag: "Started", withdrawals });

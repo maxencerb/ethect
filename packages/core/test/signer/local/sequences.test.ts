@@ -7,7 +7,7 @@ import { Eth } from "../../../src/rpc.ts";
 import * as Counter from "../../../src/signer/local/counter.ts";
 import { heldFor } from "../../../src/tx/sync.ts";
 import { simple7702 } from "../../fixtures/delegates.ts";
-import { cases } from "../../harness/night.ts";
+import { cases, random } from "../../harness/night.ts";
 import { Alice, alice, ANVIL, bob, keyOf, pay } from "./kit.ts";
 import * as Ledger from "./ledger.ts";
 
@@ -19,17 +19,6 @@ import * as Ledger from "./ledger.ts";
 
 const SEEDS = cases({ day: 10, night: 1_000 });
 const only = process.env["SEED"];
-
-/** Numbers from a seed, each below the one asked for: mulberry32. */
-const random = (seed: number) => {
-  let state = seed;
-  return (below: number) => {
-    state = (state + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) % below;
-  };
-};
 
 /** Each step, and how many times out of all it comes. */
 const steps = {
@@ -402,7 +391,7 @@ const run = Effect.fnUntraced(function* (
       const at = delegates ? [nonce, nonce + 1] : [nonce];
       return { call, value: paid, at, left, taken, isOver: false };
     });
-    const using = nonces.use(alice.address, ANVIL, sending, delegates ? 2 : 1);
+    const using = nonces.use(alice.address, ANVIL, delegates ? 2 : 1, sending);
     const exit = yield* Effect.exit(using);
     if (Exit.isFailure(exit)) return void said.push(`  = the call ${call} refused`);
     if (exit.value === undefined) return;

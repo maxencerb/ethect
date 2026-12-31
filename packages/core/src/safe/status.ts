@@ -13,10 +13,12 @@
  * ```
  */
 import { type Duration, Effect, Option, Result, Schedule, Stream } from "effect";
+import { staying } from "../internal/onChain.ts";
 import { SafeError, type SafeQueueError } from "../internal/safeError.ts";
 import type * as Transport from "../transport/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Tx from "../tx/Tx.ts";
+import { besideSend } from "../tx/unsent.ts";
 import { approvedBy, onItsChain, type Reads, type Standing, standing } from "./account.ts";
 import { confirmed } from "./confirmations.ts";
 import { isOver, pauses } from "./waiting.ts";
@@ -79,7 +81,7 @@ const stated = (
 };
 
 /** Where a transaction stands, and what the Safe was when it was read. */
-const looked: (
+const looking: (
   followed: Followed,
 ) => Effect.Effect<
   { readonly status: Safe.Status | Safe.Missing; readonly now: Standing },
@@ -138,11 +140,14 @@ const looked: (
   return { status, now };
 });
 
+/** The same Safe is on many chains, and a wallet can be moved while it is asked. */
+const looked = (followed: Followed) => staying(followed.of.chainId)(looking(followed));
+
 /** Where a transaction stands. */
 export const status = (
   given: Tx.Pending | Safe.Transaction,
 ): Effect.Effect<Safe.Status | Safe.Missing, Failure, SafeQueue | Reads> =>
-  Effect.map(Effect.flatMap(followed(given), looked), ({ status }) => status);
+  besideSend(Effect.map(Effect.flatMap(followed(given), looked), ({ status }) => status));
 
 /**
  * The same, asked again and again. A text may say that its transaction was made at a later block
@@ -187,6 +192,7 @@ const following = (
       while: (error) => error._tag === "RpcError",
       schedule: Schedule.upTo(pauses, { times: 4 }),
     }),
+    besideSend,
     (asked) => Stream.fromEffectSchedule(asked, Schedule.spaced(options?.interval ?? "15 seconds")),
     Stream.changes,
     Stream.takeUntil(isOver),

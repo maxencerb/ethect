@@ -90,38 +90,19 @@ The chain to add, as one object.
 | `chainId` | `number` | the id of the chain |
 | `chainName` | `string` (optional) | the name the wallet shows |
 | `nativeCurrency` | `{ name, symbol, decimals }` (optional) | the currency that pays for gas |
-| `rpcUrls` | `ReadonlyArray<string>` (optional) | the endpoints the wallet reaches the chain through |
+| `rpcUrls` | `ReadonlyArray<string>` (optional) | the endpoints the wallet reaches the chain through. The wallet shows them to its user, keeps them, and may repeat one in an error: give public ones, never one with a key of yours |
 | `blockExplorerUrls` | `ReadonlyArray<string>` (optional) | block explorers for the chain |
 | `iconUrls` | `ReadonlyArray<string>` (optional) | icons for the chain |
 
-```ts
-import { Wallet } from "@ethect/core/rpc";
-
-const add = Wallet.addEthereumChain({
-  chainId: 10,
-  chainName: "OP Mainnet",
-  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpcUrls: ["https://mainnet.optimism.io"],
-  blockExplorerUrls: ["https://optimistic.etherscan.io"],
-  iconUrls: ["https://app.example/optimism.svg"],
-});
-```
-
 ## Behavior
 
-- **Does not switch.** By the EIP, an app must not assume that the wallet selects a chain
-  once it is added.
 - **Give more than the id.** The type only requires `chainId`, as the EIP does. A wallet that
   does not know the chain rejects a request without a name, a currency and RPC URLs.
-- **The chain id is a `number`.** `8453` is sent as `"0x2105"`. `decimals` stays a JSON number.
-- **Nothing to return.** The result is `null` by the EIP. Whatever the wallet answers is
-  ignored: the effect succeeding is the answer.
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, checked with a [`MockProvider`](/reference/testing/mock-provider/) and against
-anvil 1.11:
+The three [errors](/reference/errors/) of every method, and what gives them here, checked with
+a [`MockProvider`](/reference/testing/mock-provider/) and against anvil 1.11:
 
 | Error | Reason | When |
 | --- | --- | --- |

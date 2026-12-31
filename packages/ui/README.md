@@ -55,12 +55,12 @@ runtime.runFork(Effect.void); // a runtime starts with its first program: the ta
 In HTML, write the end tag: with `<ethect-wallet />`, the rest of the page is inside the button, and is
 not shown.
 
-It is a custom element, for HTML, React, Vue or anything else that writes tags. It draws in a shadow
-root: your CSS and its own never meet.
+It is a custom element, for HTML, React, Vue or anything else that writes tags. Its shadow root keeps
+the CSS of your page out. CSS variables on the tag still reach it.
 
 ## Use the wallet
 
-`WalletUi.connect` gives the connection. With nobody connected, it opens the list first.
+Call `onSign` from a click. `WalletUi.connect` opens the list if nobody is connected.
 
 ```ts
 import { Signer } from "@ethect/core";
@@ -70,7 +70,7 @@ const hello = Effect.gen(function* () {
   return yield* Signer.signMessage(`Hello from ${accounts[0]}`);
 });
 
-const signature = await runtime.runPromise(hello);
+const onSign = () => runtime.runPromiseExit(hello);
 ```
 
 While the wallet waits for an answer, the button says so. On a phone it gives the link that opens the
@@ -118,6 +118,29 @@ const header = <M>(h: Html.H<M>) =>
 The balance is a query, `WalletUi.GetBalance`. Your own components can show it too, and a Command that
 pays has it read again with `invalidates: () => [WalletUi.GetBalance]`.
 
+## With your own markup
+
+`Headless` has the same components with no look: what they know and do, and parts for your own elements.
+
+```ts
+import { Headless } from "@ethect/ui";
+
+const Networks = <M>(h: Html.H<M>) =>
+  Headless.WalletNetworks(h, {
+    onEmit: () => undefined,
+    view: ({ screen, ...parts }) =>
+      h.section(
+        parts.title(h.h2),
+        ...screen.networks.map((network) =>
+          parts.network(h.button.key(`${network.id}`), network).children(network.name),
+        ),
+      ),
+  });
+```
+
+[Draw your own](https://ethect.dev/ui/guides/your-own/) goes from the tag to a button that is all yours, and
+has the same in React.
+
 ## Read more
 
 - [Add the button](https://ethect.dev/ui/guides/button/), step by step
@@ -125,3 +148,4 @@ pays has it read again with `invalidates: () => [WalletUi.GetBalance]`.
 - [Sign and pay](https://ethect.dev/ui/guides/sign/)
 - [Switch network](https://ethect.dev/ui/guides/networks/)
 - [Change the look](https://ethect.dev/ui/guides/look/)
+- For a coding agent, [`AGENTS.md`](https://ethect.dev/getting-started/work-with-an-agent/) and `docs/`, in the package

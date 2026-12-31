@@ -53,7 +53,8 @@ describe("walletconnect/guides/picker", () => {
         const { App } = yield* visit;
         yield* page.open(App);
         yield* page.click("WalletConnect");
-        yield* page.shows("One moment…");
+        // The relay can answer before React paints the loading message.
+        yield* page.shows("Scan this with the wallet on your phone");
         theirs.says("no");
         yield* theirs.scan(yield* code(page));
         yield* eventually(() => page.text() === "WalletConnect");

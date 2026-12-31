@@ -8,7 +8,7 @@ import { TestSigner } from "../../src/testing.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
 import { isNight } from "../harness/night.ts";
 import * as Ledger from "../signer/local/ledger.ts";
-import type { Market } from "../../src/signer/local/fees.ts";
+import { type Market, twice } from "../../src/signer/local/fees.ts";
 import { higher, lowest, raise } from "../../src/tx/replace/raise.ts";
 import { Alice, alice, ANVIL, bob, keyOf, pay, sent } from "../signer/local/kit.ts";
 import { open, pool, send, set, valueOf } from "../signer/local/pool.ts";
@@ -240,7 +240,7 @@ describe("a nonce has one send at a time", { concurrent: true }, () => {
   for (const [name, taking] of [
     ["the next send", () => send(set, 3n)],
     ["a send that chose it", () => send({ ...set, nonce: 0 }, 3n)],
-    ["a send of the program's own", () => Signer.Nonces.serial.use(alice.address, ANVIL, own)],
+    ["a send of the program's own", () => Signer.Nonces.serial.use(alice.address, ANVIL, 1, own)],
   ] as const) {
     it.effect(`${name} is taking it: a raise of the lost one sends nothing`, () =>
       on((node) =>
@@ -266,7 +266,7 @@ describe("a nonce has one send at a time", { concurrent: true }, () => {
       Effect.gen(function* () {
         const first = yield* lost(node);
         yield* Effect.all(
-          [Signer.Nonces.serial.use(alice.address, ANVIL, own), TestClock.adjust(100)],
+          [Signer.Nonces.serial.use(alice.address, ANVIL, 1, own), TestClock.adjust(100)],
           {
             concurrency: 2,
           },
@@ -1018,7 +1018,10 @@ describe("Tx.speedUp and Tx.cancel: who can", { concurrent: true }, () => {
   it.effect("a handle: its user does it in the wallet", () =>
     Effect.gen(function* () {
       const handle = { _tag: "Handle", kind: "eip5792", id: "1", from: alice.address, chainId: 1 };
-      assert.include(yield* refusal(handle as Tx.Handle), "it has no nonce that this program can");
+      assert.include(
+        yield* refusal(handle as Tx.Handle),
+        "has no nonce that this program can take",
+      );
     }).pipe(scripted({ account: alice.address }).provide, onChain(ANVIL)),
   );
 
@@ -1148,7 +1151,7 @@ describe("on Besu, which counts the base fee in what is paid", { concurrent: tru
   );
 
   it.effect.each([
-    ["over the limit", 595n, { limit: 66n * gwei }],
+    ["over the limit", 595n, { maxGasPrice: 66n * gwei }],
     [
       "with fees of your own",
       500n,
@@ -1210,12 +1213,14 @@ describe("the fees of a replacement", { concurrent: true }, () => {
     tip: Effect.succeed(tip),
     price: Effect.succeed(price),
     blockGas: Effect.succeed(undefined),
+    rule: twice,
   });
   const silent: Market = {
     base: Effect.die("asked"),
     tip: Effect.die("asked"),
     price: Effect.die("asked"),
     blockGas: Effect.die("asked"),
+    rule: () => assert.fail("asked"),
   };
   const was = { maxFeePerGas: 80n, maxPriorityFeePerGas: 8n };
 
@@ -1223,9 +1228,9 @@ describe("the fees of a replacement", { concurrent: true }, () => {
     ["an eighth more", was, {}, market(1n, 1n), [91n, 10n]],
     ["what the node suggests, when that is more", was, {}, market(100n, 20n), [220n, 20n]],
     ["each on its own", was, {}, market(10n, 30n), [91n, 30n]],
-    ["the limit, and a tip under it", was, { limit: 90n }, market(100n, 95n), [90n, 90n]],
-    ["a limit that is not reached", was, { limit: 91n }, market(1n, 1n), [91n, 10n]],
-    ["the lowest limit there is", was, { limit: 88n }, market(1n, 1n), [88n, 10n]],
+    ["the limit, and a tip under it", was, { maxGasPrice: 90n }, market(100n, 95n), [90n, 90n]],
+    ["a limit that is not reached", was, { maxGasPrice: 91n }, market(1n, 1n), [91n, 10n]],
+    ["the lowest limit there is", was, { maxGasPrice: 88n }, market(1n, 1n), [88n, 10n]],
     [
       "both given",
       was,
@@ -1237,11 +1242,17 @@ describe("the fees of a replacement", { concurrent: true }, () => {
     ["a cap given under the tip", was, { fees: { maxFeePerGas: 9n } }, silent, [9n, 9n]],
     ["the tip given", was, { fees: { maxPriorityFeePerGas: 95n } }, silent, [95n, 95n]],
     ["a gas price given, for both", was, { fees: { gasPrice: 99n } }, silent, [99n, 99n]],
-    ["given, and at the limit", was, { fees: { gasPrice: 99n }, limit: 99n }, silent, [99n, 99n]],
+    [
+      "given, and at the limit",
+      was,
+      { fees: { gasPrice: 99n }, maxGasPrice: 99n },
+      silent,
+      [99n, 99n],
+    ],
     [
       "the tip given, and the other one held under the limit",
       was,
-      { fees: { maxPriorityFeePerGas: 9n }, limit: 89n },
+      { fees: { maxPriorityFeePerGas: 9n }, maxGasPrice: 89n },
       silent,
       [89n, 9n],
     ],
@@ -1270,18 +1281,22 @@ describe("the fees of a replacement", { concurrent: true }, () => {
     ["the cap, too low for a node as well", { ...was, maxFeePerGas: 200n }, { maxFeePerGas: 99n }],
   ] as const)("%s given, over the limit: it is never lowered", ([, old, fees]) =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(raise(old, { fees, limit: 92n }, silent));
+      const error = yield* Effect.flip(raise(old, { fees, maxGasPrice: 92n }, silent));
       assert(error._tag === "SignerError");
-      assert.deepStrictEqual(error.reason, { _tag: "FeeTooHigh", fee: 99n, limit: 92n });
+      assert.deepStrictEqual(error.reason, {
+        _tag: "GasPriceTooHigh",
+        gasPrice: 99n,
+        maxGasPrice: 92n,
+      });
     }).pipe(onChain(1)),
   );
 
   it.effect("a limit under a tenth more: refused here, as the node would", () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(raise(was, { limit: 87n }, market(1n, 1n)));
+      const error = yield* Effect.flip(raise(was, { maxGasPrice: 87n }, market(1n, 1n)));
       assert(error._tag === "SignerError");
       assert.strictEqual(error.reason._tag, "ReplacementUnderpriced");
-      assert.include(error.message, "88 wei a unit of gas or more, and the limit is 87");
+      assert.include(error.message, "88 wei a unit of gas or more, and `maxGasPrice` is 87");
     }).pipe(onChain(1)),
   );
 });

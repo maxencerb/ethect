@@ -11,7 +11,8 @@
  * several calls as one
  *   the code of the account                      eth_getCode(from, "latest")
  *     that of the delegate                       a transaction to itself
- *     none                                       the same, and it delegates in it, once
+ *     none                                       the same, and it delegates in it, once. By a signer
+ *                                                that does not delegate: TxUnsupported Atomic
  *     anything else                              TxUnsupported Atomic. It is not replaced
  *   a delegation of the account is on its way,   it delegates again: the code may change before
  *   or this signer revoked the last one          the batch is mined, or the node may be behind
@@ -28,7 +29,7 @@
  * Nothing this signer sends changes the code of the account between the moment a batch reads it and
  * the moment the batch is mined: see `turns.ts`.
  */
-import { Context, Effect, Layer, Option, Result } from "effect";
+import { Context, Effect, Layer, Option, Predicate, Result, Schedule } from "effect";
 import type * as Call from "../call/Call.ts";
 import * as Encode from "../crypto/transaction/encode.ts";
 import { ask } from "../internal/ask.ts";
@@ -41,9 +42,11 @@ import { getCode } from "../rpc/namespaces/eth/state.ts";
 import { Reverted } from "../signer/Estimate.ts";
 import { ownOf } from "../signer/local/authorizations.ts";
 import * as Counter from "../signer/local/counter.ts";
-import { failed, hashed } from "../signer/local/signs.ts";
+import { unknown } from "../signer/errors.ts";
+import { hashed } from "../signer/local/signs.ts";
 import * as Refusals from "../signer/refusals.ts";
 import { Authorizer, type Digests, Sender, type Signer } from "../signer/service.ts";
+import { delegable } from "../signer/undelegated.ts";
 import type * as Transport from "../transport/service.ts";
 import { TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
@@ -152,7 +155,12 @@ const through = (
     const code = isKnown ? toCode(last) : yield* ask(getCode(from, "latest"));
     const runs = code.toLowerCase() === toCode(delegate.address);
     if (!runs && code !== "0x") return yield* taken(from, code, delegate);
-    return runs && !changes ? undefined : delegating(authorizer, delegate.address)(from, chainId);
+    if (runs && !changes) return undefined;
+    // the calls may still go one by one
+    yield* delegable(sender, from, delegate.address, "sent").pipe(
+      Effect.catchTag("TxUnsupported", ({ message }) => Effect.fail(refused(message))),
+    );
+    return delegating(authorizer, delegate.address)(from, chainId);
   });
 
   /** Sends one call of the account to itself, in which it takes the code of the delegate if asked. */
@@ -187,11 +195,12 @@ const through = (
       : Effect.map(ask(getCode(to, "latest")), (code) =>
           code === "0x" ? undefined : Option.isNone(fromCode(code)),
         );
-    let runs = yield* answer;
     // a node behind the others does not have the contract yet
-    for (let left = missed.has(chainId) ? 0 : 2; runs === undefined && left > 0; left--) {
-      runs = yield* Effect.delay(answer, "500 millis");
-    }
+    const runs = yield* Effect.repeat(answer, {
+      while: Predicate.isUndefined,
+      schedule: Schedule.spaced("500 millis"),
+      times: missed.has(chainId) ? 0 : 2,
+    });
     if (runs) {
       found.add(chainId);
       return;
@@ -206,9 +215,7 @@ const through = (
 
   /** The call of the account to itself that runs these calls. */
   const asOne = (calls: ReadonlyArray<Execution>) =>
-    Effect.mapError(encoded(delegate, calls), ({ message }) =>
-      failed({ _tag: "Unknown" }, message),
-    );
+    Effect.mapError(encoded(delegate, calls), ({ message }) => unknown(message));
 
   /**
    * One call of the account to itself, sent as it is. An account that runs another contract is

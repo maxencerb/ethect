@@ -7,6 +7,7 @@
  * An operation has one form in a program, whatever its entry point. The version of the entry
  * point decides how it is written, packed and hashed.
  */
+import type * as Tx from "../tx/Tx.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Authorization from "../rpc/shapes/chain/Authorization.ts";
@@ -46,7 +47,7 @@ export interface Gas {
 }
 
 /**
- * An operation nobody has signed yet.
+ * An operation without the signature of its account. Its paymaster may have signed already.
  *
  * - `factory`, `factoryData`: what deploys the account, in its first operation. The factory is
  *   `"0x7702"` when the account is an EOA that `eip7702Auth` delegates (EIP-7702).
@@ -69,13 +70,17 @@ export interface UserOperation extends Unsigned {
 }
 
 /** What to prepare an operation with, in place of what is read or asked. */
-export interface PrepareOptions {
+export interface PrepareOptions extends Tx.Maxima {
+  /** The name of `maxGasPrice` before. It is refused: give `maxGasPrice`, or `maxFee`. */
+  readonly limit?:
+    | "It is `maxGasPrice`, for a unit of gas. `maxFee` is for the whole send"
+    | undefined;
   /**
-   * The nonces of an account are in series, one per key: two operations on two keys wait for
-   * each other in nothing. Default: the first key of the account.
+   * The nonces of an account are in series, one per key. Operations on different keys can run
+   * side by side once the account is there. Default: the first key of the account.
    */
   readonly nonceKey?: bigint;
-  /** Default: `Bundler.fees`. */
+  /** Default: `Bundler.fees`, lowered to what `maxGasPrice` and `maxFee` leave. */
   readonly fees?: Fees;
   /** The limits given are used as they are, and the bundler estimates the others. */
   readonly gas?: Partial<Gas>;

@@ -220,6 +220,26 @@ describe("Signer.wallet: one call of a contract account", () => {
     }).pipe(node(1, contract)),
   );
 
+  it.effect("is called no batch by what says that nobody knows how it ended", () =>
+    Effect.gen(function* () {
+      const signer = yield* over(
+        willing({ ...batching, wallet_getCallsStatus: refuses(5730, "Unknown bundle id") }),
+      );
+      const pending = yield* signer.submit(submission);
+      const sender = Effect.provideService(Signer.Sender, signer);
+      const lost = yield* Effect.flip(Tx.wait(pending)).pipe(sender);
+      assert.strictEqual(
+        lost.message,
+        "The signer cannot say where the send stands: The wallet does not know the send 0xba7c: it is not the wallet that took it, or it has forgotten it. It may still be mined: only the wallet that took it can say. It may have gone through, or still do: look in the wallet before you sign again",
+      );
+      const raised = yield* Effect.flip(Tx.speedUp(pending)).pipe(sender);
+      assert.strictEqual(
+        raised.message,
+        "This pending has no nonce that this program can take: speed it up or cancel it in the wallet. `Tx.wait` follows it",
+      );
+    }).pipe(node(1, contract)),
+  );
+
   it.effect("has no place for transaction fields, which its wallet decides", () =>
     Effect.gen(function* () {
       const provider = willing(batching);
@@ -862,7 +882,7 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
       assert.deepStrictEqual([lost.pending.id], asked);
       // the wallet took it: it says so, and one period ends its words
       assert.deepStrictEqual(yield* signer.status(lost.pending), { _tag: "Pending" });
-      assert.include(lost.message, `Nobody said how the batch ${asked[0]} ended`);
+      assert.include(lost.message, `Nobody said how the send ${asked[0]} ended`);
       assert.include(lost.message, "The popup was closed. It may be in a block");
     }).pipe(node()),
   );

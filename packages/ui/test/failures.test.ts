@@ -151,29 +151,29 @@ describe("why a popup did not connect", () => {
   );
 });
 
-describe("why a phone did not connect", () => {
-  const phone = (relay: Layer.Layer<Relay.Relay>, options: WalletConnect.ConnectOptions = {}) =>
-    over(
-      WalletConnect.wallets.pipe(
-        Layer.provideMerge(
-          WalletConnect.onRelay({
-            metadata: { name: "Test dapp", description: "", url: "https://example.com", icons: [] },
-            chains,
-            ...options,
-          }),
-        ),
-        Layer.provide(KeyValueStore.layerMemory),
-        Layer.provideMerge(relay),
+const phone = (relay: Layer.Layer<Relay.Relay>, options: WalletConnect.ConnectOptions = {}) =>
+  over(
+    WalletConnect.wallets.pipe(
+      Layer.provideMerge(
+        WalletConnect.onRelay({
+          metadata: { name: "Test dapp", description: "", url: "https://example.com", icons: [] },
+          chains,
+          ...options,
+        }),
       ),
-    );
-
-  /** The code that a phone scans, once it is there. */
-  const uri = WalletConnect.code.pipe(
-    Stream.filter(Option.isSome),
-    Stream.runHead,
-    Effect.map((shown) => Option.getOrThrow(Option.getOrThrow(shown)).uri),
+      Layer.provide(KeyValueStore.layerMemory),
+      Layer.provideMerge(relay),
+    ),
   );
 
+/** The code that a phone scans, once it is there. */
+const uri = WalletConnect.code.pipe(
+  Stream.filter(Option.isSome),
+  Stream.runHead,
+  Effect.map((shown) => Option.getOrThrow(Option.getOrThrow(shown)).uri),
+);
+
+describe("why a phone did not connect", () => {
   it.effect("nobody approved the code in five minutes", () =>
     Effect.gen(function* () {
       const failed = yield* Effect.forkChild(failure);
@@ -263,10 +263,25 @@ describe("why a wallet did not go to a network", () => {
     [{ code: 4902, message: "Unrecognized chain" }, "cannot"],
     [{ code: 4200, message: "No such method" }, "cannot"],
     [{ code: -32603, message: "Broken" }, "unknown"],
+    // it may be there again in a moment
+    [{ code: 4900, message: "Disconnected from all chains" }, "unknown"],
   ] as const)("%o", ([error, reason]) =>
     Effect.gen(function* () {
-      assert.strictEqual(yield* moving(error), reason);
+      assert.deepStrictEqual(yield* moving(error), { reason });
     }),
+  );
+
+  it.effect("the phone approved others: asked again, it says the same", () =>
+    Effect.gen(function* () {
+      const relay = yield* Relay.Relay;
+      const [wallet] = yield* Wallets.get;
+      const connecting = yield* Effect.forkChild(Connection.connect(wallet!));
+      const proposal = yield* scan(relay, yield* uri);
+      yield* proposal.approve({ namespaces: approving([1]) });
+      yield* Fiber.join(connecting);
+      const failed = yield* Effect.flip(Connection.switchChain(base));
+      assert.deepStrictEqual(movingFailure(failed), { reason: "cannot" });
+    }).pipe(Effect.provide(phone(Relay.memory))),
   );
 });
 

@@ -1,3 +1,7 @@
+/* A browser with no popovers, as Safari before 17, draws in its place what opens: over the page then. */
+.ethect-part:has(:is(.ethect-portal, .ethect-reminder):not([popover])) {
+  z-index: 2147483647;
+}
 .ethect-part {
   /* The button may be in a header that hides: what it opened stays. */
   & .ethect-portal {

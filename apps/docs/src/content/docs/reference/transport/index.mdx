@@ -107,9 +107,9 @@ Call it directly only for a method you have no definition for and do not want to
 
 ## Subscriptions
 
-- **Type:** a service with two members: `subscribe(params)` and `opened(params)`
+- **Type:** a service with one member: `opened(params)`
 
-Opens an `eth_subscribe` subscription and streams the items the node pushes, undecoded. HTTP
+Opens an `eth_subscribe` subscription, and gives the items the node pushes, undecoded. HTTP
 does not provide it, so a program that subscribes does not compile against HTTP alone.
 
 ```ts
@@ -118,13 +118,15 @@ import { Transport } from "@ethect/core";
 
 const firstHead = Effect.gen(function* () {
   const subscriptions = yield* Transport.Subscriptions;
-  return yield* subscriptions.subscribe(["newHeads"]).pipe(Stream.runHead);
+  return yield* subscriptions.opened(["newHeads"]).pipe(
+    Stream.switchMap(({ items }) => items),
+    Stream.runHead,
+  );
 });
 ```
 
 | Member | Type |
 | --- | --- |
-| `subscribe` | `(params: ReadonlyArray<unknown>) => Stream<unknown, Transport.Error>` |
 | [`opened`](#opened) | `(params: ReadonlyArray<unknown>) => Stream<Transport.Opened, Transport.Error>` |
 
 `params` are the params of `eth_subscribe`: the kind, then its own params. The subscription is
@@ -137,9 +139,9 @@ this service for a transport of your own.
 
 ### opened
 
-The same subscription, said each time the node takes it: when it answers `eth_subscribe` on
-the connection that is open, then on each connection that replaces it. Use it when you read
-the node besides listening to it.
+The subscription, said each time the node takes it: when it answers `eth_subscribe` on the
+connection that is open, then on each connection that replaces it. That is when you read the node,
+if you read it besides listening to it.
 
 ```ts
 import { Effect, Stream } from "effect";
@@ -179,14 +181,15 @@ A `Transport.Opened` is the answer of the node, and what follows it.
   was no connection, nor what happens while the subscription is being made. A read made when
   the stream starts, or when a connection is established, can be followed by something that is
   neither read nor pushed.
-- **No item is missed, however late you read them.** The items are listened to from before the
-  request is sent. Those pushed while your read is under way wait, and come after it.
+- **The items wait for you.** They are listened to from before the request is sent. Those pushed
+  while your read is under way come after it. Up to 10,000 wait, and over a socket no more characters
+  than `maxAnswerBytes`. A reader further behind reads those, and then the next `Opened` comes: it
+  reads the node again.
 - **Some of them you have already read.** What the node pushes between its answer and your
   read is in both: tell an item you have by its hash, or by its place in its block.
 - **The items of one end with it.** Read them inside the stream, with `Stream.switchMap`: when
   the next `Opened` comes, or when the stream is no longer run, the subscription is cancelled.
-- **`subscribe` is `opened` for whoever does not read**:
-  `opened(params).pipe(Stream.switchMap(({ items }) => items))`.
+- **The items alone** are `opened(params).pipe(Stream.switchMap(({ items }) => items))`.
 
 | The transport | `opened` emits |
 | --- | --- |

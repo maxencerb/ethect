@@ -21,25 +21,27 @@
  *                               the signer names is 15 seconds old too
  *                         500   all of it failed
  *                         600   some of it succeeded
+ *                               A smart account shares its transaction with others, and that one is
+ *                               a success when its calls reverted: the receipt has the logs of these
+ *                               calls alone, and says how they ended
  * ```
  */
-import { bytesToHex, randomBytes } from "@noble/hashes/utils.js";
 import { Effect } from "effect";
+import { randomHexUnsafe } from "effect/crypto/SecureRandom";
 import * as Address from "@ethect/core/Address";
 import { Sender } from "@ethect/core/Signer";
 import type * as Tx from "@ethect/core/Tx";
 import * as Eth from "@ethect/core/rpc/Eth";
 import type * as Receipt from "@ethect/core/rpc/Receipt";
 import * as Namespaces from "../protocol/namespaces.ts";
+import { quantity } from "../protocol/quantity.ts";
 import { codes, internal, refusal } from "./codes.ts";
-import { limitOf } from "./limit.ts";
+import { maximaOf } from "./maxima.ts";
 import { refusing } from "./refusals.ts";
 import { type Ask, type Batch, type Request, Wallet } from "./service.ts";
 import { inTurn } from "./turns.ts";
 
 type Calls = Extract<Ask, { readonly _tag: "Calls" }>;
-
-export const quantity = (value: number | bigint): string => `0x${value.toString(16)}`;
 
 /** A batch that was sent for this session, if there is one under this id. */
 const batchOf = Effect.fnUntraced(function* ({ session }: Request, id: string) {
@@ -68,22 +70,16 @@ const toldOf = ({ id, pending, whole }: Batch) => ({
 export const send = Effect.fnUntraced(function* (request: Request, ask: Calls) {
   const { batches } = yield* Wallet;
   const sender = yield* Sender;
-  const {
-    atomicRequired,
-    calls,
-    capabilities,
-    from,
-    id = `0x${bytesToHex(randomBytes(32))}`,
-  } = ask;
+  const { atomicRequired, calls, capabilities, from, id = `0x${randomHexUnsafe(32)}` } = ask;
   const { chainId, session } = request;
-  const limit = yield* limitOf(from);
+  const maxima = yield* maximaOf(from);
   const able = yield* Effect.catch(sender.capabilities(from, chainId), refusing);
   if ((yield* batchOf(request, id)) !== undefined) {
     return yield* refusal(codes.duplicateId, "The wallet has a batch of this id already");
   }
   const atomic = atomicRequired || calls.length === 1 || able.atomic !== "unsupported";
-  const asked = { calls, atomic, from, chainId, capabilities };
-  const sending = sender.submit(limit === undefined ? asked : { ...asked, limit }).pipe(
+  const asked = { calls, atomic, from, chainId, capabilities, ...maxima };
+  const sending = sender.submit(asked).pipe(
     Effect.map((pending): Batch => ({ id, chainId, atomic, whole: true, pending })),
     Effect.catchTag("TxPartial", ({ sent }) =>
       Effect.succeed<Batch>({ id, chainId, atomic: false, whole: false, pending: sent }),
@@ -122,12 +118,17 @@ export const send = Effect.fnUntraced(function* (request: Request, ask: Calls) {
  */
 const SETTLED = { blocks: 10n, seconds: 15n };
 
+/** The receipt that the node has of a transaction. Some answer with that of another one: it says nothing. */
+const saidOf = (hash: Receipt.Receipt["transactionHash"]) =>
+  Effect.map(Eth.getTransactionReceipt(hash), (receipt) =>
+    receipt?.transactionHash === hash.toLowerCase() ? receipt : null,
+  );
+
 /** Whether the transaction that took the place of calls is there to stay. */
 const isSettled = Effect.fnUntraced(function* (hash: Receipt.Receipt["transactionHash"]) {
-  const [head, receipt] = yield* Effect.all(
-    [Eth.getBlockByNumber("latest", false), Eth.getTransactionReceipt(hash)],
-    { concurrency: "unbounded" },
-  );
+  const [head, receipt] = yield* Effect.all([Eth.getBlockByNumber("latest", false), saidOf(hash)], {
+    concurrency: "unbounded",
+  });
   if (!head?.number || receipt === null) return false;
   if (head.number - receipt.blockNumber < SETTLED.blocks) return false;
   const block = yield* Eth.getBlockByNumber(receipt.blockNumber, false);
@@ -135,29 +136,55 @@ const isSettled = Effect.fnUntraced(function* (hash: Receipt.Receipt["transactio
   return block?.hash === receipt.blockHash && head.timestamp - block.timestamp >= SETTLED.seconds;
 });
 
+/**
+ * The receipt of a transaction, once the chain has its block. Some nodes give it while the block is
+ * being built, and that block may never be: the app would hear that it is paid.
+ */
+const receiptOf = Effect.fnUntraced(function* (hash: Receipt.Receipt["transactionHash"]) {
+  const receipt = yield* saidOf(hash);
+  if (receipt === null) return null;
+  const block = yield* Eth.getBlockByNumber(receipt.blockNumber, false);
+  return block?.hash === receipt.blockHash ? receipt : null;
+});
+
+/** The part of these calls in a transaction that they share with those of others. */
+const ownIn = (
+  receipt: Receipt.Receipt,
+  { _tag, logs }: Extract<Tx.Handle.Status, { readonly _tag: "Included" | "Reverted" }>,
+): Receipt.Receipt =>
+  logs === undefined
+    ? receipt
+    : {
+        ...receipt,
+        logs: receipt.logs.slice(logs.from, logs.to),
+        ...(_tag === "Reverted" && { status: "reverted" }),
+      };
+
 /** Where calls that are out stand, as the node has them. */
 const standing = Effect.fnUntraced(function* (pending: Tx.Pending, whole: boolean) {
   const of = (hashes: Tx.Transactions["hashes"]) =>
-    Effect.map(
-      Effect.forEach(hashes, (hash) => Eth.getTransactionReceipt(hash), { concurrency: 10 }),
-      (receipts) => {
-        const mined = receipts.filter((receipt) => receipt !== null);
-        if (mined.length < receipts.length) return { status: 100, receipts: [] };
-        const good = mined.filter(({ status }) => status !== "reverted").length;
-        const status = good === 0 ? 500 : good === mined.length && whole ? 200 : 600;
-        return { status, receipts: mined };
-      },
-    );
+    Effect.map(Effect.forEach(hashes, receiptOf, { concurrency: 10 }), (receipts) => {
+      const mined = receipts.filter((receipt) => receipt !== null);
+      if (mined.length < receipts.length) return { status: 100, receipts: [] };
+      const good = mined.filter(({ status }) => status !== "reverted").length;
+      const status = good === 0 ? 500 : good === mined.length && whole ? 200 : 600;
+      return { status, receipts: mined };
+    });
   if (pending._tag === "Transactions") return yield* of(pending.hashes);
   const { status } = yield* Sender;
   const now = yield* status(pending);
   switch (now._tag) {
     case "Included": {
-      const read = yield* of(now.hashes);
-      return now.hashes.length === 0 ? { ...read, status: 200 } : read;
+      const { receipts, status } = yield* of(now.hashes);
+      return {
+        status: now.hashes.length === 0 ? 200 : status,
+        receipts: receipts.map((receipt) => ownIn(receipt, now)),
+      };
     }
-    case "Reverted":
-      return { ...(yield* of(now.hashes)), status: 500 };
+    case "Reverted": {
+      const { receipts } = yield* of(now.hashes);
+      return { status: 500, receipts: receipts.map((receipt) => ownIn(receipt, now)) };
+    }
     case "Dropped": {
       const { replacedBy } = now;
       const isOver = replacedBy === undefined || (yield* isSettled(replacedBy));

@@ -39,6 +39,16 @@ export const Grant: Schema.Codec<Grant, unknown> = Schema.Struct({
 
 const NAMESPACE = "eip155";
 
+/** One namespace of a message, of an app or of a wallet. */
+const namespaceOf = Read.reading(
+  Schema.Struct({
+    chains: Read.field(Schema.Array(Schema.Unknown)),
+    accounts: Read.field(Schema.Array(Schema.Unknown)),
+    methods: Read.field(Schema.Array(Schema.Unknown)),
+    events: Read.field(Schema.Array(Schema.Unknown)),
+  }),
+);
+
 /** Whether a namespace is Ethereum's: `eip155`, or one chain of it. */
 const isOurs = (name: string) => name === NAMESPACE || name.startsWith(`${NAMESPACE}:`);
 
@@ -84,7 +94,7 @@ export const read = (namespaces: unknown): ReadonlyArray<Grant> =>
   Object.entries(Read.fields(namespaces))
     .filter(([name]) => isOurs(name))
     .map(([, namespace]) => {
-      const { accounts, methods, events } = Read.fields(namespace);
+      const { accounts, methods, events } = namespaceOf(namespace);
       return {
         accounts: distinct(
           Read.texts(accounts).flatMap(accountOf),
@@ -102,6 +112,13 @@ export const accountsOf = (grants: ReadonlyArray<Grant>): ReadonlyArray<Account>
     grants.flatMap(({ accounts }) => accounts),
     ({ address, chainId }) => `${chainId}:${address}`,
   );
+
+/** All that the grants of a session allow, as one. */
+export const whole = (grants: ReadonlyArray<Grant>): Grant => ({
+  accounts: accountsOf(grants),
+  methods: [...new Set(grants.flatMap(({ methods }) => methods))],
+  events: [...new Set(grants.flatMap(({ events }) => events))],
+});
 
 /** The chains approved: those with an account. */
 export const chainsOf = (grants: ReadonlyArray<Grant>): ReadonlyArray<number> => [
@@ -126,10 +143,6 @@ export const allows = (grants: ReadonlyArray<Grant>, chainId: number, method: st
 /** Whether an event was approved for a chain. */
 export const tells = (grants: ReadonlyArray<Grant>, chainId: number, event: string): boolean =>
   on(grants, chainId).some(({ events }) => events.includes(event));
-
-/** Addresses as they are written: in their EIP-55 form. */
-export const checksummed = (addresses: ReadonlyArray<Address.Address>): ReadonlyArray<string> =>
-  addresses.map(Address.checksum);
 
 /** What an app asks for: one namespace with all of it, none of which the wallet has to approve. */
 export const proposed = (
@@ -172,23 +185,26 @@ const NAME = /^([-a-z0-9]{3,8})(?::([-_a-zA-Z0-9]{1,32}))?$/;
 
 /** The chains of a namespace: those it lists, or the one it is named by. */
 const chainsIn = (name: string, namespace: unknown): ReadonlyArray<unknown> => {
-  const { chains } = Read.fields(namespace);
-  return NAME.exec(name)?.[2] === undefined ? Read.items(chains) : [name, ...Read.items(chains)];
+  const { chains = [] } = namespaceOf(namespace);
+  return NAME.exec(name)?.[2] === undefined ? chains : [name, ...chains];
 };
+
+/** The events that change a session: an app asks for them, and a wallet tells them. */
+export const EVENTS: ReadonlyArray<string> = ["chainChanged", "accountsChanged"];
 
 /**
  * The longest name of an event that is read, and how many are: a wallet approves them all, and
  * keeps them.
  */
 const LONGEST = 100;
-const EVENTS = 50;
+const MOST = 50;
 
 const isEvent = (name: string) => name.trim() !== "" && name.length <= LONGEST;
 
 const scopeOf = (namespaces: unknown): Scope => {
   const ours = Object.entries(Read.fields(namespaces)).filter(([name]) => isOurs(name));
   const all = (key: "methods" | "events") => [
-    ...new Set(ours.flatMap(([, namespace]) => Read.texts(Read.fields(namespace)[key]))),
+    ...new Set(ours.flatMap(([, namespace]) => Read.texts(namespaceOf(namespace)[key]))),
   ];
   const chains = ours.flatMap(([name, namespace]) =>
     chainsIn(name, namespace).flatMap((chain) => chainOf(chain) ?? []),
@@ -196,7 +212,7 @@ const scopeOf = (namespaces: unknown): Scope => {
   return {
     chains: [...new Set(chains)],
     methods: all("methods"),
-    events: all("events").filter(isEvent).slice(0, EVENTS),
+    events: all("events").filter(isEvent).slice(0, MOST),
   };
 };
 
@@ -297,7 +313,7 @@ export const agreed = (
     methods: anything
       ? [...new Set(has.methods)]
       : methods.filter((name) => has.methods.includes(name)),
-    events: anything ? ["chainChanged", "accountsChanged"] : events,
+    events: anything ? EVENTS : events,
   });
 };
 

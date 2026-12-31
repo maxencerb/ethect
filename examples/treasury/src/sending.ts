@@ -1,4 +1,4 @@
-import { Effect, Option, Schedule, Schema } from "effect";
+import { Data, Effect, Option, Schedule, Schema } from "effect";
 import { useEffect, useSyncExternalStore } from "react";
 import { type Address, Tx } from "@ethect/core";
 import { inWords } from "./errors.ts";
@@ -26,11 +26,17 @@ export type Sending = typeof Sending.Type;
 const Text = Schema.fromJsonString(Schema.toCodecJson(Sending));
 
 const PREFIX = `sending:${chain.id}:`;
-const load = (account: Address.Address) =>
-  Option.getOrUndefined(Schema.decodeUnknownOption(Text)(localStorage.getItem(PREFIX + account)));
+/** A text that is kept and that this page cannot read, as one of a later version. */
+export class Unreadable extends Data.Class<{ readonly text: string }> {}
+const load = (account: Address.Address): Sending | Unreadable | undefined => {
+  const text = localStorage.getItem(PREFIX + account);
+  if (text === null) return undefined;
+  return Option.getOrElse(Schema.decodeUnknownOption(Text)(text), () => new Unreadable({ text }));
+};
 
 export interface State {
-  readonly sending?: Sending | undefined;
+  /** `Unreadable` stays until its user says that they looked: some of it may be paid. */
+  readonly sending?: Sending | Unreadable | undefined;
   /** What this page does now. `elsewhere`: another tab does it. */
   readonly doing: "nothing" | "checking" | "asking" | "waiting" | "elsewhere";
   readonly problem?: string;
@@ -84,7 +90,7 @@ const goOn = (account: Address.Address, maySign: boolean) =>
     // Another tab may have gone further: what is stored is what counts.
     let sending = load(account);
     let batch: "auto" | "never" = "auto";
-    while (sending !== undefined && sending.paid < sending.payments.length) {
+    while (sending && !(sending instanceof Unreadable) && sending.paid < sending.payments.length) {
       const { asked, paid, payments }: Sending = sending;
       const rest = { payments, paid };
       if (asked?.pending) {
@@ -161,7 +167,7 @@ export const resume = (account: Address.Address) => start(account, true);
 /** The user looked in their wallet: what it was asked for is there, or it is not. */
 export const say = (account: Address.Address, isThere: boolean) => {
   const { sending } = stateOf(account);
-  if (!sending?.asked) return;
+  if (!sending || sending instanceof Unreadable || !sending.asked) return;
   const { asked, paid, payments } = sending;
   const next = keep(account, { payments, paid: isThere ? paid + asked.count : paid });
   show(account, { sending: next, doing: "nothing" });
@@ -172,7 +178,8 @@ export const forget = (account: Address.Address): ReadonlyArray<Payment> => {
   const { sending } = stateOf(account);
   localStorage.removeItem(PREFIX + account);
   show(account, { doing: "nothing" });
-  return sending ? sending.payments.slice(sending.paid) : [];
+  if (!sending || sending instanceof Unreadable) return [];
+  return sending.payments.slice(sending.paid);
 };
 
 /** What an account sends. What another visit left on its way is waited for, and nothing is signed. */

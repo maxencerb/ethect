@@ -1,5 +1,5 @@
 /**
- * The four standards as their EIPs declare them, one signature each. The names
+ * The five standards as their EIPs declare them, one signature each. The names
  * are the EIP's, without the underscore it writes before them.
  */
 
@@ -61,6 +61,30 @@ export const erc1155 = [
   "event TransferBatch(address indexed operator, address indexed from, address indexed to, uint256[] ids, uint256[] values)",
   "event ApprovalForAll(address indexed owner, address indexed operator, bool approved)",
   "event URI(string value, uint256 indexed id)",
+] as const;
+
+/**
+ * EIP-6909: its seven functions and three events, `supportsInterface` of the ERC-165 it requires,
+ * and its optional metadata, content URI and token supply extensions.
+ */
+export const erc6909 = [
+  "function balanceOf(address owner, uint256 id) view returns (uint256)",
+  "function allowance(address owner, address spender, uint256 id) view returns (uint256)",
+  "function isOperator(address owner, address spender) view returns (bool)",
+  "function transfer(address receiver, uint256 id, uint256 amount) returns (bool)",
+  "function transferFrom(address sender, address receiver, uint256 id, uint256 amount) returns (bool)",
+  "function approve(address spender, uint256 id, uint256 amount) returns (bool)",
+  "function setOperator(address spender, bool approved) returns (bool)",
+  "function supportsInterface(bytes4 interfaceId) view returns (bool)",
+  "function name(uint256 id) view returns (string)",
+  "function symbol(uint256 id) view returns (string)",
+  "function decimals(uint256 id) view returns (uint8)",
+  "function contractURI() view returns (string)",
+  "function tokenURI(uint256 id) view returns (string)",
+  "function totalSupply(uint256 id) view returns (uint256)",
+  "event Transfer(address caller, address indexed sender, address indexed receiver, uint256 indexed id, uint256 amount)",
+  "event OperatorSet(address indexed owner, address indexed spender, bool approved)",
+  "event Approval(address indexed owner, address indexed spender, uint256 indexed id, uint256 amount)",
 ] as const;
 
 /** EIP-4626: sixteen functions and two events, and EIP-20, which it requires with its metadata. */

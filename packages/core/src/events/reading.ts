@@ -2,17 +2,15 @@
  * The logs of a chain, one range of blocks at a time, past then live: what `Ev.pages` gives, and
  * what `Ev.watch` reads.
  */
-import { Cause, Effect, identity, Queue, Stream } from "effect";
+import { Cause, Effect, identity, Order, Queue, Stream } from "effect";
 import * as Block from "../chain/Block.ts";
 import { remembered as followed } from "../chain/follow.ts";
-import { byNumber } from "../chain/heads.ts";
+import { byNumber, givenFor } from "../chain/heads.ts";
 import { again } from "../chain/retry.ts";
 import { TransportError } from "../errors/TransportError.ts";
-import { ask } from "../internal/ask.ts";
 import { smaller } from "../internal/bigint.ts";
 import { noBlock } from "../internal/noBlock.ts";
 import type * as Hash from "../primitives/Hash.ts";
-import { getBlockByNumber } from "../rpc/namespaces/eth/blocks.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import { refusesAll } from "../transport/failures.ts";
 import type { Error, Transport } from "../transport/service.ts";
@@ -20,8 +18,8 @@ import {
   arrived,
   type Block as Known,
   type Blocks,
+  heightOf,
   isBehind,
-  numberOf,
   onChain,
   remembered,
   standing,
@@ -72,7 +70,7 @@ const taggedBy = (
             cause,
           }),
         );
-  return Effect.matchEffect(ask(getBlockByNumber(tag, false)), {
+  return Effect.matchEffect(givenFor(tag), {
     onFailure: (error) =>
       error._tag === "RpcError" && !refusesAll(error) ? none(error) : Effect.fail(error),
     onSuccess: (block) =>
@@ -139,7 +137,7 @@ const kept = (ends: Blocks): Blocks =>
 
 /** Blocks in the order of their heights. */
 export const inOrder = (blocks: Blocks): Blocks =>
-  [...blocks].sort((a, b) => (a.number < b.number ? -1 : a.number > b.number ? 1 : 0));
+  blocks.toSorted(Order.mapInput(Order.BigInt, ({ number }) => number));
 
 /** What was read of some blocks: their logs, the hash of the last one, and the first one. */
 interface Read {
@@ -212,7 +210,8 @@ export const reading = (
       let stuck = true;
 
       // what is read here waits for nobody: the program may be saving a page meanwhile
-      const heads = yield* Stream.toQueue(Block.watch, { capacity: "unbounded" });
+      // no more of them wait than are remembered: before the first one left, the ends are asked for
+      const heads = yield* Stream.toQueue(Block.watch, { capacity: recent, strategy: "sliding" });
 
       const latest = () => chain.at(-1)!.number;
       /**
@@ -310,7 +309,7 @@ export const reading = (
        */
       const begin = Effect.fnUntraced(function* (head: Block.Head) {
         if (hasBegun) return;
-        const from = fromBlock === undefined ? undefined : yield* numberOf(fromBlock);
+        const from = fromBlock === undefined ? undefined : yield* heightOf(fromBlock);
         hasBegun = true;
         const last = ends.at(-1);
         if (last === undefined) first = start = from ?? head.number + 1n;
@@ -358,7 +357,7 @@ export const reading = (
 
       /**
        * Some blocks, each by its hash. None unless they are one chain, which follows the page
-       * before.
+       * before. An answer with the logs of another block is about that one: it is asked for again.
        */
       const each = Effect.fnUntraced(function* (from: bigint, to: bigint) {
         const numbers = Array.from({ length: Number(to - from) + 1 }, (_, i) => from + BigInt(i));
@@ -372,12 +371,15 @@ export const reading = (
           (block) => onChain(block, logsIn(criteria, { blockHash: block.hash })),
           { concurrency: "unbounded" },
         );
+        const isOne = logs.every((of, index) =>
+          of?.every(({ blockHash }) => (blockHash ?? blocks[index]!.hash) === blocks[index]!.hash),
+        );
         const read: Read = {
           logs: logs.flatMap((of) => of ?? []),
           hash: blocks.at(-1)!.hash,
           first: blocks[0],
         };
-        return logs.includes(undefined) ? undefined : read;
+        return isOne ? read : undefined;
       });
 
       /**

@@ -18,23 +18,27 @@ import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { ask } from "../internal/ask.ts";
+import { isOf } from "../internal/isOf.ts";
 import { merge } from "../internal/merge.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { call as ethCall } from "../rpc/namespaces/eth/execution.ts";
+import type { TransactionError } from "../crypto/errors.ts";
 import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { limited, timedOut } from "../tx/limited.ts";
 import { Options, value as sending } from "../tx/options.ts";
 import type * as Tx from "../tx/Tx.ts";
+import { besideSend } from "../tx/unsent.ts";
 import { waitedFor } from "../tx/wait.ts";
 import { bridgeERC20To, TOKEN_GAS, TRANSFER_GAS } from "./bridge.ts";
 import { describe as described } from "./deposit/describe.ts";
 import { DepositMissing, DepositUndelivered } from "./deposit/errors.ts";
+import { parse as parsed } from "./deposit/parse.ts";
 import { type Transaction, transactions as derived } from "./deposit/transactions.ts";
-import { again, FailedRelayedMessage, type Retry, successfulMessages } from "./messenger.ts";
+import { again, FailedRelayedMessage, type Retry, runs, successfulMessages } from "./messenger.ts";
 import type { Moved } from "./moved.ts";
 import * as Portal from "./OptimismPortal.ts";
 import { L2_MESSENGER } from "./predeploys.ts";
@@ -157,6 +161,26 @@ export const transactions: (
 ) => ReadonlyArray<Transaction> = derived;
 
 /**
+ * Reads the bytes of a deposit transaction, type `0x7e`: those of a batch, of
+ * `debug_getRawTransaction`, or the `serialized` of {@link transactions}.
+ *
+ * ```ts
+ * const { from, to, mint, hash } = yield* Deposit.parse(raw);
+ * ```
+ *
+ * ```text
+ * service   none: it is arithmetic
+ * RPC       none
+ * ```
+ *
+ * Bytes written another way than a node writes them are refused, as `Transaction.parse` refuses
+ * them. Nobody signs a deposit: the bytes alone do not prove that `from` sent it, nor that it is
+ * on the chain. Ask the L2 for the transaction of this `hash`.
+ */
+export const parse = (raw: Hex.Hex): Effect.Effect<Transaction, TransactionError> =>
+  Effect.fromResult(parsed(raw));
+
+/**
  * What each deposit of a receipt moves: ether, a token, or a message. It is in the order of the
  * hashes of {@link of}, and says who a transfer started elsewhere was for.
  *
@@ -248,18 +272,19 @@ export const wait = <const Errors extends ReadonlyArray<new (value: any) => unkn
     // one limit for all of them: each starts again when nobody knows of the deposit
     const waiting: Effect.Effect<any, any, any> = waitedFor(deposits, asked).pipe(
       Effect.tap(delivered),
-      Effect.catchTag(["TxDropped", "TxLost"], () => Effect.suspend(() => waiting)),
+      Effect.retry({ while: ({ _tag }) => _tag === "TxDropped" || _tag === "TxLost" }),
     );
     return limited(waiting, asked.timeout, ({ receipts }) =>
       Effect.fail(timedOut({ left: deposits, receipts })),
     );
-  });
+  }).pipe(besideSend);
 };
 
 /**
  * The call that runs again the message of a deposit that failed on the L2, for the L2: the
- * transaction that failed is read there, and its message is given to the messenger as it was.
- * Anyone can send it, and what it gives goes to who the deposit was for.
+ * transaction that failed is read there, and its message is given to the messenger as it was. It is
+ * checked to be that message: a node that says another call is not believed. Anyone can send it, and
+ * what it gives goes to who the deposit was for.
  *
  * It is sent with its `fields`: `Tx.send(call, { fields })`. The gas has to be said, and is twice
  * what the deposit bought, up to the most a transaction may have, 2^24. With too little, the
@@ -282,11 +307,13 @@ export const retry: (
   );
   const hash = failed?.transactionHash;
   const found = hash === undefined ? null : yield* ask(getTransactionByHash(hash));
-  if (!found?.to || !found.input || !found.gas) {
+  const isIt =
+    found?.to === L2_MESSENGER && isOf(hash!, found.hash) && runs(found.input ?? "0x", messageHash);
+  if (!isIt || !found.input || !found.gas) {
     return yield* new TransportError({
       reason: { _tag: "MalformedResponse", body: null },
-      message: `The node has no transaction ${hash}, in which the message ${messageHash} failed: ask a node of the L2 the deposit went to`,
+      message: `The node has no transaction ${hash} to the messenger, in which the message ${messageHash} failed: ask a node of the L2 the deposit went to`,
     });
   }
-  return again(found.to, found.input, found.gas);
-});
+  return again(L2_MESSENGER, found.input, found.gas);
+}, besideSend);

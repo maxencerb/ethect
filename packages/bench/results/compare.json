@@ -1,11 +1,11 @@
 {
-  "measured": "2026-12-25T10:27:19.503Z",
-  "machine": "Apple M5 Pro, 18 cores, node v26.15.1, load 9",
+  "measured": "2026-12-30T22:04:45.551Z",
+  "machine": "Apple M5 Pro, 18 cores, node v26.15.1, load 3",
   "versions": {
-    "@ethect/core": "0.1.0-alpha.8",
-    "@ethect/walletconnect": "0.1.0-alpha.1",
-    "effect": "4.2.2",
-    "viem": "2.58.15",
+    "@ethect/core": "0.1.0-alpha.13",
+    "@ethect/walletconnect": "0.1.0-alpha.4",
+    "effect": "4.2.3",
+    "viem": "2.58.16",
     "ethers": "6.18.0",
     "ox": "1.10.7",
     "@wagmi/core": "3.6.10",
@@ -19,26 +19,24 @@
     {
       "job": "balance",
       "library": "ethect",
-      "min": 233146,
-      "gzip": 80986,
-      "brotli": 70954,
+      "min": 233462,
+      "gzip": 81775,
       "packages": {
-        "effect": 149277,
+        "effect": 154744,
         "program": 188,
-        "@ethect/core": 74010,
+        "@ethect/core": 68859,
         "@noble/hashes": 9657
       }
     },
     {
       "job": "balance",
       "library": "viem-actions",
-      "min": 103295,
-      "gzip": 32507,
-      "brotli": 27847,
+      "min": 103710,
+      "gzip": 32689,
       "packages": {
         "abitype": 1012,
-        "viem": 92899,
-        "program": 888,
+        "viem": 93313,
+        "program": 889,
         "@noble/hashes": 4454,
         "ox": 4012
       }
@@ -46,15 +44,14 @@
     {
       "job": "balance",
       "library": "viem",
-      "min": 286661,
-      "gzip": 89934,
-      "brotli": 72799,
+      "min": 288614,
+      "gzip": 90588,
       "packages": {
-        "program": 938,
-        "abitype": 13400,
-        "viem": 201048,
+        "program": 937,
+        "abitype": 14484,
+        "viem": 201914,
         "@noble/hashes": 10015,
-        "ox": 36191,
+        "ox": 36195,
         "@noble/curves": 25029
       }
     },
@@ -63,7 +60,6 @@
       "library": "ethers",
       "min": 250226,
       "gzip": 91792,
-      "brotli": 79822,
       "packages": {
         "program": 331,
         "ethers": 177418,
@@ -77,7 +73,6 @@
       "library": "ox",
       "min": 7125,
       "gzip": 2452,
-      "brotli": 2176,
       "packages": {
         "ox": 6965,
         "program": 159
@@ -86,26 +81,24 @@
     {
       "job": "contract-read",
       "library": "ethect",
-      "min": 250031,
-      "gzip": 87240,
-      "brotli": 76024,
+      "min": 251198,
+      "gzip": 88575,
       "packages": {
         "program": 517,
-        "effect": 149391,
-        "@ethect/core": 90426,
+        "effect": 154853,
+        "@ethect/core": 86131,
         "@noble/hashes": 9683
       }
     },
     {
       "job": "contract-read",
       "library": "viem-actions",
-      "min": 118849,
-      "gzip": 36710,
-      "brotli": 31510,
+      "min": 119246,
+      "gzip": 36890,
       "packages": {
-        "abitype": 13009,
+        "abitype": 13007,
         "program": 1054,
-        "viem": 96288,
+        "viem": 96687,
         "@noble/hashes": 4454,
         "ox": 4012
       }
@@ -113,16 +106,15 @@
     {
       "job": "contract-read",
       "library": "viem",
-      "min": 286930,
-      "gzip": 90082,
-      "brotli": 72900,
+      "min": 300914,
+      "gzip": 93746,
       "packages": {
-        "program": 1096,
-        "abitype": 13504,
-        "viem": 201055,
+        "program": 1097,
+        "abitype": 26507,
+        "viem": 202026,
         "@noble/hashes": 10015,
-        "ox": 36191,
-        "@noble/curves": 25029
+        "ox": 36195,
+        "@noble/curves": 25033
       }
     },
     {
@@ -130,7 +122,6 @@
       "library": "ethers",
       "min": 250364,
       "gzip": 91887,
-      "brotli": 79879,
       "packages": {
         "program": 469,
         "ethers": 177418,
@@ -144,7 +135,6 @@
       "library": "ox",
       "min": 56493,
       "gzip": 17939,
-      "brotli": 15793,
       "packages": {
         "ox": 46598,
         "program": 274,
@@ -154,25 +144,23 @@
     {
       "job": "twenty-tokens",
       "library": "ethect",
-      "min": 244508,
-      "gzip": 85312,
-      "brotli": 74538,
+      "min": 245064,
+      "gzip": 86211,
       "packages": {
-        "effect": 149584,
+        "effect": 155042,
         "program": 1122,
-        "@ethect/core": 84118,
-        "@noble/hashes": 9670
+        "@ethect/core": 79229,
+        "@noble/hashes": 9657
       }
     },
     {
       "job": "twenty-tokens",
       "library": "viem-actions",
-      "min": 111690,
-      "gzip": 35437,
-      "brotli": 30226,
+      "min": 112087,
+      "gzip": 35639,
       "packages": {
         "abitype": 1012,
-        "viem": 100300,
+        "viem": 100697,
         "program": 1881,
         "@noble/hashes": 4454,
         "ox": 4012
@@ -181,15 +169,14 @@
     {
       "job": "twenty-tokens",
       "library": "viem",
-      "min": 287657,
-      "gzip": 90683,
-      "brotli": 73320,
+      "min": 289610,
+      "gzip": 91339,
       "packages": {
-        "program": 1926,
-        "abitype": 13400,
-        "viem": 201056,
+        "program": 1925,
+        "abitype": 14484,
+        "viem": 201922,
         "@noble/hashes": 10015,
-        "ox": 36191,
+        "ox": 36195,
         "@noble/curves": 25029
       }
     },
@@ -198,7 +185,6 @@
       "library": "ethers",
       "min": 251268,
       "gzip": 92613,
-      "brotli": 80412,
       "packages": {
         "program": 1356,
         "ethers": 177435,
@@ -210,43 +196,40 @@
     {
       "job": "name",
       "library": "ethect",
-      "min": 301439,
-      "gzip": 110328,
-      "brotli": 96392,
+      "min": 295204,
+      "gzip": 108644,
       "packages": {
-        "effect": 155328,
-        "program": 166,
-        "@ethect/core": 136247,
-        "@noble/hashes": 9683
+        "effect": 158353,
+        "program": 165,
+        "@ethect/core": 127002,
+        "@noble/hashes": 9670
       }
     },
     {
       "job": "name",
       "library": "viem-actions",
-      "min": 145942,
-      "gzip": 61258,
-      "brotli": 53434,
+      "min": 146336,
+      "gzip": 61431,
       "packages": {
         "abitype": 1012,
-        "viem": 99073,
+        "viem": 99473,
         "program": 678,
         "@noble/hashes": 4460,
         "ox": 4120,
-        "@adraffy/ens-normalize": 36568
+        "@adraffy/ens-normalize": 36562
       }
     },
     {
       "job": "name",
       "library": "viem",
-      "min": 323353,
-      "gzip": 116316,
-      "brotli": 96522,
+      "min": 325306,
+      "gzip": 116894,
       "packages": {
-        "program": 909,
-        "abitype": 13400,
-        "viem": 201056,
+        "program": 907,
+        "abitype": 14484,
+        "viem": 201923,
         "@noble/hashes": 10015,
-        "ox": 36299,
+        "ox": 36303,
         "@noble/curves": 25029,
         "@adraffy/ens-normalize": 36605
       }
@@ -256,7 +239,6 @@
       "library": "ethers",
       "min": 250196,
       "gzip": 91757,
-      "brotli": 79940,
       "packages": {
         "program": 301,
         "ethers": 177418,
@@ -268,25 +250,23 @@
     {
       "job": "watch-events",
       "library": "ethect",
-      "min": 278855,
-      "gzip": 97082,
-      "brotli": 85059,
+      "min": 276875,
+      "gzip": 97208,
       "packages": {
-        "effect": 162414,
+        "effect": 164191,
         "program": 252,
-        "@ethect/core": 106503,
-        "@noble/hashes": 9657
+        "@ethect/core": 102759,
+        "@noble/hashes": 9644
       }
     },
     {
       "job": "watch-events",
       "library": "viem-actions",
-      "min": 76562,
-      "gzip": 24776,
-      "brotli": 22241,
+      "min": 76910,
+      "gzip": 24886,
       "packages": {
         "abitype": 1012,
-        "viem": 70477,
+        "viem": 70825,
         "program": 302,
         "@noble/hashes": 4454,
         "isows": 303
@@ -295,15 +275,14 @@
     {
       "job": "watch-events",
       "library": "viem",
-      "min": 288505,
-      "gzip": 90407,
-      "brotli": 73346,
+      "min": 290489,
+      "gzip": 91054,
       "packages": {
-        "program": 1005,
-        "abitype": 13400,
-        "viem": 202522,
+        "program": 1004,
+        "abitype": 14472,
+        "viem": 203431,
         "@noble/hashes": 10015,
-        "ox": 36191,
+        "ox": 36195,
         "@noble/curves": 25029,
         "isows": 303
       }
@@ -313,7 +292,6 @@
       "library": "ethers",
       "min": 252942,
       "gzip": 92522,
-      "brotli": 80486,
       "packages": {
         "program": 422,
         "ethers": 180043,
@@ -325,26 +303,24 @@
     {
       "job": "send",
       "library": "ethect",
-      "min": 404390,
-      "gzip": 142975,
-      "brotli": 124108,
+      "min": 417788,
+      "gzip": 149006,
       "packages": {
-        "effect": 170295,
+        "effect": 176272,
         "program": 331,
-        "@ethect/core": 181291,
-        "@noble/hashes": 17685,
-        "@noble/curves": 34758
+        "@ethect/core": 188760,
+        "@noble/hashes": 17659,
+        "@noble/curves": 34736
       }
     },
     {
       "job": "send",
       "library": "viem-actions",
-      "min": 133803,
-      "gzip": 43581,
-      "brotli": 38232,
+      "min": 134413,
+      "gzip": 43774,
       "packages": {
         "program": 536,
-        "viem": 98348,
+        "viem": 98958,
         "@noble/hashes": 9912,
         "@noble/curves": 24996
       }
@@ -352,15 +328,14 @@
     {
       "job": "send",
       "library": "viem",
-      "min": 321082,
-      "gzip": 100194,
-      "brotli": 80653,
+      "min": 322945,
+      "gzip": 100767,
       "packages": {
-        "program": 2380,
-        "abitype": 13442,
-        "viem": 233809,
+        "program": 2326,
+        "viem": 234692,
         "@noble/hashes": 10005,
         "ox": 36488,
+        "abitype": 14476,
         "@noble/curves": 24917
       }
     },
@@ -369,7 +344,6 @@
       "library": "ethers",
       "min": 324490,
       "gzip": 122996,
-      "brotli": 103574,
       "packages": {
         "program": 461,
         "ethers": 203654,
@@ -382,27 +356,25 @@
     {
       "job": "deploy",
       "library": "ethect",
-      "min": 420346,
-      "gzip": 149215,
-      "brotli": 128944,
+      "min": 434328,
+      "gzip": 155404,
       "packages": {
         "program": 592,
-        "effect": 170350,
-        "@ethect/core": 196913,
-        "@noble/hashes": 17698,
-        "@noble/curves": 34763
+        "effect": 176320,
+        "@ethect/core": 204959,
+        "@noble/hashes": 17659,
+        "@noble/curves": 34768
       }
     },
     {
       "job": "deploy",
       "library": "viem-actions",
-      "min": 147034,
-      "gzip": 46752,
-      "brotli": 41146,
+      "min": 147649,
+      "gzip": 46927,
       "packages": {
         "program": 706,
-        "abitype": 12056,
-        "viem": 99351,
+        "abitype": 12058,
+        "viem": 99964,
         "@noble/hashes": 9912,
         "@noble/curves": 24996
       }
@@ -410,14 +382,13 @@
     {
       "job": "deploy",
       "library": "viem",
-      "min": 321275,
-      "gzip": 100277,
-      "brotli": 80662,
+      "min": 335188,
+      "gzip": 103759,
       "packages": {
-        "program": 2468,
-        "abitype": 13547,
-        "viem": 233809,
-        "@noble/hashes": 10005,
+        "program": 2435,
+        "abitype": 26547,
+        "viem": 234748,
+        "@noble/hashes": 10011,
         "ox": 36488,
         "@noble/curves": 24917
       }
@@ -427,7 +398,6 @@
       "library": "ethers",
       "min": 325781,
       "gzip": 123383,
-      "brotli": 103450,
       "packages": {
         "program": 537,
         "ethers": 204869,
@@ -440,25 +410,23 @@
     {
       "job": "page-send",
       "library": "ethect",
-      "min": 303199,
-      "gzip": 106430,
-      "brotli": 93211,
+      "min": 308961,
+      "gzip": 109410,
       "packages": {
-        "effect": 145977,
+        "effect": 148101,
         "program": 234,
-        "@ethect/core": 147263,
+        "@ethect/core": 150901,
         "@noble/hashes": 9696
       }
     },
     {
       "job": "page-send",
       "library": "viem-actions",
-      "min": 108648,
-      "gzip": 35307,
-      "brotli": 31263,
+      "min": 109069,
+      "gzip": 35462,
       "packages": {
         "program": 496,
-        "viem": 73266,
+        "viem": 73687,
         "@noble/hashes": 10001,
         "@noble/curves": 24879
       }
@@ -466,15 +434,14 @@
     {
       "job": "page-send",
       "library": "viem",
-      "min": 309954,
-      "gzip": 96546,
-      "brotli": 77953,
+      "min": 311824,
+      "gzip": 97174,
       "packages": {
-        "program": 2246,
-        "abitype": 13438,
-        "viem": 222830,
+        "program": 2199,
+        "viem": 223717,
         "@noble/hashes": 10005,
-        "ox": 36477,
+        "ox": 36479,
+        "abitype": 14466,
         "@noble/curves": 24917
       }
     },
@@ -483,7 +450,6 @@
       "library": "ethers",
       "min": 252403,
       "gzip": 92403,
-      "brotli": 80327,
       "packages": {
         "program": 381,
         "ethers": 179545,
@@ -495,27 +461,25 @@
     {
       "job": "connect-send",
       "library": "ethect",
-      "min": 371035,
-      "gzip": 130057,
-      "brotli": 112929,
+      "min": 383460,
+      "gzip": 135536,
       "packages": {
-        "effect": 185050,
+        "effect": 192521,
         "program": 333,
-        "@ethect/core": 175940,
-        "@noble/hashes": 9683
+        "@ethect/core": 180881,
+        "@noble/hashes": 9696
       }
     },
     {
       "job": "connect-send",
       "library": "feature",
-      "min": 198487,
-      "gzip": 63800,
-      "brotli": 54443,
+      "min": 199175,
+      "gzip": 64046,
       "packages": {
-        "program": 2141,
-        "viem": 130118,
+        "program": 2140,
+        "viem": 130802,
         "@noble/hashes": 10019,
-        "@wagmi/core": 20473,
+        "@wagmi/core": 20478,
         "mipd": 717,
         "zustand": 2354,
         "eventemitter3": 2731,
@@ -527,13 +491,12 @@
     {
       "job": "sign-in",
       "library": "ethect",
-      "min": 156040,
-      "gzip": 53537,
-      "brotli": 47852,
+      "min": 154271,
+      "gzip": 53322,
       "packages": {
-        "effect": 110745,
+        "effect": 115139,
         "program": 225,
-        "@ethect/core": 35409,
+        "@ethect/core": 29246,
         "@noble/hashes": 9631
       }
     },
@@ -542,7 +505,6 @@
       "library": "viem-actions",
       "min": 29052,
       "gzip": 10279,
-      "brotli": 9244,
       "packages": {
         "viem": 24100,
         "program": 500,
@@ -552,13 +514,12 @@
     {
       "job": "sign-in",
       "library": "viem",
-      "min": 210564,
-      "gzip": 66522,
-      "brotli": 56529,
+      "min": 211191,
+      "gzip": 66774,
       "packages": {
         "program": 2006,
-        "viem": 168588,
-        "@noble/hashes": 10019,
+        "viem": 169210,
+        "@noble/hashes": 10024,
         "abitype": 1012,
         "ox": 4012,
         "@noble/curves": 24879
@@ -569,7 +530,6 @@
       "library": "feature",
       "min": 889384,
       "gzip": 286114,
-      "brotli": 176638,
       "packages": {
         "program": 6034,
         "ethers": 515135,
@@ -590,44 +550,41 @@
     {
       "job": "sponsored-account",
       "library": "ethect",
-      "min": 450354,
-      "gzip": 159925,
-      "brotli": 138195,
+      "min": 468095,
+      "gzip": 167293,
       "packages": {
-        "effect": 175693,
+        "effect": 181910,
         "program": 403,
-        "@ethect/core": 221832,
-        "@noble/hashes": 17659,
-        "@noble/curves": 34736
+        "@ethect/core": 233377,
+        "@noble/hashes": 17646,
+        "@noble/curves": 34728
       }
     },
     {
       "job": "sponsored-account",
       "library": "viem",
-      "min": 352248,
-      "gzip": 105032,
-      "brotli": 84950,
+      "min": 366390,
+      "gzip": 108823,
       "packages": {
-        "program": 2519,
-        "abitype": 13539,
-        "viem": 264101,
-        "@noble/hashes": 10005,
-        "ox": 37123,
+        "program": 2492,
+        "abitype": 26543,
+        "viem": 265255,
+        "@noble/hashes": 10011,
+        "ox": 37127,
         "@noble/curves": 24917
       }
     },
     {
       "job": "sponsored-account",
       "library": "feature",
-      "min": 361266,
-      "gzip": 107603,
-      "brotli": 86961,
+      "min": 375410,
+      "gzip": 111396,
       "packages": {
-        "program": 2629,
-        "abitype": 13548,
-        "viem": 263833,
+        "program": 2614,
+        "abitype": 26537,
+        "viem": 264991,
         "@noble/hashes": 10011,
-        "ox": 37117,
+        "ox": 37128,
         "permissionless": 9167,
         "@noble/curves": 24917
       }
@@ -635,41 +592,38 @@
     {
       "job": "passkey-account",
       "library": "ethect",
-      "min": 369781,
-      "gzip": 130675,
-      "brotli": 113424,
+      "min": 384757,
+      "gzip": 137025,
       "packages": {
-        "effect": 175421,
+        "effect": 181622,
         "program": 413,
-        "@ethect/core": 184233,
+        "@ethect/core": 193008,
         "@noble/hashes": 9683
       }
     },
     {
       "job": "passkey-account",
       "library": "viem",
-      "min": 363187,
-      "gzip": 109374,
-      "brotli": 88264,
+      "min": 377330,
+      "gzip": 113179,
       "packages": {
-        "program": 2621,
-        "abitype": 13541,
-        "viem": 257455,
+        "program": 2607,
+        "abitype": 26545,
+        "viem": 258616,
         "@noble/hashes": 14903,
-        "ox": 47645,
+        "ox": 47636,
         "@noble/curves": 26978
       }
     },
     {
       "job": "safe-propose",
       "library": "ethect",
-      "min": 380746,
-      "gzip": 135070,
-      "brotli": 117005,
+      "min": 387454,
+      "gzip": 138291,
       "packages": {
-        "effect": 163744,
+        "effect": 168090,
         "program": 404,
-        "@ethect/core": 164147,
+        "@ethect/core": 166509,
         "@noble/hashes": 17672,
         "@noble/curves": 34749
       }
@@ -677,23 +631,22 @@
     {
       "job": "safe-propose",
       "library": "feature",
-      "min": 1739053,
-      "gzip": 332805,
-      "brotli": 248087,
+      "min": 1779635,
+      "gzip": 345581,
       "packages": {
-        "program": 7682,
-        "abitype": 14259,
-        "viem": 710857,
-        "ox": 116472,
+        "program": 7600,
+        "abitype": 27297,
+        "viem": 712877,
+        "ox": 116467,
         "@safe-global/types-kit": 97024,
-        "@safe-global/safe-deployments": 395567,
-        "semver": 18893,
-        "@safe-global/safe-modules-deployments": 104899,
-        "@safe-global/protocol-kit": 106639,
+        "@safe-global/safe-deployments": 395563,
+        "semver": 18887,
+        "@safe-global/safe-modules-deployments": 104893,
+        "@safe-global/protocol-kit": 106640,
         "@safe-global/api-kit": 18694,
-        "@noble/hashes": 17370,
-        "@noble/curves": 27052,
-        "@noble/post-quantum": 16524,
+        "@noble/hashes": 17434,
+        "@noble/post-quantum": 16514,
+        "@noble/curves": 52623,
         "pvtsutils": 5428,
         "pvutils": 2468,
         "asn1js": 57736,
@@ -704,25 +657,22 @@
     {
       "job": "walletconnect",
       "library": "ethect",
-      "min": 326943,
-      "gzip": 115724,
-      "brotli": 100264,
+      "min": 336044,
+      "gzip": 118982,
       "packages": {
-        "effect": 163003,
+        "effect": 184145,
         "program": 418,
-        "@ethect/core": 57454,
+        "@ethect/core": 52909,
         "@noble/hashes": 21569,
         "@noble/curves": 26853,
-        "@ethect/walletconnect": 47123,
-        "@noble/ciphers": 10495
+        "@ethect/walletconnect": 50122
       }
     },
     {
       "job": "walletconnect",
       "library": "feature",
-      "min": 424690,
-      "gzip": 131247,
-      "brotli": 93820,
+      "min": 424692,
+      "gzip": 131239,
       "packages": {
         "program": 2095,
         "events": 6417,
@@ -744,7 +694,7 @@
         "@walletconnect/window-getters": 1016,
         "@walletconnect/window-metadata": 1185,
         "viem": 8614,
-        "@noble/hashes": 10010,
+        "@noble/hashes": 10001,
         "bs58": 65,
         "base-x": 1501,
         "@msgpack/msgpack": 20709,
@@ -762,21 +712,20 @@
         "@walletconnect/jsonrpc-ws-connection": 2731,
         "@walletconnect/core": 88312,
         "@walletconnect/sign-client": 61731,
-        "@noble/curves": 24907
+        "@noble/curves": 24918
       }
     },
     {
       "job": "verify",
       "library": "ethect",
-      "min": 71658,
-      "gzip": 24998,
-      "brotli": 22441,
+      "min": 71228,
+      "gzip": 24883,
       "packages": {
-        "effect": 15577,
+        "effect": 15780,
         "program": 186,
-        "@ethect/core": 3737,
+        "@ethect/core": 3112,
         "@noble/hashes": 17608,
-        "@noble/curves": 34543
+        "@noble/curves": 34535
       }
     },
     {
@@ -784,7 +733,6 @@
       "library": "viem",
       "min": 46040,
       "gzip": 17556,
-      "brotli": 15680,
       "packages": {
         "program": 422,
         "viem": 10742,
@@ -797,7 +745,6 @@
       "library": "ethers",
       "min": 44121,
       "gzip": 16661,
-      "brotli": 14867,
       "packages": {
         "program": 380,
         "ethers": 12657,
@@ -810,7 +757,6 @@
       "library": "ox",
       "min": 66807,
       "gzip": 22857,
-      "brotli": 20527,
       "packages": {
         "ox": 14495,
         "program": 209,
@@ -821,27 +767,25 @@
     {
       "job": "decode-logs",
       "library": "ethect",
-      "min": 42786,
-      "gzip": 15093,
-      "brotli": 13651,
+      "min": 42680,
+      "gzip": 15107,
       "packages": {
-        "effect": 16063,
+        "effect": 16108,
         "program": 51,
-        "@ethect/core": 17041,
+        "@ethect/core": 16890,
         "@noble/hashes": 9624
       }
     },
     {
       "job": "decode-logs",
       "library": "viem",
-      "min": 39509,
-      "gzip": 12815,
-      "brotli": 11636,
+      "min": 39661,
+      "gzip": 12847,
       "packages": {
         "abitype": 1012,
-        "viem": 33985,
+        "viem": 34140,
         "program": 60,
-        "@noble/hashes": 4441
+        "@noble/hashes": 4438
       }
     },
     {
@@ -849,7 +793,6 @@
       "library": "ethers",
       "min": 57774,
       "gzip": 17666,
-      "brotli": 15612,
       "packages": {
         "ethers": 53303,
         "@noble/hashes": 4340,
@@ -861,7 +804,6 @@
       "library": "ox",
       "min": 58232,
       "gzip": 18196,
-      "brotli": 16094,
       "packages": {
         "ox": 48501,
         "program": 107,
@@ -872,28 +814,28 @@
   "import": [
     {
       "library": "ethect",
-      "best": 168.5,
-      "median": 175.9
+      "best": 175,
+      "median": 176.7
     },
     {
       "library": "effect",
-      "best": 68.2,
-      "median": 70.5
+      "best": 64.6,
+      "median": 65.9
     },
     {
       "library": "viem",
-      "best": 140.9,
-      "median": 145.4
+      "best": 134,
+      "median": 137.8
     },
     {
       "library": "ethers",
-      "best": 36.3,
-      "median": 37
+      "best": 34.1,
+      "median": 35.3
     },
     {
       "library": "ox",
-      "best": 53.2,
-      "median": 56.4
+      "best": 51.2,
+      "median": 51.9
     }
   ],
   "speed": [
@@ -902,20 +844,20 @@
       "title": "parse a contract of five signatures",
       "libraries": {
         "ethect": {
-          "best": 15633.4,
-          "median": 16117.6
+          "best": 23865,
+          "median": 24656
         },
         "viem": {
-          "best": 5450.7,
-          "median": 5632.7
+          "best": 14210.6,
+          "median": 16019.5
         },
         "ethers": {
-          "best": 48643.8,
-          "median": 49848
+          "best": 51571.9,
+          "median": 61668.7
         },
         "ox": {
-          "best": 5434.5,
-          "median": 5538.5
+          "best": 14246.1,
+          "median": 16135
         }
       }
     },
@@ -924,20 +866,20 @@
       "title": "encode a token transfer",
       "libraries": {
         "ethect": {
-          "best": 308.2,
-          "median": 312.4
+          "best": 309.6,
+          "median": 314.4
         },
         "viem": {
-          "best": 345.5,
-          "median": 348.1
+          "best": 341.2,
+          "median": 345.5
         },
         "ethers": {
-          "best": 18900.6,
-          "median": 19259
+          "best": 18242.2,
+          "median": 18506.9
         },
         "ox": {
-          "best": 129.9,
-          "median": 133.2
+          "best": 129.8,
+          "median": 131.2
         }
       }
     },
@@ -946,20 +888,20 @@
       "title": "decode a balance",
       "libraries": {
         "ethect": {
-          "best": 244.7,
-          "median": 250.8
+          "best": 271.1,
+          "median": 273.1
         },
         "viem": {
-          "best": 301.2,
-          "median": 304.9
+          "best": 295.7,
+          "median": 300.2
         },
         "ethers": {
-          "best": 3990.4,
-          "median": 4057
+          "best": 3827.8,
+          "median": 3899
         },
         "ox": {
-          "best": 236.3,
-          "median": 241.7
+          "best": 224.8,
+          "median": 231.4
         }
       }
     },
@@ -968,20 +910,20 @@
       "title": "encode 100 structs of five fields",
       "libraries": {
         "ethect": {
-          "best": 42774.1,
-          "median": 43651.2
+          "best": 41637.1,
+          "median": 42289.6
         },
         "viem": {
-          "best": 28982.5,
-          "median": 29206.1
+          "best": 28243.7,
+          "median": 28539.5
         },
         "ethers": {
-          "best": 2650681.8,
-          "median": 2681772.7
+          "best": 2577869.6,
+          "median": 2611782.6
         },
         "ox": {
-          "best": 46980.6,
-          "median": 47505.8
+          "best": 43648.7,
+          "median": 44786.6
         }
       }
     },
@@ -990,20 +932,20 @@
       "title": "decode 100 structs of five fields",
       "libraries": {
         "ethect": {
-          "best": 38445.6,
-          "median": 38577.3
+          "best": 36647.3,
+          "median": 37041
         },
         "viem": {
-          "best": 80982.9,
-          "median": 84956.7
+          "best": 76652.1,
+          "median": 79692.1
         },
         "ethers": {
-          "best": 2036034.5,
-          "median": 2111620.7
+          "best": 1919843.7,
+          "median": 1961687.5
         },
         "ox": {
-          "best": 78709.9,
-          "median": 90867.6
+          "best": 75971.1,
+          "median": 88697.2
         }
       }
     },
@@ -1012,20 +954,20 @@
       "title": "hash an order (EIP-712)",
       "libraries": {
         "ethect": {
-          "best": 16773.6,
-          "median": 16870.4
+          "best": 14248.8,
+          "median": 14656.6
         },
         "viem": {
-          "best": 60392.1,
-          "median": 60590.6
+          "best": 57707.5,
+          "median": 58875.4
         },
         "ethers": {
-          "best": 144385,
-          "median": 144939.5
+          "best": 137303.5,
+          "median": 139185.9
         },
         "ox": {
-          "best": 15816.8,
-          "median": 15913.2
+          "best": 15105.3,
+          "median": 15497.3
         }
       }
     },
@@ -1034,20 +976,20 @@
       "title": "sign a message with a key",
       "libraries": {
         "ethect": {
-          "best": 206449.5,
-          "median": 209083.6
+          "best": 195810,
+          "median": 196563.3
         },
         "viem": {
-          "best": 137418,
-          "median": 138683.6
+          "best": 130800.4,
+          "median": 131097.6
         },
         "ethers": {
-          "best": 143250.6,
-          "median": 145484.3
+          "best": 137258.2,
+          "median": 138277
         },
         "ox": {
-          "best": 202108.4,
-          "median": 204395.1
+          "best": 193220.1,
+          "median": 195378.6
         }
       }
     },
@@ -1056,20 +998,20 @@
       "title": "recover who signed a message",
       "libraries": {
         "ethect": {
-          "best": 674712.6,
-          "median": 681482.8
+          "best": 645423.9,
+          "median": 650597.8
         },
         "viem": {
-          "best": 808138.9,
-          "median": 814472.2
+          "best": 770233.8,
+          "median": 774311.7
         },
         "ethers": {
-          "best": 863220.6,
-          "median": 868073.5
+          "best": 810144.9,
+          "median": 820289.9
         },
         "ox": {
-          "best": 676431.8,
-          "median": 687954.5
+          "best": 646478.3,
+          "median": 649652.2
         }
       }
     },
@@ -1078,34 +1020,34 @@
       "title": "read a balance over HTTP",
       "libraries": {
         "ethect": {
-          "best": 15160.6,
-          "median": 21979.4
+          "best": 23088.6,
+          "median": 36147.1
         },
         "viem": {
-          "best": 4225.6,
-          "median": 4503.3
+          "best": 4117.5,
+          "median": 4315.5
         },
         "ethers": {
-          "best": 45139.3,
-          "median": 112780.8
+          "best": 91457.9,
+          "median": 107519.5
         }
       }
     },
     {
       "job": "read",
-      "title": "read a contract",
+      "title": "read a contract through a wallet",
       "libraries": {
         "ethect": {
-          "best": 9239.6,
-          "median": 10657.4
+          "best": 9619.9,
+          "median": 14138.9
         },
         "viem": {
-          "best": 1088.1,
-          "median": 1126.4
+          "best": 1051.7,
+          "median": 1083.7
         },
         "ethers": {
-          "best": 92946.3,
-          "median": 140734.3
+          "best": 139735.3,
+          "median": 149008.4
         }
       }
     },
@@ -1114,12 +1056,12 @@
       "title": "read 100 balances in one call",
       "libraries": {
         "ethect": {
-          "best": 212441.2,
-          "median": 215004.2
+          "best": 222000,
+          "median": 227083.3
         },
         "viem": {
-          "best": 166898.3,
-          "median": 168206.4
+          "best": 164212.3,
+          "median": 166595
         }
       }
     },
@@ -1128,20 +1070,20 @@
       "title": "read a block of 295 transactions",
       "libraries": {
         "ethect": {
-          "best": 396627.6,
-          "median": 399282.8
+          "best": 1236191.5,
+          "median": 1280936.2
         },
         "viem": {
-          "best": 257379.3,
-          "median": 259659.5
+          "best": 240600.8,
+          "median": 244560.5
         },
         "ethers": {
-          "best": 5099083.3,
-          "median": 5194916.7
+          "best": 4909818.2,
+          "median": 4992181.8
         },
         "ox": {
-          "best": 203802,
-          "median": 208580.5
+          "best": 193762.8,
+          "median": 198570.5
         }
       }
     },
@@ -1150,20 +1092,20 @@
       "title": "read and decode 5,000 transfers",
       "libraries": {
         "ethect": {
-          "best": 5948777.8,
-          "median": 6074333.3
+          "best": 14032250,
+          "median": 14214500
         },
         "viem": {
-          "best": 5810900,
-          "median": 6087600
+          "best": 5525636.4,
+          "median": 5605727.3
         },
         "ethers": {
-          "best": 233759000,
-          "median": 239080000
+          "best": 227091000,
+          "median": 229722000
         },
         "ox": {
-          "best": 3307764.7,
-          "median": 3469588.2
+          "best": 3186263.2,
+          "median": 3230000
         }
       }
     },
@@ -1172,16 +1114,16 @@
       "title": "prepare, sign and send ether",
       "libraries": {
         "ethect": {
-          "best": 328583.3,
-          "median": 416750
+          "best": 520616.3,
+          "median": 640360.5
         },
         "viem": {
-          "best": 161181.1,
-          "median": 163973
+          "best": 194410.6,
+          "median": 200960.3
         },
         "ethers": {
-          "best": 1739531.2,
-          "median": 1806000
+          "best": 1979173.9,
+          "median": 2101565.2
         }
       }
     },
@@ -1190,16 +1132,16 @@
       "title": "wait for a transaction already mined",
       "libraries": {
         "ethect": {
-          "best": 15373.9,
-          "median": 20605.2
+          "best": 111760,
+          "median": 132115.8
         },
         "viem": {
-          "best": 3340.2,
-          "median": 3452
+          "best": 13383,
+          "median": 13863.6
         },
         "ethers": {
-          "best": 186240.3,
-          "median": 234868.2
+          "best": 356411.8,
+          "median": 397078.4
         }
       }
     }

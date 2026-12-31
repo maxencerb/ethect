@@ -57,7 +57,8 @@ export interface CoinbaseOptions {
   readonly version?: "1" | "1.1";
   /**
    * An account that is deployed already, and the place of the owner that signs in it. For an
-   * owner that was added since: the address says nothing of it.
+   * owner that was added since: the address says nothing of it. The event `AddOwner` of the
+   * account says the place, as `index`.
    */
   readonly existing?: { readonly address: Address.Address; readonly ownerIndex: number };
 }
@@ -291,6 +292,11 @@ const STUB_ASSERTION: Assertion = {
 /**
  * Coinbase Smart Wallet, owned by a passkey. The person confirms each operation and each message
  * in the dialog of the browser.
+ *
+ * To add a second passkey, the account calls itself, signed with the first one:
+ * `addOwnerPublicKey(bytes32 x, bytes32 y)`, with the two halves of the `publicKey` of the second.
+ * The receipt has `AddOwner(uint256 indexed index, bytes owner)`. The second one then opens the
+ * same account with `existing: { address, ownerIndex }`, where `ownerIndex` is that `index`.
  *
  * ```text
  * service   Passkey: the browser, or a test

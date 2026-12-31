@@ -173,6 +173,25 @@ await Call.blockNumber.pipe(
 // the variable RPC_URL is not set, or is empty
 ```
 
+**A sentence for each reason.** A new version may add a reason to a failure, or a kind to a list. A `switch` keeps a last
+case, and the update compiles:
+
+```ts title="sentence.ts"
+import { type Signer } from "@ethect/core";
+
+/** What to show when the wallet did not take a send. */
+export const sentence = ({ message, reason }: Signer.Error) => {
+  switch (reason._tag) {
+    case "InsufficientFunds":
+      return "Not enough ETH";
+    case "FeeTooLow":
+      return "The network asks for more. Try again";
+    default:
+      return message;
+  }
+};
+```
+
 **From a server to the page.** `Err.schema` writes a failure as JSON, and reads it back as the same class. There,
 `catchTag` works as it did on the server:
 

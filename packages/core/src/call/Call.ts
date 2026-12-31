@@ -146,7 +146,7 @@ export interface Raw {
  * { to, data: Weth.deposit(), value }      a payable function: value allowed
  * { to, data: Erc20.transfer(to, n) }      any function: no value
  * { to, data: "0x…", value }               raw bytes
- * { to, value }                            ether alone
+ * { to, value }                            ether alone: it takes a `to`
  * deployVault(token, cap)                  a constructor's data and no `to`: a deployment (`Deploy`)
  * { data: "0x…" }                          raw bytes and no `to`: a deployment
  * ```
@@ -178,8 +178,13 @@ export type Call<A = unknown, E = never, F = never> =
       readonly value?: undefined;
     }
   | {
-      readonly to?: Address.Address | undefined;
+      readonly to: Address.Address;
       readonly data?: Hex.Hex | undefined;
+      readonly value?: bigint | undefined;
+    }
+  | {
+      readonly to?: Address.Address | undefined;
+      readonly data: Hex.Hex;
       readonly value?: bigint | undefined;
     };
 
@@ -269,11 +274,15 @@ export interface Batching {
 export interface CcipRead {
   /**
    * The only hosts asked, as a URL writes them: `"gateway.example.com"`, or with its port,
-   * `"localhost:8787"`. A URL on another host is passed over. Default: any host with a domain
-   * name. An IP address, or a name with no dot, is asked only once it is named here.
+   * `"localhost:8787"`. A URL on another host is passed over. Default: any host with a
+   * public domain name. An IP address, a name with no dot, or one of a private network, such as
+   * `vault.internal`, is asked only once it is named here.
    *
    * Only `https` is asked, but for a gateway on the program's own machine: `localhost`,
    * `127.0.0.1` or `[::1]`, once named here.
+   *
+   * They are those of the reads of the program. The lookups of names have the `hosts` of
+   * `Ens.layer`, also over this layer.
    */
   readonly hosts?: ReadonlyArray<string> | undefined;
 }
@@ -297,6 +306,8 @@ export interface Request {
   readonly weight?: bigint;
   /** Set for `Call.blockNumber` and its kind: lets a reader use the plain `eth_` method. */
   readonly state?: State;
+  /** `false`: who asks follows offchain lookups itself. `Call.ccipRead` below leaves them to it. */
+  readonly follow?: false;
 }
 
 /**
@@ -354,7 +365,8 @@ export const Reader: Context.Service<Reader, Reader> = reader;
 /**
  * Gives a stable name for a call: a cache key. The address, the signature of the function, the
  * arguments and the value, as text. A constructor is named by its bytecode: every contract has one
- * of the same name. Nothing is encoded, so it cannot fail.
+ * of the same name. Nothing is encoded, so it cannot fail. An argument of a type of your own is
+ * written as JSON has it: two that JSON writes alike, as any two `Map`s, have one key.
  */
 export const key = (call: Call<any, any, any>): string => {
   if (typeof call.data !== "object")
@@ -395,8 +407,8 @@ export const raw = (call: Raw): RawRead => new Bound(call.to, call.data) as neve
 export interface RawRead extends Raw, Effect.Effect<Hex.Hex, Error, Reader | Transport.Transport> {}
 
 /**
- * Option: every read inside is made at `block`: a number, a tag or a hash. The key `block` of
- * `Call.all` says the same, and wins.
+ * Option: every read inside is made at `block`: a number, a hash, or a tag, as `"pending"` for the
+ * flashblocks of a node that has them. The key `block` of `Call.all` says the same, and wins.
  */
 export const block = (
   at: BlockId.BlockId,

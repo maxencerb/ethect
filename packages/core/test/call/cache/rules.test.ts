@@ -2,7 +2,6 @@ import { assert, describe, it } from "@effect/vitest";
 import { Cache, Effect, Exit } from "effect";
 import { TestClock } from "effect/testing";
 import {
-  Abi,
   Address,
   Call,
   Erc20,
@@ -16,6 +15,7 @@ import { TypeId } from "../../../src/contract/internal/function.ts";
 import { callsOf } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
 import { TOKEN } from "../reads.ts";
+import { echo, twice } from "./machines.ts";
 
 /** The calls each `eth_call` the node got carried: an aggregate's, or 1 for a call of its own. */
 const sent = (node: ReturnType<typeof FakeNode.make>) =>
@@ -23,14 +23,6 @@ const sent = (node: ReturnType<typeof FakeNode.make>) =>
 
 /** How many calls the node ran, in all. */
 const ran = (node: ReturnType<typeof FakeNode.make>) => sent(node).reduce((a, b) => a + b, 0);
-
-/** A function that returns its argument, under the rule given: a definition of its own each time. */
-const echo = (cache?: Fn.Cache<bigint, Fn.Failure<never>>) =>
-  Fn.view<[value: bigint]>()("echo", {
-    inputs: [Abi.uint256],
-    outputs: Abi.uint256,
-    ...(cache !== undefined && { cache }),
-  });
 
 /** The value this node reverts at. */
 const REVERTS = 13n;
@@ -57,9 +49,6 @@ const flaky = () => {
   });
   return { node, failing };
 };
-
-const twice = <A, E, R>(read: Effect.Effect<A, E, R>) =>
-  Effect.all([read, read], { concurrency: 1 });
 
 /** Reads at once. */
 const together = <A, E, R>(...reads: ReadonlyArray<Effect.Effect<A, E, R>>) =>

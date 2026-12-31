@@ -56,6 +56,26 @@ describe("the list", () => {
     });
   }
 
+  test("keeps what is on it for as long as it is seen to close", async ({ open }) => {
+    const { page } = await open();
+    await page.getByRole("button", { name: "Connect wallet" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.waitForTimeout(600);
+    const seen = await page.evaluate(async () => {
+      const root = document.querySelector("ethect-wallet")!.shadowRoot!;
+      const list = root.querySelector<HTMLElement>("[role=dialog]")!;
+      list.querySelector<HTMLElement>("[aria-label=Close]")!.click();
+      const texts: Array<string | null> = [];
+      while (list.isConnected) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        if (list.isConnected) texts.push(list.textContent);
+      }
+      return texts;
+    });
+    expect(seen.length).toBeGreaterThan(3);
+    expect(seen.every((text) => text?.includes("MetaMask"))).toBe(true);
+  });
+
   test("stays with the Escape that ends a word of a Japanese keyboard", async ({ open }) => {
     const { page } = await open();
     await page.evaluate(more);
@@ -379,7 +399,7 @@ describe("the page around it", () => {
       {
         headers: {
           "content-security-policy":
-            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:",
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; require-trusted-types-for 'script'; trusted-types 'none'",
         },
       },
     );

@@ -7,6 +7,8 @@
     "check:coverage": "node scripts/check-coverage.ts",
     "check:format": "node scripts/format-code.ts --check",
     "check:guides": "node scripts/check-guides.ts",
+    "check:packages": "node scripts/check-packages.ts",
+    "check:pages": "node scripts/check-pages.ts",
     "check:snippets": "node scripts/check-snippets.ts",
     "deploy": "astro build && cf deploy dist",
     "dev": "astro dev",

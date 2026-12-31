@@ -47,3 +47,18 @@ export const remade = (
     ? subscriptions
     : Liveness.mark(again(through), Liveness.of(subscriptions));
 };
+
+/**
+ * `subscriptions`, each opened as `change` says. The connection is the same one: what is known of it
+ * is known of these too. A wrap of requests put around them goes below `change`.
+ */
+export const changed = (
+  subscriptions: Subscriptions["Service"],
+  change: (opened: Subscriptions["Service"]["opened"]) => Subscriptions["Service"]["opened"],
+): Subscriptions["Service"] =>
+  Liveness.mark(
+    remaking({ opened: change((params) => subscriptions.opened(params)) }, (through) =>
+      changed(remade(subscriptions, through), change),
+    ),
+    Liveness.of(subscriptions),
+  );

@@ -79,8 +79,8 @@ const heard = <R>(
  * interrupted.
  *
  * One question is open at a time: the next one comes when the handler of this one ended. A handler
- * is interrupted once nobody waits for its answer: the app is gone, the time is over, or another tab
- * answered. What only reads the wallet is answered at once, and is no question.
+ * that has yet to answer is interrupted when the app leaves, time runs out or another tab answers.
+ * An answer that has begun goes on. What only reads the wallet is answered at once, and is no question.
  *
  * A handler that fails is logged, and the next question comes. What it did not answer is not
  * refused: it waits until its time is over, and is asked again when the wallet next starts.

@@ -3,14 +3,13 @@
  * what a transaction is before it is hashed, signed or sent.
  */
 import { Result } from "effect";
+import { empty } from "./bytes.ts";
 import { RlpError } from "./errors.ts";
 
 export { RlpError as Error } from "./errors.ts";
 
 /** What RLP encodes: bytes, or a list of what it encodes. */
 export type Item = Uint8Array | ReadonlyArray<Item>;
-
-const empty = Uint8Array.of();
 
 /** How many bytes a length takes, big-endian with no leading zero. */
 const sizeOf = (length: number): number => {
@@ -98,8 +97,12 @@ interface Content {
   readonly list: boolean;
 }
 
+/** The failure of RLP: which of the reasons, and the words. */
+export const failed = (_tag: RlpError["reason"]["_tag"], message: string) =>
+  Result.fail(new RlpError({ reason: { _tag }, message }));
+
 const malformed = (at: number, why: string) =>
-  Result.fail(new RlpError({ message: `The item at byte ${at} ${why}` }));
+  failed("InvalidBytes", `The item at byte ${at} ${why}`);
 
 /**
  * The content of the item at `at`, which has to end by `limit`: where the list that holds it does.
@@ -148,16 +151,17 @@ export const decode = (bytes: Uint8Array): Result.Result<Item, RlpError> => {
   let inner = { items: whole, end: bytes.length };
   for (let at = 0; at < bytes.length;) {
     if (inner.items === whole && whole.length === 1) {
-      return Result.fail(
-        new RlpError({ message: `The item ends at byte ${at}, and more follows` }),
-      );
+      return failed("InvalidBytes", `The item ends at byte ${at}, and more follows`);
     }
     const content = contentAt(bytes, at, inner.end);
     if (Result.isFailure(content)) return Result.fail(content.failure);
     const { start, end, list } = content.success;
     if (list) {
       if (open.length === DEEPEST) {
-        return malformed(at, `is a list ${DEEPEST + 1} deep, and ${DEEPEST} is the most`);
+        return failed(
+          "TooDeep",
+          `The item at byte ${at} is a list ${DEEPEST + 1} deep, and ${DEEPEST} is the most`,
+        );
       }
       const items: Array<Item> = [];
       inner.items.push(items);
@@ -173,6 +177,6 @@ export const decode = (bytes: Uint8Array): Result.Result<Item, RlpError> => {
   }
   const [item] = whole;
   return item === undefined
-    ? Result.fail(new RlpError({ message: "There are no bytes to decode" }))
+    ? failed("InvalidBytes", "There are no bytes to decode")
     : Result.succeed(item);
 };

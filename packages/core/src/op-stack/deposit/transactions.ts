@@ -6,6 +6,7 @@ import type * as Chain from "../../chain/Chain.ts";
 import * as Ev from "../../contract/Ev.ts";
 import * as Bytes from "../../crypto/bytes.ts";
 import * as Rlp from "../../crypto/Rlp.ts";
+import { word } from "../../internal/integer.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
@@ -30,6 +31,11 @@ export interface Transaction {
   readonly value: bigint;
   /** The gas that was bought for it on the L1. */
   readonly gas: bigint;
+  /**
+   * Whether the chain itself made it, and it takes no gas of its block. Always `false` since the
+   * upgrade Regolith, in 2023.
+   */
+  readonly isSystemTx: boolean;
   readonly input: Hex.Hex;
   /** The bytes the hash is of. An L2 takes them from its own derivation, and from nobody else. */
   readonly serialized: Hex.Hex;
@@ -40,11 +46,6 @@ const USER_DEPOSIT = new Uint8Array(32);
 
 /** The byte a deposit transaction starts with. */
 const DEPOSIT_TYPE = Uint8Array.of(0x7e);
-
-const none = Uint8Array.of();
-
-/** 32 bytes that hold an integer, as Solidity packs one. */
-const word = (value: number): Uint8Array => Bytes.fromDigits(value.toString(16).padStart(64, "0"));
 
 /**
  * The transaction of one deposit. `opaqueData` packs the ether that came in (32 bytes), the
@@ -61,7 +62,7 @@ export const transactionOf = ({
   const isCreation = packed[72] === 1;
   const [mint, value, gas] = [integer(0, 32), integer(32, 64), integer(64, 72)];
   const place = Hash.keccak256(
-    Bytes.concat([Bytes.fromDigits(log.blockHash, 2), word(log.logIndex)]),
+    Bytes.concat([Bytes.fromDigits(log.blockHash, 2), Bytes.fromDigits(word(log.logIndex))]),
   );
   const sourceHash = Hash.keccak256(Bytes.concat([USER_DEPOSIT, Bytes.fromDigits(place, 2)]));
   const input = packed.subarray(73);
@@ -69,12 +70,12 @@ export const transactionOf = ({
     [
       Bytes.fromDigits(sourceHash, 2),
       Bytes.fromDigits(from, 2),
-      isCreation ? none : Bytes.fromDigits(to, 2),
+      isCreation ? Bytes.empty : Bytes.fromDigits(to, 2),
       Bytes.fromUint(mint),
       Bytes.fromUint(value),
       Bytes.fromUint(gas),
       // not a transaction of the system
-      none,
+      Bytes.empty,
       input,
     ],
     DEPOSIT_TYPE,
@@ -88,6 +89,7 @@ export const transactionOf = ({
     mint,
     value,
     gas,
+    isSystemTx: false,
     input: Hex.fromBytes(input),
     serialized: Hex.fromBytes(bytes),
   };

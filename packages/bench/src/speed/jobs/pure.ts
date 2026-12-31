@@ -44,6 +44,22 @@ const ethers = new Ethers.Interface([
   signatures[4],
 ]);
 
+let parsed = 0;
+/**
+ * The five signatures under names that no library has parsed yet: a program parses a contract once, and
+ * viem and ox keep what they parsed.
+ */
+const unseen = (): ReadonlyArray<string> => {
+  const n = parsed++;
+  return [
+    `struct Position${n} { address owner${n}; uint256 amount${n}; int24 tick${n}; bool active${n}; bytes32 id${n}; }`,
+    `function transfer${n}(address to${n}, uint256 value${n}) returns (bool)`,
+    `function balanceOf${n}(address owner${n}) view returns (uint256)`,
+    `function positions${n}() view returns (Position${n}[])`,
+    `event Transfer${n}(address indexed from${n}, address indexed to${n}, uint256 value${n})`,
+  ];
+};
+
 // ---------- values
 
 const to = Address.makeUnsafe(address(1));
@@ -117,16 +133,14 @@ export const pure: Readonly<Record<string, Job>> = {
   "parse-abi": {
     title: "parse a contract of five signatures",
     contenders: {
-      ethect: () => Abi.parse(signatures),
-      viem: () => Viem.parseAbi(signatures),
-      ethers: () =>
-        new Ethers.Interface([
-          signatures[1],
-          signatures[2],
-          `function positions() view returns (${position})`,
-          signatures[4],
-        ]),
-      ox: () => Ox.Abi.from(signatures),
+      ethect: () => Abi.parse(unseen()),
+      viem: () => Viem.parseAbi(unseen()),
+      ethers: () => {
+        const [, transfer, balanceOf, , event] = unseen();
+        const positions = `function positions() view returns (${position})`;
+        return new Ethers.Interface([transfer!, balanceOf!, positions, event!]);
+      },
+      ox: () => Ox.Abi.from(unseen()),
     },
     same: () => "",
   },

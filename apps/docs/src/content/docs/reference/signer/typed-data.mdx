@@ -42,8 +42,12 @@ const sign = (sell: Address.Address, amount: bigint, expiry: number) =>
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`TypedData.make(name, fields)`](#make) | function | Declares a struct. |
-| [`TypedData.Struct`](#struct) | type | What `make` gives: a function of a domain and a message, and a type of `Abi`. |
+| [`TypedData.separator(domain)`](#separator) | function | The hash of a domain, as a contract has it. |
+| [`TypedData.domainOf(contract)`](#domainof) | function | Reads the domain a contract publishes. |
+| [`TypedData.Struct`](#struct) | type | What `make` gives: a function of a domain and a message, with its [hashes](#hash), and a type of `Abi`. |
 | [`TypedData.Domain`](#domain) | type | What a signature is for. |
+| [`TypedData.Error`](#errors) | error | What a hash fails with. Its `_tag` is `"TypedDataError"`. |
+| [`TypedData.DomainError`](#errors) | error | A published domain that is not to be signed for. Its `_tag` is `"TypedDataDomainError"`. |
 | [`TypedData.TypedData`](#struct) | type | What a struct writes, and what is signed. The same as `Signer.TypedData`. |
 
 Typed data that comes as JSON, from a server or another app, goes to
@@ -106,9 +110,69 @@ const program = (exchange: Address.Address, amount: bigint) =>
   });
 ```
 
+### hash
+
+- **Type:** `(message) => Effect<Hash.Hash, TypedData.Error>`
+
+`Order.hash(message)` is the hash of the message alone, with no domain. Many exchanges name an
+order by it: it is the id in the events of the contract, and the one to cancel. The standard calls it
+`hashStruct`.
+
+```ts
+import { Effect } from "effect";
+import { Abi, Ev, TypedData, type Tx } from "@ethect/core";
+
+const Order = TypedData.make("Order", {
+  maker: Abi.address,
+  amount: Abi.uint256,
+});
+// event Filled(bytes32 indexed id)
+const Filled = Ev.make("Filled", { id: Abi.indexed(Abi.bytes32) });
+
+const isFilled = (
+  order: Parameters<typeof Order.hash>[0],
+  receipt: Tx.Receipt,
+) =>
+  Effect.gen(function* () {
+    const id = yield* Order.hash(order);
+    return Ev.decode(Filled, receipt.logs).some((filled) => filled.id === id);
+  });
+```
+
+It is not what is signed. [`Signature.verifyTypedData`](/reference/signature/verify-typed-data/)
+takes the data with its domain.
+
+### typeHash, encodedType
+
+- **Type:** `Effect<Hash.Hash, TypedData.Error>` and `Effect<string, TypedData.Error>`
+
+`Order.typeHash` is the constant that a contract has as `ORDER_TYPEHASH`. `Order.encodedType` is the
+text it is the hash of, with the structs that the struct uses after it. When the two hashes differ,
+the text says which name or type does.
+
+```ts
+import { Effect } from "effect";
+import { Abi, TypedData } from "@ethect/core";
+
+const Item = TypedData.make("Item", {
+  token: Abi.address,
+  amount: Abi.uint256,
+});
+const Order = TypedData.make("Order", {
+  maker: Abi.address,
+  items: Abi.array(Item),
+});
+
+const program = Effect.gen(function* () {
+  yield* Effect.log(yield* Order.encodedType);
+  // Order(address maker,Item[] items)Item(address token,uint256 amount)
+  return yield* Order.typeHash;
+});
+```
+
 ## Domain
 
-Ties a signature to one app, one chain and one contract, so that it cannot be used elsewhere.
+Ties a signature to the fields given. Without `chainId` it can be used on another chain.
 Give exactly the fields the contract has: with one more or one less, it refuses the signature.
 
 | Field | Type | Holds |
@@ -119,9 +183,74 @@ Give exactly the fields the contract has: with one more or one less, it refuses 
 | `verifyingContract` | `Address.Address` | the contract that checks the signature |
 | `salt` | `Hex.Hex` | 32 bytes, for what the others do not tell apart |
 
+## separator
+
+- **Type:** `(domain: TypedData.Domain) => Effect<Hash.Hash, TypedData.Error>`
+
+The hash of a domain. Most contracts give theirs as `DOMAIN_SEPARATOR()`. Compare the two, and you know
+that a domain is the one of the contract before anybody signs for it.
+
+```ts
+import { Effect } from "effect";
+import { Abi, Fn, TypedData, type Address } from "@ethect/core";
+
+const DOMAIN_SEPARATOR = Fn.view("DOMAIN_SEPARATOR", { outputs: Abi.bytes32 });
+
+const isDomainOf = (domain: TypedData.Domain, exchange: Address.Address) =>
+  Effect.gen(function* () {
+    const separator = yield* TypedData.separator(domain);
+    return separator === (yield* DOMAIN_SEPARATOR().at(exchange));
+  });
+```
+
+## domainOf
+
+- **Type:** `(contract: Address.Address) => Effect<TypedData.Domain, TypedData.DomainError | Call.Error, Call.Reader | Transport>`
+
+Reads the domain that a contract takes signatures for, as the contract publishes it
+([ERC-5267](https://eips.ethereum.org/EIPS/eip-5267)). Use it for a contract you did not deploy, or
+one whose version changes when it is upgraded.
+
+```ts
+import { Effect } from "effect";
+import { Abi, Signer, TypedData, type Address } from "@ethect/core";
+
+const Ballot = TypedData.make("Ballot", {
+  proposalId: Abi.uint256,
+  support: Abi.uint8,
+  voter: Abi.address,
+  nonce: Abi.uint256,
+});
+
+const vote = (governor: Address.Address, proposalId: bigint, nonce: bigint) =>
+  Effect.gen(function* () {
+    const domain = yield* TypedData.domainOf(governor);
+    const message = {
+      proposalId,
+      support: 1,
+      voter: yield* Signer.address,
+      nonce,
+    };
+    return yield* Signer.signTypedData(Ballot({ domain, message }));
+  });
+```
+
+The domain has the fields that the contract says it has, and no other. The answer holds a value for
+the others too: with one of those in the domain, the contract would refuse the signature.
+
+:::caution[The contract writes its domain]
+A contract can publish the domain of another one, and what your user signs would then be good there. A
+domain with another `verifyingContract`, or another `chainId`, fails with `TypedData.DomainError`. A
+domain without a `verifyingContract` passes: any contract with the same domain takes the signature. The
+`name` is the one the contract chose.
+:::
+
+A contract that does not have `eip712Domain()` fails as a read does. Write its domain by hand, and
+compare its [separator](#separator).
+
 ## Behavior
 
-- **Nothing here fails.** `make` and the struct are arithmetic. A value the compiler could not
+- **Writing the data does not fail.** `make` and the struct are arithmetic. A value the compiler could not
   see, such as an amount that is too large, is refused by `Signer.signTypedData`, before the
   user is asked. The message names the field.
 - **A struct inside another needs a name.** EIP-712 writes it, so declare it with
@@ -133,12 +262,39 @@ Give exactly the fields the contract has: with one more or one less, it refuses 
 - **A type that can fail cannot be a field.** One of [`Abi.mapOrFail`](/reference/abi/#abimaporfail) does not
   compile. One of [`Abi.map`](/reference/abi/#abimap) is written as the type it maps from.
 
+- **The three hashes are arithmetic.** No node is asked, and no service is needed.
+
+## Errors
+
+`hash`, `typeHash`, `encodedType` and `separator` fail with `TypedData.Error`. Its `message` names the
+type or the field.
+
+| `reason` | When |
+| --- | --- |
+| `InvalidDefinition` | the struct cannot be written: one inside it has no name, or shares its name with another |
+| `InvalidValue` | a value is missing, or is none of its type |
+| `InvalidDomain` | the domain has a field that no domain has |
+
+`domainOf` fails with [`Call.Error`](/reference/call/#what-a-read-fails-with) when the contract cannot be
+read, or with `TypedData.DomainError`:
+
+| `reason` | When | Holds |
+| --- | --- | --- |
+| `OtherContract` | the domain is the one of another contract | `domain` |
+| `OtherChain` | the domain is for another chain than the one the program is on | `domain` |
+| `UnknownFields` | the domain has fields that EIP-712 does not define | `extensions`, the numbers of the standards that define them |
+
+A few contracts take signatures for another one on purpose. When you know that yours does, take the
+`domain` that the `reason` holds.
+
 ## Under the hood
 
 <Trace />
 
 <Requests apart>
   <Request to="program" label="Order({ domain, message })">no request: it writes the data to sign</Request>
+  <Request to="program" label="Order.hash(message), TypedData.separator(domain)">no request: each is one keccak-256 or more</Request>
+  <Request to="node" label="TypedData.domainOf(contract)" method="eth_call({ to: contract, data: eip712Domain() })">then `eth_chainId`, once, when the transport was given for no chain</Request>
   <Request to="wallet" label="Signer.signTypedData(data)" method="eth_chainId">when the domain has a `chainId`: is the wallet on it?</Request>
   <Request to="wallet" label="then" method="eth_signTypedData_v4(account, data as JSON)">with a wallet. A local key signs in the process</Request>
 </Requests>

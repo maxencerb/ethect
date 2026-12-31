@@ -22,6 +22,7 @@ import type * as Revert from "../../contract/Revert.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { merge } from "../../internal/merge.ts";
 import type * as Address from "../../primitives/Address.ts";
+import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import { Keeping } from "../../transport/keeping.ts";
@@ -34,7 +35,9 @@ import {
   Caching as Configured,
   type Configuration,
   type FunctionCaching,
+  isForgotten,
   type Keep,
+  type Registry,
   registry,
   type Store,
 } from "./configuration.ts";
@@ -140,7 +143,7 @@ type Writing = Map<Fiber.Fiber<unknown, unknown>, string>;
  * written under, do not matter. A value with no time is a miss, and so is one of a time to come.
  */
 const keeping =
-  (store: Store, writing: Writing): Keep =>
+  (store: Store, writing: Writing, kept: Registry): Keep =>
   ({ memory, key, fresh }, node, decode, rule, fiber) => {
     // a rule that keeps nothing asks no store
     if (!keeps(rule)) return undefined;
@@ -176,6 +179,8 @@ const keeping =
         const [, at, bytes] = /^(\d+):(0x.*)$/.exec(held ?? "") ?? [];
         // an answer of a time to come: a clock was wrong, there or here, and its age is not known
         if (bytes === undefined || !(Number(at) <= now())) return asked;
+        // the store could not delete it, or another program wrote it since
+        if (isForgotten(kept, where, Number(at))) return asked;
         const found = decode(bytes as Hex.Hex);
         if (Result.isFailure(found)) return asked;
         // too old for the rule of this read
@@ -235,7 +240,7 @@ export const caching: {
     Effect.map(store, (given): Configuration => ({
       ...said,
       registry: kept,
-      keep: keeping(given, writing),
+      keep: keeping(given, writing, kept),
       remove: removing(given, writing),
     })),
   );
@@ -301,7 +306,7 @@ const requestOf = (blockless: boolean, key: string, weight: bigint | undefined):
       ? BigInt(block)
       : block.startsWith("0x")
         ? {
-            blockHash: block.replace("!", "") as never,
+            blockHash: block.replace("!", "") as Hash.Hash,
             ...(block.endsWith("!") && { requireCanonical: true }),
           }
         : (block as BlockId.Tag),
@@ -310,6 +315,20 @@ const requestOf = (blockless: boolean, key: string, weight: bigint | undefined):
     // the weight a read of its function gives, so that it is cut as one
     ...(weight !== undefined && { weight }),
   };
+};
+
+/**
+ * What the compiler says of a key that is no option: the type of such a key is a sentence. It is
+ * `never` for a value of type `any`, which fits a sentence too.
+ */
+type Unknown<O, Of extends string> = {
+  readonly [K in Exclude<keyof O, keyof ReadOptions>]: unknown extends O[K]
+    ? never
+    : K extends "blockNumber" | "blockTag" | "blockHash"
+      ? `\`${K}\` is no option of ${Of}: give \`block\``
+      : K extends "account"
+        ? `\`account\` is no option of ${Of}: give \`from\``
+        : `\`${K & string}\` is no option of ${Of}`;
 };
 
 /**
@@ -323,9 +342,14 @@ const requestOf = (blockless: boolean, key: string, weight: bigint | undefined):
  * RPC       none
  * ```
  */
-export const cacheKey = <A, E, F>(
+export const cacheKey = <
+  A,
+  E,
+  F,
+  O extends ReadOptions & Unknown<O, "Call.cacheKey"> = ReadOptions,
+>(
   call: View<A, E, F>,
-  options?: ReadOptions,
+  options?: O,
 ): Effect.Effect<string, AbiError | F> =>
   Effect.withFiber((fiber) => {
     const { timeToLive } = ruleOf(fiber.getRef(Configured), call.data.fn);
@@ -353,11 +377,15 @@ const requestIn = <A, E, F>(
       });
 };
 
+/** How many keys are remembered as forgotten. */
+const FORGOTTEN = 1000;
+
 /**
  * Drops what a read kept, where the next read of the program looks: in the memory of its function,
  * in the store of its `Call.caching` when it can delete, and in what `Call.hydrate` gave. The next
  * read asks the node. A read already on its way is answered as it would have been, and its answer
- * is not kept: it may be from before the write.
+ * is not kept: it may be from before the write. One asked before is not taken later either, from a
+ * store that could not delete it or from `Call.hydrate`, for the last 1,000 calls forgotten.
  *
  * The answer dropped is the one of this call, at the block given, else the one piped around, else
  * `"latest"`, and with the same sender. Name the function the program reads with: one made by
@@ -374,9 +402,9 @@ const requestIn = <A, E, F>(
  * RPC       none
  * ```
  */
-export const forget = <A, E, F>(
+export const forget = <A, E, F, O extends ReadOptions & Unknown<O, "Call.forget"> = ReadOptions>(
   call: View<A, E, F>,
-  options?: ReadOptions,
+  options?: O,
 ): Effect.Effect<void, AbiError | F, Transport.Transport> =>
   Effect.withFiber((fiber) =>
     Effect.flatMap(requestIn(fiber, call, options), (request) => {
@@ -388,10 +416,14 @@ export const forget = <A, E, F>(
       const forgotten = memory.forget(key);
       if (memory.chainId === undefined) return forgotten;
       const where = `${memory.chainId}:${key}`;
-      const { registry } = configuration;
+      const { forgotten: since, hydrated } = configuration.registry;
+      // the one forgotten the longest ago leaves first
+      since.delete(where);
+      since.set(where, fiber.getRef(Clock.Clock).currentTimeMillisUnsafe());
+      if (since.size > FORGOTTEN) since.delete(since.keys().next().value!);
       const remove = ruleOf(configuration, fn).store ? configuration.remove : undefined;
-      registry.hydrated?.entries.delete(where);
-      // the store first: a read made meanwhile finds it there, and is dropped with the memory
+      hydrated?.entries.delete(where);
+      // the store first: a read made meanwhile is dropped with the memory
       return remove === undefined ? forgotten : Effect.andThen(remove(where), forgotten);
     }),
   );

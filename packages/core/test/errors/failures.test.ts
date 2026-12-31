@@ -34,7 +34,7 @@ const lookFor = ". It may have gone through, or still do: look in the wallet bef
 /** Every failure of the library: its tag, and the message it has. */
 const failures = [
   [
-    new Abi.Error({ message: "uint8 takes 0 to 255, got 256" }),
+    new Abi.Error({ reason: { _tag: "OutOfRange" }, message: "uint8 takes 0 to 255, got 256" }),
     "AbiError",
     "uint8 takes 0 to 255, got 256",
   ],
@@ -186,7 +186,7 @@ const failures = [
       }),
     }),
     "TxLost",
-    `The signer cannot say where the batch stands: The wallet has no such batch${lookFor}`,
+    `The signer cannot say where the send stands: The wallet has no such batch${lookFor}`,
   ],
   // who has a smart account may have no wallet to look in
   ...(

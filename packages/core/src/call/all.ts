@@ -1,5 +1,6 @@
 /** Several reads as one: issued together, they leave together. */
 import { Cause, type Context, Effect, Exit, Result } from "effect";
+import { TypeId } from "../contract/internal/function.ts";
 import type * as Internal from "../contract/internal/call.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
@@ -8,8 +9,11 @@ import type * as Transport from "../transport/service.ts";
 import { type Answer, collector } from "./batching/collect.ts";
 import type { Error as ReadError, Raw, Reader as ReaderOf, View, ReadOptions } from "./Call.ts";
 import { ofNode, type Sink } from "./cache/memory.ts";
-import { aroundOf, moves, plan, run } from "./read.ts";
-import { Reader } from "./Reader.ts";
+import { moving } from "../internal/chain.ts";
+import { hereNow } from "../internal/onChain.ts";
+import { Staying } from "../transport/staying.ts";
+import { aroundOf, canBatch, moves, plan, run } from "./read.ts";
+import { batching, Reader } from "./Reader.ts";
 import { merge } from "../internal/merge.ts";
 
 type Reads = ReadonlyArray<Internal.Any>;
@@ -44,6 +48,13 @@ const sinkOf = (reader: ReaderOf): Sink => {
     );
 };
 
+/** Share the chain of the first request. When every call is kept, the wallet hears nothing. */
+const onOneChain = (sink: Sink): Sink => {
+  const chain = Effect.runSync(Effect.cached(hereNow));
+  return (request) =>
+    Effect.flatMap(chain, (at) => Effect.provideService(sink(request), Staying, at));
+};
+
 /** Whether a call reads the state of the chain itself, as `Call.blockNumber` does. */
 const ofState = (call: Internal.Any) => "state" in call;
 
@@ -61,10 +72,20 @@ const outcomesOf = (
 > =>
   Effect.flatMap(Reader, (reader) =>
     Effect.withFiber((fiber) => {
-      const sink = sinkOf(reader);
       const said = aroundOf(fiber);
       // what was piped and what was given, merged once for every call
       const around = { ...said, options: merge(said.options, options) };
+      // A wallet can move between requests. A batch that has to split checks the chain
+      // itself. Where calls can leave separately, hold the chain here for them all.
+      const separate =
+        calls.length > 1 &&
+        moving(around.transport) &&
+        (!(batching in reader) ||
+          !canBatch(around.options) ||
+          calls.some(
+            ({ to, data }) => to === undefined || (typeof data === "object" && data.fn[TypeId].ask),
+          ));
+      const sink = separate ? onOneChain(sinkOf(reader)) : sinkOf(reader);
       // the state of the chain rides in the call: at a tag that moves, what has a block is asked
       const block = around.options.block ?? "latest";
       const fresh = moves(block) && calls.some(ofState) ? "atBlock" : undefined;
@@ -186,29 +207,62 @@ const gather = (entry: unknown, flat: Array<Internal.Any>): Filled | string => {
   return (given) => Object.fromEntries(filled.map(([key, fill]) => [key, fill(given)]));
 };
 
+/** What others call an option of a read, and the one to give. */
+type Others = {
+  readonly blockNumber: "`block`";
+  readonly blockTag: "`block`";
+  readonly blockHash: "`block`";
+  readonly account: "`from`";
+  readonly gasLimit: "`gas`";
+  readonly blockOverrides: "`blockOverride`";
+  readonly allowFailure: "`mode`";
+};
+
+/**
+ * What the compiler says of a key that is no option: the type of such a key is a sentence. It is
+ * `never` for a value of type `any`, which fits a sentence too.
+ */
+type Unknown<O, Known> = {
+  readonly [K in Exclude<keyof O, Known>]: unknown extends O[K]
+    ? never
+    : K extends keyof Others
+      ? `\`${K}\` is no option of Call.all: give ${Others[K]}`
+      : `\`${K & string}\` is no option of Call.all`;
+};
+
 /**
  * Reads several calls together: lists and records of them, nested as you like. The answer has the
  * shape of the question. Each call is one that reads, `Erc20(USDC).balanceOf(owner)`, raw bytes
  * (`Call.raw`), or a state read (`Call.blockNumber`). `undefined` in the place of a call asks
  * nothing and is given back: `user && token.balanceOf(user)`. A `Call.all`, or an effect that is
  * not a call, does not compile in it. Its options are those of a read, as a second argument or
- * piped (`Call.block(n)`); its key wins.
+ * piped (`Call.block(n)`); its key wins. A key it does not know does not compile, in options kept
+ * in a variable too, and the message names the one to give.
  *
  * What is kept is not asked: an answer from the memory of its function, or from the same read
  * already on its way, is taken as it is. The rest leaves together. With the reader that
  * batches, `Transport.layer`'s or `Call.batching`'s, it leaves with the other reads of the
  * wave, after the `window` when there is one, in one `eth_call` to Multicall3 `aggregate3` or,
- * past the limits of a multicall, in several pinned to one block: the calls asked are read at
- * one block. With `Call.direct`, each call asked is a request of its own, sent concurrently: at
- * a tag that moves, as `"latest"`, two of them can be read at two blocks. With a reader of your
- * own, as its `callMany` makes them, else as its `call` does. A block named, `Call.block(n)`,
- * gives one block with any reader.
+ * past the limits of a multicall, in several pinned to one block. A `Fn.firstOf` in turn can
+ * ask again after that batch, at a later block when the tag moves.
+ *
+ * With `from`, `gas`, an override, `batch: false` or `Call.direct`, the calls leave separately,
+ * sent concurrently. At a tag that moves, as `"latest"`, two of them can read two blocks.
+ * A creation has no address to aggregate and leaves alone too.
+ *
+ * A reader of your own sends them as its `callMany` says, else as its `call` does. A block
+ * named, `Call.block(n)`, gives one block with any reader.
+ *
+ * A wallet given for no chain can move between requests. For several calls that can leave
+ * separately, it is asked `eth_chainId` first and beside each request. A move it reports fails
+ * the group with `WrongChain`. This includes a reader of your own, `Fn.firstOf` and `Fn.optional`.
  *
  * At a tag that moves, an answer taken from memory or from a read on its way can be of an
  * earlier block than the calls asked. A read of the state of the chain among the calls
  * (`Call.blockNumber` and the others) asks again every other call whose key has a block, so
- * that what it gives is the block of every answer; a call kept for `"Infinity"` is still taken
- * from memory. At a number or a hash, every answer is of that block.
+ * that what it gives is the block of every answer in its batch. At a number or a hash, every
+ * answer is of that block. A call kept for `"Infinity"` has no block in its key: it is taken from
+ * memory in both cases.
  *
  * ```text
  * service   Call.Reader, Transport
@@ -220,9 +274,14 @@ const gather = (entry: unknown, flat: Array<Internal.Any>): Filled | string => {
  * Its types are written with public names alone, no helper of `src/internal/`:
  * a program that exports what this gives has to be able to name it.
  */
-export const all: <const C extends Calls, M extends "result" | undefined = undefined>(
+export const all: <
+  const C extends Calls,
+  M extends "result" | undefined = undefined,
+  O extends ReadOptions & { readonly mode?: M } & Unknown<O, keyof ReadOptions | "mode"> =
+    ReadOptions,
+>(
   calls: C,
-  options?: ReadOptions & {
+  options?: O & {
     /** Gives each call its own outcome: one that reverts fails nothing. */
     readonly mode?: M;
   },

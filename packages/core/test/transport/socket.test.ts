@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing";
 import { Socket } from "effect/socket";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
+import { dateSet, ways } from "../harness/dateSet.ts";
 import * as MockSocket from "../harness/mockSocket.ts";
 import { header, until } from "../harness/pushers.ts";
 import { alone } from "../harness/transports.ts";
@@ -167,6 +168,21 @@ describe("socket transport", () => {
     }),
   );
 
+  it.effect("starts over on a new connection after a bracket that closes nothing", () =>
+    Effect.gen(function* () {
+      const socket = node({ silent: ["eth_gasPrice"] });
+      yield* Effect.gen(function* () {
+        yield* TestClock.adjust("5 seconds");
+        const inFlight = yield* Effect.forkChild(reason(Eth.gasPrice()));
+        yield* sent(socket, "eth_gasPrice");
+        socket.pushText("}");
+        assert.strictEqual(yield* Fiber.join(inFlight), "MalformedResponse");
+        assert.isAtLeast(Number(yield* Eth.blockNumber()), 1);
+        assert.strictEqual(socket.connections(), 2);
+      }).pipe(over(socket));
+    }),
+  );
+
   it.effect("starts over on a new connection after text that is not JSON", () =>
     Effect.gen(function* () {
       const socket = node({ silent: ["eth_gasPrice"] });
@@ -200,6 +216,38 @@ describe("socket reconnection", () => {
       }).pipe(over(socket));
     }),
   );
+
+  for (const [name, millis] of ways) {
+    it.effect(`tells how long a connection lasted, when the date is set ${name}`, () =>
+      Effect.gen(function* () {
+        const date = yield* dateSet;
+        const socket = node({ silent: ["eth_gasPrice"] });
+        /** Drops the connection with the date moved, and waits until the transport knows. */
+        const dropped = (skew: number) =>
+          Effect.gen(function* () {
+            const inFlight = yield* Effect.forkChild(reason(Eth.gasPrice()), {
+              startImmediately: true,
+            });
+            yield* date.by(skew);
+            socket.drop();
+            assert.strictEqual(yield* Fiber.join(inFlight), "ConnectionLost");
+          });
+        yield* Effect.gen(function* () {
+          yield* Eth.blockNumber();
+          // it did not last: the next one waits for the schedule
+          yield* dropped(millis);
+          assert.strictEqual(yield* reason(Eth.blockNumber()), "Unreachable");
+          yield* TestClock.adjust("1 second");
+          yield* Eth.blockNumber();
+          // this one did, and another is made at once
+          yield* TestClock.adjust("5 seconds");
+          yield* dropped(2 * millis);
+          yield* Eth.blockNumber();
+          assert.strictEqual(socket.connections(), 3);
+        }).pipe(over(socket), date.provide);
+      }),
+    );
+  }
 
   it.effect("paces reconnection to a node that closes every connection it accepts", () =>
     Effect.gen(function* () {
@@ -463,9 +511,16 @@ describe("socket subscriptions", () => {
     Effect.gen(function* () {
       const socket = node();
       yield* Effect.gen(function* () {
-        const heads = yield* numbers.pipe(Stream.take(3), Stream.runCollect, Effect.forkChild);
+        let read = 0;
+        const heads = yield* numbers.pipe(
+          Stream.tap(() => Effect.sync(() => read++)),
+          Stream.take(3),
+          Stream.runCollect,
+          Effect.forkChild,
+        );
         yield* sent(socket, "eth_subscribe");
         socket.push(notification("0xsub1", 1));
+        yield* until(() => read === 1);
         yield* TestClock.adjust("5 seconds");
         socket.drop();
         yield* until(() => socket.sent.length === 2);
@@ -568,6 +623,63 @@ describe("socket subscriptions", () => {
           params: { subscription: "0xsub1", result: 1 },
         });
         assert.strictEqual(yield* Fiber.join(heads), "CodecError");
+      }).pipe(over(socket));
+    }),
+  );
+});
+
+describe("what a socket keeps", () => {
+  it.effect("a message longer than what is read ends the connection, and the next one works", () =>
+    Effect.gen(function* () {
+      const socket = node({ silent: ["eth_gasPrice"] });
+      yield* Effect.gen(function* () {
+        const waiting = yield* Effect.forkChild(Effect.flip(Eth.gasPrice()));
+        yield* sent(socket, "eth_gasPrice");
+        // it never ends, so there is no whole message to refuse
+        socket.pushText(`{"jsonrpc":"2.0","id":0,"result":"0x`);
+        for (let i = 0; i < 10; i++) socket.pushText("0".repeat(100));
+        const error = yield* Fiber.join(waiting);
+        assert.strictEqual(
+          error._tag === "TransportError" && error.reason._tag,
+          "MalformedResponse",
+        );
+        assert.include(error.message, "more than 500 bytes");
+        assert.include(error.message, "maxAnswerBytes");
+        yield* TestClock.adjust("1 second");
+        assert.isDefined(yield* Eth.chainId());
+        assert.strictEqual(socket.connections(), 2);
+      }).pipe(over(socket, { maxAnswerBytes: 500 }));
+    }),
+  );
+
+  it.effect("a limit that is no number is the one by default: a subscription has its items", () =>
+    Effect.gen(function* () {
+      const socket = node();
+      const subscribed = () =>
+        socket.sent.filter(({ method }) => method === "eth_subscribe").length;
+      yield* Effect.gen(function* () {
+        const first = yield* numbers.pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
+        yield* sent(socket, "eth_subscribe");
+        yield* Eth.chainId();
+        socket.push(notification("0xsub1", 7));
+        yield* until(() => first.pollUnsafe() !== undefined || subscribed() > 1);
+        assert.strictEqual(subscribed(), 1, "it was taken again");
+        assert.deepStrictEqual(yield* Fiber.join(first), [7n]);
+      }).pipe(over(socket, { maxAnswerBytes: Number(undefined) }));
+    }),
+  );
+
+  it.effect("the reader of a quiet subscription is not behind when another is busy", () =>
+    Effect.gen(function* () {
+      const socket = node();
+      yield* Effect.gen(function* () {
+        const quiet = yield* numbers.pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
+        yield* sent(socket, "eth_subscribe");
+        yield* Eth.chainId();
+        for (let number = 1; number <= 12_000; number++)
+          socket.push(notification("0xsub7", number));
+        socket.push(notification("0xsub1", 7));
+        assert.deepStrictEqual(yield* Fiber.join(quiet), [7n]);
       }).pipe(over(socket));
     }),
   );

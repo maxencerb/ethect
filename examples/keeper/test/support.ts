@@ -45,12 +45,17 @@ type Settings = Partial<Keeper.KeeperOptions["delivery"]> & {
   readonly gasPerDay?: bigint;
   readonly minProfit?: bigint;
   readonly alerts?: Layer.Layer<Alerts>;
+  /** The account of anvil that is the keeper: the last one by default. */
+  readonly account?: number;
 };
 
 type Kept = Pick<World, "market"> & { readonly file: string };
 
 /** The keeper on that market, until it ends. */
-export const keep = (world: Kept, { gasPerDay, minProfit, alerts, ...delivery }: Settings = {}) =>
+export const keep = (
+  world: Kept,
+  { gasPerDay, minProfit, alerts, account = 9, ...delivery }: Settings = {},
+) =>
   Keeper.run({
     market: world.market,
     minProfit: minProfit ?? usd(1),
@@ -65,7 +70,7 @@ export const keep = (world: Kept, { gasPerDay, minProfit, alerts, ...delivery }:
     Effect.provide([
       alerts ?? Layer.succeed(Alerts)({ send: () => Effect.void }),
       State.layer(world.file, gasPerDay ?? Amount.ether),
-      Signer.privateKey(TestSigner.keys[9]),
+      Signer.privateKey(TestSigner.keys[account]!),
     ]),
   );
 

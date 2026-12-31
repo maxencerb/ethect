@@ -13,7 +13,7 @@ picker. You may know it as
 
 Connecting, signing and sending are the same code as for any wallet. Three things are its own:
 
-- **A popup opens in a click.** A request with no click left waits for the button of [`blocked`](#blocked).
+- **Open the popup in a click.** Even then a browser may block it. See [`blocked`](#blocked).
 - **The page is served over https, and does not cut its popups off.** The header
   `Cross-Origin-Opener-Policy: same-origin` does.
 - **The wallet decides the nonce, the gas and the fees**, and creates no contract.
@@ -52,7 +52,7 @@ const connect = Effect.gen(function* () {
 | [`CoinbaseWallet.id`](#wallets) | constant | `"com.coinbase.keys"`, the `id` of this wallet in a list. |
 | [`CoinbaseWallet.blocked`](#blocked) | stream | The request whose popup the browser refused. |
 | [`CoinbaseWallet.provider`](#provider) | effect | The EIP-1193 provider, for a program without `Connection`. |
-| [`CoinbaseWallet.CoinbaseWallet`](#the-service) | service | What the four above are read from. |
+| [`CoinbaseWallet.CoinbaseWallet`](#the-service) | service | What `wallets`, `blocked` and `provider` read. |
 | [`CoinbaseWallet.Options`](#layer) | type | What `layer` and `onPopup` take. |
 | [`CoinbaseWallet.Blocked`](#blocked) | type | A request that waits for a click: `method`, `message`, `open`, `cancel`. |
 
@@ -87,7 +87,8 @@ const Coinbase = CoinbaseWallet.layer({
 | `loadTimeout` | `Duration.Input`, optional | `"30 seconds"` |
 
 `url` has to be on `https`, or on localhost: over `http`, anyone on the network could answer in place of
-the wallet. A request to another address fails, and opens nothing.
+the wallet. A request to another address fails, and opens nothing. So does one that needs a popup
+when `loadTimeout` is no duration.
 
 It needs these services.
 
@@ -292,7 +293,7 @@ The provider rejects with an EIP-1193 code, and [`Signer`](/reference/signer/wal
 
 | Code | `Signer` fails with | When |
 | --- | --- | --- |
-| `4001` | `SignerRejected` | the user refuses or closes the popup, or the app gives the request up: `cancel`, `disconnect` |
+| `4001` | `SignerRejected` | the user refuses or closes the popup, or the app gives the request up. A payment already posted without an answer is still in doubt (`-32603`) |
 | `-32603` | [`TxLost`](/reference/tx/failures/#txlost) `Unanswered`, with its `pending` for a batch | the same, once the wallet was asked for a payment: `eth_sendTransaction`, `wallet_sendCalls`. The user may have approved it just before |
 | `4100` | `SignerError` `Unauthorized` | no account is connected |
 | `4100` | `SignerError` `Unauthorized` | the wallet forgot this page: the session is dropped, and `Connection` is `Disconnected` |
@@ -313,11 +314,13 @@ It is one value of the store, under `coinbase/keys.coinbase.com`: the host of `u
 private key of the page, the public key of the wallet, the account, its chain, the chains the wallet
 named with their nodes, and what the wallet can do.
 
-- **It is read again for each request, and for each answer.** Another tab may have connected or
+- **The page reads it again before answering or asking the wallet.** Another tab may have connected or
   disconnected. An answer to a request from before that does not change the session.
 - **Its key signs nothing.** It seals what the page and the wallet say to each other. Whoever reads
   the store can read that, the account and the node URLs. They cannot sign: that takes the user, the
   passkey and the popup.
+- **It says the version of its form, as `v`.** A form that this release does not know is as nothing: the user
+  connects again. What the releases before it wrote still reads.
 - **A key that is damaged is dropped.** The request fails, and connecting again makes a new one.
 - **It is in no failure, log or span**, and neither is the URL of a node the wallet named.
 - **A store that fails once is left alone.** The log says so, and the session lives in memory until the
@@ -334,9 +337,9 @@ named with their nodes, and what the wallet can do.
   </Phase>
   <Phase when="a request the user decides">
     <Case when="the page, or `url`, is not on https" fails="`-32603`">nothing opens</Case>
-    <Request to="program" method="window.open">420 by 700, before anything is waited for</Request>
+    <Request to="program" method="window.open">420 by 700. The page opens it before waiting for the store when it already knows it needs the popup. A change in another tab may mean it only learns this from the store</Request>
     <Case when="a popup is open, and still asks something or answered less than 150 ms ago">it is used again: connecting and paying take one click</Case>
-    <Case when="it answered earlier, or closes itself before the request is ready">
+    <Case when="it answered earlier, or closes itself after an answer before the next request is ready">
       <Request to="program" method="window.open">another one: the wallet closes the first itself, 200 ms after its answer. With no click the browser refuses, and the first is used if it is still there after a second</Request>
     </Case>
     <Request to="wallet" label="popup" method='"PopupLoaded"'>waited for `loadTimeout`</Request>

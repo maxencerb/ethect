@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { EntryPoint, UserOperation } from "../../src/erc4337.ts";
+import { nonceIn, outcomeOf } from "../../src/erc4337/operation/logs.ts";
 import { type Address, Hash, type Hex } from "../../src/index.ts";
 import type { Log, Receipt } from "../../src/rpc.ts";
 
@@ -59,5 +60,30 @@ describe("UserOperation.logs", () => {
   it("is empty for an operation that is not there", () => {
     const bundle = receipt(entered(BEFORE), theirTransfer, entered(RAN, theirs));
     assert.deepStrictEqual(UserOperation.logs(bundle, { entryPoint, hash: mine }), []);
+  });
+});
+
+describe("what an event of the entry point says", () => {
+  const ran = (data: Hex.Hex) =>
+    outcomeOf(
+      [entered(BEFORE), log(entryPoint.address, data, RAN, mine)],
+      entryPoint.address,
+      mine,
+    );
+  const word = (value: number) => value.toString(16).padStart(64, "0");
+
+  it("is that the calls succeeded for a one alone", () => {
+    assert.isTrue(ran(`0x${word(7)}${word(1)}${word(0)}${word(0)}`)?.success);
+    assert.isFalse(ran(`0x${word(7)}${word(0)}${word(0)}${word(0)}`)?.success);
+    assert.strictEqual(nonceIn(`0x${word(7)}`), 7n);
+  });
+
+  it("is nothing where its data is cut, or holds no digits", () => {
+    for (const data of ["0x", `0x${word(7).slice(1)}`, `0x${"zz".repeat(128)}`] as const) {
+      assert.isUndefined(nonceIn(data));
+      // neither that the calls ran nor that they failed
+      assert.isUndefined(ran(data));
+    }
+    assert.isUndefined(ran(`0x${word(7)}${word(2)}${word(0)}${word(0)}`));
   });
 });

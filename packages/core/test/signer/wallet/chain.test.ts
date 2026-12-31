@@ -3,6 +3,8 @@ import { Effect, Fiber, Scheduler } from "effect";
 import { TestClock } from "effect/testing";
 import { isNight } from "../../harness/night.ts";
 import * as Chain from "../../../src/signer/wallet/chain.ts";
+import { over as linked } from "../../../src/signer/wallet/link.ts";
+import { turn } from "../../harness/waits.ts";
 import {
   alice,
   asked,
@@ -18,11 +20,6 @@ import {
   tagged,
   wallet,
 } from "./scripted.ts";
-
-/** Lets what was asked reach the wallet, and what follows from it be done. */
-const turn = Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve))).pipe(
-  Effect.repeat({ times: 5 }),
-);
 
 /** What a signer fails with at once. One that waits, for its turn or for the wallet, fails the test. */
 const refusedNow = <A, E, R>(signing: Effect.Effect<A, E, R>) =>
@@ -680,6 +677,45 @@ describe("Signer.wallet: signatures asked at the same time", () => {
       yield* turn;
       assert.strictEqual(waiting[2]?.method, "switch");
       yield* Fiber.interrupt(back);
+    }).pipe(node()),
+  );
+
+  it.effect("nothing is signed on a chain that the wallet is asked to leave meanwhile", () =>
+    Effect.gen(function* () {
+      const { kept, provider, state, waiting } = patient(5);
+      // it says at once that it switched, and is there a moment later
+      const early: typeof provider = {
+        ...provider,
+        request: (asked) =>
+          asked.method === "wallet_switchEthereumChain"
+            ? Promise.resolve(null)
+            : provider.request(asked),
+      };
+      const signer = yield* over(early);
+      const first = yield* Effect.forkChild(signer.submit({ ...submission, chainId: 5 }));
+      yield* turn;
+      // its user leaves the payment open, and moves the wallet
+      yield* TestClock.adjust("61 seconds");
+      state.chainId = 1;
+      const second = yield* Effect.forkChild(
+        Effect.flip(signer.submit({ ...submission, chainId: 10 })),
+      );
+      yield* turn;
+      // the page asks for the chain of the first one, while the wallet is on its way to the other
+      const { moved } = yield* Chain.make(early, linked(early), "switch");
+      const move = yield* Effect.forkChild(
+        moved(5, 1, (prompting) => prompting(kept("move", () => null)())),
+      );
+      yield* turn;
+      state.chainId = 10;
+      yield* TestClock.adjust("100 millis");
+      assert.strictEqual(tagged(yield* Fiber.join(second)), "SignerError RequestPending");
+      assert.deepStrictEqual(
+        waiting.map(({ method }) => method),
+        ["send", "move"],
+      );
+      yield* Fiber.interrupt(move);
+      yield* Fiber.interrupt(first);
     }).pipe(node()),
   );
 

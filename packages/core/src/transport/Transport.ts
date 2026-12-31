@@ -96,7 +96,8 @@ export interface Opened {
    * The items the node pushes under that id, for as long as the subscription
    * is held: until the next one comes. They are listened to from before the
    * request, so none pushed after the answer is missed, however late this is
-   * read.
+   * read. Up to 10,000 of them wait: a reader that is further behind is given
+   * those, and then the next one comes.
    */
   readonly items: Stream.Stream<unknown, Error>;
 }
@@ -137,6 +138,12 @@ export interface HttpOptions {
    * `"Infinity"` for no limit. The reference `Transport.Timeout` comes before it, for one call.
    */
   readonly timeout?: Duration.Input;
+  /**
+   * The most bytes that are read of one answer, once decompressed: a longer one fails with the
+   * reason `MalformedResponse`. 256 MiB by default, which is above what the nodes themselves send at
+   * most, and `Infinity` for no limit. A server that asks nodes it does not know can say less.
+   */
+  readonly maxAnswerBytes?: number;
 }
 
 /** How a socket transport behaves over the life of its connection. */
@@ -151,7 +158,8 @@ export interface SocketOptions {
   readonly reconnect?: Schedule.Schedule<unknown, TransportError>;
   /**
    * Calls `net_version` this often to keep the connection open, and reconnects
-   * when the node does not answer before the next one is due.
+   * when the node does not answer before the next one is due. While a call sent
+   * before is still waited for, it keeps the connection.
    */
   readonly keepAlive?: Duration.Input | false;
   /**
@@ -160,6 +168,12 @@ export interface SocketOptions {
    * for one call.
    */
   readonly timeout?: Duration.Input;
+  /**
+   * The most characters that are read of one message of the node: a longer one ends the connection.
+   * No more than these wait for a slow reader of a subscription. 256 MiB by default, and `Infinity`
+   * for no limit.
+   */
+  readonly maxAnswerBytes?: number;
 }
 
 /** An item a node pushed, under the id of the subscription it is for. */
@@ -233,7 +247,7 @@ export interface Request {
 export interface Member {
   /** Its place in the list. */
   readonly index: number;
-  /** Where it goes: the host of its URL, or `<redacted>` for a secret one. */
+  /** Where it goes: the host of its URL, or `<redacted:RPC_URL>` for one that this variable says. */
   readonly name: string;
   /** Sends a request to this member alone. */
   readonly request: (request: Request) => Effect.Effect<unknown, Error>;
@@ -265,8 +279,8 @@ export interface Self<Model> {
   /** The chain the transport is for. */
   readonly chain: Chain.Chain;
   /**
-   * Where the transport goes, and never its URL: the host of the URL, `<redacted>` for a
-   * secret one, `ipc`, `eip1193`, `custom` for a transport you wrote, and
+   * Where the transport goes, and never its URL: the host of the URL, `<redacted:RPC_URL>` for a
+   * secret one that this variable says, `ipc`, `eip1193`, `custom` for a transport you wrote, and
    * `fallback(a.example, b.example)` for a merged one.
    */
   readonly transport: string;

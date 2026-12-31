@@ -11,11 +11,11 @@
  *
  * page      localStorage, and a lock of navigator.locks, which the tabs of a site share. The browser
  *           frees it when a tab closes
- * stored    a KeyValueStore, and a semaphore for each key: they are of one process
+ * stored    a KeyValueStore, and a semaphore for each key, shared by users of this service
  * make      the two steps of a program, over a table that its servers share. Nobody waits
  * ```
  */
-import { Context, Effect, Layer, Scope, Semaphore } from "effect";
+import { Context, Effect, Layer, RcMap, Scope, Semaphore } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TxOnceError } from "../errors.ts";
 
@@ -62,44 +62,27 @@ const failed = (cause: unknown) =>
 
 /** What holds the lock of a key until its scope closes. One that is cut while it waits takes none. */
 const lockOfPage = (key: string): Effect.Effect<void, TxOnceError, Scope.Scope> =>
-  Effect.suspend(() => {
-    const { locks } = globalThis.navigator ?? {};
-    if (locks === undefined) {
-      return Effect.fail(
-        new TxOnceError({
-          message:
-            "There is no navigator.locks here, so two tabs could pay twice. A browser gives it to a page served over HTTPS, or from localhost",
-          cause: undefined,
-        }),
-      );
-    }
-    const waiting = new AbortController();
-    let free = () => {};
-    return Effect.acquireRelease(
-      Effect.tryPromise({
-        try: () =>
-          new Promise<void>((held, refused) => {
-            const name = `@ethect/core/Tx/Once/${key}`;
-            const holding = () =>
-              new Promise<void>((done) => {
-                free = done;
-                held();
-              });
-            locks.request(name, { signal: waiting.signal }, holding).catch(refused);
-          }),
-        catch: failed,
-      }).pipe(
-        Effect.onInterrupt(() =>
-          Effect.sync(() => {
-            waiting.abort();
-            free();
-          }),
-        ),
-      ),
-      () => Effect.sync(() => free()),
-      { interruptible: true },
-    );
-  });
+  Effect.acquireRelease(
+    Effect.callback<() => void, TxOnceError>((resume, signal) => {
+      try {
+        const { locks } = globalThis.navigator ?? {};
+        if (locks === undefined) {
+          const message =
+            "There is no navigator.locks here, so two tabs could pay twice. A browser gives it to a page served over HTTPS, or from localhost";
+          return resume(Effect.fail(new TxOnceError({ message, cause: undefined })));
+        }
+        // the browser holds the lock for as long as this promise is open
+        const holding = () => new Promise<void>((free) => resume(Effect.succeed(free)));
+        locks
+          .request(`@ethect/core/Tx/Once/${key}`, { signal }, holding)
+          .catch((cause) => resume(Effect.fail(failed(cause))));
+      } catch (cause) {
+        resume(Effect.fail(failed(cause)));
+      }
+    }),
+    (free) => Effect.sync(free),
+    { interruptible: true },
+  );
 
 const page: Service = {
   claim: (key, text) =>
@@ -128,33 +111,24 @@ const page: Service = {
 };
 
 /** A lock for each key, which is there for as long as somebody holds it or waits for it. */
-const lockEach = () => {
-  const locks = new Map<string, { readonly turn: Semaphore.Semaphore; users: number }>();
-  return (key: string): Effect.Effect<void, never, Scope.Scope> =>
-    Effect.flatMap(
-      Effect.acquireRelease(
-        Effect.sync(() => {
-          const lock = locks.get(key) ?? { turn: Semaphore.makeUnsafe(1), users: 0 };
-          locks.set(key, lock);
-          lock.users++;
-          return lock;
-        }),
-        (lock) =>
-          Effect.sync(() => {
-            if (--lock.users === 0) locks.delete(key);
-          }),
-      ),
-      ({ turn }) =>
+const lockEach = Effect.map(
+  RcMap.make({ lookup: (_key: string) => Semaphore.make(1) }),
+  (locks) =>
+    (key: string): Effect.Effect<void, never, Scope.Scope> =>
+      Effect.flatMap(RcMap.get(locks, key), (turn) =>
         Effect.asVoid(
           Effect.acquireRelease(turn.take(1), () => turn.release(1), { interruptible: true }),
         ),
-    );
-};
+      ),
+).pipe(
+  // what a wallet answers late is written once the layer is closed too
+  Effect.provideServiceEffect(Scope.Scope, Scope.make()),
+);
 
-const over = (store: KeyValueStore.KeyValueStore): Service => {
-  const claims = lockEach();
-  // a store reads and writes in two steps: they are one for this process
-  const steps = lockEach();
+const over = Effect.fnUntraced(function* (store: KeyValueStore.KeyValueStore) {
+  const claims = yield* lockEach;
+  // a store reads and writes in two steps: they are one for this service
+  const steps = yield* lockEach;
   const step = <A, E>(key: string, use: Effect.Effect<A, E>) =>
     Effect.scoped(Effect.andThen(steps(key), Effect.mapError(use, failed)));
   return {
@@ -177,8 +151,8 @@ const over = (store: KeyValueStore.KeyValueStore): Service => {
             : Effect.succeed(false),
         ),
       ),
-  };
-};
+  } satisfies Service;
+});
 
 /**
  * Service: what `Tx.sendOnce` keeps under each key, and who may write it. A key is only ever written
@@ -195,12 +169,15 @@ export class Once extends Context.Service<Once, Service>()("@ethect/core/Tx/Once
   static readonly page: Layer.Layer<Once> = Layer.succeed(Once)(page);
 
   /**
-   * One process, over a `KeyValueStore`: a folder, a table. Two processes over one store could both
-   * send: {@link Once.make} is for them.
+   * One shared service over a `KeyValueStore`, such as a folder or a table. Build the layer once.
+   * Two builds over one store could both send, even in one process. Use {@link Once.make} then.
+   *
+   * In a page, use {@link Once.page}: `Wallets.storage` is memory where the browser refuses its
+   * storage, and a reload forgets what was paid.
    */
   static readonly stored: Layer.Layer<Once, never, KeyValueStore.KeyValueStore> = Layer.effect(
     Once,
-  )(Effect.map(KeyValueStore.KeyValueStore, over));
+  )(Effect.flatMap(KeyValueStore.KeyValueStore, over));
 
   /**
    * Several servers, over a store of yours that does each of the two steps at once: a table whose

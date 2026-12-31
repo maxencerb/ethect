@@ -1,7 +1,7 @@
 /** What an owner approves: nothing they were not shown, and nothing by accident. */
 import { expect } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
-import { type Address, type Hex, Signer, Tx } from "../../src/index.ts";
+import { type Address, type Hex, RpcError, Signer, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import { multiSendCallOnly } from "../../src/safe/deployments.ts";
@@ -11,6 +11,7 @@ import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Safes from "../harness/safes.ts";
+import { having } from "../harness/safes.ts";
 import { quickly } from "../tx/kit.ts";
 import {
   alice,
@@ -29,15 +30,6 @@ import {
 const ABC = [alice, bob, carol].map(({ address }) => address);
 const pay = (value: bigint) => ({ to: nobody, value });
 
-/** A transaction with other fields, under the hash they have. */
-const having = Effect.fnUntraced(function* (
-  transaction: Safe.Transaction,
-  fields: Partial<Safe.Fields>,
-) {
-  const changed = { ...transaction, fields: { ...transaction.fields, ...fields } };
-  return { ...changed, safeTxHash: yield* Safe.hash(changed) };
-});
-
 /** The signature of an owner, made by viem: nothing of this library looks at what is signed. */
 const unseen = Effect.fnUntraced(function* (
   { address, viem }: typeof alice,
@@ -52,6 +44,17 @@ const unseen = Effect.fnUntraced(function* (
 
 const waited = (sent: Effect.Effect<Tx.Pending, any, any>) =>
   Effect.flatMap(sent as Effect.Effect<Tx.Pending>, (pending) => Tx.wait(pending));
+
+/** A node that is too busy for a method, or for the calls of it that start with `of`. */
+const away = (method: string, { of = "" }: { readonly of?: string }) =>
+  Effect.updateService(Transport.Transport, (inner) =>
+    Transport.Transport.of({
+      request: (asked, params) =>
+        asked === method && JSON.stringify(params).includes(of)
+          ? Effect.fail(RpcError.fromWire({ code: -32000, message: "too busy" }))
+          : inner.request(asked, params),
+    }),
+  );
 
 const word = (digits: string) => `0x${digits.padStart(64, "0")}` as Hex.Hex;
 
@@ -236,6 +239,44 @@ anvil("What an owner of a Safe approves", (it) => {
       const [hash] = sent._tag === "Transactions" ? sent.hashes : [];
       expect((yield* Eth.getTransactionByHash(hash!))?.gas).toBe(700_000n);
       expect(yield* Eth.getBalance(to, "latest")).toBe(5n);
+    }).pipe(quickly),
+  );
+
+  it.effect("is not sent when its calls need more gas than a transaction may have", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      // it reverts with less than 20,000,000, which a block has and a transaction has not
+      const to = `0x${"4d".repeat(20)}` as Address.Address;
+      yield* Anvil.setCode(to, "0x6301312d005a11600d575f5ffd5b00");
+      const asked = yield* having(yield* Safe.prepare(safe, [{ to }]), { safeTxGas: 1n });
+      const signed = yield* Safe.sign(asked).pipe(as(alice));
+      const node = Counting.make();
+      const executing = Safe.execute(signed).pipe(node.provide, as(Safes.stranger));
+      const refused = yield* Effect.flip(executing);
+      expect(refused).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: "Gas" } });
+      expect(refused.message).toContain("the most that one transaction may ask for");
+      expect(node.count("eth_sendRawTransaction")).toBe(0);
+      expect((yield* Safe.info(safe)).nonce).toBe(0);
+    }).pipe(quickly),
+  );
+
+  it.effect("is not said to fail by a node that does not answer, and nothing is sent", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const asked = yield* having(yield* Safe.prepare(safe, [pay(0n)]), { safeTxGas: 1n });
+      const signed = yield* Safe.sign(asked).pipe(as(alice));
+      for (const method of ["eth_estimateGas", "eth_call"]) {
+        const node = Counting.make();
+        const refused = yield* Safe.execute(signed).pipe(
+          node.provide,
+          // the first questions, about the Safe itself, are answered
+          away(method, method === "eth_call" ? { of: "0x6a761202" } : {}),
+          as(Safes.stranger),
+          Effect.flip,
+        );
+        expect(refused, method).toMatchObject({ _tag: "RpcError", code: -32000 });
+        expect(node.count("eth_sendRawTransaction")).toBe(0);
+      }
     }).pipe(quickly),
   );
 

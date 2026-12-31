@@ -96,8 +96,8 @@ export interface Balance {
 }
 
 /**
- * What the Safe has, as Safe{Wallet} shows it: no spam, and what each token is worth in a
- * currency, `"USD"` when none is named. For amounts to decide with, read the chain.
+ * What the Safe has, as Safe{Wallet} reports it, and what each token is worth in a currency,
+ * `"USD"` when none is named. For amounts to decide with, read the chain.
  */
 export const balances = (options?: {
   readonly currency?: string;
@@ -118,7 +118,8 @@ export const balances = (options?: {
 
 /**
  * Where what was submitted stands: who signed, who has not, and the transaction once there is one.
- * It is asked once, and again when the page around fails to say, four times over 7.5 seconds.
+ * It is asked once and retried four times on refusal or silence. The pauses total 7.5 seconds,
+ * plus the time for each answer.
  * `Replaced` is said once the node of Safe{Wallet} proves it, 10 blocks deep: Safe's service says
  * "cancelled" of a transaction that was executed a moment ago too. Until then it is `NonceUsed`.
  *
@@ -129,7 +130,7 @@ export const status = (pending: Tx.Pending): Effect.Effect<Safe.Status, SafeAppE
   Status.status(pending);
 
 /** Every 5 seconds at first, and every 15 in the end. */
-const growing = Schedule.spaced("5 seconds").pipe(
+const slowing = Schedule.spaced("5 seconds").pipe(
   Schedule.modifyDelay(({ elapsed }) => Effect.succeed(Duration.millis(pause(elapsed, 5_000)))),
 );
 
@@ -151,7 +152,7 @@ export const changes = (
     Stream.flatMap((safeTxHash) =>
       Stream.fromEffectSchedule(
         Status.persistently(Status.safeOf(pending), safeTxHash),
-        options?.interval === undefined ? growing : Schedule.spaced(options.interval),
+        options?.interval === undefined ? slowing : Schedule.spaced(options.interval),
       ),
     ),
     Stream.changes,

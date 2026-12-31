@@ -148,7 +148,7 @@ describe("UserOperation", () => {
         const on = { entryPoint, chainId: generated.chainId };
         const pending = yield* UserOperation.pending(operation, on);
         assert.strictEqual(pending.id, yield* UserOperation.hash(operation, on));
-        const stored = Option.getOrThrow(Tx.fromJson(Tx.toJson(pending)));
+        const stored = Option.getOrThrow(yield* Tx.fromJson(Tx.toJson(pending)));
         assert(stored._tag === "Handle");
         const held = Option.getOrThrow(yield* heldIn(stored));
         // and what no hash holds is as it was, an `r` and an `s` without the zeros in front
@@ -236,6 +236,15 @@ describe("UserOperation", () => {
         yield* messageOf(UserOperation.hash({ ...operation, nonce: -1n }, on(EntryPoint.v06))),
         "uint256",
       );
+      for (const field of ["nonce", "preVerificationGas"] as const) {
+        const reasons = yield* Effect.forEach(entryPoints, (entryPoint) =>
+          UserOperation.hash({ ...operation, [field]: 1n << 256n }, on(entryPoint)).pipe(
+            Effect.flip,
+            Effect.map(({ reason }) => reason._tag),
+          ),
+        );
+        assert.deepStrictEqual(reasons, Array(4).fill("OutOfRange"), field);
+      }
       assert.include(
         yield* messageOf(UserOperation.hash({ ...operation, callData: "0x1" }, on(EntryPoint.v07))),
         "callData",

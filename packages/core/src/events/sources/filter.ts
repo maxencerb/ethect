@@ -7,6 +7,7 @@ import type * as Hash from "../../primitives/Hash.ts";
 import type * as Log from "../../rpc/shapes/chain/Log.ts";
 import { isRateLimited } from "../../transport/failures.ts";
 import type { Transport } from "../../transport/service.ts";
+import { isAsked } from "../criteria.ts";
 import type { Asked, Source } from "../Source.ts";
 import type { Failure } from "../reading.ts";
 import * as Given from "./given.ts";
@@ -33,16 +34,14 @@ const ticks = Stream.unwrap(
   }),
 );
 
-/** What a filter collected: logs for a filter of logs, where another kind collects hashes. */
-const logsOf = (changes: ReadonlyArray<Hash.Hash | Log.Log>) =>
-  changes.filter((change): change is Log.Log => typeof change === "object");
-
 /**
  * The logs a filter of the node collects, asked for at every tick.
  *
  * - Each filter starts with what it did not see, read once the node has the
  *   filter.
- * - A filter the node forgets is replaced by a new one.
+ * - A filter the node forgets is replaced by a new one. So is one that gives what was not asked
+ *   for: it is another filter, on another node, that has the same id. What this one collected is
+ *   not in the answer, and is read.
  * - A node that has no filters, or that forgets one before answering for it
  *   once, is polled from then on.
  */
@@ -51,6 +50,10 @@ export const installed = (
   given: Given.Given,
 ): Stream.Stream<Given.Told, Failure, Transport> => {
   const { fromBlock: _, ...criteria } = asked;
+  const matches = isAsked(criteria);
+  // hashes are what a filter of blocks or of transactions collects
+  const isOwn = (changes: ReadonlyArray<Hash.Hash | Log.Log>): changes is ReadonlyArray<Log.Log> =>
+    changes.every((change) => typeof change === "object" && matches(change));
 
   /** One filter, removed from the node when the stream leaves it. */
   const one = Stream.unwrap(
@@ -67,20 +70,21 @@ export const installed = (
       const changes = ticks.pipe(
         Stream.mapEffect(() =>
           ask(getFilterChanges(id)).pipe(
-            Effect.map((changes) => {
-              kept = true;
-              return logsOf(changes);
-            }),
             // whatever else the node says, it no longer answers for this filter
             Effect.catchIf(
               (error) => error._tag === "RpcError" && !isRateLimited(error),
               () => Effect.fail(new Lost({ kept })),
             ),
+            Effect.flatMap((changes) => {
+              if (!isOwn(changes)) return Effect.fail(new Lost({ kept }));
+              kept = true;
+              return Effect.succeed(changes);
+            }),
           ),
         ),
         Stream.flattenIterable,
       );
-      return Given.readThen(asked, given, changes);
+      return Given.readThen(asked, given, () => changes);
     }),
   );
 
@@ -90,5 +94,5 @@ export const installed = (
   return filters;
 };
 
-/** `eth_newFilter`, then `eth_getFilterChanges` at every interval. */
+/** `eth_newFilter`, then `eth_getFilterChanges` with each new block, or at every interval. */
 export const filter: Source = Given.source(installed);

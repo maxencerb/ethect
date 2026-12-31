@@ -47,6 +47,8 @@ anvil("an account that delegates", (it) => {
       const nonce = yield* nonceOf(alice.address);
       const receipt = yield* Delegation.set(simple7702.address);
       assert.deepStrictEqual([receipt.status, receipt.type], ["success", "eip7702"]);
+      const sent = (yield* Eth.getTransactionByHash(receipt.transactionHash))!;
+      assert.deepStrictEqual([sent.to, sent.value, sent.input], [Address.zero, 0n, "0x"]);
       assert.strictEqual(yield* delegateOf(alice.address), simple7702.address);
       assert.strictEqual(yield* nonceOf(alice.address), nonce + 2);
 
@@ -69,6 +71,18 @@ anvil("an account that delegates", (it) => {
       assert.strictEqual(at._tag, "None");
       // a contract delegates to nothing
       assert.strictEqual(yield* delegateOf(simple7702.address), undefined);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("Delegation.check, at a block: an authorization that was good then", () =>
+    Effect.gen(function* () {
+      yield* deployed;
+      const good = yield* signedByBob(simple7702.address);
+      const before = yield* Eth.blockNumber();
+      yield* Tx.send({ to: carol.address }, { fields: { authorizationList: [good] } });
+      const now = yield* Effect.flip(Delegation.check(good));
+      assert.strictEqual(now._tag === "DelegationSkipped" && now.reason._tag, "Nonce");
+      assert.strictEqual(yield* Delegation.check(good).pipe(Call.block(before)), bob.address);
     }).pipe(Effect.provide(Alice), quickly),
   );
 
@@ -825,6 +839,19 @@ anvil("what an authorization cannot be sent with", (it) => {
         (yield* Tx.submit(pay) as Effect.Effect<Tx.Transactions>).nonces![0],
         nonce + 2,
       );
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("one's own by hand, and Tx.delegate: that one is signed for the nonce after", () =>
+    Effect.gen(function* () {
+      yield* deployed;
+      const nonce = yield* nonceOf(alice.address);
+      const own = yield* Signer.signAuthorization(simple7702.address, { nonce: nonce + 1 });
+      const fields = { authorizationList: [own], nonce };
+      yield* Tx.send(pay, { fields }).pipe(Tx.delegate(basic.address));
+      // the last one counts, and the chain takes it at its nonce alone
+      assert.strictEqual(yield* delegateOf(alice.address), basic.address);
+      assert.strictEqual(yield* nonceOf(alice.address), nonce + 3);
     }).pipe(Effect.provide(Alice), quickly),
   );
 });

@@ -22,7 +22,9 @@ import type * as Wallets from "../wallets/Wallets.ts";
 import * as Batch from "./batch.ts";
 import * as MockProvider from "./MockProvider.ts";
 import * as Quirks from "./quirks.ts";
+import { hex, refusal } from "./quirks/shared.ts";
 import * as SignIn from "./signIn.ts";
+import { windows } from "./windows.ts";
 
 export { announce } from "./announce.ts";
 export { profiles } from "./profiles.ts";
@@ -64,6 +66,10 @@ export interface Options {
    * nothing to wait for. A second request to connect, while the window of the first is open, is
    * refused with -32002. An effect is a user who takes their time: the request waits for it. One
    * that is interrupted is a window closed with no answer, which is a no.
+   *
+   * It is a place to check what was asked. When an assertion in it does not hold, the request is
+   * refused, and the scope of the wallet ends with that assertion: the test fails, whatever the page
+   * made of the refusal.
    */
   readonly approve?: (request: Request) => boolean | Effect.Effect<boolean>;
   /** The chains the wallet knows. Switching to another answers 4902. */
@@ -82,8 +88,8 @@ export interface Options {
   readonly signIn?: boolean;
   /**
    * Whether the page may read the accounts from the start, as one that was connected before.
-   * `false`: a first visit. `eth_accounts` answers none, until the user approves
-   * `eth_requestAccounts`. Default `true`.
+   * Default `false`, a first visit: `eth_accounts` answers none, and a payment or a signature is
+   * refused with 4100, until the user approves `eth_requestAccounts`.
    */
   readonly permitted?: boolean;
   /**
@@ -163,9 +169,6 @@ export interface TestWallet {
 
 type Failure = MockProvider.Failure;
 
-const refusal = (code: number, message: string): Effect.Effect<never, Failure> =>
-  Effect.fail({ code, message });
-
 const rejected = refusal(4001, "The user rejected the request");
 const disconnected: Failure = {
   code: 4900,
@@ -234,24 +237,22 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
     // Only for its events: the calls are answered here.
     const events = MockProvider.make([]);
     const log: Array<Request> = [];
+    let connected = true;
+    const { connects, prompt, withdraw } = yield* windows({
+      approve,
+      connectingTwice: Quirks.waysOf(options.like).connectingTwice,
+      still: Effect.suspend(() => (connected ? Effect.void : Effect.fail(disconnected))),
+    });
 
     let accounts = memory?.accounts ?? options.accounts;
-    let connected = true;
     /** Whether the page may read the accounts: until it gives that back. */
-    let permitted = memory?.permitted ?? options.permitted ?? true;
+    let permitted = memory?.permitted ?? options.permitted ?? false;
     /** The accounts that agreed to the upgrade a `"ready"` wallet asks for. */
     const upgraded = new Set(memory?.upgraded);
     /** The batches sent, by id. */
     const sent = new Map(memory?.batches.map(({ id, ...batch }) => [id, batch]));
     /** The ids of the batches its user is asked about. */
     const asking = new Set<string>();
-    /** Fails when the prompts that are open now are taken away. */
-    let prompts = Deferred.makeUnsafe<never, Failure>();
-    const withdraw = (why: Effect.Effect<never, Failure>) => {
-      const open = prompts;
-      prompts = Deferred.makeUnsafe();
-      Deferred.doneUnsafe(open, why);
-    };
     // Chains: those given, the first being the one the wallet starts on. Not given, the node's.
     const given = options.chains?.length ? options.chains : undefined;
     const added = new Set([...(given ?? []), ...(memory?.chains ?? [])]);
@@ -282,7 +283,7 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
     const switchTo = (id: number) => {
       added.add(id);
       picked = id;
-      events.emit("chainChanged", `0x${id.toString(16)}`);
+      events.emit("chainChanged", hex(id));
     };
 
     /** The page goes to a chain the wallet knows, once `agreed`. There already, nobody is asked. */
@@ -290,7 +291,7 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
       Effect.gen(function* () {
         if (id === (yield* chain)) return;
         yield* agreed;
-        const refuses = Quirks.whenMoved(options.like) === "refused";
+        const refuses = Quirks.waysOf(options.like).whenMoved === "refused";
         if (refuses && id !== (yield* chain)) withdraw(rejected);
         switchTo(id);
       });
@@ -323,55 +324,6 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
     const signing = <A>(
       call: Effect.Effect<A, Transport.Error | CodecError, Transport.Transport>,
     ) => Effect.flatMap(nodes.keys, (node) => ask(node)(call));
-
-    /** How the window that connects the page ends, while it is open. */
-    let connection: Deferred.Deferred<void, Failure> | undefined;
-    /**
-     * Opens the window that connects the page. There is one at a time, however often it is asked.
-     */
-    const connects = (asked: Effect.Effect<void, Failure>): Effect.Effect<void, Failure> =>
-      Effect.suspend(() => {
-        if (connection !== undefined) {
-          const first = Deferred.await(connection);
-          const next = Effect.andThen(
-            Effect.exit(first),
-            Effect.suspend(() => connects(asked)),
-          );
-          return Quirks.connectingTwice(options.like, first, next);
-        }
-        const mine = Deferred.makeUnsafe<void, Failure>();
-        connection = mine;
-        return Effect.onExit(asked, (exit) =>
-          Effect.sync(() => {
-            connection = undefined;
-            Deferred.doneUnsafe(mine, exit);
-          }),
-        );
-      });
-
-    /** What the user answers in one window of the wallet, unless it is taken away before. */
-    const prompt = (request: Request) =>
-      Effect.suspend(() => {
-        const taken = prompts;
-        return Effect.suspend(() => {
-          const answer = approve(request);
-          return typeof answer === "boolean" ? Effect.succeed(answer) : answer;
-        }).pipe(
-          Effect.catchCause((cause) =>
-            // Interrupted by itself: a window that is closed with no answer, which is a no.
-            Cause.hasInterruptsOnly(cause)
-              ? Effect.succeed(false)
-              : refusal(
-                  -32603,
-                  `\`approve\` of the test wallet failed: ${String(Cause.squash(cause))}`,
-                ),
-          ),
-          Effect.raceFirst(Deferred.await(taken)),
-          // Answered in the turn it was taken away in: it was taken away.
-          Effect.tap(() => (Deferred.isDoneUnsafe(taken) ? Deferred.await(taken) : Effect.void)),
-          Effect.tap(() => (connected ? Effect.void : Effect.fail(disconnected))),
-        );
-      });
 
     /**
      * Answers a method. `respond` gets the method's arguments decoded, after
@@ -413,7 +365,7 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
       serve(Wallet.sendCalls, (asked, { calls, capabilities, chainId, from, id }) =>
         Effect.gen(function* () {
           const account = yield* holding(from);
-          if (chainId !== (yield* chain) && !Quirks.batchesElsewhere(options.like)) {
+          if (chainId !== (yield* chain) && !Quirks.waysOf(options.like).batchesElsewhere) {
             return yield* refusal(5710, `The wallet is not on the chain ${chainId}`);
           }
           const node = yield* nodes.of(chainId);
@@ -539,7 +491,7 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
           }
           const on = yield* here;
           yield* asked(from);
-          const follows = Quirks.whenMoved(options.like) === "follows";
+          const follows = Quirks.waysOf(options.like).whenMoved === "follows";
           const node = follows ? yield* here : on;
           const gas = request.gas === undefined ? yield* gasOf(node, { ...request, from }) : {};
           return yield* ask(node)(Wallet.sendTransaction({ ...request, from, ...gas }));
@@ -588,7 +540,7 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
     const respond = (among: ReadonlyArray<MockProvider.Handler>, method: string, params: unknown) =>
       among.find((handler) => handler.method === method)?.respond(params) ??
       (method.startsWith("wallet_")
-        ? absent(Quirks.missing(options.like))(method).respond(params)
+        ? absent(Quirks.waysOf(options.like).missing)(method).respond(params)
         : Effect.flatMap(here, (node) => ask(node)(node.request(method, params as Params))));
 
     /** The accounts of a Safe are contracts, from the start and for as long as the wallet is. */
@@ -679,7 +631,7 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
       setChain: (id) =>
         Effect.sync(() => {
           // A request whose prompt is open stays on the chain it was made for, as in MetaMask.
-          if (!connected) events.emit("connect", { chainId: `0x${id.toString(16)}` });
+          if (!connected) events.emit("connect", { chainId: hex(id) });
           connected = true;
           switchTo(id);
         }),

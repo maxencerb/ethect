@@ -23,7 +23,7 @@ interface Listed {
   readonly symbol: string;
 }
 
-// What a token list says is put in memory, and never asked.
+// Seed the cache from a token list you trust.
 const seed = (list: ReadonlyArray<Listed>) =>
   Effect.gen(function* () {
     const decimals = yield* Call.cacheOf(Erc20.decimals);
@@ -47,7 +47,7 @@ const seed = (list: ReadonlyArray<Listed>) =>
 ```
 
 Run on the transport of the program, before its reads: `Erc20(token).decimals()` is then
-answered from memory for every token of the list. `decimals` is a
+answered from memory while the entry is kept. `decimals` is a
 `Cache<string, number, …>`: a value of another type does not compile.
 
 - **Service:** `Transport`
@@ -138,8 +138,8 @@ memory: `Call.cacheOf(Erc20.decimals)` is the memory `Contract.extend(Erc20, …
 - **A function that is off is read past its memory at every block**: under
   `Call.caching(false)` or `Call.rule(fn, false)`, no read fills it, and no read finds what is
   set there.
-- **Under a rule of a duration, a value set holds for that duration.** Under `"Infinity"`, for
-  good. Under a function, for what the function gives that value.
+- **Under a rule of a duration, a value set holds for that duration.** Under `"Infinity"`, until
+  evicted or invalidated. Under a function, for what the function gives that value.
 - **A value set is not written to the store.** Only what the node answers is.
 - **A value set is sent by [`Call.dehydrate`](/reference/call/dehydrate/)** as an answer would be,
   under a rule that keeps it.
@@ -195,11 +195,17 @@ It fails when the arguments do not encode, as the read would.
   [`Call.hydrate`](/reference/call/dehydrate/#hydrate) gave and no read took yet.
 - **A read already on its way is answered, and its answer is not kept.** It may be from before the
   write. A read that begins after `Call.forget` does not join it.
-- **A store that cannot delete keeps its answer** until the rule ends: one of your own with no
-  `remove`, or one that is down. Read with `Call.fresh` there: it writes the new answer.
+- **An answer asked before is not taken later**, wherever it comes from: a store that cannot delete,
+  another program that writes the same store a moment after, a server that sends at the next page what
+  its memory still holds. This is so for the last 1,000 calls forgotten.
 - **Name the function the program reads with.** `Erc20.allowance` and the `Token.allowance` above are
   two functions, with a memory each.
-- **Another process keeps what its memory has.** The store alone is shared.
+- **Another process keeps what its memory has**, and takes what the store has. Where the store cannot
+  delete, read with `Call.fresh`: it writes the new answer for all.
+- **Behind a URL with several nodes, the one that is asked next may not have your block yet.** Its old
+  answer is then kept. To be sure of what you show, read at the block of the receipt,
+  [`Call.block({ blockHash: receipt.blockHash })`](/reference/call/options/#block): a node that does not
+  have it refuses, and gives no older answer.
 
 ## cacheKey
 

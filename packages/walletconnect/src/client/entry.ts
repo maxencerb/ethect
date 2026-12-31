@@ -18,6 +18,8 @@ import {
 } from "effect";
 import type * as Eip1193 from "@ethect/core/Eip1193";
 import type * as Wallets from "@ethect/core/Wallets";
+import { noted } from "../protocol/noted.ts";
+import { quantity } from "../protocol/quantity.ts";
 import * as Read from "../protocol/read.ts";
 import type { App } from "./app.ts";
 import { link, requestLink } from "./link.ts";
@@ -64,6 +66,9 @@ export const make = Effect.fnUntraced(function* (
   const used = yield* SubscriptionRef.make<Session | undefined>(undefined);
   const own = (sessions: ReadonlyArray<Session>) =>
     sessions.filter((session) => session.app?.id === app?.id);
+  /** Those of them whose wallet can be asked: with none, whoever connects is shown a code. */
+  const speaking = (sessions: ReadonlyArray<Session>) =>
+    Effect.filter(own(sessions), (session) => asked.get(session)?.speaks ?? Effect.succeed(true));
 
   // --- a code -------------------------------------------------------------------------------
 
@@ -127,7 +132,7 @@ export const make = Effect.fnUntraced(function* (
       if (known === undefined) {
         if (method === "eth_accounts") return [];
         const [first] = service.chains;
-        if (method === "eth_chainId" && first !== undefined) return `0x${first.id.toString(16)}`;
+        if (method === "eth_chainId" && first !== undefined) return quantity(first.id);
         if (method !== "eth_requestAccounts") {
           return yield* Effect.fail({
             code: codes.disconnected,
@@ -156,13 +161,19 @@ export const make = Effect.fnUntraced(function* (
 
   // --- what the page shows for it -----------------------------------------------------------
 
+  /**
+   * What the links of the app begin with. An app may come from a store, or from a list that somebody else
+   * wrote, and there is a key in the link of a code.
+   */
+  const begins = Read.appLink({ universal: app?.link });
+
   /** The link to what waits in the app of the phone, when something does and an app can be opened. */
   const waiting = (session: Session | undefined): Stream.Stream<string | undefined> => {
     const prompts = session && asked.get(session)?.prompts;
     const opens =
       session &&
       (app !== undefined && isPicked(app, session.peer)
-        ? app.link
+        ? begins
         : Read.appLink(session.peer.redirect));
     if (prompts === undefined || opens === undefined) return Stream.make(undefined);
     return Stream.map(SubscriptionRef.changes(prompts), (ids) => {
@@ -178,7 +189,7 @@ export const make = Effect.fnUntraced(function* (
       const code = all.findLast(({ app: of }) => of?.id === app?.id);
       if (code !== undefined) {
         const { cancel, uri } = code;
-        const opens = app === undefined ? {} : { link: link(app.link, uri) };
+        const opens = begins === undefined ? {} : { link: link(begins, uri) };
         return Option.some({ _tag: "Code", uri, cancel, ...opens });
       }
       return request === undefined ? Option.none() : Option.some({ _tag: "App", link: request });
@@ -200,7 +211,7 @@ export const make = Effect.fnUntraced(function* (
           discard: true,
         }),
       ),
-      Effect.catch((error) => Effect.logWarning(error.message, error)),
+      noted,
     ),
   };
 
@@ -217,10 +228,10 @@ export const make = Effect.fnUntraced(function* (
   };
 
   /** The one it speaks for, for as long as it is there. Then the latest. */
-  const pick = (sessions: ReadonlyArray<Session>): Effect.Effect<Session | undefined> =>
-    Effect.flatten(
+  const pick = Effect.fnUntraced(function* (sessions: ReadonlyArray<Session>) {
+    const all = yield* speaking(sessions);
+    return yield* Effect.flatten(
       SubscriptionRef.modify(used, (now) => {
-        const all = own(sessions);
         const next = now !== undefined && all.includes(now) ? now : all[0];
         if (next === now) return [Effect.succeed(next), next];
         // the one before is over: it has nothing more to say
@@ -228,6 +239,7 @@ export const make = Effect.fnUntraced(function* (
         return [Effect.as(show(next === undefined ? wallet : faced(next)), next), next];
       }),
     );
+  });
 
   return { wallet, pick };
 });

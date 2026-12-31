@@ -16,9 +16,12 @@
     "test:examples": "vp test run --root examples",
     "test:examples:night": "NIGHT=1 vp test run --root examples",
     "test:button": "vp run @ethect/ui#check:gallery && vp run @ethect/ui#test:browser && vp run @ethect/app#test",
-    "check:code": "vp run build:packages && vp check && vp run typecheck:checkers && vp run typecheck:apps",
-    "check:docs": "vp run @ethect/docs#check:format && vp run @ethect/docs#check:guides && vp run -r build && vp run @ethect/docs#typecheck && vp run @ethect/docs#check:snippets && vp run @ethect/docs#check:coverage",
+    "api": "vp run build:packages && node packages/core/scripts/api.ts --write",
+    "check:api": "node packages/core/scripts/api.ts",
+    "check:code": "vp run build:packages && vp run check:api && vp check && vp run typecheck:checkers && vp run typecheck:apps",
+    "check:docs": "vp run @ethect/docs#check:format && vp run @ethect/docs#check:guides && vp run -r build && vp run @ethect/docs#typecheck && vp run @ethect/docs#check:snippets && vp run @ethect/docs#check:packages && vp run @ethect/docs#check:coverage && vp run @ethect/docs#check:pages",
     "build:packages": "vp run --filter './packages/*' build",
+    "test:runtimes": "vp run @ethect/core#build && vp run @ethect/runtime-tests#test:runtimes",
     "test:night": "vp run --filter './packages/*' test:night",
     "typecheck:checkers": "node packages/type-tests/scripts/matrix.ts",
     "typecheck:apps": "vp run --filter './examples/*' --filter '@ethect/app' typecheck",
@@ -54,7 +57,6 @@
     "@changesets/cli": "^3.2.0",
     "@effect/platform-node": "4.2.3",
     "@effect/vitest": "4.2.3",
-    "@noble/ciphers": "^2.5.0",
     "@noble/curves": "^2.5.2",
     "@noble/hashes": "^2.5.1",
     "@gnosis.pm/safe-contracts": "1.3.0",
@@ -72,6 +74,7 @@
     "entry-point-0.7": "npm:@account-abstraction/contracts@0.7.0",
     "entry-point-0.8": "npm:@account-abstraction/contracts@0.8.0",
     "entry-point-0.9": "npm:@account-abstraction/contracts@0.9.0-rc.1",
+    "hardhat-predeploy": "1.0.1",
     "happy-dom": "^21.0.4",
     "micro-eth-signer": "^0.21.0",
     "typescript": "^7.1.2",
@@ -81,7 +84,8 @@
   },
   "catalogs": {
     "app": {
-      "@cloudflare/vite-plugin": "2.2.3"
+      "@cloudflare/vite-plugin": "2.2.3",
+      "miniflare": "5.20261217.1"
     },
     "docs": {
       "@astrojs/starlight": "^0.43.4",

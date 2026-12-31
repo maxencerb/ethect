@@ -45,10 +45,6 @@ const state = Effect.gen(function* () {
   [`Eth.getStorageAt`](/rpc/eth/get-storage-at/).
 - **An account without code or storage has two fixed hashes.** `codeHash` is the hash of no
   bytes, and `storageRoot` is the root of an empty trie.
-- **Not a signer.** An `Account` is the state of an address on the chain. It holds no key and
-  signs nothing.
-- **Numbers.** `nonce` is a `number` and `balance` a `bigint`. See
-  [values on the wire](/rpc/guides/values/).
 
 ### An account without code
 

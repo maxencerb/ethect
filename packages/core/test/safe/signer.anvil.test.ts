@@ -2,6 +2,7 @@ import { assert, describe, expect } from "@effect/vitest";
 import { Clock, Data, Deferred, Duration, Effect, Fiber, Layer, Option, Result } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import {
+  Abi,
   type Address,
   Blob,
   Delegation,
@@ -11,6 +12,7 @@ import {
   Signer,
   Transport,
   Tx,
+  TypedData,
 } from "../../src/index.ts";
 import * as Message from "../../src/crypto/Message.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
@@ -18,6 +20,8 @@ import { Safe, SafeQueue } from "../../src/safe.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
 import { anvil } from "../harness/anvil.ts";
+import { mined } from "../harness/chain.ts";
+import * as Counting from "../harness/counting.ts";
 import { cut } from "../harness/cut.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Safes from "../harness/safes.ts";
@@ -110,6 +114,21 @@ anvil("Safe.signer", (it) => {
       expect(yield* Eth.getBalance(nobody, "latest")).toBe(2n);
       // sending it was the approval
       expect(owner.asked).toEqual([]);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("reads the receipt and its block for the wait, which asks for neither again", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const counting = Counting.make();
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit({ to: nobody, value: 1n });
+        yield* mined((said(pending).execution as Tx.Transactions).hashes[0]!);
+        const before = counting.requests.length;
+        yield* Tx.wait(pending);
+        const asked = counting.requests.slice(before).map(({ method }) => method);
+        expect(asked).toEqual(["eth_getTransactionReceipt", "eth_getBlockByNumber"]);
+      }).pipe(Effect.provide(safeOf(safe, alice)), counting.provide);
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
 
@@ -413,6 +432,83 @@ anvil("Safe.signer", (it) => {
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
 
+  it.effect("says that it waits, for an owner that cannot ask who was to send it", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const signed = yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n)])).pipe(as(alice));
+      const { id, ...handle } = yield* Safe.propose(signed);
+      const sent = { ...handle, id: `${id}.${alice.address}:eip5792:0x77` };
+      const status = Signer.Sender.use((sender) => sender.status(sent));
+      const proposer = Safe.proposer(safe).pipe(Layer.provide(contractOf(bob.address, bob)));
+      expect(yield* status.pipe(Effect.provide(proposer))).toEqual({ _tag: "Pending" });
+    }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("is never dropped by the Safe of another chain, at the same address", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      const pending = yield* Tx.submit([pay(1n)]).pipe(Effect.provide(safeOf(safe, alice)));
+      // what a wallet reads once its user has it on a chain where this Safe did something else
+      const paid = yield* Safe.sign(yield* Safe.prepare(safe, [pay(2n)])).pipe(as(alice));
+      const both = yield* Safe.sign(paid).pipe(as(bob));
+      yield* Effect.flatMap(Safe.execute(both), (sent) => Tx.wait(sent)).pipe(as(Safes.stranger));
+      yield* Anvil.mine(20);
+      const moved = Effect.updateService(Transport.Transport, (inner) =>
+        Transport.Transport.of({
+          request: (method, params) =>
+            method === "eth_chainId" ? Effect.succeed("0x1") : inner.request(method, params),
+        }),
+      );
+      const status = Signer.Sender.use((sender) => sender.status(pending as Tx.Handle)).pipe(
+        Effect.provide(safeOf(safe, alice)),
+      );
+      expect(yield* status).toMatchObject({ _tag: "Dropped" });
+      expect(yield* Effect.flip(status.pipe(moved))).toMatchObject({
+        _tag: "SignerError",
+        reason: { _tag: "ChainMismatch" },
+      });
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("signs no typed data that has no hash, and asks nobody", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const owner = counted(alice);
+      const data = {
+        domain: {},
+        types: { Order: [{ name: "amount", type: "uint256" }] },
+        primaryType: "Order",
+        message: { amount: "a lot" },
+      } as unknown as Signer.TypedData;
+      const signing = Signer.signTypedData(data).pipe(
+        Effect.provide(Safe.signer(safe).pipe(Layer.provide(owner.layer))),
+      );
+      expect(yield* Effect.flip(signing)).toMatchObject({
+        _tag: "SignerError",
+        reason: { _tag: "Unknown" },
+      });
+      expect(owner.asked).toEqual([]);
+    }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("signs no typed data that is for another chain, and asks nobody", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: [alice.address] });
+      const owner = counted(alice);
+      const Order = TypedData.make("Order", { amount: Abi.uint256 });
+      const signing = (chainId: number) =>
+        Signer.signTypedData(Order({ domain: { chainId }, message: { amount: 1n } })).pipe(
+          Effect.provide(Safe.signer(safe).pipe(Layer.provide(owner.layer))),
+        );
+      const error = yield* Effect.flip(signing(8453));
+      expect(error).toMatchObject({ _tag: "SignerError", reason: { _tag: "ChainMismatch" } });
+      expect(error.message).toContain("for chain 8453");
+      expect(owner.asked).toEqual([]);
+      yield* signing(ANVIL);
+      expect(owner.asked).toHaveLength(1);
+    }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
   it.effect("creates no contract, and says it before anything of a list goes out", () =>
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ owners: ABC });
@@ -477,9 +573,10 @@ anvil("Safe.signer", (it) => {
         expect(yield* Effect.flip(Tx.wait(first))).toMatchObject({ _tag: "TxReverted" });
         const [hash] = (said(first).execution as Tx.Transactions).hashes;
         expect(yield* Safe.status(first)).toMatchObject({ _tag: "Failed", hash });
-        // the transaction reverted: the node says why, and the signer adds nothing
+        // the transaction reverted: the node says why, and the signer gives the receipt it read
         const status = Signer.Sender.use((sender) => sender.status(first as Tx.Handle));
-        expect(yield* status).toEqual({ _tag: "Reverted", hashes: [hash] });
+        const receipts = [yield* Eth.getTransactionReceipt(hash!)];
+        expect(yield* status).toEqual({ _tag: "Reverted", hashes: [hash], receipts });
         expect((yield* Safe.info(safe)).nonce).toBe(0);
 
         // nobody can execute it: the approval of the owner was that transaction
@@ -551,7 +648,7 @@ anvil("Safe.signer", (it) => {
         return Tx.toJson(pending);
       }).pipe(Effect.provide(safeOf(safe, alice)), Effect.provide(SafeQueue.memory));
 
-      const pending = Option.getOrThrow(Tx.fromJson(kept));
+      const pending = Option.getOrThrow(yield* Tx.fromJson(kept));
       expect(said(pending).nonce).toBe(0);
       yield* Effect.gen(function* () {
         const [receipt] = yield* Tx.wait(pending).pipe(Effect.provide(safeOf(safe, carol)));
@@ -714,7 +811,11 @@ anvil("Safe.signer", (it) => {
         const nonces = yield* refused(two.pipe(Tx.fields(fields)));
         expect(nonces).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: "Atomic" } });
       }
-      expect(yield* refused(one.pipe(Tx.capabilities({ paymasterService: {} })))).toMatchObject({
+      expect(
+        yield* refused(
+          one.pipe(Tx.capabilities({ paymasterService: { url: "https://example.com" } })),
+        ),
+      ).toMatchObject({
         _tag: "TxUnsupported",
         reason: { _tag: "Capability" },
       });

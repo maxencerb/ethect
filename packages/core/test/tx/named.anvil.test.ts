@@ -27,6 +27,7 @@ import {
   CAP,
   eventually,
   fees,
+  isDone,
   more,
   onceReplaced,
   quickly,
@@ -35,8 +36,6 @@ import {
   TEN_SECONDS,
   TWO_MINUTES,
 } from "./kit.ts";
-
-const isDone = (fiber: Fiber.Fiber<unknown, unknown>) => fiber.pollUnsafe() !== undefined;
 
 /** The first account of the node, and the second: the one of a handle, and one that is not. */
 const ALICE = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" as Address.Address;
@@ -323,7 +322,7 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
         );
         assert.strictEqual(
           error.message,
-          `The nonce of the transaction ${hash} was taken by ${cancel}, which does something else. The wallet may have sent the calls in another transaction. Look in the wallet before you sign again`,
+          `The nonce of the transaction ${hash} was taken by ${cancel}, which is not the same. The calls may be in it, or in another transaction. Look in the wallet before you sign again`,
         );
       }),
     );
@@ -807,7 +806,7 @@ anvil("Signer.wallet: a wallet that names the transaction of a batch", (it) => {
   /** A wallet over the node, and an approval and a deposit for it. */
   const wallet = Effect.gen(function* () {
     const { alice, token, vault } = yield* setup;
-    const inner = yield* TestWallet.make({ accounts: [alice] });
+    const inner = yield* TestWallet.make({ accounts: [alice], permitted: true });
     const calls = (assets: bigint) =>
       [
         { to: token, data: Token.approve(vault, assets) },
@@ -833,9 +832,9 @@ anvil("Signer.wallet: a wallet that names the transaction of a batch", (it) => {
       yield* Chain.mined(hashes![0]!);
 
       // After a reload, with another wallet, which knows nothing of the batch.
-      const stored = Option.getOrThrow(Tx.fromJson(Tx.toJson(handle)));
+      const stored = Option.getOrThrow(yield* Tx.fromJson(Tx.toJson(handle)));
       assert.deepStrictEqual(stored, handle);
-      const other = yield* TestWallet.make({ accounts: [alice] });
+      const other = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const receipts = yield* Tx.wait(stored).pipe(
         Effect.provide(Signer.wallet(other.provider)),
         quickly,

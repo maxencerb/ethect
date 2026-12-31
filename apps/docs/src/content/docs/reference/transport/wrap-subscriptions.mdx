@@ -209,8 +209,7 @@ fail. Write it [before `subscribe`](/reference/transport/wrap/#init-optional).
 
 - **Type:** `(params: ReadonlyArray<unknown>, next: (params: ReadonlyArray<unknown>) => Stream<Transport.Opened, Transport.Error>, self: Transport.Self<Model>) => Stream<Transport.Opened, Transport.Error, R>`
 
-Called for each subscription of a transport that pushes, whether the program reads
-`subscribe` or `opened`. `params` are those of `eth_subscribe`: the kind first, `newHeads` or
+Called for each subscription of a transport that pushes. `params` are those of `eth_subscribe`: the kind first, `newHeads` or
 `logs`, then its filter. `next` opens the subscription on the transport that is wrapped, and
 `self` is [`{ chain, transport, model }`](/reference/transport/wrap/#self).
 
@@ -219,9 +218,9 @@ type does not compile.
 
 ## Behavior
 
-- **Both members are made of what you give back.** The `opened` of
-  [`Subscriptions`](/reference/transport/#subscriptions) is that stream, and `subscribe` is
-  its items: `Block.watch`, `Ev.watch` and `Eth.subscribe` all go through the wrap.
+- **What you give back is what the program reads.** It is the `opened` of
+  [`Subscriptions`](/reference/transport/#subscriptions): `Block.watch`, `Ev.watch` and
+  `Eth.subscribe` all go through the wrap.
 - **Nothing runs on a transport that does not push.** Neither `init` nor `subscribe`, and the
   layer still does not provide `Subscriptions`.
 - **It is called once for each subscription.** A connection that is replaced does not call
@@ -233,14 +232,13 @@ type does not compile.
   subscription goes to `b`, then to `a`, then to the node.
 - **The model is of one transport.** As a member of several transports as one, each member
   that pushes has its own.
-- **A secret URL stays secret.** `transport` is `<redacted>`, and the failures `subscribe`
-  sees are already [written without the URL](/reference/transport/http/#url).
+- **A secret URL stays secret.** `transport` is `<redacted>`, with the name of the variable that
+  says the URL, and the failures `subscribe` sees are already
+  [written without the URL](/reference/transport/http/#url).
 - **As a member, it comes with its transport.** `flow(Transport.webSocket(url), watched)` is a
   member. A wrap alone in the list of a merged transport does not compile.
-- **It ships the streams it follows.** Around `Transport.http` it adds 10.6 kB to a minified
-  bundle, 3.7 kB gzipped, which is why it is not part of `Transport.wrap`. A WebSocket and a
-  merged transport already ship most of it: around `Transport.webSocket` it adds 1.2 kB, and
-  around a `Transport.fallback` 0.9 kB.
+- **A program that does not name it ships none of it.** Around `Transport.webSocket` it adds 1.1 kB
+  to a minified bundle, 0.4 kB gzipped. Around a `Transport.fallback` it adds 0.8 kB.
 
 ## Errors
 

@@ -76,6 +76,7 @@ hurriedAnvil("onSent of Tx.sendOnce", (it) => {
       const yes = yield* Deferred.make<boolean>();
       const { provider } = yield* TestWallet.make({
         accounts: [alice.address],
+        permitted: true,
         atomic: "supported",
         approve: () => Deferred.await(yes),
       });

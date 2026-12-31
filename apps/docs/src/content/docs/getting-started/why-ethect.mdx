@@ -28,8 +28,8 @@ export const pay = (to: Address.Address, amount: bigint) =>
 // >
 ```
 
-Nothing throws. Each failure has a name and a message, and the one you handle leaves the type. A program that lacks
-something does not compile.
+Each failure of `pay` has a name and a message. The ones you handle leave its type.
+`Effect.runPromise` needs every service in that type and rejects on an unhandled failure.
 
 ## A program names no node and no key
 
@@ -76,16 +76,15 @@ PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 n
 success
 ```
 
-On Ethereum, `pay.ts` stays as is. In `main.ts`, write `mainnet` for `anvil`,
-[your node](/guides/transports/) for the local one, and somebody you know for `friend`: everybody has the key of this
-one. In a page, the wallet of the user takes the place of the key.
+On Ethereum this sends real money. Use your own private key and recipient. Everyone knows the keys above.
+In `main.ts`, use `mainnet` and [your node](/guides/transports/). `pay.ts` stays the same.
 
 ## Reads leave together
 
 <MergedReads />
 
-Nobody gathers them by hand: the balance in a header and the prices in a table are
-[one request](/guides/contracts/) when they start together.
+The balance in a header and prices in a table can share
+[one request](/guides/contracts/) when they start together on the same chain at the same block.
 
 ## A send says how it ended
 
@@ -103,15 +102,15 @@ When nobody can say whether a payment left, the failure is `TxLost`, and nothing
   [phones](/walletconnect/guides/connect/), [Safe](/guides/send-from-a-safe/), [sign-in](/guides/sign-in/).
 - **Accounts**: [batches from a key](/guides/batch-from-a-key/), [passkeys](/guides/smart-accounts/), gas that
   [you pay](/guides/no-eth/).
-- **Chains**: [more than thirty](/reference/chains/), [names](/guides/ens-lookup/), and [bridges](/guides/bridge/).
-- **Underneath**: [170 JSON-RPC methods](/rpc/), each a typed function, and [tools for tests](/guides/testing/).
+- **Chains**: [more than seventy](/reference/chains/), [names](/guides/ens-lookup/), and [bridges](/guides/bridge/).
+- **Underneath**: [175 JSON-RPC methods](/rpc/), each a typed function, and [tools for tests](/guides/testing/).
 
 It installs two packages, `@noble/curves` and `@noble/hashes`, for signatures and hashes. `effect` is its one peer
 dependency.
 
 ## How it is tested
 
-Every feature runs on a local node, and the reads of the JSON-RPC layer on
+Tests run against mock providers and local nodes. The JSON-RPC suite checks reads against
 [each client in this list](/rpc/#clients-it-has-been-run-against). Every night, MetaMask, Rabby, Rainbow and Ambire
 connect, sign and send in a real browser: [here is how they differ](/guides/what-wallets-do/).
 
@@ -123,8 +122,8 @@ connect, sign and send in a real browser: [here is how they differ](/guides/what
 
 - **You do not want Effect.** Every read and every send is an effect. [Five ideas](/guides/effect-essentials/) are
   enough, and you need them.
-- **Every kilobyte of your page counts.** One read is 64.5 kB gzipped, most of it Effect:
-  [Bundle size](/getting-started/bundle-size/).
+- **Every kilobyte of your page counts.** One read is 64.6 kB gzipped, most of it Effect.
+  See [Bundle size](/getting-started/bundle-size/).
 - **You need an API that no longer moves.** This one is in alpha.
 - **You want hooks for React.** The table above says what to write in their place.
 

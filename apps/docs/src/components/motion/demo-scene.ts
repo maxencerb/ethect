@@ -1,16 +1,11 @@
 import { destinations, type Demo, type Move } from "./demo.ts";
+import { arc, clamp, ease, write } from "./timeline.ts";
 
-const clamp = (x: number) => Math.max(0, Math.min(1, x));
-const ease = (x: number) => x * x * (3 - 2 * x);
-const arc = (x: number) => Math.sin(x * Math.PI);
 const isRow = (kind: Move[0]) => ["queue", "chain", "fork", "dedupe"].includes(kind);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const clock = (time: number) => (start: number, duration: number) =>
   ease(clamp((time - start) / duration));
 
-function label(element: Element, value: string) {
-  if (element.textContent !== value) element.textContent = value;
-}
 function place(el: HTMLElement | SVGElement, x: number, y: number, size = 1, angle = 0) {
   el.style.left = x + "%";
   el.style.top = y + "%";
@@ -70,7 +65,7 @@ function localWork(bench: HTMLElement) {
         "data-removed",
         (action === "fork" && i === 1 && elapsed > 0.42) || (duplicate && elapsed > 0.72),
       );
-      label(tile, args[i]);
+      write(tile, args[i]);
       if (row) {
         if (action === "dedupe") {
           const unique = [...new Set(args)];
@@ -114,7 +109,7 @@ function localWork(bench: HTMLElement) {
       const dx = merge ? part : 0;
       source.hidden = dx === 0;
       if (dx > 0) {
-        label(source, args[i]);
+        write(source, args[i]);
         place(source, left, y, 0.94);
       }
       const size = enter * (1 + 0.065 * pulse) * (1 - dx ** 2);
@@ -134,7 +129,7 @@ function localWork(bench: HTMLElement) {
             ).join("")
           : "▌");
     }
-    label(answer, output);
+    write(answer, output);
     answer.hidden = elapsed < (unfold ? 1.13 : 1.42);
     if (row) place(answer, 50, 65, at(1.42, 0.46));
     else
@@ -179,7 +174,7 @@ function networkWork(scene: HTMLElement) {
       lane.style.setProperty("--color", color);
       lane.toggleAttribute("data-inbound", inbound);
       const response = action === "both" ? reply.split(" · ")[i] : reply;
-      label(packet, flip >= 0.5 ? response : String(request));
+      write(packet, flip >= 0.5 ? response : String(request));
       const level = targets.length === 2 ? y : 52;
       const start = targets.length === 2 ? 40 + i * 11 : level;
       const end = y === 46 ? level : y - 2;
@@ -229,8 +224,8 @@ export function demoScene(scene: HTMLElement) {
     const [action, , field, , failed] = move;
     if (current !== index) {
       current = index;
-      label(api, run.api);
-      label(app.querySelector("span")!, run.app);
+      write(api, run.api);
+      write(app.querySelector("span")!, run.app);
       scene.toggleAttribute("data-local", !run.peers.length);
       scene.toggleAttribute("data-pair", run.peers.length === 2);
       active = run.peers.map((name) => peers.find((el) => el.dataset.peer === name)!);
@@ -241,7 +236,7 @@ export function demoScene(scene: HTMLElement) {
       });
       cells.forEach((cell, i) => {
         cell.hidden = !run.fields[i];
-        if (!cell.hidden) label(cell.firstElementChild!, run.fields[i]);
+        if (!cell.hidden) write(cell.firstElementChild!, run.fields[i]);
       });
     }
     if (previous !== move) {
@@ -306,7 +301,7 @@ export function demoScene(scene: HTMLElement) {
       let j = step - (ready ? 0 : 1);
       while (j >= 0 && run.moves[j][2] !== name) j--;
       const last = run.moves[j];
-      label(value, last?.[3] ?? "—");
+      write(value, last?.[3] ?? "—");
       cell.toggleAttribute("data-write", writing);
       cell.toggleAttribute("data-error", !!last?.[4]);
       value.style.transform = writing

@@ -1,0 +1,252 @@
+---
+title: Tx.prepare
+description: Gives the whole transaction of a call for somebody else to sign. The nonce, the chain, the gas and the fees are in it. Nothing is signed, and nothing is sent.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+Gives the whole transaction of a call for somebody else to sign: a cold wallet, or a service that
+holds the key. The nonce, the chain, the gas and the fees are in it.
+
+**Nobody holds its nonce.** Let nothing else send from the account until this one is mined:
+[why](#what-the-nonce-is-worth).
+
+## Usage
+
+A backend prepares a payment, another process signs it, and the backend sends it.
+
+```ts title="treasury.ts"
+import { Effect } from "effect";
+import {
+  type Address,
+  Erc20,
+  type Hash,
+  type Signature,
+  Transaction,
+  Tx,
+} from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+/** The service that holds the key: it signs 32 bytes. */
+declare const vaultSigns: (
+  digest: Hash.Hash,
+) => Effect.Effect<Signature.Signature>;
+
+const pay = (
+  usdc: Address.Address,
+  to: Address.Address,
+  treasury: Address.Address,
+) =>
+  Effect.gen(function* () {
+    const unsigned = yield* Tx.prepare(Erc20(usdc).transfer(to, 1_000_000n), {
+      from: treasury,
+    });
+    const digest = yield* Transaction.digest(unsigned);
+    const signature = yield* vaultSigns(digest);
+    const raw = yield* Transaction.serialize(unsigned, signature);
+
+    const hash = yield* Eth.sendRawTransaction(raw);
+    const { nonce, chainId } = unsigned;
+    const pending = Tx.fromSigned({
+      raw,
+      hash,
+      nonce,
+      chainId,
+      from: treasury,
+    });
+    return yield* Tx.wait(pending);
+  });
+```
+
+With `from`, no [signer](/reference/signer/) is needed. When your program can call the one that signs,
+[`Signer.fromSign`](/reference/signer/from-sign/) does all of this, and keeps the nonces.
+
+### On another machine
+
+A cold wallet has the key and no network. The transaction goes there as text and comes back signed:
+[`Transaction.serialize`](/reference/transaction/serialize/) writes it, and
+[`Transaction.parse`](/reference/transaction/parse/) reads it.
+
+```ts title="cold.ts"
+import { Data, Effect } from "effect";
+import {
+  type Address,
+  type Call,
+  type Hex,
+  Signature,
+  Signer,
+  Transaction,
+  Tx,
+} from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+export class NotSigned extends Data.TaggedError("NotSigned")<{
+  readonly message: string;
+}> {}
+
+/** 1. Online: the whole transaction, "0x02f8…", for a file or a QR code. */
+export const toText = (
+  call: Call.Call<unknown, unknown>,
+  from: Address.Address,
+) =>
+  Effect.gen(function* () {
+    return yield* Transaction.serialize(yield* Tx.prepare(call, { from }));
+  });
+
+/** 2. Where the key is: a person looks at it, and says yes. */
+export const sign = (
+  text: Hex.Hex,
+  confirm: (transaction: Transaction.Unsigned) => Effect.Effect<boolean>,
+) =>
+  Effect.gen(function* () {
+    const { transaction } = yield* Transaction.parse(text);
+    if (!(yield* confirm(transaction))) {
+      return yield* new NotSigned({ message: "The person said no" });
+    }
+    const { accounts, signDigest } = yield* Signer.Digests;
+    const [account] = yield* accounts;
+    const digest = yield* Transaction.digest(transaction);
+    const signature = yield* signDigest(account!, digest);
+    return yield* Transaction.serialize(
+      transaction,
+      yield* Signature.fromHex(signature),
+    );
+  });
+
+/** 3. Online again: sends what was asked for, and nothing else. */
+export const send = (raw: Hex.Hex, text: Hex.Hex, from: Address.Address) =>
+  Effect.gen(function* () {
+    const { transaction } = yield* Transaction.parse(raw);
+    const isSame = (yield* Transaction.serialize(transaction)) === text;
+    if (!isSame || (yield* Transaction.sender(raw)) !== from) {
+      return yield* new NotSigned({ message: "Another one was signed" });
+    }
+    return yield* Tx.wait(yield* Eth.sendRawTransaction(raw));
+  });
+```
+
+`sign` needs no node. Give it [`SignOnly.privateKey`](/reference/sign-only/private-key/). `confirm` shows the person
+`to`, `value`, `data` and `chainId`, and the most the gas costs: `gas` times `maxFeePerGas`.
+
+### Several calls
+
+A list gives one transaction for each call, with nonces in a row. The second is measured after the
+first: a deposit sees the approval it needs. Send them in this order.
+
+```ts
+import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
+
+const both = (
+  usdc: Address.Address,
+  vault: Address.Address,
+  me: Address.Address,
+  amount: bigint,
+) =>
+  Tx.prepare(
+    [Erc20(usdc).approve(vault, amount), Erc4626(vault).deposit(amount, me)],
+    { from: me },
+  );
+```
+
+## What the nonce is worth
+
+The nonce is the next one of the account when it is asked, the transactions that wait to be mined
+counted.
+
+- **The first transaction mined at that nonce wins.** While another one waits, either can be mined.
+  If the other one is mined, prepare this one again.
+- **Two prepared one after the other have the same nonce.** One of them can be mined. Prepare them as a list,
+  or give the second `fields: { nonce: first.nonce + 1 }`.
+- **A signature that was given stays good.** Until its nonce is used, whoever has the bytes can send
+  them. Before you prepare the payment again, look for the first one: with the same nonce, one of them is mined and
+  never two.
+- **It says nothing to the signers of this program.** A key that sends from the same account takes the
+  same nonce.
+
+**The gas and fees are estimates for the current block.** On Ethereum, the default cap allows for five full
+blocks at the usual 12.5% increase. For somebody who signs an hour later, set a higher `maxFeePerGas` in `fields`, or a rule in
+[`Tx.Fees`](/reference/tx/fees/).
+
+## Returns
+
+`Effect<Tx.Prepared, …, Transport>` for one call, and `ReadonlyArray<Tx.Prepared>` for a list.
+
+### Tx.Prepared
+
+A [`Transaction.Unsigned`](/reference/transaction/serialize/#unsigned) whose `nonce`, `chainId` and `gas` are always
+there. [`Transaction.digest`](/reference/transaction/digest/) and `Transaction.serialize` take it as it is.
+
+## Parameters
+
+### calls
+
+- **Type:** [`Tx.Sendable`](/reference/tx/send/#txsendable) `| ReadonlyArray<Tx.Sendable>`
+
+### options.from (optional)
+
+- **Type:** [`Address.Address`](/reference/primitives/address/)
+- **Default:** the one of [`Tx.from`](/reference/tx/options/#from), else the signer's first account
+
+The account that will sign.
+
+### options.fields (optional)
+
+- **Type:** [`Tx.Fields`](/reference/tx/submit/#txfields) `| ReadonlyArray<Tx.Fields>`
+
+What is set is kept as it is. In a list, the nonces go on from the last one that is set. After a call with an
+`authorizationList`, the next one has to set its `nonce`.
+
+A `sidecar` gives the transaction the names of its blobs. Once it is signed,
+[`Blob.attach`](/reference/blob/attach/) puts the blobs beside it.
+
+### options.maxGasPrice (optional)
+
+- **Type:** `bigint`, in wei
+
+The most to pay for a unit of gas: see [`Tx.maxGasPrice`](/reference/tx/options/#maxgasprice).
+
+### options.maxFee (optional)
+
+- **Type:** `bigint`, in wei
+
+The most that all of the calls take in fees, together: see [`Tx.maxFee`](/reference/tx/options/#maxfee).
+
+## Behavior
+
+- **It has the gas and the fees that a key would sign.** They are those of
+  [`Tx.estimate`](/reference/tx/estimate/), the [margin](/reference/tx/gas-margin/) included. So it works for an
+  account that cannot pay yet.
+- **It is for an account that has a key.** A contract signs no transaction. A Safe has
+  [`Safe.prepare`](/reference/safe/prepare/), and a smart account
+  [`UserOperation.prepare`](/reference/erc4337/user-operation/prepare/).
+- **It takes no `Tx.delegate`**, which signs an authorization. Give one that is signed, in
+  `fields: { authorizationList }`. One that the account signs for itself takes a nonce too, the one after its
+  transaction's. So set the `nonce` of the call that comes next in a list.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| [`Tx.NoContract`](/reference/tx/failures/#txnocontract) | | there is no contract at the address of the first call |
+| [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert. `reason` is typed |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Signing` | the fields do not go together, or `Tx.delegate` is piped around it. Or an authorization is signed for another chain, or the call after one that carries authorizations has no `nonce` |
+| [`Signer.Error`](/reference/signer/#failures) | `GasPriceTooHigh`, `FeeTooHigh` | gas costs more than the `maxGasPrice`, or the calls more than the `maxFee` |
+| [`AbiError`](/reference/abi/error/) | | an argument is not a value its type takes |
+| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node refused a request, or could not be reached |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="the chain and the contract">
+    <Request to="node" method="eth_chainId">once per transport</Request>
+    <Request to="node" method='eth_getCode(to, "pending")'>where the first call goes, once per contract</Request>
+  </Phase>
+  <Phase when="the rest, together">
+    <Request to="node" method="eth_estimateGas">the gas. Several calls: `eth_simulateV1`. See [`Tx.estimate`](/reference/tx/estimate/#under-the-hood)</Request>
+    <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
+    <Request to="node" method='eth_getTransactionCount(from, "pending")'>the nonce, unless the first one is set</Request>
+    <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
+  </Phase>
+</Requests>

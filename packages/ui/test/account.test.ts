@@ -4,10 +4,10 @@ import { Effect } from "effect";
 import { Component } from "effect/ui";
 import { HtmlCommand } from "effect/ui/html";
 import { Story } from "effect/ui/testing";
-import { WalletAccountMessage as Message } from "../src/internal/account/def.ts";
+import { WalletAccountMessage as Message } from "../src/headless/account.def.ts";
 import { Copy, Tell } from "../src/internal/commands.ts";
 import type { State } from "../src/internal/data.ts";
-import { WalletAccount, WalletAccountEvents as Events } from "../src/WalletAccount.ts";
+import { WalletAccount, WalletAccountEvents as Events } from "../src/headless/WalletAccount.ts";
 import { alice, bob } from "./app.ts";
 import { connected, disconnected, known, reconnecting } from "./states.ts";
 
@@ -30,7 +30,7 @@ const has = (s: Panel, connection: State["connection"]) => {
 };
 const inPage = Effect.map(Story.make(WalletAccount, {}), (s) => has(s, connected()));
 /** Its title takes the focus with the account: there is none to take it before. */
-const inDialog = Effect.map(Story.make(WalletAccount, { titleId: "title" }), (s) =>
+const inDialog = Effect.map(Story.make(WalletAccount, { inDialog: true }), (s) =>
   has(s.expectNone(), connected()).resolve(Focus, { found: true }),
 );
 
@@ -61,6 +61,24 @@ describe("the address", () => {
       assert.isTrue(s.model.isCopied);
       has(s, connected("one", { accounts: [bob, alice] }));
       assert.isFalse(s.model.isCopied);
+    }),
+  );
+});
+
+describe("an account of the last visit", () => {
+  it.effect("is shown while its wallet is asked, and its address is copied once it said yes", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(WalletAccount, {});
+      const isCopied = (connection: State["connection"]) => {
+        has(s, connection).send(Message.ClickedCopyAddress());
+        const all = s.pending.map(({ command }) => command.args);
+        if (all.length > 0) s.resolve(Copy, true);
+        return all.length > 0;
+      };
+      assert.isFalse(isCopied(reconnecting()));
+      assert.isFalse(isCopied({ _tag: "Connecting", wallet: "two", replaces: reconnecting() }));
+      assert.isTrue(isCopied({ _tag: "Connecting", wallet: "two", replaces: connected() }));
+      assert.isTrue(isCopied(connected()));
     }),
   );
 });

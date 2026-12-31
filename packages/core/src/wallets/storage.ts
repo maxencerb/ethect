@@ -6,16 +6,21 @@
  * `localStorage` throws, or is null memory, and a warning: the user blocks the data of sites, the
  *                                   page is in a frame without storage of its own, or in the web view
  *                                   of an app that turned it off
- * otherwise                         `localStorage`
+ * otherwise                         `localStorage`. A write fails when it is full, and whoever writes
+ *                                   decides what that means: the session with a wallet goes on in
+ *                                   memory, and a payment that cannot be noted is not sent
  * ```
  */
 import { Effect, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
 /**
- * The storage of the page, for the wallets that keep something for the next visit. Where the
- * browser refuses it, it is memory: the wallets work, and the user connects them again on the next
- * visit.
+ * The storage of the page, for the wallets that keep something for the next visit. When it is full,
+ * a write fails: whoever writes decides what that means.
+ *
+ * Where the browser refuses it altogether, it is memory from the start: the wallets work, and the user
+ * connects them again on the next visit. A reload forgets what a page paid too, so a payment goes in
+ * `Tx.Once.page`, which sends nothing there.
  */
 export const storage: Layer.Layer<KeyValueStore.KeyValueStore> = Layer.unwrap(
   Effect.suspend(() =>

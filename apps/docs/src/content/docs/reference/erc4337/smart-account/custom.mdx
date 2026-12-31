@@ -92,7 +92,7 @@ The type `SmartAccount.SmartAccount`. What each member is, and when it is used:
 | `address` | the address, whether the account exists or not | always |
 | `entryPoint` | one of [`EntryPoint`](/reference/erc4337/entry-point/) | it decides how the operation is written and hashed |
 | `encodeCalls(calls)` | the data the entry point calls the account with, for one or several [`Execution`](#execution) | each operation |
-| `stubSignature` | a signature of the length of a real one | to estimate the gas, before anybody signs |
+| `stubSignature` | a signature of the length of a real one | to estimate the gas, before the account signs |
 | `signUserOperation(signing)` | the signature of an operation, from a [`SignOnly`](#signing) | each operation, once |
 | `signMessage(message, chainId)` | what `isValidSignature` accepts for a message | `Signer.signMessage` |
 | `signTypedData(data, chainId)` | the same for typed data | `Signer.signTypedData` |
@@ -101,6 +101,9 @@ The type `SmartAccount.SmartAccount`. What each member is, and when it is used:
 | `nonceKey(lane)` (optional) | the nonce key of the operations that run side by side, counted from `0n` | an account that reads something in the key |
 | `minimumGas`, `missedGas` (optional) | what an estimate misses: the least of each limit, and what is added before that | after each estimate |
 | `revert(data)` (optional) | which call reverted and with what, when the account wraps it | a call that reverts |
+
+**Does the account check nested signatures (ERC-7739)?** One made with Solady does.
+[`SmartAccount.nested`](/reference/erc4337/smart-account/nested/) writes `signMessage` and `signTypedData` for it.
 
 **The stub has to fail in the right way.** The account must read it to its end and answer that
 it is wrong. A stub that makes the contract revert leaves no estimate.

@@ -93,8 +93,11 @@ const signerOf = (order: Signer.TypedData, signature: Hex.Hex) =>
   fields the domain has, unless `types` declares it. An integer is a `bigint`, a safe `number`
   or digits in a string, decimal or hex.
 - **The types are checked first.** Every type a field has is declared or one of Solidity's,
-  the primary type is declared, and the message has every field. What is wrong is named in
-  the failure: `Order.expiry is missing`.
+  and the primary type is declared. The fields of the message are checked as it is hashed.
+  A failure names the field, as in `Order.expiry is missing`.
+- **All of the domain is signed, or it fails.** A field that the declared `EIP712Domain` leaves out
+  is refused. A field of the message that `types` does not declare is ignored: read only the
+  declared ones.
 - **`v` is read as 0, 1, 27 or 28**, and an `s` in the upper half of the order as the same
   signature mirrored.
 - **64 bytes fail.** See [64 bytes](/reference/signature/#64-bytes).

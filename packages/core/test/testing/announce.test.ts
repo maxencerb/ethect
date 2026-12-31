@@ -10,7 +10,7 @@ import { ANNOUNCE, page, REQUEST } from "../wallets/page.ts";
 const [alice] = TestSigner.accounts;
 
 /** A wallet over a node that only says its chain. */
-const wallet = TestWallet.make({ accounts: [alice], permitted: false }).pipe(
+const wallet = TestWallet.make({ accounts: [alice] }).pipe(
   Effect.provideService(Transport.Transport, MockChain.make({ chainId: 31337 }).transport),
 );
 
@@ -60,7 +60,7 @@ describe("TestWallet.announce", () => {
         assert.include(info, { rdns: "test.wallet", name: "Test wallet" });
         assert.match(
           info["uuid"]!,
-          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/,
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
         );
       }).pipe(Effect.scoped);
       assert.strictEqual(window.listenerCount(REQUEST), 0);
@@ -91,7 +91,6 @@ describe("TestWallet.announce", () => {
     Effect.gen(function* () {
       const slow = yield* TestWallet.make({
         accounts: [alice],
-        permitted: false,
         approve: () => Effect.as(Effect.sleep("3 seconds"), true),
       }).pipe(Effect.provideService(Transport.Transport, MockChain.make().transport));
       const answered = yield* Effect.forkChild(

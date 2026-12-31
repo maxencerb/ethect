@@ -1,0 +1,168 @@
+---
+title: SmartAccount.nested
+description: Signs messages and typed data for one smart account alone, as ERC-7739 says. For a key that owns an account made with Solady, and signs outside the wallet of that account.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Signs messages and typed data for one smart account, with a key that owns it. One key can own several
+accounts. A signature that does not say which one it is for would be good for all of them, so many
+accounts refuse it: those made with [Solady](https://github.com/vectorized/solady), for instance.
+
+Here the key signs the message together with the domain of the account
+([ERC-7739](https://eips.ethereum.org/EIPS/eip-7739), a draft). You need this when you hold the key, or
+write an [account of your own](/reference/erc4337/smart-account/custom/). The wallet of an account does
+it by itself.
+
+## Usage
+
+An order for an exchange, signed by the owner of an account:
+
+```ts
+import { Effect } from "effect";
+import { Abi, type Address, Signer, TypedData } from "@ethect/core";
+import { SmartAccount } from "@ethect/core/erc4337";
+
+const Order = TypedData.make("Order", {
+  maker: Abi.address,
+  amount: Abi.uint256,
+});
+
+const signOrder = (
+  account: Address.Address,
+  exchange: Address.Address,
+  amount: bigint,
+) =>
+  Effect.gen(function* () {
+    const signer = yield* Signer.Signer;
+    const { signTypedData } = SmartAccount.nested(
+      signer,
+      yield* TypedData.domainOf(account),
+    );
+    return yield* signTypedData(
+      Order({
+        domain: yield* TypedData.domainOf(exchange),
+        message: { maker: account, amount },
+      }),
+    );
+  });
+```
+
+The exchange gives the signature to `isValidSignature` of the account, as it is.
+
+### In an account of your own
+
+The two functions are the two members of a
+[`SmartAccount`](/reference/erc4337/smart-account/custom/#smartaccount) that sign:
+
+```ts
+import { Effect } from "effect";
+import { Signer, type TypedData } from "@ethect/core";
+import type { SmartAccount as Account } from "@ethect/core/erc4337";
+import { SmartAccount } from "@ethect/core/erc4337";
+
+const signing = (
+  account: Omit<Account.SmartAccount, "signMessage" | "signTypedData">,
+  domain: TypedData.Domain,
+) =>
+  Effect.map(Signer.Signer, (signer): Account.SmartAccount => ({
+    ...account,
+    ...SmartAccount.nested(signer, domain),
+  }));
+```
+
+[`SmartAccount.signer`](/reference/erc4337/smart-account/signer/) then adds how to deploy the account,
+while it is not there.
+
+## Returns
+
+`SmartAccount.Nested`, two functions. Each gives an
+`Effect<Hex.Hex, Signer.Rejected | Signer.Error>`: what `isValidSignature` of the account accepts.
+
+| Member | Signs |
+| --- | --- |
+| `signMessage(message)` | a message, given as its bytes: `Hex.fromUtf8("Hello")` for a text |
+| `signTypedData(data)` | what a [`TypedData` struct](/reference/signer/typed-data/) writes, or typed data that comes as JSON |
+
+## Parameters
+
+### signer
+
+- **Type:** `Signer.Signer["Service"]`
+
+What holds the key: `yield* Signer.Signer`. It signs typed data in both cases, so a browser wallet will
+do. It shows the message, and the account beside it.
+
+### domain
+
+- **Type:** [`TypedData.Domain`](/reference/signer/typed-data/#domain)
+
+The domain of the account, and not the one of the app. The account publishes it:
+[`TypedData.domainOf(account)`](/reference/signer/typed-data/#domainof) reads it. For an account that is
+not deployed yet, write it as its contract has it. It needs a `verifyingContract`, the address of the
+account.
+
+### options.owner (optional)
+
+- **Type:** `Address.Address`
+- **Default:** the first account of the signer
+
+The owner of the account, when the signer holds several.
+
+## The hashes
+
+What the owner signs, for a check of your own. Both are an `Effect<Hash.Hash, TypedData.Error>`, and
+ask nothing.
+
+| Function | Gives |
+| --- | --- |
+| `SmartAccount.hashNestedMessage(domain, message)` | the hash for a message, given as its bytes |
+| `SmartAccount.hashNestedTypedData(domain, data)` | the hash for typed data |
+
+`domain` is the one of the account. They are not what an app gives to `isValidSignature`: that is
+[`Signature.hashMessage` or `Signature.hashTypedData`](/reference/signature/hash-message/).
+
+```ts
+import { Effect } from "effect";
+import { type Hex, Signature, type TypedData } from "@ethect/core";
+import { SmartAccount } from "@ethect/core/erc4337";
+
+const ownerOf = (
+  domain: TypedData.Domain,
+  message: Hex.Hex,
+  signature: Hex.Hex,
+) =>
+  SmartAccount.hashNestedMessage(domain, message).pipe(
+    Effect.flatMap((hash) => Signature.recover(hash, signature)),
+  );
+```
+
+## Behavior
+
+- **It is for an account that checks nested signatures.** Any other one refuses them. One that follows
+  the draft answers `0x77390001` to `isValidSignature` with `0x7739…7739`, 32 bytes, and an empty
+  signature.
+- **To check one**, use [`Signature.verify`](/reference/signature/verify/). It asks the account.
+- **Typed data takes more bytes.** The signature holds the type of the struct, so that the account can
+  hash it again.
+
+## Errors
+
+Each is a `Signer.Error`, before anybody is asked to sign. The two hashes fail with a
+[`TypedData.Error`](/reference/signer/typed-data/#errors).
+
+| When | Because |
+| --- | --- |
+| the domain has no `verifyingContract` | the signature would not say which account it is for |
+| the name of the struct begins with a small letter | the account refuses it |
+| the types declare `TypedDataSign` | it is the struct that the data is put in |
+| the type of the struct takes more than 65,535 bytes | there is no room for it in the signature |
+| the data cannot be hashed | a value is missing, or is none of its type |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="wallet" method="eth_signTypedData_v4">for a message too. With a key, no request</Request>
+</Requests>

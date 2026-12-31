@@ -313,6 +313,8 @@ export default defineConfig({
     // changes a global puts it back (`vi.unstubAllGlobals`): the next file is in the same
     // worker.
     isolate: false,
+    // a test that asks another machine fails
+    setupFiles: "test/harness/offline.ts",
   },
   run: {
     tasks: {

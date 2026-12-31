@@ -43,8 +43,8 @@ forces one way or another. The examples below leave the transport out.
 
 ### The past first
 
-With `fromBlock`, the events since that block come first, then the stream goes on with what
-happens. No event comes twice.
+With `fromBlock`, past events come first. None comes twice when the live stream takes over.
+If a reorg replaces a block, its events come back with `log.removed`, followed by the new ones.
 
 ```ts
 import { Erc4626, Ev, type Address } from "@ethect/core";
@@ -76,8 +76,7 @@ const settled = (vault: Address.Address) =>
 ```
 
 Give `"finalized"` instead of a number, and an event comes once the node says its block is
-final: the chain never takes it back. `"safe"` comes sooner, and is replaced only when the chain
-has a serious problem.
+final. `"safe"` comes sooner and offers less certainty.
 
 ```ts
 import { Erc4626, Ev, type Address } from "@ethect/core";
@@ -112,8 +111,8 @@ const total = (vault: Address.Address) =>
 
 ### For as long as the program lives
 
-A node that is away for longer than a moment ends the stream. With `retry`, the stream asks again,
-and goes on after the last event it gave: none is missed, and none comes twice.
+With `retry`, the stream reads the gap after the last block still on the chain. No event is missed or counted
+twice while [node lag plus reorg depth](#several-nodes-behind-one-url) stays within 16 blocks.
 
 ```ts
 import { Schedule } from "effect";
@@ -167,7 +166,8 @@ The events to watch, each a class of [`Ev.make`](/reference/ev/make/).
 - **Type:** [`Address.Address`](/reference/primitives/address/) or `ReadonlyArray<Address.Address>`
 
 The contract the logs come from, or several. With none, a `Transfer` may be
-one of ether: see [`Ev.ether`](/reference/ev/ether/).
+one of ether: see [`Ev.ether`](/reference/ev/ether/). An
+[anonymous event](/reference/ev/make/#an-anonymous-event) needs it.
 
 ### options.args (optional)
 
@@ -181,6 +181,9 @@ Values to match, by field, as for [`Ev.logs`](/reference/ev/logs/#filterargs-opt
 - **Default:** the block after the latest
 
 The first block whose events are given. In the past, its events and those since come first.
+
+A block named by its hash has to be on the chain: the stream fails with a `TransportError` when a reorg
+replaced it.
 
 ### options.confirmations (optional)
 
@@ -202,7 +205,7 @@ whole number, from 1. Anything else is no limit. See
 ### options.interval (optional)
 
 - **Type:** `Duration.Input`
-- **Default:** the pace of the blocks
+- **Default:** half the block time, between 250 ms and 4 s
 
 How often a transport that cannot push is asked. It sets
 [`Block.Interval`](/reference/block/#interval) for this stream.
@@ -229,8 +232,24 @@ reads `Block.Retry` itself, or ends.
 - **With `confirmations`, it is [`Ev.pages`](/reference/ev/pages/), one event after the other.** A
   reorg deeper than them gives the events of the new blocks, and takes none back: use the pages when
   that can happen, or `"finalized"`. With `Infinity`, no event ever comes.
+- **A key it does not know does not compile**, in options kept in a variable too, and the message
+  says what to give. `toBlock` is one: the stream does not end.
+  [`Ev.pages`](/reference/ev/pages/#up-to-a-block) stops at a block.
 - **A list of no value matches nothing.** `args: { to: [] }` gives a stream that never gives an
-  event, and the node is not asked.
+  event. With `confirmations`, the stream follows blocks but asks for no logs.
+- **It is of one chain.** Over a wallet given for no chain ([`Eip1193.layer`](/reference/eip1193/#layer)),
+  that is the one the wallet is on as the stream starts. Once its user has moved it, the stream fails with a
+  `TransportError` `WrongChain`, with `retry` too.
+
+### What was not asked for
+
+- **An event of another contract, or with other `args`, is never given**, whatever the node sends. The
+  stream does not fail on it: it leaves the log out, and goes on.
+- **A filter that gives such a log is given up.** Behind [`Transport.fallback`](/reference/transport/fallback/),
+  another node may answer for a filter of its own that has the same id. What the first filter collected
+  is not in that answer, so a new one is installed and the blocks since are read: none is missed.
+- **A [source of your own](/reference/ev/source/#a-source-of-your-own) is not checked.** It gives the
+  logs that it was asked for.
 
 ### After a gap
 
@@ -241,6 +260,10 @@ reads `Block.Retry` itself, or ends.
   `log.removed`, then the new ones come. It is so for a node of development that started again.
 - **A node that says nothing of it is found out by its next event.** After `anvil_reset` the socket
   stays open. An event at or below a block that holds another one has the blocks read again.
+
+- **A node that takes the subscription and pushes no event is found out**, within 10 minutes and 16
+  blocks. What it did not push is given then, and it is asked from there on: see
+  [`Ev.subscription`](/reference/ev/source/#a-node-that-pushes-no-event).
 
 ### Several nodes behind one URL
 

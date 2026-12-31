@@ -12,7 +12,7 @@
  * Nothing in the bytes says where a value ends: `("a", "bc")` and `("ab", "c")` are packed alike.
  */
 import { Result } from "effect";
-import { AbiError } from "../../errors/AbiError.ts";
+import { failed } from "../../internal/abiError.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type { Layout, Type, Value } from "../Type.ts";
 import { encode } from "./encode.ts";
@@ -61,9 +61,8 @@ export const encodePacked = (
       ? Result.succeed(
           `0x${parts.map(({ layout }, index) => digitsOf(layout, plain[index]!)).join("")}` as const,
         )
-      : Result.fail(
-          new AbiError({
-            message: `Solidity packs no ${refused.layout.signature}: no struct, and no array of strings, of bytes or of arrays of any length`,
-          }),
+      : failed(
+          "InvalidDefinition",
+          `Solidity packs no ${refused.layout.signature}: no struct, and no array of strings, of bytes or of arrays of any length`,
         );
   });

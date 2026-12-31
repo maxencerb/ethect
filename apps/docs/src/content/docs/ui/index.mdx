@@ -43,7 +43,8 @@ const signature = await runtime.runPromise(hello);
 | [`WalletUi.layer(options?)`](#layer) | layer | What the components need, for an app made with effect/ui. |
 | [`WalletUi.Options`](#layer) | type | What both layers take: [the name and the picture](#a-name-and-a-picture) of an account, and a look. |
 | [`WalletUi.Needs`](#layer) | type | The services both are made over. |
-| [`WalletUi.connect`](#connect) | effect | The connection. It opens the list when there is none. |
+| [`WalletUi.Services`](#layer) | type | The services both give. |
+| [`WalletUi.connect`](#connect) | effect | The connection. It opens the list when nobody is connected. |
 | [`WalletUi.open(panel)`](#open) | function | Opens the wallets, the account or the networks. |
 | [`WalletUi.Panel`](#open) | schema, type | Which one. |
 | [`WalletUi.close`](#close) | effect | Closes what is open. |
@@ -55,12 +56,13 @@ const signature = await runtime.runPromise(hello);
 | [`WalletUi.Unavailable`](#unavailable) | error, schema | Why one of the two could not be read. |
 | [`WalletUi.WalletUi`](#the-service) | service | What the layers give, for a component of your own. |
 
-The tag adds 128 kB to a page that connects a wallet and pays, gzipped. Most of it is effect/ui:
+The tag adds 134 kB to a page that connects a wallet and pays, gzipped. Most of it is effect/ui:
 [Bundle size](/getting-started/bundle-size/#leave-out-what-you-do-not-use) has the whole table.
 
 The components are exports of the package beside `WalletUi`: [`WalletButton`](/ui/wallet-button/),
 [`WalletList`](/ui/wallet-list/), [`WalletAccount`](/ui/wallet-account/), [`WalletNetworks`](/ui/wallet-networks/),
-[`WalletRequest`](/ui/wallet-request/) and [`AddressAvatar`](/ui/address-avatar/).
+[`WalletRequest`](/ui/wallet-request/) and [`AddressAvatar`](/ui/address-avatar/). [`Headless`](/ui/headless/) has them
+with no look, for markup of your own.
 
 | Import | Is |
 | --- | --- |
@@ -71,7 +73,7 @@ The components are exports of the package beside `WalletUi`: [`WalletButton`](/u
 
 ## element
 
-- **Type:** `(options?: WalletUi.ElementOptions<R>) => Layer<WalletUi | GetBalance | GetCapabilities | Query.Cache, never, WalletUi.Needs | R>`
+- **Type:** `(options?: WalletUi.ElementOptions<R>) => Layer<WalletUi.Services | Query.Cache, never, WalletUi.Needs | R>`
 
 Defines the tag [`<ethect-wallet>`](/ui/element/), for as long as the layer is there. A tag that was in the page
 before is drawn then, and one that comes later is drawn as it comes.
@@ -102,14 +104,15 @@ A runtime builds its layers with its first program. On a page that has only the 
 
 ## layer
 
-- **Type:** `(options?: WalletUi.Options<R>) => Layer<WalletUi | GetBalance | GetCapabilities, never, WalletUi.Needs | R>`
+- **Type:** `(options?: WalletUi.Options<R>) => Layer<WalletUi.Services, never, WalletUi.Needs | R>`
 
 What the components need, for [an app made with effect/ui](/ui/guides/components/). It draws nothing by itself.
 
-When a program asks for a panel and the page has no button to open it, the panel is added at the end of the page.
+With no button to open a panel for a program, the panel is added at the end of the page or its open modal dialog.
 `language`, `theme` and `mascot` of `WalletUi.Options` are the look of that one. Each component has its own, in its props.
 
-`WalletUi.Needs` is what both layers are made over:
+`WalletUi.Services` is what both layers give: [the service](#the-service), its two queries and
+[its commands](#commands). `WalletUi.Needs` is what they are made over:
 
 | Service | What gives it |
 | --- | --- |
@@ -141,7 +144,7 @@ It runs once for each account. [`WalletUi.ens`](#ens) is one that is ready made.
 
 - **Type:** `Effect<Connection.Connected, Signer.Rejected, WalletUi>`
 
-The connection. With nobody connected, it opens the list and waits for the person.
+The connection. With nobody connected, it asks the wallet that hosts the page or opens the list.
 
 ```ts
 import { Effect } from "effect";
@@ -164,7 +167,8 @@ const tip = (to: Address.Address) =>
 | nobody is connected | opens the list, and gives the connection once a wallet said yes |
 | they close the list, and no wallet is asked | fails with `Signer.Rejected` |
 | they close the list while an extension is asked | goes on waiting: they may still say yes there |
-| the program is interrupted | closes the list that it opened |
+| they close the list on a code whose link was neither opened nor copied | gives up the code and fails with `Signer.Rejected` |
+| the program is interrupted | closes the list that it opened unless another program waits for it |
 
 A failure of a wallet is said in the list, where the person can try again. Your program hears of it only when they
 give up.
@@ -173,8 +177,8 @@ give up.
 
 - **Type:** `(panel: WalletUi.Panel) => Effect<void, never, WalletUi>`
 
-Opens a panel, as a press on the button does. `WalletUi.Panel` is `"wallets"`, `"account"` or `"networks"`. With nobody
-connected it is the list of wallets, whichever was asked.
+Opens a panel, as a press on the button does. `WalletUi.Panel` is `"wallets"`, `"account"` or `"networks"`. With no account
+to show it asks the wallet that hosts the page or opens the list of wallets, whichever panel was asked for.
 
 ```ts
 import { WalletUi } from "@ethect/ui";
@@ -187,13 +191,15 @@ const changeNetwork = WalletUi.open("networks");
 
 - **Type:** `Effect<void, never, WalletUi>`
 
-Closes the panel that is open, as a person does. A code to scan is given up. A request that waits in a wallet stays there.
+Closes the panel that is open, as a person does. A code whose link was neither opened
+nor copied is given up. A request that waits in a wallet stays there.
 
 ## changes
 
 - **Type:** `Stream<WalletUi.State, never, WalletUi>`
 
-What the button shows, now and each time a part of it changes. Follow it to draw one of your own.
+What the button shows, now and each time a part of it changes. Follow it to draw one of your own:
+[`Headless.screenOf`](/ui/headless/#in-any-other-page) reads it for you.
 
 ```ts
 import { Effect, Stream } from "effect";
@@ -230,7 +236,8 @@ Each part has a type, and a Schema, of its own:
 | `WalletUi.Shown` | what the page has to show for it: `Window`, `App` with its `link`, or `Code` with `hasLink`, whether it opens an app too. The code itself is in [`code`](#the-service) |
 | `WalletUi.Picked` | `wallet`, its `id`, and `failure`, which is `null` while it is asked |
 | `WalletUi.Failure` | `reason`, one of [nine](/ui/wallet-list/#when-a-wallet-does-not-connect), and `words`, what the wallet said, for `"unknown"` alone |
-| `WalletUi.Moving` | `chainId`, and `failure`: `null`, `"refused"`, `"pending"`, `"cannot"` or `"unknown"` |
+| `WalletUi.Moving` | `chainId`, and `failure`, which is `null` while the wallet is asked |
+| `WalletUi.MovingFailure` | `reason`: `"refused"`, `"pending"`, `"cannot"` or `"unknown"` |
 | `WalletUi.Profile` | `address`, and the `name` and `picture` that were found |
 
 ## ens
@@ -238,7 +245,7 @@ Each part has a type, and a Schema, of its own:
 - **Type:** `(address: Address.Address) => Effect<{ name?: string; picture?: string }, Ens.Error | Transport.Error, Ens>`
 
 The ENS name of an account and its avatar, for [`profile`](#a-name-and-a-picture). A name that does not point back to
-the account is none.
+the account is none. The avatar is the one that [`Ens.avatar`](/reference/ens/avatar/#returns) gives.
 
 ```ts
 import { Layer } from "effect";
@@ -253,6 +260,10 @@ const Button = WalletUi.element({ profile: WalletUi.ens }).pipe(
   Layer.provide(Transport.fromChains(mainnet)),
 );
 ```
+
+The browser loads the avatar from the server that the owner of the name chose. That server sees the network address of
+your visitor, and is not told which page shows the picture. `hosts` of `Ens.layer` does not limit it: the `img-src` of
+your Content-Security-Policy does.
 
 The whole page is in [Names and pictures](/ui/guides/names/).
 
@@ -365,13 +376,13 @@ The others are each an `Effect<void>`:
 | Member | Does |
 | --- | --- |
 | `pick(wallet)` | asks a wallet to connect, by its `id`. `picked` says how it goes |
-| `leave` | the list was closed: gives up a code that no app has, and forgets a failure |
+| `leave` | the list was closed: gives up a code whose link was neither opened nor copied, and forgets a failure |
 | `handOver` | says that the code has left the page, by its link or a copy. `leave` does not give it up then |
 | `openApp` | on a phone, opens the app of the wallet that is asked, once for each request |
 | `move(chainId)` | asks the wallet to go to a network. `moving` says how it goes |
 | `settle` | the networks were closed: forgets a failure |
-| `openWindow` | opens the window that the browser refused. Run it in a click |
-| `dismiss` | the [reminder](/ui/wallet-request/) of what waits was closed: the button keeps its mark |
+| `openWallet` | opens the wallet that waits: the window that the browser refused, or the app of a phone. Run it in a click |
+| `dismiss` | the [reminder](/ui/wallet-request/) of what waits was closed. A blocked window with no button to open it is given up |
 | `remind` | shows that reminder again |
 | `disconnect` | [`Connection.disconnect`](/reference/connection/connect/#disconnect) |
 | `loadMore` | loads the wallets that the list does not have yet |
@@ -383,4 +394,17 @@ Their types:
 | `WalletUi.Code` | `id`, the request it is for, `uri`, what the code says, and `link`, which opens the app of the wallet on it. Both are `Redacted` |
 | `WalletUi.Capability` | `"atomic"`, `"paymasterService"` or `"auxiliaryFunds"`: [what a person gets](/ui/wallet-account/#what-the-wallet-can-do) from each |
 | `WalletUi.Told` | what each of them is told: `Open` with a `panel`, `Close`, or `Leads`, whether it is the one that shows what waits |
-| `WalletUi.Device` | the browser that draws, in the model of a component: `system`, one of `"ios"`, `"android"` and `"other"`, and `isNarrow` |
+| `WalletUi.Device` | the browser that draws, in the model of a [`Headless`](/ui/headless/) component: `system`, one of `"ios"`, `"android"` and `"other"`, and `isNarrow` |
+
+### Commands
+
+The [components with no look](/ui/headless/) reach the service through Commands of effect/ui, which a test of an
+`update` reads as data. Every layer of the package gives them.
+
+| Command | Runs |
+| --- | --- |
+| `WalletUi.Pick` | `pick(wallet)` |
+| `WalletUi.Move` | `move(chainId)` |
+| `WalletUi.Tell` | one of the others, by its name: `{ what: "disconnect" }` |
+| `WalletUi.CopyCode` | copies what the code says, and says whether it did |
+| `WalletUi.commands` | the layer of the four, over a `WalletUi` that your test made |

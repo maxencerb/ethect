@@ -1,7 +1,8 @@
+import { DatabaseSync } from "node:sqlite";
 import { assert, layer } from "@effect/vitest";
 import { Effect } from "effect";
 import { HttpRouter } from "effect/http";
-import { Transport } from "@ethect/core";
+import { Address, Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { deployToken, eventually } from "@ethect/examples-devnet";
 import { Api } from "../src/api.ts";
@@ -18,6 +19,8 @@ import {
   TwoChains,
 } from "./support.ts";
 
+const CAROL = Address.makeUnsafe("0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc");
+
 layer(TwoChains, { excludeTestServices: true })("the API", (it) => {
   it.effect("answers from the database, and says what is wrong with a question", () =>
     Effect.gen(function* () {
@@ -27,6 +30,7 @@ layer(TwoChains, { excludeTestServices: true })("the API", (it) => {
       yield* mint(weth, BOB, 1_500_000_000_000_000_000n);
       for (const value of [1n, 2n, 3n]) yield* mint(usdc, ALICE, value * 1_000_000n);
 
+      const database = yield* temporaryDatabase;
       yield* Effect.gen(function* () {
         const { transfers } = yield* Store;
         yield* transfers({ chainId: first.id, limit: 10 }).pipe(
@@ -55,6 +59,17 @@ layer(TwoChains, { excludeTestServices: true })("the API", (it) => {
         );
         assert.isNull(rest.next);
 
+        const { body: ofBoth } = yield* get(
+          `/transfers?chain=${first.id}&account=${BOB}&contract=${weth.address}`,
+        );
+        assert.lengthOf(ofBoth.rows, 1);
+
+        const unknown = yield* get(`/transfers?chain=${first.id}&contract=${BOB}`);
+        assert.deepStrictEqual(unknown, {
+          status: 404,
+          body: { error: `${BOB.toLowerCase()} is not followed on chain ${first.id}` },
+        });
+
         const { body: balances } = yield* get(`/balances/${ALICE}`);
         assert.deepStrictEqual(balances, [
           {
@@ -70,6 +85,24 @@ layer(TwoChains, { excludeTestServices: true })("the API", (it) => {
 
         const { body: bobs } = yield* get(`/balances/${BOB}`);
         assert.strictEqual(bobs[0].amount, "1.5");
+
+        // Somebody whom many paid, on another chain.
+        const sqlite = new DatabaseSync(database);
+        sqlite.exec(`INSERT INTO transfers
+          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20001)
+          SELECT 1, i, 0, '0x', '0x', '${ALICE}', '${CAROL}', '1' FROM n`);
+        sqlite.exec(`INSERT INTO transfers VALUES
+          (1, 30000, 0, '0x', '0x', '${CAROL}', '${CAROL}', '7')`);
+        sqlite.close();
+        const store = yield* Store;
+        const hers = yield* store.transfers({ chainId: 1, account: CAROL, limit: 2 });
+        assert.deepStrictEqual(
+          hers.map(({ block }) => block),
+          [30_000, 20_001],
+        );
+        const { status, body } = yield* get(`/balances/${CAROL}`);
+        assert.strictEqual(status, 422);
+        assert.include(body.error, "more than 20000 transfers");
 
         for (const [path, culprit] of [
           ["/transfers", "chain"],
@@ -96,7 +129,7 @@ layer(TwoChains, { excludeTestServices: true })("the API", (it) => {
           assert.strictEqual(status, 404, list);
           assert.include(body.error, "99");
         }
-      }).pipe(Effect.provide(indexing([usdc, weth], yield* temporaryDatabase)));
+      }).pipe(Effect.provide(indexing([usdc, weth], database)));
     }).pipe(Transport.on(first)),
   );
 });

@@ -24,8 +24,10 @@ export const residue = <A, E, R>(
       for (let tries = 0; tries < 400 && secrets.some((secret) => left(secret) > 0); tries++)
         yield* Effect.sleep(5);
     });
+    // The library makes no `Buffer`. Node cuts the small ones out of memory that they share, and the
+    // secrets of the test may be in it.
     const see = <T extends Uint8Array>(array: T): T => {
-      if (array.byteLength < 2 ** 16) seen.add(array.buffer);
+      if (array.byteLength < 2 ** 16 && !Buffer.isBuffer(array)) seen.add(array.buffer);
       return array;
     };
     const Bytes = globalThis.Uint8Array;

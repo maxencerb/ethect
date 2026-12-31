@@ -187,6 +187,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@ethect/core": "workspace:*",
+        "@ethect/ui": "workspace:*",
         "effect": "catalog:",
         "react": "catalog:examples",
         "react-dom": "catalog:examples",
@@ -284,6 +285,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@ethect/core": "workspace:*",
+        "@ethect/ui": "workspace:*",
         "effect": "catalog:",
         "react": "catalog:examples",
         "react-dom": "catalog:examples",
@@ -415,6 +417,7 @@
         "entry-point-0.8": "catalog:",
         "entry-point-0.9": "catalog:",
         "happy-dom": "catalog:",
+        "hardhat-predeploy": "catalog:",
         "micro-eth-signer": "catalog:",
         "react": "catalog:examples",
         "react-dom": "catalog:examples",
@@ -424,6 +427,18 @@
       },
       "peerDependencies": {
         "effect": "catalog:",
+      },
+    },
+    "packages/runtime-tests": {
+      "name": "@ethect/runtime-tests",
+      "devDependencies": {
+        "@effect/platform-node": "catalog:",
+        "@effect/vitest": "catalog:",
+        "@types/node": "catalog:",
+        "effect": "catalog:",
+        "miniflare": "catalog:app",
+        "typescript": "catalog:",
+        "vite-plus": "catalog:",
       },
     },
     "packages/type-tests": {
@@ -485,7 +500,6 @@
       "name": "@ethect/walletconnect",
       "version": "0.1.0-alpha.4",
       "dependencies": {
-        "@noble/ciphers": "catalog:",
         "@noble/curves": "catalog:",
         "@noble/hashes": "catalog:",
       },
@@ -503,6 +517,10 @@
         "effect": "catalog:",
       },
     },
+    "tools/hardhat": {
+      "name": "hardhat",
+      "version": "3.0.0",
+    },
   },
   "overrides": {
     "vite": "catalog:",
@@ -515,7 +533,6 @@
     "@effect/platform-node": "4.2.3",
     "@effect/vitest": "4.2.3",
     "@gnosis.pm/safe-contracts": "1.3.0",
-    "@noble/ciphers": "^2.5.0",
     "@noble/curves": "^2.5.2",
     "@noble/hashes": "^2.5.1",
     "@openzeppelin/contracts": "5.6.1",
@@ -533,6 +550,7 @@
     "entry-point-0.8": "npm:@account-abstraction/contracts@0.8.0",
     "entry-point-0.9": "npm:@account-abstraction/contracts@0.9.0-rc.1",
     "happy-dom": "^21.0.4",
+    "hardhat-predeploy": "1.0.1",
     "micro-eth-signer": "^0.21.0",
     "typescript": "^7.1.2",
     "viem": "^2.58.16",
@@ -542,6 +560,7 @@
   "catalogs": {
     "app": {
       "@cloudflare/vite-plugin": "2.2.3",
+      "miniflare": "5.20261217.1",
     },
     "checkers": {
       "tsrs": "7.1.0",
@@ -825,6 +844,8 @@
     "@ethect/example-weth": ["@ethect/example-weth@workspace:examples/weth"],
 
     "@ethect/examples-devnet": ["@ethect/examples-devnet@workspace:examples/devnet"],
+
+    "@ethect/runtime-tests": ["@ethect/runtime-tests@workspace:packages/runtime-tests"],
 
     "@ethect/type-tests": ["@ethect/type-tests@workspace:packages/type-tests"],
 
@@ -1553,6 +1574,10 @@
     "h3": ["h3@1.15.11", "", { "dependencies": { "cookie-es": "^1.2.3", "crossws": "^0.3.5", "defu": "^6.1.6", "destr": "^2.0.5", "iron-webcrypto": "^1.2.1", "node-mock-http": "^1.0.4", "radix3": "^1.1.2", "ufo": "^1.6.3", "uncrypto": "^0.1.3" } }, "sha512-L3THSe2MPeBwgIZVSH5zLdBBU90TOxarvhK9d04IDY2AmVS8j2Jz2LIWtwsGOU3lu2I5jCN7FNvVfY2+XyF+mg=="],
 
     "happy-dom": ["happy-dom@21.0.4", "", { "dependencies": { "@types/node": ">=20.0.0", "@types/whatwg-mimetype": "^3.0.2", "@types/ws": "^8.18.1", "buffer-image-size": "^0.6.4", "entities": "^7.0.1", "whatwg-mimetype": "^3.0.0", "ws": "^8.21.0" } }, "sha512-tFm+GaLBgo6o0awHnvHaNoraVo27qJ+2tZEtZ+cIa08hXbeitrxAJajLI05hsUy/2/YTKcUjQYzHe5mCcraLBw=="],
+
+    "hardhat": ["hardhat@workspace:tools/hardhat"],
+
+    "hardhat-predeploy": ["hardhat-predeploy@1.0.1", "", { "peerDependencies": { "hardhat": "^3.0.0" } }, "sha512-PDrPNW5rfwgsYzycDIObzj38pAzbasV4yqI/vTwuxvIEyxsefffkMh1yl5nmBtkgq4eYxLwLT7dLEpoYPRSbug=="],
 
     "has-flag": ["has-flag@5.0.1", "", {}, "sha512-CsNUt5x9LUdx6hnk/E2SZLsDyvfqANZSUq4+D3D8RzDJ2M+HDTIkF60ibS1vHaK55vzgiZw1bEPFG9yH7l33wA=="],
 

@@ -13,7 +13,8 @@
  * ```
  */
 import { Effect } from "effect";
-import { isDelegated } from "../delegation/code.ts";
+import { saysHowToDeploy } from "../crypto/signature/erc6492.ts";
+import { isContract } from "../delegation/code.ts";
 import { ask } from "../internal/ask.ts";
 import { SafeError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -68,15 +69,23 @@ export const signedBy: (
   Transport.Transport
 > = Effect.fnUntraced(function* (signer, owner, version, { data, bytes }) {
   const code = yield* ask(getCode(owner, "latest"));
-  const contract = code !== "0x" && !isDelegated(code);
+  const contract = isContract(code);
+  const because = (message: string) => new SafeError({ reason: { _tag: "Contract" }, message });
+  const onChain = () =>
+    because(
+      `${owner} is a contract, and a Safe of version ${version} takes no signature that ${owner} makes out of the chain: have it approve on chain, with Safe.Contract(safe).approveHash(safeTxHash)`,
+    );
   // asked before the owner is: its own owners may take days to sign for nothing
-  if (contract && isLegacy(version)) {
-    return yield* new SafeError({
-      reason: { _tag: "Contract" },
-      message: `${owner} is a contract, and a Safe of version ${version} takes no signature that ${owner} makes out of the chain: have it approve on chain, with Safe.Contract(safe).approveHash(safeTxHash)`,
-    });
-  }
+  if (contract && isLegacy(version)) return yield* onChain();
   const signature = yield* signer.signTypedData(owner, data);
+  // only now does an address without code say that it is no key
+  if (code === "0x" && saysHowToDeploy(signature)) {
+    return yield* isLegacy(version)
+      ? onChain()
+      : because(
+          `${owner} is a smart account that is not deployed yet, and a Safe asks the account itself about its signature: send a transaction with it first, then sign again`,
+        );
+  }
   const own = byKey(bytes, { owner, signature });
   if (own !== undefined) return own;
   const [confirmation] = contract

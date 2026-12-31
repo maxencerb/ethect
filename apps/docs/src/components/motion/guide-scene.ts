@@ -1,13 +1,9 @@
-type Sprite = HTMLElement | SVGSVGElement;
+import { arc, clamp, ease, write } from "./timeline";
 
-const arc = (value: number) => Math.sin(Math.PI * value);
+type Sprite = HTMLElement | SVGSVGElement;
 
 function show(sprite: Sprite, visible: boolean) {
   sprite.toggleAttribute(sprite instanceof SVGSVGElement ? "data-hidden" : "hidden", !visible);
-}
-
-function text(element: Element, value: string) {
-  if (element.textContent !== value) element.textContent = value;
 }
 
 function move(sprite: Sprite, left: number, top: number, scale = 1, angle = 0, flip = 1) {
@@ -35,10 +31,7 @@ export function guideScene(host: HTMLElement) {
   const records = Array.from(scene.querySelectorAll<HTMLElement>(".record"));
 
   return (index: number, time: number) => {
-    const glide = (start: number, duration: number) => {
-      const progress = Math.min(1, Math.max(0, (time - start) / duration));
-      return progress * progress * (3 - 2 * progress);
-    };
+    const glide = (start: number, duration: number) => ease(clamp((time - start) / duration));
     const hop = (start: number, duration = 0.6) => arc(glide(start, duration));
     const turn = (start: number) => Math.abs(Math.cos(Math.PI * glide(start, 0.46)));
     const burst = (left: number, top: number, start: number) => {
@@ -56,7 +49,7 @@ export function guideScene(host: HTMLElement) {
       const press = signing ? hop(stamp - 0.48, 0.96) : 0;
       const watch = waiting && time >= 6 && time < 9.6;
       const pose = signing ? hop(stamp - 0.9, 1.8) : 0;
-      text(amount, failed && time >= 6 ? "Max 80" : waiting ? "Tx.wait" : "100 USDC");
+      write(amount, failed && time >= 6 ? "Max 80" : waiting ? "Tx.wait" : "100 USDC");
       show(key, signing);
       move(key, 53 + 7 * press, 31 + (time < 6 ? 14 : 40) * press, pose, 28 * press);
       hero.style.setProperty("--oh", failed && time > 2.2 ? "1" : "0");
@@ -75,7 +68,7 @@ export function guideScene(host: HTMLElement) {
         const start = 6.05 + position * 1.02;
         const progress = glide(start, 0.5);
         show(block, watch && time >= start);
-        text(block.querySelector("span")!, `#${104 + position}`);
+        write(block.querySelector("span")!, `#${104 + position}`);
         move(block, 37.5 + position * 12.5, 74 - hop(start) * 5, progress * (1 - glide(9, 0.6)));
         block.style.setProperty("--face", position === 2 ? "var(--mint)" : "var(--violet)");
       });
@@ -103,7 +96,7 @@ export function guideScene(host: HTMLElement) {
           status = row ? "Revert" : "OK";
           tone = row ? "rose" : "white";
         }
-        text(slot, status);
+        write(slot, status);
         slot.toggleAttribute("data-tone", status !== "Ready");
         slot.style.setProperty("--tone", `var(--${tone})`);
         move(slot, 83.5, top, 1 + 0.07 * (hop(waiting ? checked : simulated) + hop(mined)));
@@ -115,12 +108,12 @@ export function guideScene(host: HTMLElement) {
         );
         if (!waiting && time < 3) {
           const travel = glide(0.1, 1.55);
-          text(value, row ? "deposit" : "approve");
+          write(value, row ? "deposit" : "approve");
           move(parcel, 16.5 + 67 * travel, top, 0.85 * arc(travel), 6 * arc(travel));
         } else if (failed) {
           const back = glide(3, 1.1);
           show(parcel, row === 1 || time >= 6);
-          text(value, !row ? "0 signed" : time < 6.23 ? "TxReverted" : "100 > 80");
+          write(value, !row ? "0 signed" : time < 6.23 ? "TxReverted" : "100 > 80");
           move(
             parcel,
             83.5 - 33.5 * back,
@@ -131,7 +124,7 @@ export function guideScene(host: HTMLElement) {
           );
         } else if (time >= 12) {
           const order = 12.1 + row * 0.55;
-          text(value, time < order + 0.23 ? hash : `[${row}] ${hash}`);
+          write(value, time < order + 0.23 ? hash : `[${row}] ${hash}`);
           move(parcel, 50, top - 3 * hop(order), 1, 0, turn(order));
         } else if (waiting || time >= 9) {
           // Follow the same hash on the way out and its receipt on the way back.
@@ -141,16 +134,16 @@ export function guideScene(host: HTMLElement) {
           const retry = waiting && row === 1 && time >= 9.6;
           const trip = retry ? glide(9.6, 0.8) - glide(mined, 1) : query - back;
           show(parcel, !(row && watch));
-          text(value, waiting && row && time >= checked && time < 6 ? "null" : hash);
+          write(value, waiting && row && time >= checked && time < 6 ? "null" : hash);
           move(parcel, 50 + 33.5 * trip, top - 3 * arc(trip), 1 - trip);
         } else if (time >= sent) {
           const back = glide(sent, 0.7);
-          text(value, hash);
+          write(value, hash);
           move(parcel, 83.5 - 33.5 * back, top - 3 * arc(back), back);
         } else {
           const take = glide(sign, 0.6);
           const send = glide(sign + 1.3, 0.95);
-          text(value, `nonce ${7 + row}`);
+          write(value, `nonce ${7 + row}`);
           move(
             parcel,
             16.5 + 33.5 * (take + send),
@@ -175,7 +168,7 @@ export function guideScene(host: HTMLElement) {
     show(chain, !receipt);
     chain.style.setProperty("--scan", `${scan * 100}%`);
     show(note, !receipt || time < 3.6);
-    text(note, receipt ? "0x9f…1a" : time < 9 ? "Transfer" : "2 logs");
+    write(note, receipt ? "0x9f…1a" : time < 9 ? "Transfer" : "2 logs");
     const request = receipt ? glide(0.4, 2.2) : 0;
     move(note, 38 - 5 * request, 78 - 38 * request, receipt ? 1 - glide(3, 0.6) : 1);
     blocks.forEach((block, position) => {
@@ -190,7 +183,7 @@ export function guideScene(host: HTMLElement) {
       if (receipt) name = log ? `log ${position}` : "Mined";
       block.toggleAttribute("data-log", log);
       block.style.setProperty("--face", `var(--${face})`);
-      text(block.querySelector("span")!, name);
+      write(block.querySelector("span")!, name);
       move(
         block,
         14 + 24 * position,
@@ -205,8 +198,8 @@ export function guideScene(host: HTMLElement) {
       show(record, travel > 0 && (receipt || row > 0));
       const title = receipt ? "Transfer" : `past[${row - 1}]`;
       const field = receipt ? ["100n", "90n", "10n"][row] : row === 1 ? "50n" : "100n";
-      text(record.firstElementChild!, receipt || decoded ? title : row === 1 ? "0x…32" : "0x…64");
-      text(record.lastElementChild!, decoded ? field : "");
+      write(record.firstElementChild!, receipt || decoded ? title : row === 1 ? "0x…32" : "0x…64");
+      write(record.lastElementChild!, decoded ? field : "");
       record.style.setProperty("--ink", "var(--mint)");
       move(
         record,

@@ -39,6 +39,7 @@ import {
   SubscriptionRef,
 } from "effect";
 import { growing } from "../../internal/growing.ts";
+import { plainly } from "../../internal/quoted.ts";
 import { SafeAppError } from "../../internal/safeAppError.ts";
 import type { Frame } from "./frame.ts";
 import type { Around, SafeApp } from "./service.ts";
@@ -97,7 +98,7 @@ const refused = (method: string, { error }: Answer) => {
   const answer = Predicate.isString(error) ? error : undefined;
   return new SafeAppError({
     reason: { _tag: "Refused", ...(answer === undefined ? {} : { answer }) },
-    message: `Safe{Wallet} refused ${method}: ${answer ?? "it does not say why"}`,
+    message: `Safe{Wallet} refused ${method}: ${plainly(answer ?? "it does not say why")}`,
   });
 };
 

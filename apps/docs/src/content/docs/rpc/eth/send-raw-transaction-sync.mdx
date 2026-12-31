@@ -41,7 +41,7 @@ One call sends the bytes and returns the [`Receipt`](/rpc/types/receipt/): there
 nothing to poll.
 
 The bytes are a signed transaction.
-[`Signer.signTransaction`](/reference/signer/sign-transaction/) gives them for a key your
+[`Signer.signTransaction`](/reference/signer/sign-transaction/) gives them in `raw` for a key your
 program holds, and [`Eth.signTransaction`](/rpc/eth/sign-transaction/) for a key the node
 holds. [`Tx.send`](/reference/tx/send/) signs and sends in one step.
 
@@ -118,7 +118,7 @@ Left out, the param is not sent and the node applies its own limit.
 
 - **A revert is not a failure.** The receipt of a reverted transaction is a success of the
   call. Read `receipt.status`.
-- **A timeout is not a rejection.** The transaction is in the pool and can still be mined.
+- **A timeout is not a rejection.** The transaction can still be mined.
   The error carries its hash: ask for the receipt later.
 - **The timeout has a reason.** The code `4` is `TransactionNotMinedInTime`, and `error.data`
   is the hash of the transaction, typed `unknown`.
@@ -128,8 +128,8 @@ Left out, the param is not sent and the node applies its own limit.
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

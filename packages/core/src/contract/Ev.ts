@@ -155,7 +155,10 @@ export interface WatchOptions<E extends Events> extends Omit<Filter<E>, "toBlock
    * `"finalized"`. Default `0`: at once, and a reorg may take one back (`log.removed`).
    */
   readonly confirmations?: number | "safe" | "finalized";
-  /** How often to ask a transport that cannot push. Default: the block time. */
+  /**
+   * How often to ask a transport that cannot push. Default: what `Block.Interval` says, which is
+   * half the block time.
+   */
   readonly interval?: Duration.Input;
   /**
    * When to ask again after a node that failed. The stream then goes on after the last thing it
@@ -189,6 +192,10 @@ export interface Source {
  * The source `Ev.watch` reads. Its default is `Ev.subscription`, which is
  * `Ev.filter` on a transport that cannot push, which is `Ev.polling` on a node
  * that has no filters.
+ *
+ * A node may take the subscription and push nothing. So one that pushed no log for a minute is asked
+ * for those of the last blocks: again after twice as long each time, up to ten minutes. When it has one
+ * that it did not push, `Ev.filter` takes over, and the log has a warning.
  */
 export const Source: Context.Reference<Source> = source;
 
@@ -202,18 +209,34 @@ export const Source: Context.Reference<Source> = source;
  * says what a node knows the event by: its `signature` and its `topic`. Its
  * `indexed` holds the types of the fields stored in topics, which a filter
  * encodes its values with.
+ *
+ * An event that the contract declares `anonymous` says so. It has no `topic`: no log names it, so a
+ * log is one when it has as many topics as the event has indexed fields, and decodes. Read those of
+ * one contract at a time. A filter of it needs the `address`.
+ *
+ * ```ts
+ * class LogNote extends Ev.make("LogNote", fields, { anonymous: true }) {}
+ * ```
  */
-export const make = <const Name extends string, const F extends Abi.Fields = {}>(
+export const make = <
+  const Name extends string,
+  const F extends Abi.Fields = {},
+  const Anonymous extends boolean = false,
+>(
   name: Name,
   fields?: F & Solidity<F>,
+  options?: {
+    /** Whether the contract declares the event `anonymous`. Default: `false`. */
+    readonly anonymous?: Anonymous;
+  },
 ): (new (value: FieldsOf<F> & Emitted) => FieldsOf<F> & Emitted & { readonly _tag: Name }) & {
   /** `Transfer(address,address,uint256)` */
   readonly signature: string;
-  /** The hash of the signature: the first topic of its logs. */
-  readonly topic: Hash.Hash;
+  /** The hash of the signature: the first topic of its logs. An anonymous event has none. */
+  readonly topic: Anonymous extends true ? undefined : Hash.Hash;
   readonly indexed: IndexedOf<F>;
 } => {
-  const definition = Internal.define(name, fields ?? {});
+  const definition = Internal.define(name, fields ?? {}, options?.anonymous === true);
   return class extends Data.TaggedClass(name)<{ readonly [field: string]: unknown }> {
     static readonly [Internal.TypeId] = definition;
     static readonly signature = definition.signature;

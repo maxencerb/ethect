@@ -6,8 +6,8 @@
     pointer-events: auto;
     visibility: visible;
   }
-  /* In the corner where no window of an extension opens. */
-  & .ethect-reminder:popover-open {
+  /* In the corner where no window of an extension opens. A browser may have no popovers. */
+  & .ethect-reminder:is(:popover-open, :not([popover])) {
     position: fixed;
     inset: auto;
     inset-block-end: 16px;
@@ -53,7 +53,7 @@
     align-self: start;
   }
   @media (width <= 580px) {
-    & .ethect-reminder:popover-open {
+    & .ethect-reminder:is(:popover-open, :not([popover])) {
       --_rise: -12px;
       inset-block: max(12px, env(safe-area-inset-top, 0px)) auto;
       inset-inline: 12px;

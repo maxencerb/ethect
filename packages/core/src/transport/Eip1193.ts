@@ -17,11 +17,11 @@ import { addListener } from "../internal/provider.ts";
 import * as Quantity from "../primitives/Quantity.ts";
 import * as RpcError from "../errors/RpcError.ts";
 import type { TransportError } from "../errors/TransportError.ts";
-
 import * as Made from "./made.ts";
-export { Deadline } from "./deadline.ts";
 import { layer as transport } from "./provider.ts";
 import type { Subscriptions, Transport } from "./service.ts";
+
+export { Deadline } from "./deadline.ts";
 
 /** An EIP-1193 provider. */
 export interface Provider {
@@ -124,8 +124,8 @@ export const disconnect = (provider: Provider): Stream.Stream<RpcError.RpcError,
  * `Layer.merge(Eip1193.bare(provider), Call.direct)`.
  *
  * Each request is logged at the Debug level once it is answered, with its method, how long it
- * took, its params, and the answer or the error as the provider gave them. A provider has no
- * URL, and its requests carry no key: nothing secret is written.
+ * took and how it ended. Its params and its answer are not in the log: they may hold the URL of a
+ * node, a message or a signature.
  */
 export const bare: (provider: Provider) => Layer.Layer<Transport | Subscriptions> = transport;
 

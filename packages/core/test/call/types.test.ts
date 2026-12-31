@@ -494,3 +494,81 @@ describe("the types of Call.suffix", () => {
     void (() => Call.suffix("my-app"));
   });
 });
+
+describe("the keys of the options of a read", () => {
+  const calls = [balanceOf(user).at(TOKEN)] as const;
+  const atStart = { batch: false, blockNumber: 0n };
+
+  it("are those it knows, in options kept in a variable too", () => {
+    void (() => [
+      // @ts-expect-error give `block`: the latest block was read
+      Call.all(calls, atStart),
+      // @ts-expect-error nor beside a mode
+      Call.all(calls, { ...atStart, mode: "result" }),
+      // @ts-expect-error nor written in the call
+      Call.all(calls, { batch: false, blockNumber: 0n }),
+      // @ts-expect-error another answer was forgotten
+      Call.forget(calls[0], atStart),
+      // @ts-expect-error the key was the one of another block
+      Call.cacheKey(calls[0], atStart),
+      // @ts-expect-error a mode is one it has
+      Call.all(calls, { mode: "results" }),
+    ]);
+  });
+
+  it("are refused in a sentence, which names the key and the right one", () => {
+    // The compiler shows the type of such a key: "Type 'bigint' is not assignable to type '…'".
+    // That sentence is the one value the key takes, so this compiles while the words are these.
+    void (() => [
+      Call.all(calls, {
+        blockNumber: "`blockNumber` is no option of Call.all: give `block`",
+        account: "`account` is no option of Call.all: give `from`",
+        allowFailure: "`allowFailure` is no option of Call.all: give `mode`",
+        concurrency: "`concurrency` is no option of Call.all",
+      }),
+      Call.forget(calls[0], {
+        blockNumber: "`blockNumber` is no option of Call.forget: give `block`",
+        mode: "`mode` is no option of Call.forget",
+      }),
+      Call.cacheKey(calls[0], {
+        account: "`account` is no option of Call.cacheKey: give `from`",
+      }),
+    ]);
+    // what has any type fits a sentence: it is refused as before
+    const answer: any = 5;
+    void (() => [
+      // @ts-expect-error the block of a server's answer
+      Call.all(calls, { blockNumber: answer }),
+      // @ts-expect-error nor to forget
+      Call.forget(calls[0], { blockNumber: answer }),
+    ]);
+  });
+
+  it("change nothing of what is inferred", () => {
+    const outcomes = Call.all(calls, { mode: "result" });
+    expectTypeOf(outcomes).toEqualTypeOf<
+      Effect.Effect<
+        readonly [Result.Result<bigint, Revert.Revert | Abi.Error>],
+        Transport.Error,
+        Needs
+      >
+    >();
+    const saved = { block: 1n, mode: "result" } as const;
+    expectTypeOf(Call.all(calls, saved)).toEqualTypeOf<typeof outcomes>();
+    const plain = Call.all(calls);
+    expectTypeOf(Call.all(calls, undefined)).toEqualTypeOf<typeof plain>();
+    const block = { block: 1n, batch: false };
+    expectTypeOf(Call.all(calls, block)).toEqualTypeOf<typeof plain>();
+    const some = (at: bigint | undefined) =>
+      Call.all(calls, { ...(at !== undefined && { block: at }), fresh: true });
+    expectTypeOf(some).returns.toEqualTypeOf<typeof plain>();
+  });
+
+  it("go through a function of the program", () => {
+    const plain = (options?: Call.ReadOptions) => Call.all(calls, options);
+    const either = <M extends "result" | undefined = undefined>(
+      options?: Call.ReadOptions & { readonly mode?: M },
+    ) => Call.all(calls, options);
+    void [plain, either];
+  });
+});

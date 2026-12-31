@@ -9,7 +9,7 @@ import { about, read as revertOf } from "../contract/internal/error.ts";
 import type * as Fn from "../contract/Fn.ts";
 import type * as Revert from "../contract/Revert.ts";
 import { asked, functionOf, TypeId } from "../contract/internal/function.ts";
-import * as Transport from "../transport/service.ts";
+import type * as Transport from "../transport/service.ts";
 import type { Reader, ReadOptions, Request } from "./Call.ts";
 import { moving } from "../internal/chain.ts";
 import { merge } from "../internal/merge.ts";
@@ -23,6 +23,7 @@ import {
   memoryOf,
   Pending,
   type Sink,
+  transportOf,
   under,
 } from "./cache/memory.ts";
 import { alike, patienceOf } from "./patience.ts";
@@ -86,11 +87,14 @@ const changed = (options: ReadOptions) =>
   options.stateOverride !== undefined ||
   options.blockOverride !== undefined;
 
+/** One sender, gas limit and set of overrides for the whole batch. */
+export const canBatch = (options: ReadOptions) =>
+  options.batch !== false && options.from === undefined && !changed(options);
+
 /** The request of a call, under options already merged. */
 const requestFrom = (call: Internal.Any, options: ReadOptions) =>
   Result.map(Internal.encode(call), ({ to, data }): Request => {
     const { from, gas, stateOverride, blockOverride } = options;
-    const alone = changed(options);
     // what the function says one call takes: a weight the batching reader counts, never sent.
     // Raw bytes have no function: the `fn` of a string is nothing
     const weight = (call.data as Fn.Data<unknown>).fn?.[TypeId].rules.gas;
@@ -100,14 +104,14 @@ const requestFrom = (call: Internal.Any, options: ReadOptions) =>
       data,
       block: options.block ?? "latest",
       ...(from !== undefined && { from }),
-      ...(alone &&
+      ...(changed(options) &&
         (Object.fromEntries(
           Object.entries({ gas, stateOverride, blockOverride }).filter(
             ([, option]) => option !== undefined,
           ),
         ) as Pick<Request, "gas" | "stateOverride" | "blockOverride">)),
       // a batch is one call from one sender
-      batch: (options.batch ?? true) && from === undefined && !alone,
+      batch: canBatch(options),
       ...(isOfState(call) ? { state: call.state } : {}),
     };
   });
@@ -188,10 +192,7 @@ export interface Around {
 export const aroundOf = (fiber: Fiber.Fiber<unknown, unknown>): Around => ({
   options: fiber.getRef(Options),
   caching: fiber.getRef(Caching),
-  transport: Context.getUnsafe(
-    fiber.context as Context.Context<Transport.Transport>,
-    Transport.Transport,
-  ),
+  transport: transportOf(fiber),
 });
 
 /**

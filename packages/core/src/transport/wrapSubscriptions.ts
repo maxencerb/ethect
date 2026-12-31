@@ -13,9 +13,8 @@ import { Effect, type Scope, Stream } from "effect";
 import type * as Chain from "../chain/Chain.ts";
 import { around, started } from "./around.ts";
 import type { Connected } from "./connector.ts";
-import * as Liveness from "./liveness.ts";
-import type { Error, Opened, Subscriptions } from "./service.ts";
-import { remade, remaking } from "./through.ts";
+import type { Error, Opened } from "./service.ts";
+import { changed } from "./through.ts";
 import type { Needs, Provides, Request, Self, Wrap } from "./Transport.ts";
 
 /**
@@ -34,7 +33,7 @@ import type { Needs, Provides, Request, Self, Wrap } from "./Transport.ts";
  *
  * `subscribe` is given the params of a subscription, `next` to open it, and
  * `{ chain, transport, model }`. It gives back the stream of the times the node takes the
- * subscription, each with its `items`: both `subscribe` and `opened` of the transport are made
+ * subscription, each with its `items`: what the `Subscriptions` of the transport give is made
  * of it.
  *
  * `init` makes the model, as the one of `Transport.wrap` does: once for each transport, in the
@@ -62,25 +61,12 @@ export const wrapSubscriptions =
       const request = ({ method, params }: Request) => inner.request(method, params);
       // A transport that does not push has nothing to wrap: it is left as it is.
       if (pusher === undefined) return Effect.succeed({ request, subscriptions: undefined });
-      return Effect.map(started<Model, R, RInit>(wrapping.init, where), ({ self, within }) => {
-        /** `subscribe` around subscriptions. */
-        const pushing = (subscriptions: Subscriptions["Service"]): Subscriptions["Service"] => {
-          const opened = (params: ReadonlyArray<unknown>) =>
-            Stream.updateContext(wrapping.subscribe(params, subscriptions.opened, self), within);
-          return Liveness.mark(
-            remaking(
-              {
-                opened,
-                // The items of each time the node took the subscription, one after the other.
-                subscribe: (params) => opened(params).pipe(Stream.switchMap(({ items }) => items)),
-              },
-              // A wrap of requests put around this one: their calls go through it, below this.
-              (through) => pushing(remade(subscriptions, through)),
-            ),
-            // the connection is the same one: what is known of it is known of this too
-            Liveness.of(subscriptions),
-          );
-        };
-        return { request, subscriptions: pushing(pusher) };
-      });
+      return Effect.map(started<Model, R, RInit>(wrapping.init, where), ({ self, within }) => ({
+        request,
+        subscriptions: changed(
+          pusher,
+          (opened) => (params) =>
+            Stream.updateContext(wrapping.subscribe(params, opened, self), within),
+        ),
+      }));
     }) as unknown as Connected<Needs<C> | R | Exclude<RInit, Scope.Scope>, Provides<C>>;

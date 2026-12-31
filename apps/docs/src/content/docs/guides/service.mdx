@@ -78,7 +78,8 @@ export const SavingsLive = (address: Address.Address) =>
   );
 ```
 
-`message` is a sentence for a person, in every failure of ethect. To act on a failure, give it
+`deposit` assumes the signer already approved the vault to take the asset. A failed send may still settle.
+To handle `TxLost` or `TxPartial`, give each
 [a tag of yours](/guides/errors/) before `method` sees it.
 
 ## 3. Wire it
@@ -123,7 +124,7 @@ It prints what the account holds, such as `0n`.
 
 **A service that only reads.** Leave the signer out: `Needs` is `Call.Reader`, and `main.ts` needs no key.
 
-**While gas is dear.** `Tx.limit(30n * Amount.gwei)` after `Tx.send` signs nothing above 30 gwei for a unit of gas.
+**While gas is dear.** `Tx.maxGasPrice(30n * Amount.gwei)` after `Tx.send` signs nothing above 30 gwei for a unit of gas.
 
 **In a test.** Give another layer. No node runs, and no contract is deployed:
 

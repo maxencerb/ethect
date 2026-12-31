@@ -84,7 +84,7 @@ export const smartAccounts = {
         },
         names: ["Calls", "Refused", "Message"],
         steps: [
-          ["Program", "Encode the two calls as before.", "Calls"],
+          ["Program", "Encode the transfer as before.", "Calls"],
           ["Service", "The bundler refuses, with the code of the entry point.", "Estimate the gas"],
           [
             "Program",
@@ -169,6 +169,53 @@ export const smartAccounts = {
           ["Service", "The request is sent, and no answer comes.", "eth_sendUserOperation"],
           ["Service", "The same operation is given again: it is known.", "eth_sendUserOperation"],
           ["Program", "Give the handle, as if nothing happened.", "Tx.Handle"],
+        ],
+      },
+    ],
+  },
+  "reference/erc4337/smart-account/nested": {
+    question: "How is a signature good for one account alone?",
+    paths: [
+      {
+        label: "Typed data",
+        summary: "The order is signed inside a struct that names the account.",
+        demo: {
+          api: "nested(signer, domain).signTypedData(order)",
+          moves: [
+            ["pack", ["Order", "account"], "Struct", "TypedDataSign"],
+            ["sign", "TypedDataSign", "Signature", "65 bytes"],
+            ["pack", ["65 bytes", "the type of Order"], "Signature", "For the account"],
+          ],
+        },
+        names: ["Wrap", "Sign", "Complete"],
+        steps: [
+          ["Program", "Put the order in a struct with the domain of the account.", "TypedDataSign"],
+          ["Signer", "The owner signs it, for the domain of the app.", "signTypedData"],
+          [
+            "Program",
+            "Add what the account needs to make the same hash again.",
+            "Type of the order",
+          ],
+        ],
+      },
+      {
+        label: "Message",
+        summary: "The message is signed for the domain of the account.",
+        demo: {
+          api: "nested(signer, domain).signMessage(message)",
+          moves: [
+            ["pack", ["message", "account"], "Struct", "PersonalSign"],
+            ["sign", "PersonalSign", "Signature", "For the account"],
+          ],
+        },
+        names: ["Wrap", "Sign"],
+        steps: [
+          [
+            "Program",
+            "Put the message in a struct, for the domain of the account.",
+            "PersonalSign",
+          ],
+          ["Signer", "The owner signs it as typed data.", "signTypedData"],
         ],
       },
     ],

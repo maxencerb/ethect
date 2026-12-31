@@ -78,11 +78,13 @@ export function App() {
       <h1>Addresses you follow</h1>
       {user && <Following session={user} busy={busy} act={act} />}
       {user === null && <SignIn connection={connection} busy={busy} act={act} />}
+      {user === undefined && busy && <p>Loading…</p>}
       {status && (
-        <p role="status">
+        <p role={busy ? "status" : "alert"}>
           {status} {busy && <button onClick={cancel}>Cancel</button>}
         </p>
       )}
+      {user === undefined && !busy && <button onClick={() => act(Server.read)}>Try again</button>}
     </main>
   );
 }
@@ -135,6 +137,7 @@ function Following(props: { session: NonNullable<Session>; busy: boolean; act: A
           Sign out
         </button>
       </header>
+      {session.following.length === 0 && <p>You follow nobody yet. Add an address.</p>}
       <ul>
         {session.following.map((address) => (
           <li key={address}>

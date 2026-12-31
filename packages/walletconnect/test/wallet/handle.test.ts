@@ -196,7 +196,7 @@ describe("a signer that gives a handle", () => {
           status: () => Effect.succeed({ _tag, hashes: [hash("7")] }),
           node: (method, [asked]) => {
             if (method === "eth_getTransactionReceipt") return receipt(asked, status);
-            // the block of one that failed is looked at before that is said
+            // its block is looked at before anything is said
             return method === "eth_getBlockByNumber" ? block : null;
           },
         });
@@ -210,7 +210,10 @@ describe("a signer that gives a handle", () => {
       const { ask } = yield* answering({
         submit: () => Effect.succeed(handle),
         status: () => Effect.succeed({ _tag: "Reverted", hashes: [hash("7")] }),
-        node: (method, [asked]) => (method === "eth_getTransactionReceipt" ? receipt(asked) : null),
+        node: (method, [asked]) => {
+          if (method === "eth_getTransactionReceipt") return receipt(asked);
+          return method === "eth_getBlockByNumber" ? block : null;
+        },
       });
       const { code, message } = yield* Effect.flip(ask("eth_sendTransaction", [{ to: bob }]));
       assert.strictEqual(code, -32603);
@@ -303,7 +306,17 @@ describe("a signer that does not do it", () => {
     [
       "gas costs more than its limit",
       new Signer.Error({
-        reason: { _tag: "FeeTooHigh", fee: 9n, limit: 7n },
+        reason: { _tag: "GasPriceTooHigh", gasPrice: 9n, maxGasPrice: 7n },
+        message: "9 wei, marker",
+      }),
+      -32603,
+      true,
+      "The gas costs more than the wallet pays",
+    ],
+    [
+      "all of it costs more than its limit",
+      new Signer.Error({
+        reason: { _tag: "FeeTooHigh", fee: 9n, maxFee: 7n },
         message: "9 wei, marker",
       }),
       -32603,
@@ -434,22 +447,33 @@ describe("a limit said around the wallet", () => {
     ["eth_signTransaction", [pay]],
     ["wallet_sendCalls", [{ id: "mine", calls: [pay] }]],
   ] as const;
-  /** A signer of this kind under a limit of 7 wei, and the limits it was given. */
-  const under = Effect.fnUntraced(function* (picksFees?: Signer.Sender["Service"]["picksFees"]) {
-    const given: Array<bigint | undefined> = [];
+  const both = <A, E, R>(wallet: Effect.Effect<A, E, R>) =>
+    wallet.pipe(Tx.maxGasPrice(7n), Tx.maxFee(9n));
+  /** A signer of this kind under these maxima, and what it was given of them. */
+  const under = Effect.fnUntraced(function* (
+    capsFees?: Signer.Sender["Service"]["capsFees"],
+    maxima: typeof both = both,
+  ) {
+    const given: Array<Tx.Maxima | undefined> = [];
     const { ask, session, wallet } = yield* answering(
       {
-        submit: ({ limit }) => (given.push(limit), sent("1")),
-        signTransaction: (from, _call, _fields, limit) =>
+        submit: ({ maxGasPrice, maxFee }) => (
+          given.push({
+            ...(maxGasPrice !== undefined && { maxGasPrice }),
+            ...(maxFee !== undefined && { maxFee }),
+          }),
+          sent("1")
+        ),
+        signTransaction: (from, _call, _fields, maxima) =>
           Effect.sync(() => {
-            given.push(limit);
+            given.push(maxima);
             return { raw: "0x02", hash: hash("1"), nonce: 0, from, chainId: 1 };
           }),
-        ...(picksFees && { picksFees }),
+        ...(capsFees && { capsFees }),
       },
       {},
       // what an app wants of its transaction is not said by the wallet
-      (wallet) => wallet.pipe(Tx.limit(7n), Tx.from(bob), Tx.fields({ nonce: 3 })),
+      (wallet) => wallet.pipe(maxima, Tx.from(bob), Tx.fields({ nonce: 3 })),
     );
     return { ask, given, batch: wallet.batches.get(session, "mine") };
   });
@@ -458,22 +482,38 @@ describe("a limit said around the wallet", () => {
     Effect.gen(function* () {
       const { ask, given } = yield* under((account) => Effect.succeed(account === alice));
       for (const [method, params] of ways) yield* ask(method, params);
-      assert.deepStrictEqual(given, [7n, 7n, 7n]);
+      const all = { maxGasPrice: 7n, maxFee: 9n };
+      assert.deepStrictEqual(given, [all, all, all]);
     }),
   );
 
-  it.effect("is not dropped by a signer that cannot keep it: it is not asked", () =>
-    Effect.gen(function* () {
-      for (const picksFees of [undefined, () => Effect.succeed(false)]) {
-        const { ask, batch, given } = yield* under(picksFees);
-        for (const [method, params] of ways) {
-          assert.strictEqual((yield* Effect.flip(ask(method, params))).code, 4200, method);
+  it.effect(
+    "is not dropped by a signer that cannot keep it: it is not asked, and the log says why",
+    () => {
+      const logged: Array<string> = [];
+      const logger = Logger.make(({ message }) => void logged.push(String(message)));
+      return Effect.gen(function* () {
+        for (const [capsFees, maxima, name] of [
+          [undefined, both, "maxFee"],
+          [() => Effect.succeed(false), both, "maxFee"],
+          [undefined, Tx.maxFee(9n) as typeof both, "maxFee"],
+          [undefined, Tx.maxGasPrice(7n) as typeof both, "maxGasPrice"],
+        ] as const) {
+          const { ask, batch, given } = yield* under(capsFees, maxima);
+          for (const [method, params] of ways) {
+            logged.length = 0;
+            const refused = yield* Effect.flip(ask(method, params));
+            assert.strictEqual(refused.code, 4200, method);
+            assert.deepStrictEqual(logged, [
+              `The app was told "${refused.message}". What the signer said: This signer works as a wallet does: it holds no \`${name}\`. Nothing was sent. Use a signer with a key, or no \`Tx.${name}\` around the wallet. One of your own says with \`capsFees\` that it holds both maxima`,
+            ]);
+          }
+          assert.lengthOf(given, 0);
+          // the app may ask for them again
+          assert.isUndefined(yield* batch);
         }
-        assert.lengthOf(given, 0);
-        // the app may ask for them again
-        assert.isUndefined(yield* batch);
-      }
-    }),
+      }).pipe(Effect.provide(Logger.layer([logger])));
+    },
   );
 });
 
@@ -483,6 +523,7 @@ describe("several calls", () => {
     (mined: Record<string, string>) =>
     (method: string, [asked]: readonly [string]): unknown => {
       const status = mined[asked];
+      if (method === "eth_getBlockByNumber") return block;
       return method === "eth_getTransactionReceipt" && status !== undefined
         ? receipt(asked, status)
         : null;
@@ -541,6 +582,39 @@ describe("several calls", () => {
     }),
   );
 
+  it.effect("of a smart account are told with its own logs, and as failed when they did", () =>
+    Effect.gen(function* () {
+      // its transaction is the one of a bundler: a success, with an operation of somebody else first
+      let state: Tx.Handle.Status = { _tag: "Pending" };
+      const mined = node({ [hash("7")]: "0x1" });
+      const { ask } = yield* answering({
+        atomic: "supported",
+        submit: () => Effect.succeed(handle),
+        status: () => Effect.succeed(state),
+        node: (method, params) => {
+          const answer: any = mined(method, params);
+          if (method !== "eth_getTransactionReceipt") return answer;
+          const logs = [bob, alice].map((address) => ({ ...answer.logs[0], address }));
+          return { ...answer, logs };
+        },
+      });
+      yield* ask("wallet_sendCalls", [{ id: "mine", atomicRequired: true, calls }]);
+      const told = Effect.map(
+        ask("wallet_getCallsStatus", ["mine"]),
+        ({ status, receipts: [receipt] }: any) => [
+          status,
+          receipt.status,
+          receipt.logs.map(({ address }: { readonly address: string }) => address.toLowerCase()),
+        ],
+      );
+      const its = { hashes: [hash("7")], logs: { from: 1, to: 2 } };
+      state = { _tag: "Included", ...its };
+      assert.deepStrictEqual(yield* told, [200, "0x1", [alice]]);
+      state = { _tag: "Reverted", data: "0x", ...its };
+      assert.deepStrictEqual(yield* told, [500, "0x0", [alice]]);
+    }),
+  );
+
   /** What an app is told of calls whose place was taken in block 16, by a transaction in it. */
   const replaced = Effect.fnUntraced(function* () {
     const mined: Record<string, string> = {};
@@ -568,6 +642,31 @@ describe("several calls", () => {
     return { mined, chain, status };
   });
 
+  it.effect("are pending while the node builds the block of their receipt", () =>
+    Effect.gen(function* () {
+      let there: unknown = null;
+      const mined = node({ [hash("7")]: "0x1" });
+      const { ask } = yield* answering({
+        atomic: "ready",
+        submit: () => Effect.succeed(handle),
+        status: () => Effect.succeed({ _tag: "Included", hashes: [hash("7")] }),
+        node: (method, params) =>
+          method === "eth_getBlockByNumber" ? there : mined(method, params),
+      });
+      yield* ask("wallet_sendCalls", [{ id: "mine", atomicRequired: true, calls }]);
+      const status = Effect.map(
+        ask("wallet_getCallsStatus", ["mine"]),
+        (answer: any) => [answer.status, answer.receipts.length] as const,
+      );
+      assert.deepStrictEqual(yield* status, [100, 0]);
+      // that block was made again, by another sequencer
+      there = { ...block, hash: hash("c") };
+      assert.deepStrictEqual(yield* status, [100, 0]);
+      there = block;
+      assert.deepStrictEqual(yield* status, [200, 1]);
+    }),
+  );
+
   it.effect("are over once what took their place is 10 blocks deep: a reorg may undo it", () =>
     Effect.gen(function* () {
       const { mined, chain, status } = yield* replaced();
@@ -582,6 +681,30 @@ describe("several calls", () => {
       // the receipt is of a block that the chain does not have any more
       chain.hash = hash("c");
       assert.deepStrictEqual(yield* status, [100, []]);
+    }),
+  );
+
+  it.effect("are pending while the node answers with the receipt of another transaction", () =>
+    Effect.gen(function* () {
+      const mined = node({ [hash("8")]: "0x1" });
+      const answers = (state: Tx.Handle.Status) =>
+        Effect.gen(function* () {
+          const { ask } = yield* answering({
+            atomic: "ready",
+            submit: () => Effect.succeed(handle),
+            status: () => Effect.succeed(state),
+            node: (method, params) =>
+              method === "eth_getBlockByNumber" && params[0] === "latest"
+                ? { ...block, number: "0x40", timestamp: "0xffff" }
+                : mined(method, method === "eth_getTransactionReceipt" ? [hash("8")] : params),
+          });
+          yield* ask("wallet_sendCalls", [{ id: "mine", atomicRequired: true, calls }]);
+          return ((yield* ask("wallet_getCallsStatus", ["mine"])) as any).status;
+        });
+      assert.strictEqual(yield* answers({ _tag: "Included", hashes: [hash("7")] }), 100);
+      // the same deep receipt is good for its own transaction
+      assert.strictEqual(yield* answers({ _tag: "Dropped", replacedBy: hash("8") }), 400);
+      assert.strictEqual(yield* answers({ _tag: "Dropped", replacedBy: hash("9") }), 100);
     }),
   );
 
@@ -782,6 +905,27 @@ describe("the id of a batch", () => {
       const [session] = yield* again.sessions;
       const known = yield* again.batches.get(session!, "2");
       assert.deepStrictEqual(known, { id: "2", chainId: 1, atomic: true, whole: true });
+    }),
+  );
+
+  it.effect("that cannot be read is no batch that nobody knows", () =>
+    Effect.gen(function* () {
+      const { ask, store } = yield* answering({ submit: () => sent("1") });
+      const { get } = store;
+      const broken = new KeyValueStore.KeyValueStoreError({ method: "get", message: "broken" });
+      // as the request comes, and once it is answered
+      for (const fails of [1, 2]) {
+        let times = 0;
+        Object.assign(store, {
+          get: (name: string) =>
+            Effect.suspend(() =>
+              name.includes("/batch/") && ++times === fails ? Effect.fail(broken) : get(name),
+            ),
+        });
+        const { code, message } = yield* Effect.flip(ask("wallet_getCallsStatus", ["1"]));
+        assert.strictEqual(code, -32603, "another tab may have sent it");
+        assert.include(message, "could not read what it kept of");
+      }
     }),
   );
 

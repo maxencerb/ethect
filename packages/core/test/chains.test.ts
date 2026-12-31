@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { assert, describe, it } from "@effect/vitest";
-import { Duration, Pipeable } from "effect";
+import { Duration, Equal, Hash, Pipeable } from "effect";
 import * as viem from "viem/chains";
 import { address as MULTICALL3 } from "../src/call/batching/multicall3.ts";
 import * as chains from "../src/chains.ts";
@@ -26,25 +26,63 @@ const names = [
   "avalanche",
   "avalancheFuji",
   "gnosis",
+  "gnosisChiado",
   "linea",
   "lineaSepolia",
   "scroll",
   "mantle",
+  "mantleSepoliaTestnet",
   "celo",
   "celoSepolia",
   "worldchain",
+  "worldchainSepolia",
   "ink",
+  "inkSepolia",
   "soneium",
+  "soneiumMinato",
   "zora",
+  "zoraSepolia",
   "katana",
   "berachain",
+  "berachainBepolia",
   "sonic",
+  "sonicTestnet",
   "monad",
+  "monadTestnet",
   "hyperEvm",
   "plasma",
+  "plasmaTestnet",
   "robinhood",
+  "robinhoodTestnet",
   "arc",
+  "arcTestnet",
   "stable",
+  "stableTestnet",
+  "xLayer",
+  "flare",
+  "cronos",
+  "rootstock",
+  "rise",
+  "morph",
+  "sei",
+  "fraxtal",
+  "megaeth",
+  "ronin",
+  "pulsechain",
+  "injective",
+  "etherlink",
+  "immutableZkEvm",
+  "manta",
+  "taiko",
+  "opBNB",
+  "kaia",
+  "apeChain",
+  "coreDao",
+  "kava",
+  "flowMainnet",
+  "citrea",
+  "fluent",
+  "aurora",
   "anvil",
 ] as const;
 
@@ -83,7 +121,10 @@ const ported = (chain: viem.Chain) => {
       http: [...chain.rpcUrls.default.http],
       ...(webSocket ? { webSocket: [...webSocket] } : {}),
     },
-    ...(explorer ? { explorers: [{ name: explorer.name, url: explorer.url }] } : {}),
+    // viem ends some with a slash. Here a path follows the URL
+    ...(explorer
+      ? { explorers: [{ name: explorer.name, url: explorer.url.replace(/\/$/, "") }] }
+      : {}),
     ...(chain.blockTime === undefined ? {} : { blockTime: Duration.millis(chain.blockTime) }),
     ...(Object.keys(contracts).length === 0 ? {} : { contracts }),
     ...(chain.testnet === true ? { testnet: true } : {}),
@@ -100,9 +141,15 @@ const ported = (chain: viem.Chain) => {
  * the explorers are those of the documentation of each chain, or of `ethereum-lists/chains`.
  * `local` says what the library does with the answers read on the chain.
  */
-const beside: Partial<Record<(typeof names)[number], Partial<Chain.Fields>>> = {
+const beside: Partial<
+  Record<(typeof names)[number], { [Name in keyof Chain.Fields]?: Chain.Fields[Name] | undefined }>
+> = {
   // viem gives neither testnet a block time. Their slots are those of Ethereum.
-  sepolia: { blockTime: Duration.seconds(12) },
+  sepolia: {
+    blockTime: Duration.seconds(12),
+    // the other one answers 429 after some thirty requests. This one is of who runs that of Hoodi
+    rpc: { http: ["https://rpc.sepolia.ethpandaops.io"] },
+  },
   hoodi: { blockTime: Duration.seconds(12) },
   // viem names no parent chain. ethereum-lists does, as for the rollups below
   arbitrum: { sourceId: 1 },
@@ -248,6 +295,255 @@ const beside: Partial<Record<(typeof names)[number], Partial<Chain.Fields>>> = {
       webSocket: ["wss://stable-evm-rpc.publicnode.com"],
     },
   },
+  arcTestnet: {
+    // the other nodes viem names are those of providers
+    rpc: { http: ["https://rpc.testnet.arc.io"], webSocket: ["wss://rpc.testnet.arc.io"] },
+    blockTime: Duration.millis(500),
+  },
+  monadTestnet: {
+    rpc: {
+      http: ["https://testnet-rpc.monad.xyz"],
+      webSocket: ["wss://testnet-rpc.monad.xyz"],
+    },
+    explorers: [{ name: "Monadscan", url: "https://testnet.monadscan.com" }],
+    // the block of the receipt. viem names a later one
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 6083n } },
+  },
+  berachainBepolia: {
+    rpc: {
+      http: ["https://bepolia.rpc.berachain.com"],
+      webSocket: ["wss://bepolia.rpc.berachain.com"],
+    },
+  },
+  inkSepolia: {
+    rpc: {
+      http: ["https://rpc-gel-sepolia.inkonchain.com", "https://rpc-qnd-sepolia.inkonchain.com"],
+      webSocket: ["wss://rpc-qnd-sepolia.inkonchain.com"],
+    },
+    blockTime: Duration.seconds(1),
+  },
+  worldchainSepolia: {
+    explorers: [{ name: "Worldscan", url: "https://sepolia.worldscan.org" }],
+  },
+  soneiumMinato: {
+    rpc: {
+      http: ["https://rpc.minato.soneium.org"],
+      webSocket: ["wss://soneium-minato-rpc.publicnode.com"],
+    },
+  },
+  zoraSepolia: {
+    // viem gives the currency the name of the chain
+    nativeCurrency: { name: "Sepolia Ether", symbol: "ETH", decimals: 18 },
+    // the WebSocket viem names does not open
+    rpc: { http: ["https://sepolia.rpc.zora.energy"] },
+    explorers: [{ name: "Explorer", url: "https://sepolia.explorer.zora.energy" }],
+  },
+  plasmaTestnet: {
+    rpc: {
+      http: ["https://testnet-rpc.plasma.to"],
+      webSocket: ["wss://testnet-rpc.plasma.to"],
+    },
+    explorers: [{ name: "PlasmaScan", url: "https://testnet.plasmascan.to" }],
+    blockTime: Duration.seconds(1),
+  },
+  stableTestnet: {
+    // the WebSocket viem names refuses a page
+    rpc: {
+      http: ["https://rpc.testnet.stable.xyz"],
+      webSocket: ["wss://stable-testnet-evm-rpc.publicnode.com"],
+    },
+  },
+  robinhoodTestnet: {
+    rpc: {
+      http: ["https://rpc.testnet.chain.robinhood.com"],
+      webSocket: ["wss://robinhood-sepolia-rpc.publicnode.com"],
+    },
+    blockTime: Duration.millis(250),
+    // viem names no block, and no parent chain
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 2_065_766n } },
+    sourceId: 11_155_111,
+  },
+  mantleSepoliaTestnet: {
+    nativeCurrency: { name: "Sepolia Mantle", symbol: "MNT", decimals: 18 },
+    explorers: [{ name: "Mantlescan", url: "https://sepolia.mantlescan.xyz" }],
+    blockTime: Duration.seconds(2),
+    sourceId: 11_155_111,
+  },
+  gnosisChiado: {
+    nativeCurrency: { name: "Chiado xDAI", symbol: "XDAI", decimals: 18 },
+    explorers: [{ name: "Blockscout", url: "https://gnosis-chiado.blockscout.com" }],
+  },
+  sonicTestnet: {
+    // viem has the id of an earlier testnet. This node, which it names too, is on this one
+    id: 14_601,
+    rpc: {
+      http: ["https://rpc.testnet.soniclabs.com"],
+      webSocket: ["wss://rpc.testnet.soniclabs.com"],
+    },
+    explorers: [{ name: "SonicScan", url: "https://testnet.sonicscan.org" }],
+    blockTime: Duration.millis(4500),
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 12_810n } },
+  },
+  xLayer: {
+    rpc: {
+      http: ["https://rpc.xlayer.tech", "https://xlayerrpc.okx.com"],
+      webSocket: ["wss://ws.xlayer.tech", "wss://xlayerws.okx.com"],
+    },
+    explorers: [{ name: "OKX Explorer", url: "https://web3.okx.com/explorer/xlayer" }],
+    sourceId: 1,
+  },
+  flare: {
+    rpc: {
+      http: ["https://flare-api.flare.network/ext/C/rpc"],
+      webSocket: ["wss://flare-api.flare.network/ext/C/ws"],
+    },
+    blockTime: Duration.millis(1100),
+  },
+  cronos: {
+    // Cronos moved to cronos.com
+    rpc: {
+      http: ["https://evm.cronos.com"],
+      webSocket: ["wss://cronos-evm-rpc.publicnode.com"],
+    },
+    explorers: [{ name: "Cronos Explorer", url: "https://explorer.cronos.com" }],
+    blockTime: Duration.millis(500),
+  },
+  rootstock: {
+    explorers: [{ name: "Rootstock Explorer", url: "https://explorer.rootstock.io" }],
+    blockTime: Duration.seconds(30),
+  },
+  rise: {
+    blockTime: Duration.seconds(1),
+    // viem names no block, and no parent chain
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 0n } },
+    sourceId: 1,
+    // read on the chain: its bridge and its messenger name them
+    opStack: {
+      portal: "0xad92fa18eb74e46db844240623124bf46589db4c" as Address.Address,
+      l1StandardBridge: "0x553257678dd11a6668a92934aab005e420c6535a" as Address.Address,
+    },
+  },
+  morph: {
+    rpc: { http: ["https://rpc.morph.network"], webSocket: ["wss://rpc.morph.network"] },
+    explorers: [{ name: "Morph Explorer", url: "https://explorer.morph.network" }],
+    blockTime: Duration.millis(1700),
+    sourceId: 1,
+  },
+  sei: {
+    rpc: {
+      http: ["https://evm-rpc.sei-apis.com"],
+      webSocket: ["wss://evm-ws.sei-apis.com"],
+    },
+    blockTime: Duration.millis(470),
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 79_351_444n } },
+  },
+  fraxtal: {
+    rpc: { http: ["https://rpc.frax.com"], webSocket: ["wss://fraxtal-rpc.publicnode.com"] },
+    explorers: [{ name: "Fraxscan", url: "https://fraxscan.com" }],
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 0n } },
+    // viem has its portal. Gas is paid in FRAX there, and `Deposit` is for ether
+    opStack: undefined,
+  },
+  megaeth: {
+    // the WebSocket viem names refuses `eth_blockNumber`
+    rpc: { http: ["https://mainnet.megaeth.com/rpc"] },
+    // the one viem names closes on 31 December 2026
+    explorers: [{ name: "Blockscout", url: "https://megaeth.blockscout.com" }],
+  },
+  ronin: { blockTime: Duration.seconds(2), sourceId: 1 },
+  pulsechain: {
+    // the WebSocket viem names does not open
+    rpc: {
+      http: ["https://rpc.pulsechain.com"],
+      webSocket: ["wss://pulsechain-rpc.publicnode.com"],
+    },
+    explorers: [{ name: "PulseScan", url: "https://scan.pulsechain.com" }],
+  },
+  injective: {
+    blockTime: Duration.millis(600),
+    // viem has no Multicall3 there, nor on Fluent
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 127_255_206n } },
+  },
+  etherlink: {
+    rpc: {
+      http: ["https://node.mainnet.etherlink.com"],
+      webSocket: ["wss://node.mainnet.etherlink.com"],
+    },
+    explorers: [{ name: "Etherlink Explorer", url: "https://explorer.etherlink.com" }],
+    blockTime: Duration.millis(1500),
+  },
+  immutableZkEvm: {
+    blockTime: Duration.seconds(2),
+    // viem names another one, deployed later. The usual one is there too
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 3_680_945n } },
+  },
+  manta: {
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+    rpc: {
+      http: ["https://pacific-rpc.manta.network/http"],
+      webSocket: ["wss://pacific-rpc.manta.network/ws"],
+    },
+    blockTime: Duration.seconds(10),
+    sourceId: 1,
+  },
+  taiko: {
+    // the WebSocket viem names does not open
+    rpc: {
+      http: ["https://rpc.mainnet.taiko.xyz"],
+      webSocket: ["wss://taiko-rpc.publicnode.com"],
+    },
+    explorers: [{ name: "Taikoscan", url: "https://taikoscan.io" }],
+    blockTime: Duration.seconds(2),
+    sourceId: 1,
+  },
+  opBNB: {
+    rpc: {
+      http: ["https://opbnb-mainnet-rpc.bnbchain.org"],
+      webSocket: ["wss://opbnb-rpc.publicnode.com"],
+    },
+    // Etherscan no longer has this chain
+    explorers: [{ name: "opBNBScan", url: "https://opbnbscan.com" }],
+    blockTime: Duration.millis(250),
+    // viem has its portal, on BNB Chain. Gas is paid in BNB there, and `Deposit` is for ether
+    opStack: undefined,
+  },
+  kaia: {
+    rpc: {
+      http: ["https://public-en.node.kaia.io"],
+      webSocket: ["wss://public-en.node.kaia.io/ws"],
+    },
+    blockTime: Duration.seconds(1),
+  },
+  apeChain: { blockTime: Duration.millis(800) },
+  coreDao: {
+    rpc: { http: ["https://rpc.coredao.org"], webSocket: ["wss://ws.coredao.org"] },
+    explorers: [{ name: "CoreScan", url: "https://scan.coredao.org" }],
+    blockTime: Duration.seconds(3),
+  },
+  kava: {
+    rpc: { http: ["https://evm.kava.io"], webSocket: ["wss://wevm.kava.io"] },
+    explorers: [{ name: "KavaScan", url: "https://kavascan.com" }],
+    blockTime: Duration.millis(5700),
+  },
+  flowMainnet: {
+    rpc: {
+      http: ["https://mainnet.evm.nodes.onflow.org"],
+      webSocket: ["wss://mainnet.evm.nodes.onflow.org"],
+    },
+    explorers: [{ name: "Flowscan", url: "https://evm.flowscan.io" }],
+  },
+  citrea: { blockTime: Duration.seconds(2) },
+  fluent: {
+    rpc: { http: ["https://rpc.fluent.xyz"], webSocket: ["wss://rpc.fluent.xyz"] },
+    blockTime: Duration.seconds(1),
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 754_598n } },
+    sourceId: 1,
+  },
+  aurora: {
+    rpc: { http: ["https://mainnet.aurora.dev"], webSocket: ["wss://mainnet.aurora.dev"] },
+    explorers: [{ name: "Aurora Explorer", url: "https://explorer.aurora.dev" }],
+    blockTime: Duration.millis(590),
+  },
   // every anvil is chain 31337, and starts from nothing: its answers are kept per transport
   anvil: { local: true },
 };
@@ -265,6 +561,15 @@ const fromTheStart: ReadonlyArray<Chain.Chain> = [
   chains.plasma,
   chains.robinhood,
   chains.arc,
+  chains.arcTestnet,
+  chains.berachainBepolia,
+  chains.inkSepolia,
+  chains.worldchainSepolia,
+  chains.soneiumMinato,
+  chains.plasmaTestnet,
+  chains.rise,
+  chains.fraxtal,
+  chains.megaeth,
 ];
 
 describe("the chains of @ethect/core/chains", () => {
@@ -274,19 +579,34 @@ describe("the chains of @ethect/core/chains", () => {
 
   it.each(names)("%s says what viem says of it", (name) => {
     const chain = chains[name];
-    assert.deepStrictEqual<Chain.Fields>({ ...chain }, { ...ported(viem[name]), ...beside[name] });
+    const said = Object.entries({ ...ported(viem[name]), ...beside[name] });
+    // a field that is `undefined` beside is one that viem has and this package has not
+    const fields = Object.fromEntries(said.filter(([, value]) => value !== undefined));
+    assert.deepStrictEqual<unknown>({ ...chain }, { ...fields, ...Pipeable.Prototype });
   });
 
   it.each(names)("%s is plain data that pipes", (name) => {
     const chain = chains[name];
-    assert.strictEqual(Object.getPrototypeOf(chain), Pipeable.Prototype);
     assert.strictEqual(
       chain.pipe((given) => given.id),
       chain.id,
     );
-    // nothing of it is a function, a class or a layer: it is copied and compared as data
-    assert.deepStrictEqual(Chain.make({ ...chain }), chain);
-    assert.doesNotThrow(() => structuredClone({ ...chain, blockTime: undefined }));
+    // a copy of it is one too, and equal to it
+    const copy = { ...chain };
+    assert.deepStrictEqual(copy, chain);
+    assert.isTrue(Equal.equals(copy, chain));
+    assert.strictEqual(Hash.hash(copy), Hash.hash(chain));
+    assert.strictEqual(
+      copy.pipe((given) => given.id),
+      chain.id,
+    );
+    // `pipe` is all it has that is no data, and JSON leaves it out
+    const data = { ...chain, pipe: undefined, blockTime: undefined };
+    assert.doesNotThrow(() => structuredClone(data));
+    assert.notInclude(
+      Object.keys(JSON.parse(JSON.stringify({ ...chain, contracts: null }))),
+      "pipe",
+    );
   });
 
   it("have each an id of their own, and URLs that need no key", () => {
@@ -312,13 +632,17 @@ describe("the chains of @ethect/core/chains", () => {
     (name) => {
       const source = readFileSync(new URL(`../src/chains/${name}.ts`, import.meta.url), "utf8");
       const { host } = new URL(chains[name].rpc.http[0]!);
-      assert.include(source, `\`Transport.http()\` asks \`${host}\`, a public node.\n */`);
+      const asks = `\`Transport.http()\` asks \`${host}\`, a public node.\n`;
+      // the last words, but for a chain that ends, which says when
+      assert.isTrue(
+        [`${asks} */`, `${asks} *\n * @deprecated `].some((words) => source.includes(words)),
+      );
     },
   );
 
-  it("have Multicall3 at its usual address, but for a local node, which has none", () => {
+  it("have Multicall3 at its usual address, but where there is none", () => {
     for (const chain of Object.values(chains)) {
-      if (chain === chains.anvil) {
+      if (chain === chains.anvil || chain === chains.citrea) {
         assert.isUndefined(chain.contracts, chain.name);
         continue;
       }
@@ -339,7 +663,7 @@ describe("the chains of @ethect/core/chains", () => {
   it("have explorers whose URL a path can follow", () => {
     for (const chain of Object.values(chains)) {
       if (chain === chains.anvil) continue;
-      assert.match(chain.explorers?.[0]?.url ?? "", /^https:\/\/[^/]+$/, chain.name);
+      assert.match(chain.explorers?.[0]?.url ?? "", /^https:\/\/[^?#]*[^?#/]$/, chain.name);
     }
   });
 
@@ -354,8 +678,9 @@ describe("the chains of @ethect/core/chains", () => {
         .map((chain) => chain.id)
         .sort((a, b) => a - b),
       [
-        97, 1301, 43_113, 59_141, 80_002, 84_532, 421_614, 560_048, 11_142_220, 11_155_111,
-        11_155_420,
+        97, 1301, 1946, 2201, 4801, 5003, 9746, 10_143, 10_200, 14_601, 43_113, 46_630, 59_141,
+        80_002, 80_069, 84_532, 421_614, 560_048, 763_373, 5_042_002, 11_142_220, 11_155_111,
+        11_155_420, 999_999_999,
       ],
     );
   });

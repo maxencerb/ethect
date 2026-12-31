@@ -29,14 +29,13 @@
  * it was asked with: another tab may have disconnected, or connected again
  * ```
  */
-import { Deferred, Effect, Equal, Option, Predicate, Schema, type Scope, Semaphore } from "effect";
+import { Deferred, Effect, Option, Predicate, Schema, type Scope, Semaphore } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { Emitter } from "../internal/emitter.ts";
 import { passedOn } from "../internal/rejection.ts";
 import { codes } from "../internal/rpcCodes.ts";
 import type * as Address from "../primitives/Address.ts";
-import * as Quantity from "../primitives/Quantity.ts";
 import * as Wallet from "../rpc/namespaces/Wallet.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
 import { over } from "../transport/http.ts";
@@ -52,115 +51,34 @@ import {
   sent,
   unauthorized,
   unsent,
-  unsupported,
 } from "./failures.ts";
 import { make as keeping, nodeOf, none, type Session } from "./kept.ts";
 import * as Protocol from "./protocol.ts";
+import {
+  chainAsked,
+  chainNamed,
+  CONNECTS,
+  first,
+  idOf,
+  isSame,
+  PASSING,
+  PAYS,
+  PERSON,
+  refusal,
+  type Request,
+} from "./requests.ts";
 import * as Sealing from "./sealing.ts";
 import type { Conversation, Windows } from "./windows.ts";
-
-interface Request {
-  readonly method: string;
-  readonly params?: unknown;
-}
-
-/** What the person decides. */
-const PERSON = new Set([
-  "eth_requestAccounts",
-  "wallet_connect",
-  "personal_sign",
-  "personal_ecRecover",
-  "eth_ecRecover",
-  "eth_signTypedData",
-  "eth_signTypedData_v1",
-  "eth_signTypedData_v3",
-  "eth_signTypedData_v4",
-  "eth_signTransaction",
-  "eth_sendTransaction",
-  "wallet_sendCalls",
-  "wallet_showCallsStatus",
-  "wallet_sign",
-  "wallet_switchEthereumChain",
-  "wallet_addEthereumChain",
-  "wallet_watchAsset",
-  "wallet_grantPermissions",
-  "wallet_addSubAccount",
-]);
-
-const CONNECTS = new Set(["eth_requestAccounts", "wallet_connect"]);
-
-/** What the wallet sends once the person approves, whether the page still hears it or not. */
-const PAYS = new Set(["eth_sendTransaction", "wallet_sendCalls"]);
-
-/** What is worth nothing once nobody waits for it. A transaction is not in it: it may be sent. */
-const PASSING = new Set([
-  ...CONNECTS,
-  "personal_sign",
-  "eth_signTypedData",
-  "eth_signTypedData_v1",
-  "eth_signTypedData_v3",
-  "eth_signTypedData_v4",
-  "wallet_sign",
-]);
-
-/** What this wallet does not have. */
-const ABSENT = new Set(["eth_sign", "eth_signTypedData_v2", "eth_subscribe", "eth_unsubscribe"]);
 
 const gone = rejected("The app gave the request up before the wallet answered");
 const elsewhere = unauthorized("Another tab disconnected the wallet, or connected it again");
 const released: Failure = { code: codes.Disconnected, message: "The app let go of the wallet" };
 
-/** What a transaction may say: the wallet decides the rest of it. */
-const FIELDS = new Set(["from", "to", "data", "input", "value", "chainId", "type"]);
-
 const hex = (id: number) => `0x${id.toString(16)}`;
 
-const first = (params: unknown): unknown => (Array.isArray(params) ? params[0] : undefined);
-
-const set = (value: unknown): ReadonlyArray<string> =>
-  Predicate.isObject(value)
-    ? Object.entries(value).flatMap(([key, field]) => (field == null ? [] : [key]))
-    : [];
-
-/** Why the wallet cannot do what was asked, before it is asked. */
-const refusal = ({ method, params }: Request): Failure | undefined => {
-  if (ABSENT.has(method)) return unsupported(`Coinbase Wallet does not have the method ${method}`);
-  const asked = first(params);
-  const calls =
-    method === "eth_sendTransaction"
-      ? [asked]
-      : method === "wallet_sendCalls" && Predicate.hasProperty(asked, "calls")
-        ? asked.calls
-        : [];
-  if (Array.isArray(calls) && calls.some((call) => !set(call).includes("to"))) {
-    return unsupported("Coinbase Wallet does not send a call without `to`: it creates no contract");
-  }
-  const stray =
-    method === "eth_sendTransaction" ? set(asked).find((field) => !FIELDS.has(field)) : undefined;
-  return stray === undefined
-    ? undefined
-    : unsupported(`Coinbase Wallet decides \`${stray}\` itself: a transaction cannot set it`);
-};
-
-const switched = Schema.decodeUnknownOption(Wallet.switchEthereumChain.params);
 const accountsIn = Schema.decodeUnknownOption(Wallet.connect.result);
 const filtered = Schema.decodeUnknownOption(Wallet.getCapabilities.params);
-const idOf = Schema.decodeUnknownOption(Quantity.numberSchema);
 const writtenAccounts = Schema.encodeSync(Wallet.accounts.result);
-
-/** The chain a request asks to go to, when that is what it asks. */
-const chainAsked = ({ method, params }: Request): number | undefined =>
-  method === "wallet_switchEthereumChain"
-    ? Option.getOrUndefined(Option.map(switched(params), ([{ chainId }]) => chainId))
-    : undefined;
-
-/** The chain a payment names, when it names one. */
-const chainNamed = ({ method, params }: Request): number | undefined => {
-  const asked = first(params);
-  return PAYS.has(method) && Predicate.hasProperty(asked, "chainId")
-    ? Option.getOrUndefined(idOf(asked.chainId))
-    : undefined;
-};
 
 /** What the wallet can do, on the chains asked for, and on every chain: `0x0`. */
 const capabilities = (
@@ -206,10 +124,6 @@ interface Connecting {
   readonly request: Request;
   readonly answer: Deferred.Deferred<unknown, Failure>;
 }
-
-const isSame = (one: Request, other: Request) =>
-  one.method === other.method &&
-  (one.method === "eth_requestAccounts" || Equal.equals(one.params, other.params));
 
 export const make = Effect.fnUntraced(function* (options: {
   readonly chains: ReadonlyArray<number>;

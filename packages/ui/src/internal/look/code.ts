@@ -1,12 +1,11 @@
 import type { Html } from "effect/ui/html";
-import type { Language } from "../text/language.ts";
+import type { Texts } from "../text/language.ts";
+import { MARGIN } from "./drawn.ts";
 import { Logo } from "./picture.ts";
 import { rowsOf } from "./qr.ts";
 
 /** A code is read as dark on white. It has these colours on a dark page too. */
 const DARK = "#171529";
-/** Around a code, so that a camera finds where it ends. */
-const MARGIN = 4;
 
 /** The three corners are drawn round, and each other module is a dot. */
 const Matrix = <M>(h: Html.H<M>, text: string, alt: string) => {
@@ -28,7 +27,7 @@ const Matrix = <M>(h: Html.H<M>, text: string, alt: string) => {
     });
   return h.svg
     .class("ethect-matrix")
-    .attrs({ viewBox: `-4 -4 ${box} ${box}`, role: "img", "aria-label": alt })
+    .attrs({ viewBox: `-${MARGIN} -${MARGIN} ${box} ${box}`, role: "img", "aria-label": alt })
     .children(
       h.path.attrs({ d: dots.join(""), stroke: DARK, "stroke-linecap": "round" }),
       [
@@ -46,7 +45,7 @@ const Matrix = <M>(h: Html.H<M>, text: string, alt: string) => {
 /** View: the QR code of a text, with the logo of its wallet in the middle. With no text, its place. */
 export const Code = <M>(
   h: Html.H<M>,
-  language: Language,
+  language: Texts,
   { icon, text }: { readonly text: string | undefined; readonly icon?: string | undefined },
 ) =>
   h.div

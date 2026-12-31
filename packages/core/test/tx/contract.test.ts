@@ -14,6 +14,7 @@ import {
   Tx,
 } from "../../src/index.ts";
 import { mark, register } from "../../src/internal/chain.ts";
+import * as MockChain from "../harness/mockChain.ts";
 import { Probe, Token, Vault } from "../contract/definitions.ts";
 import { chain } from "../harness/chains.ts";
 import { scripted } from "./kit.ts";
@@ -43,12 +44,13 @@ const node = (...contracts: ReadonlyArray<Address.Address>) => {
     /** What the next questions for a code are answered, before whether there is a contract. */
     next: [] as Array<Code>,
   };
+  const mined = { blockHash: `0x${"bb".repeat(32)}`, blockNumber: "0x5" };
   const service = Transport.Transport.of({
     request: (method, params) =>
       Effect.suspend((): Effect.Effect<unknown, Transport.Error> => {
         // an address is asked for in its EIP-55 form
         const [first, second] = (params as ReadonlyArray<string>).map((param) =>
-          param.toLowerCase(),
+          String(param).toLowerCase(),
         );
         state.asked.push(method === "eth_getCode" ? `${method} ${first} ${second}` : method);
         switch (method) {
@@ -69,8 +71,7 @@ const node = (...contracts: ReadonlyArray<Address.Address>) => {
             return Effect.succeed({
               transactionHash: first,
               transactionIndex: "0x0",
-              blockHash: `0x${"bb".repeat(32)}`,
-              blockNumber: "0x5",
+              ...mined,
               from: bob,
               to: TOKEN,
               cumulativeGasUsed: "0x5208",
@@ -79,6 +80,8 @@ const node = (...contracts: ReadonlyArray<Address.Address>) => {
               logsBloom: "0x",
               status: "0x1",
             });
+          case "eth_getBlockByNumber":
+            return Effect.succeed(MockChain.blockOf(mined));
           default:
             return Effect.die(new Error(`The node was asked ${method}`));
         }
@@ -98,6 +101,7 @@ const signing = (atomic: Signer.Capabilities["atomic"] = "unsupported") => {
   let sent = 0;
   return scripted({
     capabilities: () => Effect.succeed({ atomic, unattended: false, all: {} }),
+    delegates: () => Effect.succeed(true),
     submit: ({ from, chainId }) =>
       Effect.sync(() => ({
         _tag: "Transactions",

@@ -5,7 +5,7 @@ description: Move ether from Ethereum to Base in one call, and bring it back. A 
 
 import { Files, Trace, WithdrawalDays } from '~/components/docs';
 
-Move ether from Ethereum to Base with one transaction. It arrives in one to three minutes.
+Move ether from Ethereum to Base with one transaction. Allow one to three minutes for it to arrive.
 [The way back](#withdraw) takes about 5 days.
 
 Every [chain of the OP Stack](/reference/chains/#the-op-stack) works the same, OP Mainnet and Unichain among them. You
@@ -37,7 +37,7 @@ export const deposit = (to: Address.Address, value: bigint) =>
 
 :::caution[Two ways to lose the ether]
 From a smart account, give an address that you know is yours on Base: the same address there may belong to nobody. And
-send the deposit with `Transport.on(mainnet)`, as here: on another chain, there is no bridge at that address.
+send the deposit with `Transport.on(mainnet)`, as here: the same address on another chain may have no bridge.
 :::
 
 ## 2. Wire it
@@ -72,7 +72,8 @@ export const App = Layer.merge(
 ```
 </Files>
 
-To try it with no real ether, write `sepolia` for `mainnet` and `baseSepolia` for `base` in each file.
+**Running this spends real ether.** To try it with test ether, use `sepolia` and `baseSepolia` in both files
+and give the program nodes on those networks.
 
 ## Run it
 
@@ -98,7 +99,7 @@ You keep the hash of the first one, and the chains remember the rest. `next` doe
 
 ```ts title="withdraw.ts"
 import { Console, Data, Effect } from "effect";
-import { type Hash, Signer, Transport, Tx } from "@ethect/core";
+import { type Address, type Hash, Signer, Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Withdrawal } from "@ethect/core/op-stack";
 
@@ -107,7 +108,7 @@ export const start = (value: bigint) =>
     // for a smart account, an address you have on Ethereum instead
     const to = yield* Signer.address;
     yield* Tx.send(Withdrawal.ether({ to, value }), {
-      // before it leaves: the hash cannot be lost
+      // print the hash before the node is asked to send it
       onSigned: ({ hash }) => Console.log(`Go on with: node back.ts ${hash}`),
     });
   }).pipe(Transport.on(base));
@@ -116,16 +117,18 @@ export class NotStarted extends Data.TaggedError("NotStarted")<{}> {
   override readonly message = "This transaction started no withdrawal";
 }
 
-export const started = (hash: Hash.Hash) =>
+/** `by` is for a smart account: other people are in its transaction. */
+export const started = (hash: Hash.Hash, by?: Address.Address) =>
   Effect.gen(function* () {
-    const [withdrawal] = yield* Withdrawal.of(base, yield* Tx.wait(hash));
-    return withdrawal ?? (yield* new NotStarted());
+    const all = yield* Withdrawal.of(base, yield* Tx.wait(hash));
+    const own = all.find((one) => !by || Withdrawal.describe(one).from === by);
+    return own ?? (yield* new NotStarted());
   }).pipe(Transport.on(base));
 
 /** Does the step that is due, if one is, and says where it stands. */
-export const next = (hash: Hash.Hash) =>
+export const next = (hash: Hash.Hash, by?: Address.Address) =>
   Effect.gen(function* () {
-    const withdrawal = yield* started(hash);
+    const withdrawal = yield* started(hash, by);
     const status = yield* Withdrawal.status(withdrawal);
     if (status._tag === "ReadyToProve") {
       const proof = Withdrawal.prove(withdrawal, status.games);
@@ -242,12 +245,13 @@ export const depositToken = (to: Address.Address, amount: bigint) =>
 **From a Safe.** Give `Deposit.ether` to [`Safe.prepare`](/guides/send-from-a-safe/), with an address of yours as `to`.
 Give `OptimismPortal(base.opStack.portal)` to `Safe.describe`, and the owners read a deposit instead of `UNKNOWN`.
 
-**In a page.** Keep the hash of the first transaction, in a line:
-`localStorage.setItem("withdrawal", receipt.transactionHash)`. `next` runs on a click, and this at each visit:
+**In a page.** Keep the hash of the first transaction:
+`localStorage.setItem("withdrawal", receipt.transactionHash)`. `next(hash, me)` runs on a click, and this at each
+visit. `me` is the account: smart accounts share transactions.
 
 ```ts title="show.ts"
 import { DateTime, Effect } from "effect";
-import { type Hash, Transport } from "@ethect/core";
+import { type Address, type Hash, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Withdrawal } from "@ethect/core/op-stack";
 import { started } from "./withdraw.ts";
@@ -279,8 +283,8 @@ export const sentence = (status: Withdrawal.Status): string => {
   }
 };
 
-export const show = (hash: Hash.Hash) =>
-  started(hash).pipe(
+export const show = (hash: Hash.Hash, me: Address.Address) =>
+  started(hash, me).pipe(
     Effect.flatMap(Withdrawal.status),
     Effect.map(sentence),
     Transport.on(mainnet),
@@ -294,11 +298,11 @@ last two steps, with a key that has ether on Ethereum.
 
 | Failure | What happened | What to do |
 | --- | --- | --- |
-| `TxNoContract`, or `TxReverted` on Base | a step was sent on the other chain. Nothing left the account | correct `Transport.on` |
+| `TxNoContract`, or `TxReverted` on Base | check the chain and the contract. A mined revert costs gas | correct `Transport.on` |
 | `TransportUnknownChain` | the same, for a step that only reads | correct `Transport.on` |
 | `DepositUndelivered` | Base did not give the token. The bridge still holds it | [ask for it again](/reference/op-stack/deposit/#retry) |
 | `WithdrawalNoGame` | the claims are false, or your node of Base is behind | nothing: the next turn asks again |
-| `WithdrawalUndone` | Base took back the block of the withdrawal. The ether is still there | [start again](/reference/op-stack/withdrawal/prove/#when-the-l2-took-it-back) |
+| `WithdrawalUndone` | Base took back the block. Check whether the withdrawal was mined again | [start again](/reference/op-stack/withdrawal/prove/#when-the-l2-took-it-back) |
 | `ProofInvalid`, or an `RpcError` from `prove` | the node of Base cannot prove it | use [another node](/reference/op-stack/withdrawal/prove/#the-node-it-needs) |
 | `Finalized`, with `undelivered` | Ethereum could not hand over the token | [ask again](/reference/op-stack/withdrawal/#retry) |
 

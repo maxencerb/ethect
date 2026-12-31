@@ -51,7 +51,7 @@ program signed, [the same bytes go again](/reference/signer/nonces/#what-the-nod
 
 ### How a wait ends
 
-A transaction signed twice pays twice. The wait says that one is over only when the chain proves
+Signing again at a different nonce can pay twice. The wait says that one is over only when the chain proves
 it.
 
 | The wait | What became of it, and what to do |
@@ -82,7 +82,7 @@ nonce was taken. Give each wait 30 seconds or more, and it ends on its own clock
 The node has to say what is final. One that has no final block, or no longer has the state of that
 block, proves nothing at the first look. Then only the clock of the wait ends it.
 
-A loop of waits shorter than two minutes never says `TxLost`. Give each one more than that, or
+Waits shorter than two minutes cannot establish `TxLost` `UnknownTransaction`. Give each one more than that, or
 [ask where it stands](/reference/tx/receipt/) in between.
 
 ### What is waited for
@@ -93,14 +93,20 @@ A loop of waits shorter than two minutes never says `TxLost`. Give each one more
 | [`Tx.Transactions`](#txtransactions) | the node | `Transport` | one receipt per hash, in order |
 | [`Tx.Handle`](#txhandle) | the signer, then the node. With `hashes`, both at once | `Signer` and `Transport` | the receipts of the transactions the signer names |
 
-To ask once and not wait at all, use [`Tx.receipt`](/reference/tx/receipt/).
+To ask once and not wait at all, use [`Tx.receipt`](/reference/tx/receipt/). To show a transaction before
+its block is there, use [`Tx.preconfirmed`](/reference/tx/preconfirmed/).
 
 ### On the chain it was submitted on
 
 What a signer answered says its chain, and is waited for on a transport of that chain. On
-another one, the wait fails with `TransportUnknownChain` and asks nothing: a node of another chain
+another one, `TransportUnknownChain` stops the wait before it asks for receipts. Otherwise a node of another chain
 would say the transaction does not exist. A hash alone says no chain, and is waited for where
 the program is.
+
+Through [a wallet given for no chain](/reference/eip1193/#layer), the wait ends when its user moves
+the wallet: it fails with a `TransportError`, reason `WrongChain`. The account has another nonce on
+the next chain, and that one says nothing of this payment. Do not sign again: wait again once the
+wallet is back. Through a node of the chain, the wait goes on wherever the wallet is.
 
 ```ts
 import { Effect } from "effect";
@@ -191,6 +197,7 @@ it does not, the wait fails with `TxLost`.
 | the same call with other fees | gives its receipt |
 | nothing, sent to the account itself | fails with `TxDropped` `Cancelled`, with `replacedBy` |
 | another call | fails with `TxDropped` `Replaced`, with `replacedBy` |
+| any of these two, sent by a bundler for the account of the wallet | fails with `TxLost` `NonceTaken`, with `replacedBy` |
 | it was not found, or nothing says what one of the two carries | fails with `TxLost` `NonceTaken` |
 
 ```ts
@@ -253,8 +260,11 @@ How deep the transactions must be.
 
 | Value | Deep enough when |
 | --- | --- |
-| a number `n` | `head.number - receipt.blockNumber + 1 >= n`. `1` is any block |
+| a number `n` | `head.number - receipt.blockNumber + 1 >= n`. `1` is any block of the chain |
 | `"safe"`, `"finalized"` | the block the node gives for that tag is at or past the receipt's |
+
+Three confirmations means two blocks after the transaction, about 24 seconds on Ethereum. On a rollup,
+more blocks from one sequencer say little. On Base, `"safe"` means the batch has been posted to Ethereum.
 
 A number that is no whole number of at least 1 fails with a
 [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `InvalidOption`, before anything is asked.
@@ -390,6 +400,9 @@ transport, only the node can say.
 
 ### In a block
 
+- **A receipt counts once the chain has its block.** Some chains give one while the block is
+  [being built](/reference/tx/receipt/#a-block-that-is-being-built), and that block may never be.
+  The wait goes on until the block is there, and gives the receipt read then.
 - **A reorg puts a transaction back in the wait.** Each receipt is asked for once more when it
   is deep enough, and again when the chain moved.
 - **A wait judges once every transaction is over or lost, with all the receipts.** One that is
@@ -398,7 +411,7 @@ transport, only the node can say.
 - **What is over is checked once more.** Before `TxReverted` or `TxDropped`, the wait reads the
   block of each receipt again, by its number. When a reorg took that block, or the node that gave
   the receipt is behind, the wait goes on. After a minute of that, it fails with a `TransportError`.
-  A success asks for nothing more.
+  A success asks for nothing more: its block was seen when it was read.
 - **The reason of a revert is found by running the transaction again**, with `eth_call`, on the
   state before its block and on the state after it. When the two do not revert alike, the reason is
   [`Tx.Unexplained`](/reference/tx/failures/#txunexplained), with what is likely.
@@ -419,8 +432,15 @@ transport, only the node can say.
   confirmation, on a chain that makes no other block, it waits a minute more. The wait then fails
   with `TxDropped`, with that transaction in `replacedBy`. When there is none to name, they say so
   once their proof is 10 blocks deep, whatever `confirmations` is.
-- **A wallet that says "reverted" of a success is not believed.** When every transaction it names is
-  a success on the chain, the wait fails with `TxLost`, with their receipts. A signer that
+- **The account of a wallet may be a contract**, as in Coinbase Wallet. A bundler then sends its calls, in
+  one transaction with those of other people. The receipt has the logs of your account alone. When
+  the entry point (ERC-4337) says that its calls reverted, the wait fails with `TxReverted`, though the transaction
+  is a success. By a hash alone nobody knows whose it is: wait for what `Tx.submit` gave.
+- **A bundler may send those calls again, in another transaction.** When the one the wallet named is replaced,
+  or reverts as a whole, they may be in a block all the same. The wait then fails with `TxLost`, with
+  `NonceTaken` or `UnknownBatch`, whatever the wallet says of a batch: look in it before you send again.
+- **A wallet that says "reverted" of a success is not believed**, unless the entry point says it too. When every
+  transaction it names is a success on the chain, the wait fails with `TxLost`, with their receipts. A signer that
   [says which call reverted, or with what](/reference/signer/#where-a-handle-stands), has read it
   on the chain: that is a `TxReverted`.
 - **Which call reverted is not always known.** The `TxReverted` has a `call` when the signer or the
@@ -456,11 +476,11 @@ block the others do not ask again. With more than eight transactions waited for,
 | --- | --- |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | a transaction is in a block and reverted. `reason` is one of `errors`, a plain revert, or [`Tx.Unexplained`](/reference/tx/failures/#txunexplained) |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | another transaction took its nonce, and does something else |
-| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | the `timeout` is no duration. Nothing was asked |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | invalid `timeout` or `confirmations`. Nothing was asked |
 | [`Tx.Lost`](/reference/tx/failures/#txlost) | nobody has the transaction, or the node refuses it, what took its nonce was not found, or the wallet does not know the batch, gave up on it, or says that it reverted when the chain says that it did not |
-| [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what a signer answered is on another chain than the transport in context. Nothing was asked |
+| [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what a signer answered is on another chain than the transport in context. No receipt was requested |
 | [`Signer.Error`](/reference/signer/#failures) | a batch, and the signer could not say where it stands, for a minute |
-| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | the node refused, or could not be reached |
+| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | the node refused, or could not be reached. With the reason `WrongChain`, the user moved the wallet it is asked through: the transaction can still be mined |
 
 ## Under the hood
 
@@ -470,13 +490,13 @@ For transaction hashes, only the `Transport` is asked.
 
 <Requests>
   <Phase when="`Tx.wait(pending, { confirmations, errors })`: what a signer answered">
-    <Request to="node" method="eth_chainId">for a transport provided without a chain, once, and each time for a wallet given for no chain. The transport of a chain is not asked</Request>
+    <Request to="node" method="eth_chainId">for a transport provided without a chain, once. A wallet given for no chain is asked beside each request of the wait, and one its user moved fails it. The transport of a chain is not asked</Request>
     <Case when="another chain" fails="`TransportUnknownChain`" />
   </Phase>
   <Phase when="first, before any head">
     <Request to="node" method="eth_getTransactionReceipt(hash)">one per transaction, together</Request>
-    <Case when="each has a receipt: how deep?">
-      <Case when="1, the default">no request: a receipt is a block</Case>
+    <Case when="each has a receipt: how far is the chain?">
+      <Case when="1, the default">nothing to ask</Case>
       <Case when="a number">
         <Request to="node" method="eth_blockNumber" />
       </Case>
@@ -484,13 +504,17 @@ For transaction hashes, only the `Transport` is asked.
         <Request to="node" method="eth_getBlockByNumber(tag)" />
       </Case>
     </Case>
+    <Case when="one has a receipt: does that chain have its block?">
+      <Request to="node" method="eth_getBlockByNumber(blockNumber)">one per block, together, and after the request above. When not, the transaction is in no block yet</Request>
+    </Case>
     <Case when="all are deep enough">judged, as below. No head was read</Case>
   </Phase>
   <Phase when="one is in no block, or not deep enough">
-    <Request to="program" method="Block.watch">one stream of heads per transport, shared</Request>
+    <Request to="program" method="Block.watch">one stream of heads per transport, shared. A node that takes the subscription and pushes none is [asked for them](/reference/block/#a-node-that-pushes-nothing)</Request>
   </Phase>
   <Phase when="at the first head, when one had no receipt: what was read a moment ago stands">
-    <Case when="a receipt that is deep enough">no request</Case>
+    <Case when="a receipt, and one confirmation">no request</Case>
+    <Case when="a receipt, and more of them">held as below, and asked for once more when it is deep enough</Case>
     <Case when="no receipt: not asked for again, unless">
       <Request to="node" method="eth_getTransactionByHash(hash)">says it is in a block</Request>
       <Request to="node" method='eth_getTransactionCount(sender, "latest")'>is past its nonce</Request>
@@ -498,6 +522,12 @@ For transaction hashes, only the `Transport` is asked.
   </Phase>
   <Phase when="at each head after it, or after 15 s without one, for a transaction with no receipt">
     <Request to="node" method="eth_getTransactionReceipt(hash)">or `eth_getBlockReceipts(head)`, once for every wait, when more than eight transactions are waited for</Request>
+    <Case when="a receipt of a block above the head">
+      <Request to="node" method="eth_getBlockByNumber(blockNumber)">none: that block is being built, and there is no receipt yet</Request>
+    </Case>
+    <Case when="a receipt of a block under the head">
+      <Request to="node" method="eth_getBlockByNumber(blockNumber)">another block, or none: the node that gave the receipt is on a fork that the chain left, and the wait goes on</Request>
+    </Case>
     <Case when="none, and nobody said its nonce, as for what a wallet sent">
       <Request to="node" method="eth_getTransactionByHash(hash)">once: its sender, its nonce, what it carries</Request>
       <Case when="unknown to the node at three heads in a row, and for two minutes" fails="`TxLost`">unless a local key of this program knows better, as below</Case>
@@ -581,7 +611,7 @@ For a handle, the `Signer` is asked. With `hashes`, your node follows them at th
       <Request to="signer" method="status(handle)" repeat="at each head, the first one too, or after 4 s without one">as above</Request>
       <Case when="Pending">the wait goes on</Case>
       <Case when="dropped, the first time it names what took their place" fails="`TxDropped`">
-        <Request to="node" method="eth_getTransactionReceipt(replacedBy)">then its block and the final one, `eth_getBlockByNumber`: at or below the final block, and as deep as asked. If not, the signer is asked again</Request>
+        <Request to="node" method="eth_getTransactionReceipt(replacedBy)">then the final block and, after it, its own, `eth_getBlockByNumber`: at or below the final block, and as deep as asked. If not, the signer is asked again</Request>
       </Case>
       <Case when="dropped, two times in a row, and for 15 s" fails="`TxDropped`">
         <Request to="node" method="eth_getTransactionReceipt(replacedBy)">when the signer names what took their place. No receipt, or the node refuses: as when it could not say</Request>

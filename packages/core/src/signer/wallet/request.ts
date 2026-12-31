@@ -1,6 +1,6 @@
 import type * as Call from "../../call/Call.ts";
 import { blobbed, set } from "../../internal/fields.ts";
-import type * as Address from "../../primitives/Address.ts";
+import * as Address from "../../primitives/Address.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
@@ -30,11 +30,12 @@ export const transaction = (
  * What a wallet is not asked: it signs no authorization a page suggests, and may drop one in
  * silence.
  */
-export const unauthorized = () =>
+export const unauthorized = (delegate?: Address.Address) =>
   new TxUnsupported({
     reason: { _tag: "Signing" },
-    message:
-      "A wallet takes no authorization from a program (EIP-7702): it decides itself what its account runs. Sign with a key, or ask the wallet for an atomic batch",
+    message: `A wallet takes no authorization from a program (EIP-7702): it decides itself what its account runs. Sign with a key, or ${
+      delegate === Address.zero ? "revoke it in the wallet" : "ask the wallet for an atomic batch"
+    }`,
   });
 
 /** Why a wallet is not asked for a transaction with these fields, or `undefined` when it is. */

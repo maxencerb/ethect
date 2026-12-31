@@ -6,6 +6,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { DateTime, Effect, Equal, Schema } from "effect";
 import {
+  Abi,
   Address,
   Amount,
   Blob,
@@ -13,6 +14,8 @@ import {
   Err,
   Hex,
   Keystore,
+  Rlp,
+  Signature,
   Signer,
   Transaction,
   Tx,
@@ -85,6 +88,29 @@ const batch = {
 const other = `0x${"cd".repeat(32)}` as const;
 const at = "2026-12-24T09:30:00.000Z";
 
+failure<Abi.Error>(
+  (reason) => new Abi.Error({ reason, message }),
+  {
+    OutOfRange: bare,
+    InvalidValue: bare,
+    InvalidData: bare,
+    NoData: bare,
+    InvalidDefinition: bare,
+    NotFound: bare,
+  },
+  Err.schema(Abi.Error),
+);
+failure<Signature.Error>((reason) => new Signature.Error({ reason, message }), {
+  InvalidSignature: bare,
+  MissingParity: bare,
+  NoSigner: bare,
+  InvalidMessage: bare,
+});
+failure<Rlp.Error>((reason) => new Rlp.Error({ reason, message }), {
+  InvalidItem: bare,
+  InvalidBytes: bare,
+  TooDeep: bare,
+});
 failure<Signer.Error>(
   (reason) => new Signer.Error({ reason, message }),
   {
@@ -101,8 +127,14 @@ failure<Signer.Error>(
     FeeTooLow: bare,
     FeeTooHigh: [
       [
-        { fee: 31n, limit: 30n },
-        { fee: "31", limit: "30" },
+        { fee: 2n, maxFee: 1n },
+        { fee: "2", maxFee: "1" },
+      ],
+    ],
+    GasPriceTooHigh: [
+      [
+        { gasPrice: 31n, maxGasPrice: 30n },
+        { gasPrice: "31", maxGasPrice: "30" },
       ],
     ],
     GasTooLow: bare,
@@ -127,6 +159,7 @@ failure<Tx.Lost>(
     NonceTaken: [[{}], [{ replacedBy: other }], [{ replacedBy: other, sameCalls: false }]],
     UnknownBatch: bare,
     TimedOut: bare,
+    Unreadable: [[{ begins: "0x5e" }]],
   },
   Err.schema(Tx.Lost),
 );
@@ -237,6 +270,8 @@ failure<Mnemonic.Error>((reason) => new Mnemonic.Error({ reason, message }), {
   Checksum: bare,
   InvalidSeed: bare,
   InvalidPath: bare,
+  InvalidExtendedKey: bare,
+  Hardened: bare,
 });
 failure<Transaction.Error>((reason) => new Transaction.Error({ reason, message }), {
   UnsupportedType: bare,

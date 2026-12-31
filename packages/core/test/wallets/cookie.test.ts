@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Duration, Schema } from "effect";
+import { Duration, Effect, Schema } from "effect";
 import { type Address, Connection } from "../../src/index.ts";
 
 const alice = `0x${"a1".repeat(20)}` as Address.Address;
@@ -27,6 +27,13 @@ const attributes = (cookie: string) => cookie.split("; ").slice(1);
 /** The value of a stored connection, percent-encoded as `toCookie` writes it. */
 const value = encodeURIComponent(Connection.toJson(connected));
 
+/** Puts the `location` of a page of that protocol on `globalThis`, for as long as the scope. */
+const at = (protocol: string | undefined) =>
+  Effect.acquireRelease(
+    Effect.sync(() => Object.assign(globalThis, { location: { protocol } })),
+    () => Effect.sync(() => void Reflect.deleteProperty(globalThis, "location")),
+  );
+
 describe("Connection.toCookie", () => {
   it("is toJson, percent-encoded, under `connection`, kept a year by the whole site", () => {
     assert.strictEqual(
@@ -50,6 +57,28 @@ describe("Connection.toCookie", () => {
       Connection.toCookie(connected, { partitioned: false }),
       Connection.toCookie(connected),
     );
+  });
+
+  it("takes defaults for options that a caller without types cannot write", () => {
+    const cookie = Connection.toCookie(connected);
+    for (const options of [
+      { path: Symbol() },
+      { domain: Symbol() },
+      { sameSite: "constructor" },
+      null,
+    ]) {
+      assert.strictEqual(Connection.toCookie(connected, options as never), cookie);
+    }
+  });
+
+  it("writes a state that cannot be stored as disconnected", () => {
+    const options = { name: "wallet", secure: true };
+    for (const state of [null, { ...connected, accounts: null }, { ...connected, chainId: 1n }]) {
+      assert.strictEqual(
+        Connection.toCookie(state as never, options),
+        Connection.toCookie(disconnected, options),
+      );
+    }
   });
 
   it("writes each option as its attribute", () => {
@@ -100,6 +129,26 @@ describe("Connection.toCookie", () => {
     // what is none of the three is the default
     assert.include(Connection.toCookie(connected, { sameSite: "None" as never }), "SameSite=Lax");
   });
+
+  it.effect("is Secure on a page of https, unless the app says otherwise", () =>
+    Effect.gen(function* () {
+      const isSecure = (options?: Connection.CookieOptions) =>
+        attributes(Connection.toCookie(connected, options)).includes("Secure");
+      // a server has no page: it says so itself
+      assert.isFalse(isSecure());
+      yield* at("https:");
+      assert.isTrue(isSecure());
+      assert.isTrue(isSecure({ secure: undefined as never }));
+      // a site that is served on http too: a browser gives that page no Secure cookie
+      assert.isFalse(isSecure({ secure: false }));
+      assert.isTrue(isSecure({ secure: false, sameSite: "none" }));
+      for (const protocol of ["http:", "file:", "about:", undefined]) {
+        yield* at(protocol);
+        assert.isFalse(isSecure(), protocol);
+        assert.isTrue(isSecure({ secure: true }), protocol);
+      }
+    }).pipe(Effect.scoped),
+  );
 
   it("leaves out a path or a domain that would break the cookie", () => {
     const broken = ["/app; HttpOnly", "/a b", "/app\r\nSet-Cookie: admin=1", "/caf\u00e9", ""];
@@ -153,6 +202,27 @@ describe("Connection.toCookie", () => {
       const some = "accounts" in read ? read.accounts : [];
       assert.deepStrictEqual(some, accounts(count).slice(0, some.length));
       assert.strictEqual(read._tag, "Reconnecting");
+    }
+    // the longest that a browser keeps is written whole, and one more character is not
+    const rest = 4096 - stored(70, "n").length;
+    for (const [longer, held] of [
+      [0, 70],
+      [1, 69],
+    ] as const) {
+      const { read } = stored(70, "n".repeat(1 + rest + longer));
+      assert.lengthOf("accounts" in read ? read.accounts : [], held);
+    }
+  });
+
+  it("forgets a wallet whose id alone is too long to keep, and never the text before it", () => {
+    const wallet = "a".repeat(4096);
+    const states: ReadonlyArray<Connection.State> = [
+      { ...connected, wallet },
+      { ...reconnecting, asked: wallet },
+      { _tag: "Disconnected", left: wallet },
+    ];
+    for (const state of states) {
+      assert.strictEqual(Connection.toCookie(state), Connection.toCookie(disconnected));
     }
   });
 
@@ -269,6 +339,10 @@ describe("Connection.fromCookie", () => {
     assert.deepStrictEqual(
       Connection.fromCookie(`connection=${value}`, { name: "wallet" }),
       disconnected,
+    );
+    assert.deepStrictEqual(
+      Connection.fromCookie(`connection=${value}`, null as never),
+      reconnecting,
     );
     // options that say nothing are the defaults
     assert.deepStrictEqual(Connection.fromCookie(`connection=${value}`, {}), reconnecting);

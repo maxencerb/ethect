@@ -200,6 +200,23 @@ describe("Siwe.connect", () => {
     }).pipe(app(), node()),
   );
 
+  it.effect("takes the empty line of a statement for none, and an empty statement as asked", () =>
+    Effect.gen(function* () {
+      const message = yield* textFor(alice, { statement: "" });
+      const provider = walletWith(signsAs(wire.alice, message));
+      const signed = yield* Siwe.connect(listed("one.wallet", provider), fields);
+      assert.deepStrictEqual(signed, { message, signature: ofConnect });
+
+      // a server may expect the statement "": a message with none is not what was asked
+      const without = walletWith(signsAs(wire.alice, yield* textFor(alice)));
+      const asEmpty = { ...fields, statement: "" };
+      assert.deepStrictEqual(yield* Siwe.connect(listed("two.wallet", without), asEmpty), {
+        message,
+        signature: ofPersonalSign,
+      });
+    }).pipe(app(), node()),
+  );
+
   it.effect("leaves it to the wallet to say when, unless the app said it", () =>
     Effect.gen(function* () {
       const { issuedAt: _, ...untimed } = fields;
@@ -262,7 +279,6 @@ describe("Siwe.connect", () => {
         accounts: [alice],
         chains: [1],
         approve: asking.approve,
-        permitted: false,
       });
       const refused = yield* Effect.flip(Siwe.connect(wallet.wallet, fields));
       assert.strictEqual(tagged(refused), "SignerRejected");

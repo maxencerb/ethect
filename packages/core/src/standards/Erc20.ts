@@ -8,8 +8,8 @@
  * It declares no error. The standard has none: a token reverts with its own,
  * and `Contract.extend(Erc20, …)` adds them.
  *
- * `name`, `symbol` and `decimals` are asked once per token and chain, and kept for as long as the
- * program runs. A read past what is kept: `Erc20(token).symbol().pipe(Call.uncached)`.
+ * `decimals` is asked once per token and chain, for as long as the program runs, and `name` and
+ * `symbol` once a day. A read past what is kept: `Erc20(token).symbol().pipe(Call.uncached)`.
  *
  * `name` and `symbol` read both shapes tokens answer: a `string`, and text in 32
  * bytes, as MKR and SAI answer. A program reads any token one way. `Tx.simulate` gives
@@ -35,7 +35,7 @@ const text = oneOf([string, text32]);
 // so, and is kept for good. The lists of tokens that wallets and exchanges show are longer than the
 // 1,000 answers a function keeps by default.
 /**
- * The token's name: a `string`, or text in 32 bytes as MKR answers (`"Maker"`), read as a string.
+ * The token's name, as a string, from a token that answers a `bytes32` too, as MKR does (`"Maker"`).
  * Asked once a day per token and chain: a token can change it.
  */
 export const name = Fn.view("name", {
@@ -44,7 +44,7 @@ export const name = Fn.view("name", {
 });
 
 /**
- * The token's symbol: a `string`, or text in 32 bytes as MKR answers (`"MKR"`), read as a string.
+ * The token's symbol, as a string, from a token that answers a `bytes32` too, as MKR does (`"MKR"`).
  * Asked once a day per token and chain: a token can change it.
  */
 export const symbol = Fn.view("symbol", {

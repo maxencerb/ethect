@@ -38,23 +38,33 @@ export const SignIn = Html.component({
 });
 ```
 
-While it is on the page, [`WalletUi.connect`](/ui/#connect) opens nothing: it moves the focus to the title of the list,
-and waits.
+With no wallet connected, [`WalletUi.connect`](/ui/#connect) can focus the list on the page and wait for a choice.
+Closing it before picking a wallet gives `Signer.Rejected`. Once asked, the wallet can still answer.
+
+`Connected` is for a wallet that they pick. A wallet can reconnect on reload without a press.
+[`WalletUi.changes`](/ui/#changes) says so: [a page that follows it](/ui/guides/your-own/#2-the-components).
 
 ## What it shows
 
-The wallets come from [`Connection.page`](/reference/connection/page/), in your order. The one that they used last is
-first.
+The wallets come from [`Connection.page`](/reference/connection/page/). The last one used comes first in its group.
+Wallets of kind `"any"` follow the others and do not count towards the six.
 
 | Part | Has |
 | --- | --- |
 | the first six | their icon, their name, and how they are reached: "Installed", "Passkey", "QR code" on a computer, "Mobile app" on a phone. On the one that they used last, "Recent" |
 | "All wallets" | every wallet by its name, with a search, when there are more than six |
 | a wallet of the kind `"any"` | a row under the others: WalletConnect, for the apps that are not in the list |
-| "I don't have a wallet" | what a wallet is, and up to three to get |
+| "I don't have a wallet" | what a wallet is, when there is a passkey or a wallet to offer, and up to three choices |
 
 "All wallets" is there too when your list has [`more`](/reference/wallets/#more) wallets to load. They are loaded once
 somebody opens it.
+
+An extension writes its own name, and nobody has checked it. A name that may be taken for another has the `id` of its
+wallet under it:
+
+- Two wallets of one kind have names that look the same, as "Wallet" and "WaIIet" with two capital i's do. Capitals,
+  accents and the style of a letter make no difference.
+- The name of an extension has a character beyond ASCII. A Cyrillic letter looks like the "a" of "MetaMask".
 
 A wallet is asked as soon as it is pressed. What comes next is of [its kind](/reference/wallets/#how-a-person-reaches-a-wallet):
 
@@ -73,13 +83,13 @@ The list says why, in the words of its language, and offers what to do first. Th
 | `reason` | Means | Offers first |
 | --- | --- | --- |
 | `"refused"` | they said no, or closed the window of the wallet | Try again |
-| `"pending"` | the wallet still shows an older request | nothing: it is to answer there |
+| `"pending"` | the wallet still shows an older request | Answer there first, then Try again |
 | `"noAccount"` | the wallet gave no account | Try again |
 | `"expired"` | nobody approved the code in time, or the app that a phone opened did not answer | New code. For the app, Try again |
 | `"unreachable"` | they are offline, or the relay is | Try again |
 | `"blocked"` | the browser refused the window of the wallet | the button that opens it |
 | `"unsupported"` | the wallet has none of your networks | Choose another wallet |
-| `"notSetUp"` | your app is not registered with WalletConnect | Choose another wallet |
+| `"notSetUp"` | WalletConnect is not set up for your site | Choose another wallet |
 | `"unknown"` | anything else. What the wallet said is behind a press | Try again |
 
 Your console has the message of the failure, for all but a refusal.

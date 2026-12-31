@@ -1,0 +1,65 @@
+---
+title: Work with an agent
+description: What to say to a coding agent so that it reads the documentation inside the package you installed, and what to have it ask you first.
+---
+
+A coding agent knows an older ethect, or none. Each package has what it needs, for the version you installed: an
+`AGENTS.md`, the guides of this site, and the types with their comments. The agent only has to be told.
+
+## 1. Tell your project
+
+Paste this in the `AGENTS.md` of your project, or in its `CLAUDE.md`:
+
+```text title="AGENTS.md"
+## Ethereum
+
+This project uses `@ethect/core`, on Effect 4. Before you write or change code that uses it, read
+`node_modules/@ethect/core/AGENTS.md`: it has the programs to start from, what does not compile, and which page of
+`node_modules/@ethect/core/docs` to read for the rest. `@ethect/ui`, `@ethect/walletconnect` and `effect` have an
+`AGENTS.md` too. Trust them over what you remember: they are for the installed versions.
+
+Never send a transaction on a real chain, and never touch a private key, without asking me first.
+```
+
+Every session starts with it, and nothing else is to install.
+
+## 2. Ask
+
+Say what you want, on which chain, and how you will know that it works:
+
+```text
+Add a page that shows the USDC an address holds on Base.
+The address comes from the URL. Write a test that needs no node.
+```
+
+The agent then reads the guide of what you asked, as you would.
+
+## 3. Check
+
+- **The types first.** `npx tsc --noEmit` finds a name that does not exist, and a node or a key that is missing.
+- **Then a test**, with [no node](/guides/testing/) and no money.
+- **Read what sends.** Look at the address, the amount and the chain of each `Tx.send` yourself.
+
+:::caution[An agent and a key]
+An agent that can read your `.env` can read the key in it. Give it a project with a key for
+[a node on your machine](/getting-started/quick-start/), and keep the real one elsewhere.
+:::
+
+## With no project yet
+
+The [home page](/) has a prompt to copy, for an agent that starts from nothing. An agent that reads the web finds every
+page of this site as text, from [llms.txt](https://ethect.dev/llms.txt).
+
+## What is in the package
+
+| File | Holds |
+| --- | --- |
+| `AGENTS.md`, `CLAUDE.md` | ten programs, the usual mistakes, and what is dangerous. The two are the same |
+| `docs/README.md` | the guides, one line each |
+| `docs/api.md` | every function, with the file that declares it |
+| `dist/**/*.d.mts` | the types, with the options and the failures of each function |
+
+## Next
+
+- [Quick start](/getting-started/quick-start/): the same, by hand
+- [Coming from viem](/getting-started/coming-from-viem/): the names an agent will try first

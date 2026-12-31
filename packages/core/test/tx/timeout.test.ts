@@ -224,8 +224,15 @@ describe("Tx.timeout, with a key", () => {
         node.mine();
         yield* TestClock.adjust("50 seconds");
         assert.strictEqual(lostOf(yield* Fiber.join(waiting)).receipts.length, 1);
-        silent.add("eth_getBlockByNumber");
+        // begun again: not deep enough yet, and its block is there
         assert.strictEqual(lostOf(yield* after(Tx.wait(pending, deep))).receipts.length, 1);
+        // it does not say that the chain has the block: that receipt may be of one that is being built
+        silent.add("eth_getBlockByNumber");
+        assert.strictEqual(lostOf(yield* after(Tx.wait(pending, deep))).receipts.length, 0);
+        silent.delete("eth_getBlockByNumber");
+        // nor how far it is, which is asked before: the block of a receipt is looked at after it
+        silent.add("eth_blockNumber");
+        assert.strictEqual(lostOf(yield* after(Tx.wait(pending, deep))).receipts.length, 0);
       }),
     ),
   );
@@ -240,6 +247,32 @@ describe("Tx.timeout, with a key", () => {
         assert.deepStrictEqual(error.sent.hashes, [keccak256(node.sends[0]!)]);
         assert.deepStrictEqual([error.failedAt, error.receipts], [1, []]);
         stopped(error, "1 call may have gone out, and the second did not");
+      }),
+    ),
+  );
+
+  it.effect("a list, one by one, cut in its second wait: that one can still be cancelled", () =>
+    keyed((node) =>
+      Effect.gen(function* () {
+        const calls = [1n, 2n, 3n].map((value) => pay(bob.address, value));
+        const options = { fields: { ...fields }, batch: "never", timeout } as const;
+        const sending = yield* Effect.forkChild(Effect.flip(Tx.send(calls, options)));
+        yield* TestClock.adjust("1 second");
+        node.mine();
+        yield* TestClock.adjust("59 seconds");
+        const error = yield* Fiber.join(sending);
+        assert.instanceOf(error, Tx.Partial);
+        assert.deepStrictEqual([error.failedAt, error.receipts.length], [2, 1]);
+        assert.deepStrictEqual(
+          error.sent.hashes,
+          node.sends.map((raw) => keccak256(raw)),
+        );
+        // as a program that starts again reads it
+        const { value } = (yield* Tx.fromJson(Tx.toJson(error.sent))) as { value: Tx.Transactions };
+        assert.deepStrictEqual(value.nonces, [0, 1]);
+        yield* Tx.cancel(value, { fees: more });
+        const last = parseTransaction(node.sends.at(-1)!);
+        assert.deepStrictEqual([node.sends.length, last.nonce, last.value ?? 0n], [3, 1, 0n]);
       }),
     ),
   );
@@ -615,6 +648,42 @@ describe("Tx.timeout, with a wallet", () => {
     ),
   );
 
+  it.effect("a list, one by one: what is out, and the first call that was never asked for", () =>
+    walleted("eth_sendTransaction", (prompts, node) =>
+      Effect.gen(function* () {
+        const calls = [call, call, call];
+        const one = yield* Effect.forkChild(Effect.flip(Tx.send(calls, { timeout })));
+        yield* TestClock.adjust("1 second");
+        yield* Deferred.succeed(prompts[0]!, HASH);
+        yield* TestClock.adjust("1 minute");
+        const first = yield* Fiber.join(one);
+        assert.instanceOf(first, Tx.Partial);
+        assert.deepStrictEqual([first.sent.hashes, first.receipts], [[HASH], []]);
+        assert.strictEqual(first.failedAt, 1);
+        stopped(first, "1 call may have gone out, and the second did not");
+
+        const later = `0x${"cd".repeat(32)}` as const;
+        const two = yield* Effect.forkChild(Effect.flip(Tx.send(calls, { timeout })));
+        yield* TestClock.adjust("1 second");
+        node.include(HASH);
+        yield* Deferred.succeed(prompts[1]!, HASH);
+        yield* TestClock.adjust("1 second");
+        yield* Deferred.succeed(prompts[2]!, later);
+        yield* TestClock.adjust("1 minute");
+        const second = yield* Fiber.join(two);
+        assert.instanceOf(second, Tx.Partial);
+        assert.deepStrictEqual([second.sent.hashes, second.failedAt], [[HASH, later], 2]);
+        assert.strictEqual(second.receipts.length, 1);
+        stopped(second, "1 call went out, the second may have, and the third did not");
+
+        // the prompt of the first is still open: nobody knows of that one, and the others never left
+        const open = lostOf(yield* after(Tx.send(calls, { timeout })));
+        assert.deepStrictEqual([open.pending, open.failedAt], [undefined, 1]);
+        assert.notProperty(lostOf(yield* after(Tx.send(call, { timeout }))), "failedAt");
+      }),
+    ),
+  );
+
   it.effect("a batch has its handle: the id was chosen before the wallet was asked", () =>
     walleted("wallet_sendCalls", () =>
       Effect.gen(function* () {
@@ -695,7 +764,9 @@ describe("Tx.timeout, with a signer of a program", () => {
             return { _tag: "Transactions", hashes: [hashOf(0)], from, chainId: 31337 } as const;
           }),
       });
-      const optional = { capabilities: { paymasterService: { optional: true } } } as const;
+      const optional = {
+        capabilities: { paymasterService: { url: "https://example.com", optional: true } },
+      } as const;
       const error = yield* after(
         Tx.send([call, call], { timeout, ...optional }).pipe(signed, provide),
       );

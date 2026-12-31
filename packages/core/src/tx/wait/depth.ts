@@ -2,14 +2,14 @@
  * How deep in the chain a receipt is, against what was asked.
  *
  * ```text
- * a number n            head - block + 1 >= n. 1, the default: a receipt is a block, nothing is asked
+ * a number n            head - block + 1 >= n. 1, the default: its block is there, nothing is asked
  * "safe", "finalized"   that block reached it: eth_getBlockByNumber(tag)
  * ```
  */
 import { Effect } from "effect";
 import type * as Block from "../../chain/Block.ts";
+import { givenFor } from "../../chain/heads.ts";
 import { ask } from "../../internal/ask.ts";
-import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
@@ -38,7 +38,7 @@ export const checkedDepth = (
 
 /**
  * How far the chain is, for the depth asked: the number of its latest block, or of the block
- * of the tag. Nothing when one block is deep enough, which a receipt says by being there.
+ * of the tag. Nothing when one block is deep enough: who gives the receipt has seen its block.
  *
  * With a head, the head says it, and the block of a tag is asked for once per head by every
  * wait of the transport. With none, it is one request: `eth_blockNumber`, or the block of the tag.
@@ -51,7 +51,7 @@ export const reachOf = (
     if (confirmations === 1) return Effect.succeed(undefined);
     return head === undefined ? ask(blockNumber()) : Effect.succeed(head.number);
   }
-  const tagged = ask(getBlockByNumber(confirmations, false));
+  const tagged = givenFor(confirmations);
   return Effect.map(
     head === undefined ? tagged : once(head, `block:${confirmations}`, tagged),
     (block) => block?.number ?? undefined,

@@ -21,12 +21,12 @@ const METAMASK_TX =
 const METAMASK_APPROVAL =
   "https://github.com/MetaMask/core/blob/e12dae84191fd33e43e0996607a15828ef7539da/packages/approval-controller";
 const RAINBOW =
-  "https://github.com/rainbow-me/browser-extension/blob/5caa9e2aaef2e28367d2e5c06f0b95db98e40451";
+  "https://github.com/rainbow-me/browser-extension/blob/62ea10cc0e98cf05eab68b6dafc8d392183f87dc";
 const RAINBOW_PROVIDER =
   "https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9";
 const SAFE =
   "https://github.com/safe-global/safe-wallet-monorepo/blob/397353869a1c698eeace1bf148e4b1dd6c971467/apps/web/src";
-const RABBY = "https://github.com/RabbyHub/Rabby/blob/69645d1262d60eb423ab24fc0701c5da60255177";
+const RABBY = "https://github.com/RabbyHub/Rabby/blob/8248c707a2535df9de676193e53046211ca76e14";
 
 /** The wallets read so far. */
 export const profiles: {
@@ -42,12 +42,12 @@ export const profiles: {
    */
   readonly metamask: Profile;
   /**
-   * Rainbow v1.6.11. `from` required, -32004 when the account cannot be delegated. A chain it does
+   * Rainbow v1.6.13. `from` required, -32004 when the account cannot be delegated. A chain it does
    * not know is an invalid request, -32600, and a refused one is -32003. No permission to read.
    */
   readonly rainbow: Profile;
   /**
-   * Rabby v0.94.22: no EIP-5792, -32601 for all three methods, as Brave and Frame. A chain it does
+   * Rabby v0.94.23: no EIP-5792, -32601 for all three methods, as Brave and Frame. A chain it does
    * not know is an internal error that holds the 4902, and an account it is not on is -32602.
    */
   readonly rabby: Profile;
@@ -111,7 +111,7 @@ export const profiles: {
   },
   rainbow: {
     _tag: "Rainbow",
-    release: "v1.6.11, with @rainbow-me/provider 0.2.0",
+    release: "v1.6.13, with @rainbow-me/provider 0.2.0",
     sources: [
       // wallet_sendCalls: version, chainId, calls, from and atomicRequired, or -32602
       `${RAINBOW_PROVIDER}/src/handleProviderRequest.ts#L612-L637`,
@@ -140,12 +140,12 @@ export const profiles: {
   },
   rabby: {
     _tag: "Rabby",
-    release: "v0.94.22",
+    release: "v0.94.23",
     sources: [
       // a method with no handler, other than eth_*: -32601
-      `${RABBY}/src/background/controller/provider/rpcFlow.ts#L109-L133`,
+      `${RABBY}/src/background/controller/provider/rpcFlow.ts#L113-L137`,
       // a second request to connect, while the window of the first is open: -32001
-      `${RABBY}/src/background/controller/provider/rpcFlow.ts#L203-L221`,
+      `${RABBY}/src/background/controller/provider/rpcFlow.ts#L207-L225`,
       // the wallet_* handlers: none of EIP-5792, wallet_watchAsset answers nothing, and permissions
       // that only name their method
       `${RABBY}/src/background/controller/provider/controller.ts#L1666-L1872`,

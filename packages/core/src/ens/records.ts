@@ -63,9 +63,6 @@ const multicall = Fn.nonpayable<[calls: _]>()("multicall", {
 /** ERC-165: `setText(bytes,string,string)`, which a resolver of ENSv2 has. */
 const SET_TEXT_BY_NAME = "0xc7279f88";
 
-/** ERC-165: `text(bytes32,string)`, which a resolver of ENSv1 that keeps text records has. */
-const TEXT_BY_NODE = "0x59d1d43c";
-
 /** ERC-165: `resolve(bytes,bytes)` of ENSIP-10, which one that answers for names under another has. */
 const WILDCARD = "0x9061b923";
 
@@ -111,8 +108,8 @@ export interface Records {
    * ```
    *
    * It is a list, for `Tx.send`: of one call, when the resolver takes several records in one
-   * (`Ens.Resolver` `multicall`). One from before 2020 does not, and the list has a call for each
-   * record. It is empty when nothing is to change.
+   * (`Ens.Resolver` `multicall`). One from before 2020 does not: the list has a call for each
+   * record, and the first can be written without the second. It is empty when nothing is to change.
    */
   readonly set: (changes: Changes) => ReadonlyArray<Write<unknown>>;
 }
@@ -147,7 +144,7 @@ export const resolverOf = (
         [
           asked({ to, data: Universal.getResolver(encoded) }),
           has(to, SET_TEXT_BY_NAME),
-          has(to, TEXT_BY_NODE),
+          has(to, Universal.TEXT_BY_NODE),
           // most that have it do not say so by ERC-165: it is called, with nothing to do
           asked({ to, data: Universal.multicall([]) }),
           // of what a relay gives, the relay has seen to it

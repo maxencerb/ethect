@@ -73,8 +73,10 @@ class FakeSocket {
       this.readyState = 1;
       this.#emit("open", {});
       if (relay.refusal === undefined) return;
-      this.say({ id: 0, jsonrpc: "2.0", error: { code: 3000, message: relay.refusal } });
-      this.shut(3000, relay.refusal);
+      const { refusal } = relay;
+      const message = typeof refusal === "string" ? refusal : refusal(this.url);
+      this.say({ id: 0, jsonrpc: "2.0", error: { code: 3000, message } });
+      this.shut(3000, message);
     });
   }
 
@@ -121,8 +123,8 @@ export class LiveRelay {
   readonly dialed: Array<URL> = [];
   /** Every frame of every client, in order. */
   readonly frames: Array<Frame> = [];
-  /** Why it closes a socket as soon as it opens. */
-  refusal: string | undefined;
+  /** Why it closes a socket as soon as it opens: words, or those for the address it was opened at. */
+  refusal: string | ((url: URL) => string) | undefined;
   /** No socket opens. */
   unreachable = false;
   /** A socket neither opens nor fails, as on a network that drops what goes out. */
@@ -142,12 +144,26 @@ export class LiveRelay {
   }
 
   /** What a program opens its sockets with, to reach this relay. */
-  readonly layer = Layer.succeed(Socket.WebSocketConstructor)((url) => {
-    const socket = new FakeSocket(this, String(url));
-    this.dialed.push(socket.url);
-    this.sockets.add(socket);
-    return socket as unknown as WebSocket;
-  });
+  readonly layer = this.killable().layer;
+
+  /** The same, for one tab of an app: with `kill`, its sockets are dead, and do not say so. */
+  killable() {
+    const own = new Set<FakeSocket>();
+    let isDead = false;
+    const layer = Layer.succeed(Socket.WebSocketConstructor)((url) => {
+      const socket = new FakeSocket(this, String(url));
+      this.dialed.push(socket.url);
+      this.sockets.add(socket);
+      own.add(socket);
+      if (isDead) socket.die();
+      return socket as unknown as WebSocket;
+    });
+    const kill = () => {
+      isDead = true;
+      for (const socket of own) socket.die();
+    };
+    return { layer, kill };
+  }
 
   /** Closes every socket, as a network that is lost does. */
   drop(code = 1006, reason = ""): void {

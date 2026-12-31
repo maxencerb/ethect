@@ -96,14 +96,15 @@ export interface Wallet {
   readonly provider: Effect.Effect<Eip1193.Provider, Signer.Error>;
   /**
    * The page runs inside this wallet: in the browser of its app, or in a frame it opened.
-   * `Connection.reconnect` connects it, whether the page was connected before or not.
+   * `Connection.reconnect` can connect it even on a first visit, unless the user left it.
    */
   readonly host?: boolean;
   /**
    * Ends what the wallet keeps open for the app: a session with a phone, the keys of a popup.
    * `Connection.disconnect` runs it and waits for it: for the connected wallet, for the one that
-   * is being asked, and for a remembered one whose `provider` never ran in this page. A
-   * `Connection.connect` to another wallet runs it for the one before, and waits for nothing.
+   * is being asked, and for a remembered one in the list even before its `provider` runs.
+   * Connecting another wallet runs it for the one before without waiting, unless they share
+   * a provider.
    *
    * A `Connection.connect` to this same wallet waits for it to end, so that it opens something
    * new and not what is being ended. Another wallet is connected at once. A wallet that may not
@@ -111,10 +112,10 @@ export interface Wallet {
    */
   readonly disconnect?: Effect.Effect<void>;
   /**
-   * Has the wallet forget the page, so that the user is asked again the next time. Only
-   * `Connection.disconnect` runs it, at the same time as `disconnect`: a wallet that another one
-   * takes the place of keeps its permission. `Wallets.revoking` sets it. As for `disconnect`, a
-   * wallet that may not answer puts its own limit on it.
+   * Asks the wallet to forget the page. Only `Connection.disconnect` runs it, alongside
+   * `disconnect`, or after it if it already runs. Replacing a wallet leaves it its permission.
+   * `Wallets.revoking` sets it. As for `disconnect`, a wallet that may not answer puts its own
+   * limit on it.
    */
   readonly forget?: Effect.Effect<void>;
   /**
@@ -123,9 +124,9 @@ export interface Wallet {
    *
    * `Connection` runs it when a connection is interrupted, or when another wallet is picked, and
    * never when this one has answered. For `Siwe.connect` the answer is the signature: the wallet
-   * may be connected by then, and what it shows is a message to sign. Nobody waits for it but a
-   * `Connection.connect` to this same wallet, which asks again once it has ended. As for
-   * `disconnect`, a wallet that may not answer puts its own limit on it.
+   * may be connected by then, and what it shows is a message to sign. Connecting this wallet
+   * again or ending its session waits for it. As for `disconnect`, a wallet that may not answer
+   * puts its own limit on it.
    */
   readonly cancel?: Effect.Effect<void>;
 }

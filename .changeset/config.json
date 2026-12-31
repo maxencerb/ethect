@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/@changesets/config@4.0.0/schema.json",
-  "changelog": ["@changesets/changelog-github", { "repo": "maxencerb/ethect" }],
+  "changelog": ["../packages/core/scripts/changelog.ts", { "repo": "maxencerb/ethect" }],
   "commit": false,
   "access": "public",
   "baseBranch": "main",

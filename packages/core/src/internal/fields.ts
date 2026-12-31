@@ -1,6 +1,6 @@
 import type * as Call from "../call/Call.ts";
 import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
-import { TxUnsupported } from "../tx/errors.ts";
+import { nowhereAmong, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
 
 /**
@@ -123,16 +123,18 @@ export const shared = (
 
 /**
  * Why this call is not sent with these fields: a transaction that carries authorizations
- * (EIP-7702) or blobs (EIP-4844) calls an account, and creates no contract.
+ * (EIP-7702) or blobs (EIP-4844) calls an account, and creates no contract. One that carries nothing
+ * calls an account too: for a signer that is given a call by nobody but a program.
  */
 export const uncreatable = (
-  { to }: Pick<Call.Encoded, "to">,
+  { to, data }: Pick<Call.Encoded, "to" | "data">,
   { authorizationList, blobVersionedHashes }: Tx.Fields = {},
 ): TxUnsupported | undefined =>
-  to !== undefined || (authorizationList ?? blobVersionedHashes) === undefined
+  nowhereAmong([{ to, data }]) ??
+  (to !== undefined || (authorizationList ?? blobVersionedHashes) === undefined
     ? undefined
     : new TxUnsupported({
         reason: { _tag: "Creation" },
         message:
           "A transaction that carries authorizations (EIP-7702) or blobs (EIP-4844) deploys no contract: send the deployment without them, or through a factory contract",
-      });
+      }));

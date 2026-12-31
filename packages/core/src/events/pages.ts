@@ -14,19 +14,34 @@ const names = {
 };
 
 /**
+ * What the compiler says of a key that is no option: the type of such a key is a sentence. It is
+ * `never` for a value of type `any`, which fits a sentence too.
+ */
+type Unknown<O, Known> = {
+  readonly [K in Exclude<keyof O, Known>]: unknown extends O[K]
+    ? never
+    : K extends "pollingInterval"
+      ? "`pollingInterval` is no option of Ev.pages: give `interval`"
+      : `\`${K & string}\` is no option of Ev.pages`;
+};
+
+/**
  * The events of each range that is read, past then live. An empty range is still a page.
  *
  * The past is one `eth_getLogs` for each range the node accepts, then each new block is one more, when
  * `Block.watch` shows it. A failure ends the stream, unless `retry` says to go on.
  */
-export const pages: <const E extends Ev.Events>(
+export const pages: <
+  const E extends Ev.Events,
+  O extends Ev.PagesOptions<E> & Unknown<O, keyof Ev.PagesOptions<E>> = Ev.PagesOptions<E>,
+>(
   events: E,
-  options?: Ev.PagesOptions<E>,
+  options?: O,
 ) => Stream.Stream<
   Ev.Page<E>,
   Transport.Error | Ev.Replaced | AbiError | Ev.FilterError<E>,
   Transport.Transport
-> = (events, options = {}) => {
+> = <const E extends Ev.Events>(events: E, options: Ev.PagesOptions<E> = {}) => {
   const { maxRange, after = [] } = options;
   const stream = Stream.unwrap(
     Effect.map(criteriaFor(events, options), (criteria) =>

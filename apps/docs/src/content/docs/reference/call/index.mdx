@@ -98,7 +98,7 @@ gives the same call with [`at`](/reference/fn/at/): `Erc20(USDC).balanceOf(owner
 | `Call.raw({ to, data })` | `Call.RawRead`: the bytes at an address, read | the same as a read |
 | `Call.blockNumber` | `Call.Read<bigint>`: a value of the chain's state | the same as a read |
 | `Erc20.balanceOf(owner)` | the data of a call, `Fn.Data`, without an address | `.at(USDC)`, `Fn.encodeCall` |
-| `{ to, value }` | ether alone: a `Call.Call` written out | `Tx.send` |
+| `{ to, value }` | ether alone: a `Call.Call` written out. It does not compile without `to` | `Tx.send` |
 
 `A` is what the function returns, and `E` the errors it reverts with: its own, and those of the
 contract it is reached through. Any call can be [encoded](/reference/call/encode/) and

@@ -7,6 +7,7 @@ import {
   encodeFunctionData,
   parseAbi,
 } from "viem";
+import { encodeExecuteBatchesData, encodeExecuteData } from "viem/experimental/erc7821";
 import * as Batch from "../../src/delegation/batch.ts";
 import { Address, Delegation, Hex } from "../../src/index.ts";
 
@@ -64,6 +65,78 @@ describe("several calls as one", () => {
   });
 });
 
+describe("a batch with bytes beside its calls", () => {
+  const { encode, encodeBatches } = Delegation.erc7821(Delegation.metaMask.address);
+  /** Bytes, or none: viem writes `0x` as bytes that are there. */
+  const OpData = Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 })));
+  const bytesOf = (opData: typeof OpData.Type) =>
+    opData.length === 0 ? {} : { opData: Hex.fromBytes(Uint8Array.from(opData)) };
+
+  it.prop("is written as viem writes it", [Schema.Array(Call), OpData], ([given, opData]) => {
+    const calls = encoded(given);
+    const beside = bytesOf(opData);
+    assert.strictEqual(
+      Effect.runSync(encode(calls, beside)),
+      encodeExecuteData({ calls, ...beside }),
+    );
+  });
+
+  it.prop(
+    "and so are several",
+    [Schema.Array(Schema.Struct({ calls: Schema.Array(Call), opData: OpData }))],
+    ([given]) => {
+      const batches = given.map(({ calls, opData }) => ({
+        calls: encoded(calls),
+        ...bytesOf(opData),
+      }));
+      assert.strictEqual(
+        Effect.runSync(encodeBatches(batches)),
+        encodeExecuteBatchesData({ batches }),
+      );
+    },
+    { arbitrary: { runs: 40, size: 12 } },
+  );
+
+  const pay = { to: Delegation.metaMask.address, value: 1n, data: "0x" as Hex.Hex };
+
+  it("no byte is none: ERC-7821 then has the calls alone", () => {
+    const plain = Effect.runSync(encode([pay]));
+    assert.strictEqual(Effect.runSync(encode([pay], { opData: "0x" })), plain);
+    assert.strictEqual(Effect.runSync(encode([pay], {})), plain);
+    assert.strictEqual(
+      Effect.runSync(encodeBatches([{ calls: [pay], opData: "0x" }])),
+      Effect.runSync(encodeBatches([{ calls: [pay] }])),
+    );
+  });
+
+  it.each(["0x123", "1234", "0xzz", undefined, 7])(
+    "%s is no opData, unless it is absent",
+    (given) => {
+      const opData = given as Hex.Hex;
+      const alone = Effect.runSync(Effect.result(encode([pay], { opData })));
+      if (given === undefined) return assert.strictEqual(alone._tag, "Success");
+      assert(alone._tag === "Failure");
+      assert.strictEqual(alone.failure.message, "opData is not whole bytes of hex");
+      const batches = [{ calls: [pay] }, { calls: [pay], opData }];
+      const error = Effect.runSync(Effect.flip(encodeBatches(batches)));
+      assert.strictEqual(error.message, "batches[1].opData is not whole bytes of hex");
+    },
+  );
+
+  it("a call that would not run as it is written is refused, by its batch", () => {
+    const beside = { opData: "0x12" as Hex.Hex };
+    const zero = { ...pay, to: Address.zero };
+    const alone = Effect.runSync(Effect.flip(encode([pay, zero], beside)));
+    assert.match(alone.message, /^calls\[1\] is to the zero address/);
+    const batches = [
+      { calls: [pay], ...beside },
+      { calls: [pay, { ...pay, to: undefined }], ...beside },
+    ];
+    const error = Effect.runSync(Effect.flip(encodeBatches(batches)));
+    assert.match(error.message, /^batches\[1\]\.calls\[1\] deploys a contract/);
+  });
+});
+
 describe("a call that no account would run as it is written", () => {
   const pay = { to: Delegation.metaMask.address, value: 1n, data: "0x" as Hex.Hex };
   const known = [
@@ -86,6 +159,34 @@ describe("a call that no account would run as it is written", () => {
     if (name === "simple7702") return assert.strictEqual(written._tag, "Success");
     assert(written._tag === "Failure");
     assert.match(written.failure.message, /^calls\[0\] is to the zero address/);
+  });
+});
+
+describe("a call whose words would say something else", () => {
+  const to = Delegation.metaMask.address;
+  const pay = { to, value: 1n, data: "0x" as Hex.Hex };
+  const known = [
+    ["simple7702", Delegation.simple7702],
+    ["erc7821", Delegation.erc7821(to)],
+  ] as const;
+  const wrong = [
+    [{ value: 2n ** 256n + 1n }, /^calls\[1\] sends 1157\d+ wei, which is no uint256$/],
+    [{ value: -1n }, /^calls\[1\] sends -1 wei, which is no uint256$/],
+    [{ to: `${to}00` }, /^calls\[1\] is to a text of 44 characters, which is no address$/],
+    [{ to: to.slice(0, -2) }, /^calls\[1\] is to 0x\w{38}, which is no address$/],
+    [{ data: "0x123" }, /^calls\[1\] has data that is not whole bytes of hex$/],
+    [{ data: "0xzz" }, /^calls\[1\] has data that is not whole bytes of hex$/],
+  ] as const;
+
+  it.each(known)("is refused, and never written as another amount: %s", (_, delegate) => {
+    for (const [fields, message] of wrong) {
+      const calls = [pay, { ...pay, ...fields } as typeof pay];
+      const error = Effect.runSync(Effect.flip(delegate.encode(calls)));
+      assert.strictEqual(error._tag, "AbiError");
+      assert.match(error.message, message);
+    }
+    // the most there is
+    Effect.runSync(delegate.encode([{ ...pay, value: 2n ** 256n - 1n }]));
   });
 });
 

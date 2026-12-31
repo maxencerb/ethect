@@ -35,10 +35,10 @@ const hash = await program.pipe(
 // "0x…": the hash of the transaction, 32 bytes
 ```
 
-The node only forwards the bytes: it needs no key, so this works on a public node.
+A public node can accept signed bytes. Only the `Eth.signTransaction` step above needs a node that holds the key.
 
 The bytes are a signed transaction.
-[`Signer.signTransaction`](/reference/signer/sign-transaction/) gives them for a key your
+[`Signer.signTransaction`](/reference/signer/sign-transaction/) gives them in `raw` for a key your
 program holds, and [`Eth.signTransaction`](/rpc/eth/sign-transaction/) for a key the node
 holds. [`Tx.send`](/reference/tx/send/) signs and sends in one step.
 
@@ -61,8 +61,8 @@ const hash = Eth.sendRawTransaction(transaction);
 
 ### The hash before sending
 
-The hash of a transaction is the Keccak-256 of its signed bytes, so you can know it without
-the node.
+Hash the signed transaction alone. For a blob transaction, remove the sidecar with
+[`Blob.detach`](/reference/blob/attach/) before hashing, or use the `hash` from `Signer.signTransaction`.
 
 ```ts
 import { Effect } from "effect";
@@ -115,8 +115,8 @@ const hash = Eth.sendRawTransaction(transaction);
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

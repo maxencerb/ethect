@@ -101,16 +101,6 @@ of its fields, signature included.
 The transaction to sign. The fields are those of
 [`Eth.sendTransaction`](/rpc/eth/send-transaction/#request).
 
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-
-const transaction = Eth.signTransaction({ from: FROM, to: TO, value: 1n });
-```
-
 ## Behavior
 
 - **One result shape.** Some nodes answer with the hex, and geth with an object that holds it
@@ -119,12 +109,11 @@ const transaction = Eth.signTransaction({ from: FROM, to: TO, value: 1n });
   signed, as [`Eth.fillTransaction`](/rpc/eth/fill-transaction/) does.
 - **The hash is known.** The hash of the transaction is the Keccak-256 of the result. See
   [`Eth.sendRawTransaction`](/rpc/eth/send-raw-transaction/#the-hash-before-sending).
-- **The key is the node's.** A node that holds no key for `from` refuses the request.
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

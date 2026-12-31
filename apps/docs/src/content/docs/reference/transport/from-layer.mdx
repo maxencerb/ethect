@@ -88,9 +88,9 @@ declare const Tunnel: Layer.Layer<
 >;
 
 const Base = Transport.layer(base.pipe(Transport.fromLayer(Tunnel)));
-// Layer<Transport | Subscriptions, Transport.UnknownChain>
+// Layer<Transport | Subscriptions | Transport.Chains | Call.Reader,
+//   Transport.UnknownChain>
 ```
-
 
 ### With others
 

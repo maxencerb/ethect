@@ -1,6 +1,16 @@
 import { assert } from "@effect/vitest";
-import { DateTime, Deferred, Effect, Exit, Fiber, Layer, Queue, Scope, Stream } from "effect";
-import { decodeFunctionResult, encodeFunctionData } from "viem";
+import {
+  Cause,
+  DateTime,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Queue,
+  Scope,
+  Stream,
+} from "effect";
 import {
   Address,
   Connection,
@@ -17,43 +27,14 @@ import * as Probe from "../fixtures/contracts/Probe.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { deploy } from "../harness/deploy.ts";
+import { user } from "../harness/user.ts";
+import { fail, pay, set, through, users, valueOf } from "./kit.ts";
 
 const ANVIL = 31337;
-
-/** The first two accounts of the node. */
-const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
-
-/** Runs a program as an app does: every request goes to the wallet. */
-const through = (wallet: TestWallet.TestWallet) => Effect.provide(Eip1193.layer(wallet.provider));
 
 /** The code a wallet refuses a request with. */
 const refusal = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.map(Effect.flip(effect), (error) => ("code" in error ? error.code : error._tag));
-
-/** A user who says no to the methods given, and yes to the rest. Every prompt is kept. */
-const user = (...refused: ReadonlyArray<string>) => {
-  const prompts: Array<string> = [];
-  return {
-    prompts,
-    approve: ({ method }: { readonly method: string }) =>
-      Effect.sync(() => {
-        prompts.push(method);
-        return !refused.includes(method);
-      }),
-  };
-};
-
-const set = (value: bigint) =>
-  encodeFunctionData({ abi: Probe.abi, functionName: "set", args: [value] });
-const fail = encodeFunctionData({ abi: Probe.abi, functionName: "fail" });
-const pay = encodeFunctionData({ abi: Probe.abi, functionName: "pay" });
-
-/** The value the probe holds. */
-const valueOf = (probe: Address.Address) =>
-  Effect.map(
-    Eth.call({ to: probe, data: encodeFunctionData({ abi: Probe.abi, functionName: "value" }) }),
-    (data) => decodeFunctionResult({ abi: Probe.abi, functionName: "value", data }),
-  );
 
 /** A batch for the wallet to send as one: version 2.0.0, on anvil's chain, all or nothing. */
 const batch = (
@@ -89,7 +70,7 @@ anvil("TestWallet: accounts and chain", (it) => {
 
       const asking = user();
       const refusing = user("eth_requestAccounts");
-      const stranger = { accounts: [alice], permitted: false };
+      const stranger = { accounts: [alice] };
       const closed = yield* TestWallet.make({ ...stranger, approve: refusing.approve });
       assert.strictEqual(yield* refusal(Wallet.requestAccounts()).pipe(through(closed)), 4001);
       assert.strictEqual(yield* Wallet.chainId().pipe(through(closed)), ANVIL);
@@ -161,6 +142,7 @@ anvil("TestWallet: accounts and chain", (it) => {
       const all = user();
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         chains: [10, ANVIL],
         approve: all.approve,
       });
@@ -211,6 +193,7 @@ anvil("TestWallet: accounts and chain", (it) => {
       const answers = yield* Queue.unbounded<boolean>();
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         atomic: "ready",
         signIn: true,
         approve: ({ method }) => Effect.andThen(Queue.offer(windows, method), Queue.take(answers)),
@@ -307,7 +290,8 @@ anvil("TestWallet: permissions", (it) => {
   it.effect("are given back by the page, which then reads no account and signs nothing", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const { prompts, approve } = user();
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true, approve });
       const told: Array<unknown> = [];
       wallet.provider.on("accountsChanged", (accounts) => void told.push(accounts));
       yield* Effect.gen(function* () {
@@ -325,11 +309,18 @@ anvil("TestWallet: permissions", (it) => {
         const transfer = Wallet.sendTransaction({ from: alice, to: bob, value: 1n });
         assert.strictEqual(yield* refusal(transfer), 4100);
         // the user changes account in the wallet: the page has no business with it
-        yield* wallet.setAccounts([alice]);
+        yield* wallet.setAccounts([bob]);
         assert.deepStrictEqual(told, [[]]);
+        assert.deepStrictEqual(prompts, []);
 
-        assert.deepStrictEqual(yield* Wallet.requestAccounts(), [alice]);
-        assert.deepStrictEqual(yield* Wallet.accounts(), [alice]);
+        // either request gives it again, once the user agrees
+        const again = yield* Wallet.requestPermissions({ eth_accounts });
+        assert.deepStrictEqual(again, accountsOnly([bob]));
+        assert.deepStrictEqual(yield* Wallet.accounts(), [bob]);
+        yield* Wallet.revokePermissions({ eth_accounts });
+        assert.deepStrictEqual(yield* Wallet.requestAccounts(), [bob]);
+        assert.deepStrictEqual(yield* Wallet.accounts(), [bob]);
+        assert.deepStrictEqual(prompts, ["wallet_requestPermissions", "eth_requestAccounts"]);
       }).pipe(through(wallet));
     }),
   );
@@ -360,7 +351,11 @@ anvil("TestWallet: signing and sending", (it) => {
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
       const asked = user();
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve: asked.approve });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: true,
+        approve: asked.approve,
+      });
       const hash = yield* Wallet.sendTransaction({ to: bob, value: 1n }).pipe(through(wallet));
       // no `from`: the wallet's first account sends
       assert.strictEqual((yield* Chain.mined(hash)).from, alice);
@@ -372,7 +367,11 @@ anvil("TestWallet: signing and sending", (it) => {
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
       const refusing = user("eth_sendTransaction");
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve: refusing.approve });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: true,
+        approve: refusing.approve,
+      });
       yield* Chain.automine(false);
       const transfer = (from: Address.Address) =>
         refusal(Wallet.sendTransaction({ from, to: bob, value: 1n })).pipe(through(wallet));
@@ -390,6 +389,7 @@ anvil("TestWallet: signing and sending", (it) => {
       const asked = user();
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         chains: [ANVIL, 10],
         approve: asked.approve,
       });
@@ -421,7 +421,7 @@ anvil("TestWallet: signing and sending", (it) => {
         domain: { name: "ethect" },
         message: { contents: "hello" },
       });
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       assert.strictEqual(
         yield* Wallet.personalSign(message, alice).pipe(through(wallet)),
         yield* Wallet.personalSign(message, alice),
@@ -436,7 +436,11 @@ anvil("TestWallet: signing and sending", (it) => {
       );
 
       const refusing = user("personal_sign", "eth_signTypedData_v4");
-      const closed = yield* TestWallet.make({ accounts: [alice], approve: refusing.approve });
+      const closed = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: true,
+        approve: refusing.approve,
+      });
       assert.strictEqual(
         yield* refusal(Wallet.personalSign(message, alice)).pipe(through(closed)),
         4001,
@@ -509,7 +513,6 @@ anvil("TestWallet: signing and sending", (it) => {
       const closed = yield* TestWallet.make({
         accounts: [alice],
         approve: refusing.approve,
-        permitted: false,
         signIn: true,
       });
       assert.strictEqual(yield* refusal(connect).pipe(through(closed)), 4001);
@@ -553,53 +556,14 @@ anvil("TestWallet: signing and sending", (it) => {
   );
 });
 
-anvil("TestWallet: permissions", (it) => {
-  it.effect("lets the app read its accounts until it gives the permission back", () =>
-    Effect.gen(function* () {
-      const { alice, bob } = yield* users;
-      const { prompts, approve } = user();
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve });
-      const told: Array<unknown> = [];
-      wallet.provider.on("accountsChanged", (accounts: unknown) => told.push(accounts));
-      const permission = (value: ReadonlyArray<Address.Address>) => [
-        {
-          parentCapability: "eth_accounts",
-          caveats: [{ type: "restrictReturnedAccounts", value }],
-        },
-      ];
-      yield* Effect.gen(function* () {
-        assert.deepStrictEqual(yield* Wallet.getPermissions(), permission([alice]));
-        yield* Wallet.revokePermissions({ eth_accounts: {} });
-        assert.deepStrictEqual(told, [[]]);
-        assert.deepStrictEqual(yield* Wallet.getPermissions(), []);
-        assert.deepStrictEqual(yield* Wallet.accounts(), []);
-        assert.strictEqual(yield* refusal(Wallet.personalSign("0x01", alice)), 4100);
-        // an app that may not read the accounts is not told of another one
-        yield* wallet.setAccounts([bob]);
-        assert.deepStrictEqual(told, [[]]);
-        assert.deepStrictEqual(prompts, []);
-
-        assert.deepStrictEqual(
-          yield* Wallet.requestPermissions({ eth_accounts: {} }),
-          permission([bob]),
-        );
-        assert.deepStrictEqual(yield* Wallet.accounts(), [bob]);
-        yield* Wallet.revokePermissions({ eth_accounts: {} });
-        assert.deepStrictEqual(yield* Wallet.requestAccounts(), [bob]);
-        assert.deepStrictEqual(yield* Wallet.accounts(), [bob]);
-        assert.deepStrictEqual(prompts, ["wallet_requestPermissions", "eth_requestAccounts"]);
-      }).pipe(through(wallet));
-    }),
-  );
-});
-
 anvil("TestWallet: batches", (it) => {
   it.effect("says what it does with several calls, for the chains it is asked about", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
       const capabilities = (atomic: NonNullable<TestWallet.Options["atomic"]>) =>
-        Effect.flatMap(TestWallet.make({ accounts: [alice], atomic, chains: [ANVIL, 10] }), (w) =>
-          Wallet.getCapabilities(alice).pipe(through(w)),
+        Effect.flatMap(
+          TestWallet.make({ accounts: [alice], permitted: true, atomic, chains: [ANVIL, 10] }),
+          (w) => Wallet.getCapabilities(alice).pipe(through(w)),
         );
       for (const status of ["supported", "ready", "unsupported"] as const) {
         const atomic = { atomic: { status } };
@@ -607,7 +571,11 @@ anvil("TestWallet: batches", (it) => {
       }
       assert.strictEqual(yield* refusal(capabilities("none")), -32601);
 
-      const wallet = yield* TestWallet.make({ accounts: [alice], chains: [ANVIL, 10] });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: true,
+        chains: [ANVIL, 10],
+      });
       assert.deepStrictEqual(yield* Wallet.getCapabilities(alice, [10, 1]).pipe(through(wallet)), {
         10: { atomic: { status: "supported" } },
       });
@@ -620,7 +588,11 @@ anvil("TestWallet: batches", (it) => {
       const { alice } = yield* users;
       const probe = yield* deploy(Probe);
       const asked = user();
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve: asked.approve });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: true,
+        approve: asked.approve,
+      });
       yield* Chain.automine(false);
       const calls = [
         { to: probe, data: set(7n) },
@@ -663,7 +635,7 @@ anvil("TestWallet: batches", (it) => {
     Effect.gen(function* () {
       const { alice } = yield* users;
       const probe = yield* deploy(Probe);
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const calls = [
         { to: probe, data: set(7n) },
         { to: probe, data: fail },
@@ -690,6 +662,7 @@ anvil("TestWallet: batches", (it) => {
       const refusing = user("upgrade");
       const closed = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         atomic: "ready",
         approve: refusing.approve,
       });
@@ -699,6 +672,7 @@ anvil("TestWallet: batches", (it) => {
       const asked = user();
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         atomic: "ready",
         approve: asked.approve,
       });
@@ -718,15 +692,16 @@ anvil("TestWallet: batches", (it) => {
       const probe = yield* deploy(Probe);
       const calls = [{ to: probe, data: set(7n) }];
       const sending = (options: Omit<TestWallet.Options, "accounts">) =>
-        Effect.flatMap(TestWallet.make({ accounts: [alice], ...options }), (wallet) =>
-          refusal(batch(alice, calls)).pipe(through(wallet)),
+        Effect.flatMap(
+          TestWallet.make({ accounts: [alice], permitted: true, ...options }),
+          (wallet) => refusal(batch(alice, calls)).pipe(through(wallet)),
         );
       assert.strictEqual(yield* sending({ atomic: "unsupported" }), 5760);
       assert.strictEqual(yield* sending({ atomic: "none" }), -32601);
       assert.strictEqual(yield* sending({ approve: user("wallet_sendCalls").approve }), 4001);
       assert.strictEqual(yield* sending({ chains: [1] }), 5710);
 
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const refused = <A, E extends { readonly _tag: string }>(
         effect: Effect.Effect<A, E, Transport.Transport>,
       ) => refusal(effect).pipe(through(wallet));
@@ -754,7 +729,7 @@ anvil("TestWallet: batches", (it) => {
     Effect.gen(function* () {
       const { alice } = yield* users;
       const probe = yield* deploy(Probe);
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const calls = [{ to: probe, data: set(7n) }];
       const capabilities = { paymasterService: { optional: true } };
       const sent = yield* batch(alice, calls, { id: "mine", capabilities }).pipe(through(wallet));
@@ -771,7 +746,7 @@ anvil("TestWallet: batches", (it) => {
     Effect.gen(function* () {
       const { alice } = yield* users;
       const probe = yield* deploy(Probe);
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       yield* Chain.automine(false);
       const { id } = yield* batch(alice, [{ to: probe, data: set(7n) }]).pipe(through(wallet));
       const [transaction] = Object.values((yield* Txpool.content()).pending[alice] ?? {});
@@ -788,7 +763,7 @@ anvil("TestWallet: batches", (it) => {
       yield* Chain.automine(false);
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const wallet = yield* TestWallet.make({ accounts: [alice, bob] });
+          const wallet = yield* TestWallet.make({ accounts: [alice, bob], permitted: true });
           const calls = [{ to: probe, data: set(7n) }];
           yield* batch(alice, calls).pipe(through(wallet));
           yield* batch(alice, calls).pipe(through(wallet));
@@ -807,7 +782,7 @@ anvil("TestWallet: what the user does", (it) => {
   it.effect("tells its listeners when the accounts or the chain change", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const first = <A, E>(stream: Stream.Stream<A, E>) =>
         stream.pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
       const accounts = yield* first(Eip1193.accountsChanged(wallet.provider));
@@ -835,7 +810,7 @@ anvil("TestWallet: what the user does", (it) => {
   it.effect("answers nothing once disconnected, until the user picks a chain", () =>
     Effect.gen(function* () {
       const { alice } = yield* users;
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const connected = yield* Eip1193.connect(wallet.provider).pipe(
         Stream.take(1),
         Stream.runCollect,
@@ -875,6 +850,7 @@ anvil("TestWallet: a user who takes their time", (it) => {
       const answer = yield* Deferred.make<boolean>();
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         approve: (request) =>
           Effect.andThen(Deferred.succeed(prompt, request), Deferred.await(answer)),
       });
@@ -908,7 +884,6 @@ anvil("TestWallet: a user who takes their time", (it) => {
         let windows = 0;
         const wallet = yield* TestWallet.make({
           accounts: [TestSigner.accounts[0]],
-          permitted: false,
           signIn: true,
           approve: ({ method }) =>
             Effect.andThen(Queue.offer(asked, method), Deferred.await(answers[windows++]!)),
@@ -935,7 +910,6 @@ anvil("TestWallet: a user who takes their time", (it) => {
       const answer = yield* Deferred.make<boolean>();
       const wallet = yield* TestWallet.make({
         accounts: [TestSigner.accounts[0]],
-        permitted: false,
         approve: () => Deferred.await(answer),
       });
       yield* Effect.gen(function* () {
@@ -956,7 +930,6 @@ anvil("TestWallet: a user who takes their time", (it) => {
       const [alice, bob] = TestSigner.accounts;
       const wallet: TestWallet.TestWallet = yield* TestWallet.make({
         accounts: [alice],
-        permitted: false,
         approve: () => Effect.as(wallet.setAccounts([bob, alice]), true),
       });
       const given = yield* Wallet.requestAccounts().pipe(through(wallet));
@@ -971,6 +944,7 @@ const undecided = Effect.fnUntraced(function* (options: Partial<TestWallet.Optio
   const answer = yield* Deferred.make<boolean>();
   const wallet = yield* TestWallet.make({
     accounts: [TestSigner.accounts[0]],
+    permitted: true,
     approve: ({ method }) => Effect.andThen(Queue.offer(asked, method), Deferred.await(answer)),
     ...options,
   });
@@ -1013,6 +987,7 @@ anvil("TestWallet: what changes while its prompt is open", (it) => {
       // the page asks for a batch, then to change the chain, which the user agrees to
       const page = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         chains: [ANVIL, 10],
         approve: ({ method }) =>
           Effect.andThen(
@@ -1052,6 +1027,7 @@ anvil("TestWallet: what changes while its prompt is open", (it) => {
       const answers = [false, true];
       const twice = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         approve: () => Effect.sync(() => answers.shift()!),
       });
       assert.strictEqual(yield* refusal(mine).pipe(through(twice)), 4001);
@@ -1092,6 +1068,7 @@ anvil("TestWallet: what changes while its prompt is open", (it) => {
     Effect.gen(function* () {
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         approve: ({ method }) =>
           method === "personal_sign" ? Effect.interrupt : Effect.succeed(true),
       });
@@ -1102,19 +1079,30 @@ anvil("TestWallet: what changes while its prompt is open", (it) => {
     }),
   );
 
-  it.effect("an `approve` that fails is named in the refusal", () =>
-    Effect.gen(function* () {
-      const wallet = yield* TestWallet.make({
-        accounts: [alice],
-        approve: () => Effect.die(new Error("no window")),
-      });
-      const error = yield* Wallet.personalSign(Hex.fromUtf8("hello"), alice).pipe(
-        through(wallet),
-        Effect.flip,
-      );
-      assert.propertyVal(error, "code", -32603);
-      assert.include(error.message, "`approve` of the test wallet failed: Error: no window");
-    }),
+  it.effect(
+    "an `approve` that fails is named in the refusal, and fails the test all the same",
+    () =>
+      Effect.gen(function* () {
+        const test = Effect.gen(function* () {
+          const wallet = yield* TestWallet.make({
+            accounts: [alice],
+            approve: ({ params }) => {
+              assert.deepStrictEqual(params, ["0x", bob]);
+              return true;
+            },
+          });
+          const error = yield* Wallet.personalSign(Hex.fromUtf8("hello"), alice).pipe(
+            through(wallet),
+            Effect.flip,
+          );
+          assert.propertyVal(error, "code", -32603);
+          assert.include(error.message, "`approve` of the test wallet failed: AssertionError");
+          return "the program told its user that nothing was signed";
+        });
+        const exit = yield* Effect.exit(Effect.scoped(test));
+        assert(Exit.isFailure(exit), "an assertion of a test did not hold, and the test passed");
+        assert.include(String(Cause.squash(exit.cause)), "AssertionError");
+      }),
   );
 });
 
@@ -1125,7 +1113,6 @@ anvil("TestWallet: a page it does not know", (it) => {
       const refusing = user("eth_requestAccounts");
       const wallet = yield* TestWallet.make({
         accounts: [alice],
-        permitted: false,
         approve: refusing.approve,
       });
       const transaction = { from: alice, to: bob, value: "0x1" };
@@ -1157,7 +1144,7 @@ anvil("TestWallet: a page it does not know", (it) => {
   it.effect("shares no account until the user connects it", () =>
     Effect.gen(function* () {
       const [alice, bob] = TestSigner.accounts;
-      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: false });
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
       const heard: Array<unknown> = [];
       wallet.provider.on("accountsChanged", (accounts) => heard.push(accounts));
       const asking = through(wallet);
@@ -1186,7 +1173,6 @@ anvil("TestWallet: a page it does not know", (it) => {
       const [alice] = TestSigner.accounts;
       const wallet = yield* TestWallet.make({
         accounts: [alice],
-        permitted: false,
         approve: () => Effect.succeed(false),
       });
       assert.strictEqual(yield* refusal(Wallet.requestAccounts()).pipe(through(wallet)), 4001);
@@ -1199,7 +1185,7 @@ anvil("TestWallet: memory", (it) => {
   it.effect("keeps the connection, the account and the chain", () =>
     Effect.gen(function* () {
       const [alice, bob] = TestSigner.accounts;
-      const options = { accounts: [alice, bob], permitted: false };
+      const options = { accounts: [alice, bob] };
       const before = yield* TestWallet.make(options);
       // nobody connected it: the next page does not know it either
       const stranger = yield* TestWallet.make({ ...options, memory: yield* kept(before) });
@@ -1227,7 +1213,7 @@ anvil("TestWallet: memory", (it) => {
       const [alice] = TestSigner.accounts;
       const probe = yield* deploy(Probe);
       yield* Chain.automine(false);
-      const options = { accounts: [alice], atomic: "ready" as const };
+      const options = { accounts: [alice], permitted: true, atomic: "ready" as const };
       const before = yield* TestWallet.make(options);
       const calls = [{ to: probe, data: set(7n) }];
       const { id } = yield* batch(alice, calls, { id: "mine" }).pipe(through(before));
@@ -1271,7 +1257,7 @@ anvil("TestWallet: memory", (it) => {
                 )
             : transport.request(method, params),
       });
-      const before = yield* TestWallet.make({ accounts: [alice] }).pipe(
+      const before = yield* TestWallet.make({ accounts: [alice], permitted: true }).pipe(
         Effect.provideService(Transport.Transport, leaving),
       );
       const calls = [{ to: bob, value: 1n }];
@@ -1282,7 +1268,7 @@ anvil("TestWallet: memory", (it) => {
       assert.deepStrictEqual(memory.placed, [{ account: alice, own: "0x", pending: [] }]);
       assert.notStrictEqual(yield* Eth.getCode(alice, "latest"), "0x");
 
-      const after = yield* TestWallet.make({ accounts: [alice], memory });
+      const after = yield* TestWallet.make({ accounts: [alice], permitted: true, memory });
       yield* Wallet.accounts().pipe(through(after));
       assert.strictEqual(yield* Eth.getCode(alice, "latest"), "0x");
     }),
@@ -1294,8 +1280,10 @@ anvil("TestWallet: memory", (it) => {
       yield* Chain.automine(false);
       const calls = [{ to: bob, value: 1n }];
       // its tab was closed, and nothing of it was kept
-      yield* batch(alice, calls).pipe(through(yield* TestWallet.make({ accounts: [alice] })));
-      const next = yield* TestWallet.make({ accounts: [alice] });
+      yield* batch(alice, calls).pipe(
+        through(yield* TestWallet.make({ accounts: [alice], permitted: true })),
+      );
+      const next = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const { id } = yield* batch(alice, calls).pipe(through(next));
       yield* Chain.mine();
       assert.strictEqual((yield* settled(id).pipe(through(next))).status, 200);
@@ -1321,11 +1309,14 @@ anvil("TestWallet: memory", (it) => {
     Effect.gen(function* () {
       const [alice] = TestSigner.accounts;
       const probe = yield* deploy(Probe);
-      const options = { accounts: [alice], like: TestWallet.profiles.ambire };
+      const options = { accounts: [alice], permitted: true, like: TestWallet.profiles.ambire };
       const before = yield* TestWallet.make(options);
       const { id } = yield* batch(alice, [{ to: probe, data: set(7n) }]).pipe(through(before));
       yield* Chain.mined(id.slice("Transaction:".length) as Hash.Hash);
-      const after = yield* TestWallet.make({ ...options, memory: yield* kept(before) });
+      const after = yield* TestWallet.make({
+        ...options,
+        memory: yield* kept(before),
+      });
       const status = yield* Effect.promise(() =>
         after.provider.request({ method: "wallet_getCallsStatus", params: [id] }),
       );

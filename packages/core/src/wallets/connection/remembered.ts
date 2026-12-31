@@ -18,6 +18,8 @@
  *                                            answer at this visit included
  * disconnected since the wallet did not
  * answer, or has no account any more         what it had before: it is asked again at the next one
+ * disconnected since the page opened, with
+ * no cookie or one that does not read        the same: another release of the page may read it
  * ```
  *
  * Several tabs have one cookie. A tab writes what its user does, and what its wallet says while the
@@ -38,10 +40,13 @@ import { layer, sharing } from "./layer.ts";
 import { Connection } from "./service.ts";
 import { type Disconnected, disconnected, type Reconnecting } from "./state.ts";
 
+/** What a page has with no cookie, or with one that does not read, until its user does something. */
+const NOTHING = toJson(disconnected);
+
 type Settled = Exclude<State, { readonly _tag: "Connecting" }>;
 
 /** The wallets a cookie names. The accounts and the chain change with no wallet picked. */
-const named = (held: Disconnected | Reconnecting): string =>
+const walletsOf = (held: Disconnected | Reconnecting): string =>
   held._tag === "Disconnected"
     ? JSON.stringify({ left: held.left, asked: held.asked })
     : JSON.stringify({ wallet: held.wallet, asked: held.asked });
@@ -138,7 +143,7 @@ export const remembered = (
       if (Option.isSome(value())) initial = held();
     }
     /** The wallets in the cookie, once this tab has written it. */
-    let mine = named(held());
+    let mine = walletsOf(held());
     let toWrite = writing(initial);
 
     const has = (cookie: string) => Option.exists(value(), (text) => cookie.includes(`=${text};`));
@@ -158,11 +163,12 @@ export const remembered = (
     let last: string | undefined;
     const keep = (state: State) => {
       const now = held();
-      const next = toWrite(state, now, named(now) !== mine);
+      const next = toWrite(state, now, walletsOf(now) !== mine);
       if (next === undefined || toJson(next) === last) return;
+      if (last === undefined && toJson(next) === NOTHING && toJson(now) === NOTHING) return;
       last = toJson(next);
       put(next);
-      mine = named(held());
+      mine = walletsOf(held());
     };
 
     const kept = Connection.use(({ changes, reconnect }) =>
@@ -179,10 +185,10 @@ export const remembered = (
       typeof window === "undefined"
         ? Stream.empty
         : Stream.fromEventListener<PageTransitionEvent>(window, "pageshow").pipe(
-            Stream.filter(({ persisted }) => persisted && named(held()) !== mine),
+            Stream.filter(({ persisted }) => persisted && walletsOf(held()) !== mine),
             Stream.map(() => {
               const now = held();
-              mine = named(now);
+              mine = walletsOf(now);
               toWrite = writing(now);
               return now;
             }),

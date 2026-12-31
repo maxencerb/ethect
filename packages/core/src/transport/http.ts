@@ -1,6 +1,8 @@
-import { Clock, Duration, Effect, Exit, Layer, Redacted } from "effect";
+import { Clock, Context, Effect, Exit, Layer, Redacted, Result } from "effect";
+import * as Headers from "effect/http/Headers";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import type { HttpClientResponse } from "effect/http/HttpClientResponse";
 import * as HttpTraceContext from "effect/http/HttpTraceContext";
 import type { Http } from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
@@ -13,37 +15,34 @@ import {
   type Sent,
   type Told,
 } from "../internal/client.ts";
+import { textWithin } from "../internal/within.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import { type Batching, batched } from "./batched.ts";
 import { type Connector, located } from "./connector.ts";
 import { isHeld, isRead } from "./methods.ts";
+import { mostOf, tooLong } from "./most.ts";
 import { type Error, Transport } from "./service.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
-import { limited } from "./timeout.ts";
+import { limited, type Node } from "./timeout.ts";
 import { Apart } from "./apart.ts";
-import { asked, attributesOf, headersOf, named, sealing, type Url, whyOf } from "./url.ts";
+import { goingTo } from "./nodes.ts";
+import { cleaning, sealing } from "./cleaning.ts";
+import { Tries } from "./tries.ts";
+import { asked, attributesOf, headersOf, named, type Url } from "./url.ts";
+import { whyOf } from "./why.ts";
 
 // Declared in the file of its module, `Transport`.
 export type { HttpOptions as Options } from "./Transport.ts";
 
-/** A date as HTTP writes one: `Sun, 06 Nov 1994 08:49:37 GMT`. */
-const httpDate = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
-
-/**
- * The wait a `Retry-After` header asks for: a number of seconds, in digits, or the date it ends.
- * Nothing when there is none, or when it is anything else.
- */
-const retryAfter = (header: string | undefined): Effect.Effect<Pick<Http, "retryAfter">> => {
-  if (header === undefined) return Effect.succeed({});
-  if (/^\d{1,10}$/.test(header)) {
-    return Effect.succeed({ retryAfter: Duration.seconds(Number(header)) });
-  }
-  const date = httpDate.test(header) ? Date.parse(header) : NaN;
-  if (Number.isNaN(date)) return Effect.succeed({});
-  return Effect.map(Clock.currentTimeMillis, (now) => ({
-    retryAfter: Duration.millis(Math.max(0, date - now)),
-  }));
-};
+/** The wait a `Retry-After` header asks for. Nothing when there is none, or when it is not one. */
+const retryAfter = (header: string | undefined): Effect.Effect<Pick<Http, "retryAfter">> =>
+  Result.match(Headers.parseRetryAfter(header ?? ""), {
+    onFailure: () => Effect.succeed({}),
+    onSuccess: (asked) =>
+      Effect.map(Clock.currentTimeMillis, (now) => ({
+        retryAfter: Headers.retryAfterDelay(asked, now),
+      })),
+  });
 
 /** `fetch` follows no redirect, unless the `RequestInit` of the program says so. */
 const told: Told = (given) => ({ redirect: "manual", ...given });
@@ -74,7 +73,7 @@ const saying = (failure: Error): Error => {
 };
 
 /** The failure of an answer to another request, such as one a cache gave out twice. */
-const elsewhere = (id: number, { reason }: TransportError) =>
+const ofAnother = (id: number, { reason }: TransportError) =>
   new TransportError({
     reason,
     message: `The answer is to another request: its id is not ${id}, the one that was asked`,
@@ -107,9 +106,27 @@ export const over = (
   Layer.effect(Transport)(
     Effect.gen(function* () {
       const ask = yield* asking(told);
-      const seal = sealing(url, options.headers);
       const name = named(url);
-      // the key of a secret URL may be in the host it leads to
+      const seal = sealing(url, options.headers);
+      /** Every header of a request that is secret: the client of the program may add some of its own. */
+      const secretOf = (sent: Sent | undefined) => ({ ...options.headers, ...sent?.secrets?.() });
+      /** Makes safe to write what came of a request that was sent. */
+      const sealed = (sent: Sent) => (error: Error) => sealing(url, secretOf(sent))(error);
+      /** The last one that was sent: a middleware may give a call the answer of another one. */
+      let last: Sent | undefined;
+      const node: Node = {
+        name,
+        clean: (answer, call) =>
+          Array.from(new Set([last, ...(Context.get(call, Tries) ?? [])])).reduce(
+            (said, sent) => cleaning(url, secretOf(sent))(said),
+            answer,
+          ),
+      };
+      const most = mostOf(options.maxAnswerBytes);
+      const read = (response: HttpClientResponse) =>
+        Effect.flatMap(textWithin(response, { left: most }), (text) =>
+          text === undefined ? tooLong(name, most) : Effect.succeed(text),
+        );
       let nextId = 0;
 
       // Sends a request and returns what came back as JSON, with the failure of whatever in it
@@ -120,9 +137,10 @@ export const over = (
         answered: Answered,
         sent: Sent,
       ): Effect.fn.Return<Answer, Error> {
-        const answer = yield* Effect.mapError(ask(request, undefined, sent), (cause) => {
+        const answer = yield* Effect.mapError(ask(request, read, sent), (cause) => {
+          if (cause instanceof TransportError) return cause;
           const why = whyOf(cause);
-          return seal(
+          return sealed(sent)(
             new TransportError({
               reason: { _tag: "Unreachable" },
               message: `The HTTP request to ${name} failed${why === "" ? "" : `: ${why}`}`,
@@ -139,7 +157,7 @@ export const over = (
         let failure: Error | undefined;
         const unanswered = (): Error =>
           (failure ??= saying(
-            seal(
+            sealed(sent)(
               http === undefined
                 ? JsonRpc.malformed(text)
                 : new TransportError({
@@ -147,7 +165,8 @@ export const over = (
                     message:
                       elsewhere === undefined
                         ? `${name} answered with HTTP status ${status}`
-                        : `${name} ${notFollowed(elsewhere, Redacted.isRedacted(url))}`,
+                        : // the key of a secret URL may be in the host it leads to
+                          `${name} ${notFollowed(elsewhere, Redacted.isRedacted(url))}`,
                   }),
             ),
           ));
@@ -158,6 +177,7 @@ export const over = (
       const attributes = attributesOf(url);
       const exchange = (body: string, sent: Sent): Effect.Effect<Answer, Error> =>
         Effect.suspend(() => {
+          last = sent;
           // read at each request: what is secret is unwrapped here, and is not kept
           const at = asked(url);
           const request = requestOf(String(at.url), headersOf(at, options.headers), body);
@@ -180,7 +200,10 @@ export const over = (
       const single: Transport["Service"]["request"] = (method, params) => {
         const id = nextId++;
         const sent: Sent = { times: 0 };
-        return write(JsonRpc.request(id, method, params)).pipe(
+        return Effect.flatMap(Tries, (tries) => {
+          tries?.push(sent);
+          return write(JsonRpc.request(id, method, params));
+        }).pipe(
           Effect.flatMap((body) => exchange(body, sent)),
           Effect.flatMap(({ read, json, unanswered }) => {
             const message = read(json);
@@ -188,11 +211,13 @@ export const over = (
             // The error for a request the node could not read names none: it is about this one.
             // Ids are compared as text: a node may echo a number as a string.
             const names = message.id ?? (Exit.isFailure(message.outcome) ? id : undefined);
-            if (names === id || names === String(id)) return Effect.mapError(message.outcome, seal);
+            if (names === id || names === String(id)) {
+              return Effect.mapError(message.outcome, sealed(sent));
+            }
             const failure = unanswered();
             return Effect.fail(
               failure._tag === "TransportError" && failure.reason._tag === "MalformedResponse"
-                ? elsewhere(id, failure)
+                ? ofAnother(id, failure)
                 : failure,
             );
           }),
@@ -201,20 +226,18 @@ export const over = (
       };
       const within = limited({ name, timeout: options.timeout });
       if (options.batch === undefined || batching === undefined) {
-        return Transport.of({ request: within(single) });
+        return goingTo({ request: within(single) }, node);
       }
       const together = batching(options.batch, {
         nextId: () => nextId++,
         write,
         exchange,
         failing: (method, sent, failure) => repeated(method, sent, name, failure),
-        seal,
+        sealed,
       });
-      return Transport.of({
-        request: within((method, params) =>
-          Effect.flatMap(Apart, (isApart) => (isApart ? single : together)(method, params)),
-        ),
-      });
+      const request: typeof single = (method, params) =>
+        Effect.flatMap(Apart, (isApart) => (isApart ? single : together)(method, params));
+      return goingTo({ request: within(request) }, node);
     }),
   );
 

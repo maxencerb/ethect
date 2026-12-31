@@ -5,6 +5,7 @@ import { Token } from "../contract/definitions.ts";
 import * as CompiledToken from "../fixtures/contracts/Token.ts";
 import * as Chain from "../harness/chain.ts";
 import { deploy } from "../harness/deploy.ts";
+import { eventually } from "../harness/waits.ts";
 
 /** Sends a call as a transaction from `from`, and waits for its receipt. */
 export const send = (from: Address.Address, call: Call.Call<unknown, unknown>) =>
@@ -56,9 +57,6 @@ export const setup = Effect.gen(function* () {
 export const told = (event: Ev.Emitted & { readonly value: bigint }) =>
   `${event.log.removed ? "-" : "+"}${event.value}@${event.log.blockNumber}`;
 
-const waitUntil = (condition: () => boolean) =>
-  Effect.repeat(Effect.sleep("5 millis"), { until: () => condition() });
-
 /**
  * Runs a stream in a fiber of its own and notes what it gives. `until` waits for it to have
  * given as many: the clock is the real one, since a node is a real process.
@@ -72,7 +70,7 @@ export const collecting = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
     );
     /** Waits for a condition on what was given. A stream that failed is not waited for: its failure is the test's. */
     const when = (condition: () => boolean) =>
-      waitUntil(condition).pipe(
+      eventually(condition).pipe(
         Effect.raceFirst(Effect.flatMap(Fiber.await(fiber), (exit) => exit)),
         Effect.as(seen),
       );
@@ -111,7 +109,7 @@ export const live = <E, R>(
     // The last one is waited for before another is emitted. Emitted at the pace the watcher is
     // asked, on a slow machine each is given one look too late, and the last one never has
     // arrived: a filter asked every 20 milliseconds answered every 40 on a CI runner.
-    const settled = Effect.andThen(once, Effect.timeoutOption(waitUntil(last), "1 second"));
+    const settled = Effect.andThen(once, Effect.timeoutOption(eventually(last), "1 second"));
     yield* Effect.repeat(settled, { until: last });
   });
 

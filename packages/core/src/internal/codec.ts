@@ -1,7 +1,7 @@
-import { Effect, Schema, SchemaAST } from "effect";
+import { Context, Effect, Schema, SchemaAST } from "effect";
 import { CodecError } from "../errors/CodecError.ts";
-import * as Hex from "../primitives/Hex.ts";
-import * as Decoder from "./decoder.ts";
+import { nodeOf } from "../transport/nodes.ts";
+import { Transport } from "../transport/service.ts";
 import { placeOf } from "./place.ts";
 
 /** A schema that needs no services to decode or encode. */
@@ -10,9 +10,6 @@ export type Codec = Schema.Codec<any, any, never, never>;
 /**
  * Encodes the params of `method`, failing with a {@link CodecError}. `said` puts the schema's
  * message in the words of the method.
- *
- * To encode is to decode with the schema turned around: a decoder does it, built on the first call
- * and checking every digit. What it does not take is encoded by Schema, which says what is wrong.
  */
 export const encodeParams = <S extends Codec>(
   method: string,
@@ -20,46 +17,67 @@ export const encodeParams = <S extends Codec>(
   said?: (message: string, params: S["Type"]) => string,
 ) => {
   const encode = Schema.encodeEffect(schema);
-  let write: Decoder.Decoder | undefined;
-  return (params: S["Type"]): Effect.Effect<S["Encoded"], CodecError> => {
-    write ??= Decoder.read(SchemaAST.flip(schema.ast), "strict");
-    const value = write(params);
-    if (value !== Decoder.invalid) return Effect.succeed(value);
-    return Effect.mapError(encode(params), (cause) => {
+  return (params: S["Type"]): Effect.Effect<S["Encoded"], CodecError> =>
+    Effect.mapError(encode(params), (cause) => {
       if (said !== undefined) {
         // `message` is a getter of the class: the issue stays as Schema made it
         Object.defineProperty(cause, "message", { value: said(cause.message, params) });
       }
       return new CodecError({ method, on: "params", value: params, cause });
     });
-  };
+};
+
+/**
+ * Whether what was thrown says that the stack is full. V8 and JavaScriptCore throw a `RangeError`
+ * for it, which is thrown for other reasons as well, and SpiderMonkey an `InternalError`.
+ */
+const isTooDeep = (defect: unknown): boolean =>
+  defect instanceof Error && /call stack|too much recursion/i.test(defect.message);
+
+/** What is said of an answer whose values are inside each other more often than can be read. */
+export const TOO_DEEP = "It nests deeper than can be read";
+
+/** `cause`, whose message can be written: Schema writes one from the place, which may be as deep. */
+const readable = (cause: Error): Error => {
+  try {
+    // written once, here: the program that reads it may be deeper in the stack
+    return Object.defineProperty(cause, "message", { value: cause.message });
+  } catch {
+    return new Error(TOO_DEEP);
+  }
 };
 
 /**
  * Decodes what the node sent for `method`, failing with a {@link CodecError}.
  *
- * The decoder read off the schema takes what it can, and is built on the first
- * answer: a program that never calls `method` builds none. What it does not
- * take is decoded by Schema, which says what is wrong with it.
+ * The failure keeps the answer. One that repeats what the node was asked with, its URL or a header, is
+ * written without it, and read again: what Schema says of an answer holds a part of it.
  *
- * The hex of the answer is checked as `Hex.Check` says where the answer is
- * decoded: there is a decoder for each way, built on the first answer checked
- * that way. Schema reads every digit, so an answer it decodes alone is
- * checked in full whatever the reference says.
+ * A trace is a tree, which a node may make deeper than the stack: that is a {@link CodecError} too.
  */
 export const decodeResult = <S extends Codec>(method: string, schema: S) => {
   const decode = Schema.decodeUnknownEffect(schema);
-  const readers: { [Check in Hex.Check]?: Decoder.Decoder } = {};
+  const read = (answer: unknown): Effect.Effect<S["Type"], Error> =>
+    Effect.catchDefect(Effect.mapError(decode(answer), readable), (defect) =>
+      isTooDeep(defect) ? Effect.fail(new Error(TOO_DEEP)) : Effect.die(defect),
+    );
+  const failing = (value: unknown, cause: Error) =>
+    Effect.fail(new CodecError({ method, on: "result", value, cause }));
   return (result: unknown): Effect.Effect<S["Type"], CodecError> =>
-    Effect.withFiber((fiber) => {
-      const check = fiber.getRef(Hex.Check);
-      const value = (readers[check] ??= Decoder.read(schema.ast, check))(result);
-      if (value !== Decoder.invalid) return Effect.succeed(value);
-      return Effect.mapError(
-        decode(result),
-        (cause) => new CodecError({ method, on: "result", value: result, cause }),
-      );
-    });
+    Effect.catch(read(result), (cause) =>
+      Effect.withFiber(({ context }) => {
+        // the answer, without what the transport in context asked with
+        const transport = Context.getOrUndefined(context, Transport);
+        const said = (transport && nodeOf(transport).clean?.(result, context)) ?? result;
+        if (said === result) return failing(result, cause);
+        // what is written may end where it was too deep, and be read
+        if (cause.message === TOO_DEEP) return failing(said, new Error(TOO_DEEP));
+        return Effect.matchEffect(read(said), {
+          onFailure: (cause) => failing(said, cause),
+          onSuccess: () => failing(said, new Error("It repeats what was asked with")),
+        });
+      }),
+    );
 };
 
 /**

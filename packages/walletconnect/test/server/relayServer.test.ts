@@ -275,6 +275,7 @@ describe("a relay on a port", { concurrent: true }, () => {
         request("irn_batchSubscribe", { topics: "all" }),
         request("irn_subscribe", { topic: room }, "-1766530000000123"),
         request("irn_subscribe", { topic: room }, "17665300000.5"),
+        request("irn_subscribe", { topic: room }, "1e20"),
         request("irn_subscribe", { topic: room }, '"0001766530000000123"'),
         request("constructor", { topic: room }),
       ]) {
@@ -326,6 +327,23 @@ describe("who may connect to a relay", { concurrent: true }, () => {
       return [response.status, await response.text()] as const;
     });
 
+  /** A token signed now by a new client, that ends `exp` seconds from now, or says what is no time. */
+  const tokenWith = (url: string, exp: unknown) => {
+    const secret = seed();
+    const now = Math.floor(Date.now() / 1000);
+    const claims = {
+      iss: idFrom(tokenFor(url, secret)),
+      aud: url,
+      iat: now,
+      exp: typeof exp === "number" ? now + exp : exp,
+    };
+    const text = ["{}", JSON.stringify(claims)]
+      .map((part) => Buffer.from(part).toString("base64url"))
+      .join(".");
+    const signature = ed25519.sign(new TextEncoder().encode(text), secret);
+    return `${text}.${Buffer.from(signature).toString("base64url")}`;
+  };
+
   it.live("is any client that proves who it is, to this relay, now", () =>
     Effect.gen(function* () {
       const url = yield* serve();
@@ -357,16 +375,26 @@ describe("who may connect to a relay", { concurrent: true }, () => {
     }),
   );
 
+  it.live("is no client whose token lasts longer than the relay takes: a week by default", () =>
+    Effect.gen(function* () {
+      const day = 24 * 60 * minute;
+      const statusOf = (url: string, days: number) =>
+        Effect.map(asked(url, tokenWith(url, days * day)), ([status]) => status);
+      const url = yield* serve();
+      for (const days of [1, 7]) assert.strictEqual(yield* statusOf(url, days), 426);
+      // the clocks of two machines may be a minute apart here too
+      const [status, body] = yield* asked(url, tokenWith(url, 7 * day + 90));
+      assert.deepStrictEqual([status, body.includes("lasts too long")], [401, true]);
+      const strict = yield* serve({ limits: { tokenLife: "2 days" } });
+      assert.strictEqual(yield* statusOf(strict, 2), 426);
+      assert.strictEqual(yield* statusOf(strict, 3), 401);
+    }),
+  );
+
   it.live("says nothing of a token but what it can read", () =>
     Effect.gen(function* () {
       const url = yield* serve();
-      const secret = seed();
-      const claims = { iss: idFrom(tokenFor(url, secret)), aud: url, exp: "marker".repeat(50) };
-      const text = ["{}", JSON.stringify(claims)]
-        .map((part) => Buffer.from(part).toString("base64url"))
-        .join(".");
-      const signature = ed25519.sign(new TextEncoder().encode(text), secret);
-      const auth = `${text}.${Buffer.from(signature).toString("base64url")}`;
+      const auth = tokenWith(url, "marker".repeat(50));
       assert.notInclude((yield* asked(url, auth))[1], "marker");
       const { code, reason } = yield* (yield* open(url, { query: { auth } })).closed;
       assert.deepStrictEqual(

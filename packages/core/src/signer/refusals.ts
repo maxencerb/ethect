@@ -213,7 +213,8 @@ export const accountless: ReadonlyArray<string> = ["must has at least one accoun
 
 /**
  * What a wallet writes, in lowercase, when what it is asked to sign names another chain than the
- * one it is on. No code says it: these come with -32600, -32602 and -32603.
+ * one it is on: it signed nothing. No code says it: these come with -32600, -32602, -32603 and
+ * 4902, the code of a chain that it does not know.
  */
 export const elsewhere: ReadonlyArray<string> = [
   "chainid should be same as current chainid", // Rabby: a transaction, and typed data
@@ -221,14 +222,17 @@ export const elsewhere: ReadonlyArray<string> = [
   "must match the active chainid", // MetaMask: typed data
   "chain id mismatch", // Rainbow: typed data
   "does not match the current network chainid", // Ambire: typed data
+  "does not match the chain id set on the extension", // Uniswap: a transaction, a batch, typed data
+  "dapp changed chains while this request was pending", // Uniswap: approved after a switch
+  "mismatched chainid", // Uniswap: the same, as it signs
 ];
 
 /**
  * What a wallet writes, in lowercase, when its user said no and its code says something else.
  */
 export const rejected: ReadonlyArray<string> = [
-  "user rejected the request",
-  "user denied transaction signature",
+  "user rejected the request", // Rainbow, of a chain, with -32003. Rabby's words too
+  "user denied transaction signature", // MetaMask, behind a library that gives its own code
 ];
 
 /** Any of the texts, as whole words: "known transaction" is not in "unknown transaction type". */
@@ -406,7 +410,8 @@ const unsent: ReadonlySet<string> = new Set(["Unserializable", "Closed", "WrongC
  * isUnknown      -32000, -32003, -32010 or 3, in words that nobody knows. It is a refusal once the
  *                same bytes are refused so again, for about three seconds
  * no answer      the same four, in words of `LOST`: "timeout", "502 Bad Gateway", "EOF"
- *                any other code: -32603, -32002, -32005 and its words, -32011 to -32020, and those nobody knows
+ *                any other code: -32603, -32002, -32005 and its words, -32011 to -32020, and those
+ *                nobody knows
  *                the node was not reached, or what came back is no JSON-RPC
  * ```
  *

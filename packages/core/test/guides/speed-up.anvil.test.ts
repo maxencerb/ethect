@@ -23,9 +23,9 @@ const insist = <A, E>(call: Call.Call<A, E>, patience: Duration.Input) =>
     for (let raises = 0; raises < 5; raises++) {
       const receipts = yield* settled(pending, [call]).pipe(Effect.timeoutOption(patience));
       if (Option.isSome(receipts)) return receipts.value;
-      pending = yield* Tx.speedUp(pending, { limit: 200n * gwei }).pipe(orAsBefore);
+      pending = yield* Tx.speedUp(pending, { maxGasPrice: 200n * gwei }).pipe(orAsBefore);
     }
-    // no limit: it has to win
+    // the payment can still win
     return yield* settled(yield* Tx.cancel(pending).pipe(orAsBefore), [call]);
   });
 
@@ -41,11 +41,14 @@ const outcome = (pending: Tx.Pending) =>
     ),
   );
 
-const raise = (pending: Tx.Pending, limit: bigint) =>
-  Tx.speedUp(pending, { limit }).pipe(
+const raise = (pending: Tx.Pending, maxGasPrice: bigint) =>
+  Tx.speedUp(pending, { maxGasPrice }).pipe(
     Effect.catchTag("SignerError", (error) =>
       error.reason._tag === "ReplacementUnderpriced"
-        ? Effect.as(Effect.logWarning(`Still waiting, at ${limit} wei`), pending)
+        ? Effect.as(
+            Effect.logWarning(`Still waiting. A cap of ${maxGasPrice} wei was too low`),
+            pending,
+          )
         : Effect.fail(error),
     ),
   );
@@ -58,7 +61,7 @@ const buttons = (localStorage: Pick<Storage, "getItem" | "setItem">) => {
   /** Runs one of the two on what is stored, and stores what it gives. One press at a time. */
   const pressed = (press: typeof Tx.speedUp) =>
     Effect.gen(function* () {
-      const stored = yield* Effect.fromOption(Tx.fromJson(localStorage.getItem("payment")));
+      const stored = yield* Effect.fromOption(yield* Tx.fromJson(localStorage.getItem("payment")));
       return yield* Effect.tap(press(stored), store);
     }).pipe(
       // of a list, one was refused: `sent` has those that were replaced

@@ -1,8 +1,11 @@
 /** A session, on the side that decides what is in it. */
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Queue, Scope, Stream } from "effect";
+import { Deferred, Effect, Exit, Fiber, Queue, Result, Scope, Stream } from "effect";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { approving } from "../harness/wallet.ts";
+import * as Channel from "../../src/protocol/channel.ts";
+import * as Messages from "../../src/protocol/messages.ts";
 import { RelayError } from "../../src/relay/errors.ts";
 import type { Wallet } from "../../src/wallet.ts";
 import * as App from "../harness/app.ts";
@@ -107,7 +110,7 @@ describe("a session of a wallet", () => {
         assert.deepStrictEqual((yield* theirs.get).accounts, []);
         for (const kept of [own, store]) {
           assert.deepStrictEqual(
-            (yield* kept.keys).filter((key) => key !== "walletconnect/relay"),
+            (yield* kept.keys).filter((key) => !key.startsWith("walletconnect/relay")),
             [],
           );
         }
@@ -168,6 +171,41 @@ describe("a session of a wallet", () => {
       const asking = yield* app.say("wc_sessionUpdate", update);
       assert.strictEqual((yield* Effect.flip(asking)).code, 3003);
       assert.deepStrictEqual(yield* session.get, before);
+    }),
+  );
+
+  it.effect("stays as its wallet changed it, though the app refuses the change", () =>
+    Effect.gen(function* () {
+      const { app, relay, session } = yield* Phone.reached();
+      yield* session.update({ chains: [App.mainnet], accounts: [bob] });
+      const update = yield* Queue.take(app.inbox);
+      const channel = yield* Channel.make(relay);
+      const no = new Messages.Refusal({ code: 3000, message: "No" });
+      yield* channel.answer(app.room, update, Result.fail(no));
+      yield* settled;
+      assert.deepStrictEqual((yield* session.get).accounts, [{ address: bob, chainId: 1 }]);
+    }),
+  );
+
+  it.effect("is still listed when the store cannot be, and its end is told", () =>
+    Effect.gen(function* () {
+      const { app, close, relay, store } = yield* Phone.reached();
+      yield* close;
+      const broken = new KeyValueStore.KeyValueStoreError({ method: "keys", message: "broken" });
+      let isBroken = false;
+      const wallet = yield* Phone.open(relay, {
+        ...store,
+        keys: Effect.suspend(() => (isBroken ? Effect.fail(broken) : store.keys)),
+      });
+      const session = (yield* wallet.sessions)[0]!;
+      isBroken = true;
+      assert.strictEqual((yield* Effect.flip(wallet.sessions)).reason._tag, "Storage");
+      assert.deepStrictEqual(yield* Phone.next(wallet.changes), [session]);
+      yield* app.ask("personal_sign", ["0x00", alice]);
+      const { over } = yield* Phone.next(wallet.requests);
+      yield* session.disconnect;
+      yield* over;
+      assert.deepStrictEqual(yield* Phone.next(wallet.ended), { _tag: "Wallet", session });
     }),
   );
 

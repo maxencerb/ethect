@@ -12,11 +12,11 @@ import { Effect } from "effect";
 import * as Call from "../call/Call.ts";
 import { unpiped } from "../call/read.ts";
 import { chainId } from "../internal/chainId.ts";
+import { onChain } from "../internal/onChain.ts";
 import { SafeError } from "../internal/safeError.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Transport from "../transport/service.ts";
-import { TransportUnknownChain } from "../transport/unknownChain.ts";
 import { Contract } from "./contract.ts";
 import type { Of } from "./hash.ts";
 import type * as Safe from "./Safe.ts";
@@ -32,8 +32,9 @@ const HANDLER = 0x6c9a6c4a39284e37ed1cf53d337577d14212a4870fb976a4366c693b939918
 /** Where the lists of a Safe start: its owners, its modules. */
 export const SENTINEL = "0x0000000000000000000000000000000000000001" as Address.Address;
 
-/** How many modules are read at once. */
-const PAGE = 50n;
+/** How many modules are read at once, and how many at most. */
+const PAGE = 50;
+const MOST = 1_000;
 
 /** What signing and running a transaction takes to know of a Safe. */
 export interface Standing {
@@ -57,7 +58,7 @@ const reading =
   <A, E extends { readonly _tag: string }, R>(read: Effect.Effect<A, E, R>) =>
     Effect.mapError(read, (error): SafeError | Transport.Error =>
       error._tag === "RpcError" || error._tag === "TransportError"
-        ? (error as never)
+        ? (error as never) // `Transport.Error` is the one failure of a read with these two tags
         : notASafe(safe, "it does not answer as one. It may not be deployed on this chain"),
     );
 
@@ -72,15 +73,15 @@ const basics = (safe: Address.Address) => {
   };
 };
 
-/** The version as numbers: `1.4.1` is `[1, 4]`. A fork adds to it: `1.3.0+L2`. */
-const minorOf = (version: string): readonly [number, number] => {
+/** The two first numbers of a version: `1.4.1` is `[1, 4]`. A fork adds to it: `1.3.0+L2`. */
+const numbersOf = (version: string): readonly [number, number] => {
   const [major = 0, minor = 0] = version.split(".").map((part) => Number.parseInt(part, 10));
   return [major, minor];
 };
 
 /** Whether a Safe asks a contract that owns it with bytes and not with a hash: before 1.5.0. */
 export const isLegacy = (version: string): boolean => {
-  const [major, minor] = minorOf(version);
+  const [major, minor] = numbersOf(version);
   return major === 1 && minor < 5;
 };
 
@@ -100,7 +101,7 @@ const standingOf = (
     readonly block: bigint;
   },
 ): Effect.Effect<Standing, SafeError> => {
-  const [major, minor] = minorOf(version);
+  const [major, minor] = numbersOf(version);
   if (major < 1 || (major === 1 && minor < 3)) {
     return Effect.fail(
       notASafe(safe, `its version is ${version}, and 1.3.0 is the first one read`),
@@ -125,24 +126,24 @@ export const standing = (
     Effect.flatMap((read) => standingOf(safe, read)),
   );
 
-/** The modules after one of them, or from the start. */
-const modulesAfter = (
+/** All the modules of a Safe, whose first page was read: a page that is full may have one after it. */
+const modulesFrom = Effect.fnUntraced(function* (
   safe: Address.Address,
-  start: Address.Address,
-): Effect.Effect<ReadonlyArray<Address.Address>, SafeError | Transport.Error, Reads> =>
-  unpiped(Call.all([Contract(safe).getModulesPaginated(start, PAGE)])).pipe(
-    reading(safe),
-    Effect.flatMap(([{ array }]) => restOf(safe, array)),
-  );
-
-/** A page of modules, and the pages after it when it is full. */
-const restOf = (
-  safe: Address.Address,
-  page: ReadonlyArray<Address.Address>,
-): Effect.Effect<ReadonlyArray<Address.Address>, SafeError | Transport.Error, Reads> =>
-  page.length < Number(PAGE)
-    ? Effect.succeed(page)
-    : Effect.map(modulesAfter(safe, page.at(-1)!), (more) => [...page, ...more]);
+  first: ReadonlyArray<Address.Address>,
+): Effect.fn.Return<ReadonlyArray<Address.Address>, SafeError | Transport.Error, Reads> {
+  const all = [...first];
+  for (let last = first; last.length >= PAGE;) {
+    const next = Contract(safe).getModulesPaginated(last.at(-1)!, BigInt(PAGE));
+    const [{ array }] = yield* unpiped(Call.all([next])).pipe(reading(safe));
+    all.push(...array);
+    // any contract can say that it is a Safe, and give one page after the other for ever
+    if (all.length > MOST) {
+      return yield* notASafe(safe, `it says that it has more than ${MOST} modules`);
+    }
+    last = array;
+  }
+  return all;
+});
 
 /** The address a slot holds, when it holds one. */
 const inSlot = (word: string): Address.Address | undefined => {
@@ -157,13 +158,13 @@ export const info = (
   const contract = Contract(safe);
   const asked = {
     ...basics(safe),
-    modules: contract.getModulesPaginated(SENTINEL, PAGE),
+    modules: contract.getModulesPaginated(SENTINEL, BigInt(PAGE)),
     guard: contract.getStorageAt(GUARD, 1n),
     handler: contract.getStorageAt(HANDLER, 1n),
   };
   return unpiped(Effect.all([chainId, reading(safe)(Call.all(asked))], { concurrency: 2 })).pipe(
     Effect.flatMap(([chainId, read]) =>
-      Effect.all([standingOf(safe, read), restOf(safe, read.modules.array)]).pipe(
+      Effect.all([standingOf(safe, read), modulesFrom(safe, read.modules.array)]).pipe(
         Effect.map(([{ version, owners, threshold, nonce }, modules]) => {
           const guard = inSlot(read.guard);
           const fallbackHandler = inSlot(read.handler);
@@ -230,16 +231,5 @@ export const nonceAt = (
   );
 
 /** A transaction is of one chain: the transport in context has to be on it. */
-export const onItsChain = (
-  of: Of,
-): Effect.Effect<void, TransportUnknownChain | Transport.Error, Transport.Transport> =>
-  Effect.flatMap(chainId, (actual) =>
-    actual === of.chainId
-      ? Effect.void
-      : Effect.fail(
-          new TransportUnknownChain({
-            chainId: of.chainId,
-            message: `The Safe ${of.safe} is on chain ${of.chainId}, and the transport in context is on chain ${actual}: run this under Transport.on(${of.chainId}), or with the transport of that chain`,
-          }),
-        ),
-  );
+export const onItsChain = ({ safe, chainId }: Of) =>
+  onChain(chainId, `The Safe ${safe}`, "run this");

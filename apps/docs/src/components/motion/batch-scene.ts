@@ -1,18 +1,14 @@
+import { arc, clamp, ease, write } from "./timeline";
+
 type Sprite = HTMLElement | SVGSVGElement;
 
 const progress = (time: number, start: number, duration: number) =>
-  Math.max(0, Math.min(1, (time - start) / duration));
-const ease = (value: number) => value * value * (3 - 2 * value);
-const arch = (value: number) => Math.sin(Math.PI * value);
+  clamp((time - start) / duration);
 
 function move(sprite: Sprite, left: number, top: number, scale = 1, angle = 0) {
   sprite.style.left = `${left}%`;
   sprite.style.top = `${top}%`;
   sprite.style.transform = `rotate(${angle}deg) scale(${scale})`;
-}
-
-function text(element: Element, value: string) {
-  if (element.textContent !== value) element.textContent = value;
 }
 
 function allReads(scene: HTMLElement) {
@@ -42,12 +38,12 @@ function allReads(scene: HTMLElement) {
     move(
       crate,
       50 + 31 * flight,
-      51 - 5 * (arch(send) + arch(back)),
+      51 - 5 * (arc(send) + arc(back)),
       size,
-      9 * (arch(send) - arch(back)),
+      9 * (arc(send) - arc(back)),
     );
-    text(node, time < 3 ? "Node" : grouped ? "Multicall3" : "USDC");
-    text(
+    write(node, time < 3 ? "Node" : grouped ? "Multicall3" : "USDC");
+    write(
       caption,
       time < 3
         ? time < 1.7
@@ -73,7 +69,7 @@ function allReads(scene: HTMLElement) {
       const encode = progress(time, 0.22 + row * 0.42, 0.48);
       const decode = progress(time, 7.54 + row * 0.4, 0.49);
       const bytes = encode >= 0.5 && decode < 0.5;
-      text(
+      write(
         read,
         bytes ? read.dataset.selector! : decode >= 0.5 ? read.dataset.result! : read.dataset.name!,
       );
@@ -97,12 +93,12 @@ function allReads(scene: HTMLElement) {
         30 + (grouped ? 20 : 15) * transfer,
         grouped ? slot + (1 - row) * 11 * transfer : slot,
         Math.min(1, load * 4, (1 - (grouped ? unload : reply)) * 4),
-        (arch(load) - arch(unload)) * 12,
+        (arc(load) - arc(unload)) * 12,
       );
       const arrival = grouped ? 4.65 + row * 0.39 : 4.65 + row * 0.24;
       drawers[row].toggleAttribute("data-on", time >= arrival);
       wires[row].toggleAttribute("data-on", (!grouped || row === 1) && time >= 3 && time < 7.5);
-      impact = Math.max(impact, arch(progress(time, arrival - 0.1, 0.35)));
+      impact = Math.max(impact, arc(progress(time, arrival - 0.1, 0.35)));
     });
     move(rack, 82.5 + impact, 51, 1 + 0.035 * impact);
     return {
@@ -155,10 +151,10 @@ function batching(scene: HTMLElement) {
       if (part === 0 || part === 1) return;
       const packet = packets[used++];
       packet.hidden = false;
-      text(packet, label);
+      write(packet, label);
       packet.style.background = color;
       const distance = reply ? 1 - part : part;
-      const bend = Math.max(0, Math.min(1, (distance * 34 - 8) / 16));
+      const bend = clamp((distance * 34 - 8) / 16);
       move(
         packet,
         31 + distance * 34,
@@ -258,14 +254,14 @@ function batching(scene: HTMLElement) {
         }
     }
 
-    text(caption, message);
-    text(source, memory);
+    write(caption, message);
+    write(source, memory);
     timer.style.transform = `scaleX(${index < 2 ? progress(time, 0, 2.9) : 1})`;
     cells.forEach((cell, row) => {
       cell.hidden = row >= count;
       const id = index === 0 && row === 2 ? 0 : row;
       const result = time >= firstResult + (index >= 3 ? row * stagger : 0);
-      text(cell, result ? (index === 0 && row === 1 ? "×" : balances[id]) : "ABCD"[id]);
+      write(cell, result ? (index === 0 && row === 1 ? "×" : balances[id]) : "ABCD"[id]);
       cell.style.background = result
         ? cell.textContent === "×"
           ? "var(--rose)"
@@ -277,14 +273,14 @@ function batching(scene: HTMLElement) {
       move(
         cell,
         position + (shifted - position) * merge + (row < 2 ? -4 : 4) * split,
-        50 - (row === 2 ? 22 * arch(merge) : 0),
+        50 - (row === 2 ? 22 * arc(merge) : 0),
         appear * (row === 2 ? 1 - merge : 1),
       );
     });
     gates.forEach((gate, row) => {
       const state = states[row];
       if (gate.dataset.state !== state) gate.dataset.state = state;
-      text(
+      write(
         gate.querySelector("b")!,
         state === "miss" ? "×" : state === "ok" ? "✓" : String(row + 1),
       );
@@ -308,13 +304,13 @@ export function batchScene(host: HTMLElement) {
   const sparks = scene.querySelector<SVGSVGElement>(".sparks")!;
   return (index: number, time: number) => {
     const { left, burst, happy, miss } = draw(index, time);
-    const bounce = arch(progress(time % 3, 0, 0.75));
+    const bounce = arc(progress(time % 3, 0, 0.75));
     move(peak, left, 14 - 1.8 * bounce, 1 + 0.06 * bounce, 8 * bounce);
     peak.style.setProperty("--happy", happy ? "1" : "0");
     peak.style.setProperty("--blink", Math.sin(time * 4) > 0.98 ? "1" : "0");
     peak.style.setProperty("--oh", miss || bounce > 0.5 ? "1" : "0");
     const pulse = progress(time, burst, 0.6);
     sparks.toggleAttribute("data-hidden", pulse === 0 || pulse === 1);
-    move(sparks, left, 14, arch(pulse), pulse * 55);
+    move(sparks, left, 14, arc(pulse), pulse * 55);
   };
 }

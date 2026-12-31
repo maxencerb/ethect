@@ -150,6 +150,7 @@ it.live("the button: one question to a wallet that batches, and none to one that
       const prompts: Array<string> = [];
       const { provider } = yield* TestWallet.make({
         accounts: [me],
+        permitted: true,
         atomic,
         approve: ({ method }) => {
           prompts.push(method);
@@ -253,11 +254,12 @@ anvil("what the reference has of a batch from a key", (it) => {
         const tags = outcomes.map((each) =>
           each._tag === "Success" ? Option.getOrUndefined(each.success) : each.failure._tag,
         );
-        assert.lengthOf(
-          tags.filter((tag) => tag === "AlreadyPaid"),
-          2,
-        );
+        // one that is read once the first is in a block finds its nonce used
+        const refused = tags.filter((tag) => tag === "AlreadyPaid" || tag === "DelegationSkipped");
+        assert.lengthOf(refused, 2);
         assert.include(tags, Delegation.simple7702.address);
+        const late = yield* Effect.flip(sponsor(signed));
+        assert.strictEqual(late._tag, "DelegationSkipped");
         assert.strictEqual(yield* sent, nonce + 1);
       }).pipe(Effect.scoped, Effect.provide(Alice), quickly),
   );

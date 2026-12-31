@@ -88,10 +88,11 @@ export const Offchain = Call.ccipRead().pipe(
 );
 ```
 
-- **Without `hosts`, a contract picks any `https` server that has a domain name.** No redirect is
-  followed and no cookie is sent.
-- **What the name resolves to is not checked.** On a server of yours, a name can still point
-  inside your network: name the `hosts`, or run the program where it cannot reach what is private.
+- **Without `hosts`, a contract picks any `https` server that has a public domain name.** No redirect
+  is followed and no cookie is sent.
+- **What the name resolves to is not checked, nor the port.** A public name can point inside your
+  network. On a server of yours, name the `hosts`, or have the network refuse what the server sends to
+  private addresses, such as `10.0.0.0/8` and `169.254.169.254`. A page has nothing to do.
 - **A contract can hold a [`Call.all`](/reference/call/all/) for thirty seconds**, with a server
   that never answers. An app that reads contracts it does not know names the `hosts`.
 
@@ -123,12 +124,19 @@ The options are a `Call.CcipRead`.
 ### options.hosts (optional)
 
 - **Type:** `ReadonlyArray<string>`
-- **Default:** any host with a domain name
+- **Default:** any host with a public domain name
 
 The only hosts that are asked, as a URL writes them: `"prices.example.com"`, or with a port that is
 not the usual one, `"prices.example.com:8443"`. A host stands for itself, not for the names under
 it. A URL on another host is passed over, and the next one the contract names is tried. An IP
-address, or a name with no dot, is asked only when it is here.
+address, a name with no dot, or one of a private network, is asked only when it is here. A name is of
+a private network by its end: `.internal`, `.local`, `.localhost`, `.lan`, `.home`, `.corp`,
+`.intranet`, `.private`, `.localdomain` and `.arpa`.
+
+They are those of the reads of your program. The lookups of names have the `hosts` of
+[`Ens.layer`](/reference/ens/layer/#optionshosts-optional), also when it is built over this layer:
+name them there too. Of two `Call.ccipRead`, one over the other, the one above follows the lookups,
+with its own `hosts`.
 
 ## Behavior
 
@@ -139,19 +147,22 @@ What a server is sent:
 | holds `{data}` | `GET`, with `{sender}` and `{data}` replaced |
 | does not | `POST` of `{ "data", "sender" }`, as JSON |
 
-`sender` is the contract, and `data` the bytes it asks with. Nothing else is added: no cookie, and
-no trace header. What your `HttpClient` adds to every request, it adds here: do not give it the
+`sender` is the contract, and `data` the bytes it asks with. Nothing else is added: no cookie, no
+trace header, and no address of the page that asks. What your `HttpClient` adds to every request, it adds here: do not give it the
 one that carries a key.
 
 | Bound | Value |
 | --- | --- |
 | scheme | `https`, or `http` to `localhost`, `127.0.0.1` and `[::1]` when `hosts` names them |
+| a user and a password in the URL | it is not asked |
 | redirects | none is followed. The message names the host it leads to |
 | requests on their way at once, for all the reads of the layer | 16. A request that the server stopped, as Cloudflare Workers do with a visitor that is gone, counts for 10 seconds |
+| of them, those of one lookup | 4 |
 | lookups one read follows, one after the other | 4 |
 | time a server has to answer, its body included | 10 seconds |
 | requests of one lookup and those that follow it | 256 |
-| bytes read, all answers together | 10 MiB |
+| a URL, with the values in it | 64 kB |
+| bytes sent and read, all requests together | 10 MiB |
 | time of one lookup and those that follow it, from its first request | 30 seconds |
 
 - **The servers are asked in the order of the contract.** A 5xx, an answer that is not hex, a
@@ -167,7 +178,7 @@ one that carries a key.
   server once.
 - **Only reads follow lookups.** `Tx.send` and the other verbs of `Tx` do not.
 - **A program that does not use it ships none of it.** One that reads contracts and adds it ships
-  11 kB more, minified, 4 kB compressed.
+  12 kB more, minified, 4.6 kB compressed.
 
 ## Errors
 

@@ -23,6 +23,17 @@ export const around = (element: Element): Element | null => {
   );
 };
 
+/**
+ * Whether an element is drawn, and with `isSeen` whether it is visible too. Safari says so since 17.4.
+ * Before that its box and its style do: a page that threw here had no button. Chrome knows the names
+ * `opacityProperty` and `visibilityProperty` since 121 only, and passes over a name that it does not know.
+ */
+const isDrawn = (element: Element, isSeen = false): boolean =>
+  "checkVisibility" in element
+    ? element.checkVisibility({ checkOpacity: isSeen, checkVisibilityCSS: isSeen })
+    : (element as Element).getClientRects().length > 0 &&
+      (!isSeen || getComputedStyle(element).visibility === "visible");
+
 const isHidden = (element: Element): boolean =>
   element.hasAttribute("inert") || element.getAttribute("aria-hidden") === "true";
 
@@ -32,13 +43,13 @@ const isHidden = (element: Element): boolean =>
  */
 const modalOf = (page: Document): Element | undefined => {
   const open = [...page.querySelectorAll('dialog:modal, [aria-modal="true"]')].filter(
-    (dialog) => dialog.checkVisibility() && dialog.closest("[inert]") === null,
+    (dialog) => isDrawn(dialog) && dialog.closest("[inert]") === null,
   );
   return open.findLast((dialog) => dialog.contains(page.activeElement)) ?? open.at(-1);
 };
 
 export const canReach = (element: Element): boolean => {
-  if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+  if (!isDrawn(element, true)) return false;
   const modal = modalOf(element.ownerDocument);
   for (let at: Element | null = element; at !== null; at = around(at)) {
     if (at === modal) return true;
@@ -49,7 +60,7 @@ export const canReach = (element: Element): boolean => {
 };
 
 export const isShown = (element: Element): boolean => {
-  if (!element.checkVisibility()) return false;
+  if (!isDrawn(element)) return false;
   for (let at: Element | null = element; at !== null; at = around(at)) {
     if (at.hasAttribute("inert")) return false;
   }

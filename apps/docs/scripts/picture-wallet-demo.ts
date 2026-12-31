@@ -6,19 +6,12 @@
  *
  * Then look at them, and build again: the site has the new ones.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { extname, join } from "node:path";
+import { join } from "node:path";
 import { chromium } from "playwright";
 import { SITE_URL } from "../site.mjs";
+import { serve } from "./built.ts";
 
-const app = join(import.meta.dirname, "..");
-const pictures = join(app, "src/components/wallet-demo/pictures");
-const types: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".css": "text/css",
-  ".js": "text/javascript",
-  ".svg": "image/svg+xml",
-};
+const pictures = join(import.meta.dirname, "../src/components/wallet-demo/pictures");
 
 /** The page that has the demo in each look, by what the names of the pictures start with. */
 const looks = { "": "ui/guides/button", "green-": "ui/guides/look" };
@@ -31,19 +24,13 @@ const themes = ["light", "dark"] as const;
 const browser = await chromium.launch();
 
 const take = async (look: string, colorScheme: (typeof themes)[number], size: string) => {
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     ...windows[size as keyof typeof windows],
     colorScheme,
     deviceScaleFactor: 2,
   });
-  await page.route("**/*", (route) => {
-    const to = new URL(route.request().url());
-    const path = join(app, "dist", to.pathname);
-    const file = existsSync(path) && statSync(path).isDirectory() ? join(path, "index.html") : path;
-    return to.origin === SITE_URL && existsSync(file)
-      ? route.fulfill({ body: readFileSync(file), contentType: types[extname(file)] })
-      : route.abort();
-  });
+  await serve(context);
+  const page = await context.newPage();
   await page.goto(`${SITE_URL}/${looks[look as keyof typeof looks]}/`);
   // its small page, and nothing else, as large as the window
   await page.locator(".wallet-demo .stage").evaluate((stage) => {

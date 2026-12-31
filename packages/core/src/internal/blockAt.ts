@@ -2,12 +2,10 @@
 import { Effect, Schema } from "effect";
 import * as Hash from "../primitives/Hash.ts";
 import * as Quantity from "../primitives/Quantity.ts";
-import * as Method from "../rpc/Method.ts";
 import { blockNumber } from "../rpc/namespaces/eth/client.ts";
-import * as BlockId from "../rpc/shapes/BlockId.ts";
-import type { Error, Transport } from "../transport/service.ts";
+import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import { ask } from "./ask.ts";
-import type { _ } from "./names.ts";
+import { headerByHash, headerByNumber } from "./headers.ts";
 import { noBlock } from "./noBlock.ts";
 import { nullish } from "./schema.ts";
 
@@ -17,54 +15,53 @@ import { nullish } from "./schema.ts";
  * runs Glamsterdam. The fields are those of `Block.headerSchema`; the rest of the block is left
  * unread.
  */
-const header = Schema.NullOr(
-  Schema.Struct({
-    hash: Schema.NullOr(Hash.schema),
-    number: Schema.NullOr(Quantity.schema),
-    gasLimit: Quantity.schema,
-    timestamp: Quantity.schema,
-    baseFeePerGas: nullish(Quantity.schema),
-    blockAccessListHash: nullish(Hash.schema),
-  }),
-);
-const headerByHash = Method.make<[blockHash: _, full: _]>()(
-  "eth_getBlockByHash",
-  [Hash.schema, Schema.Literal(false)],
-  header,
-);
-export const headerByNumber = Method.make<[block: _, full: _]>()(
-  "eth_getBlockByNumber",
-  [BlockId.numberOrTagSchema, Schema.Literal(false)],
-  header,
-);
+const header = Schema.Struct({
+  hash: Schema.NullOr(Hash.schema),
+  number: Schema.NullOr(Quantity.schema),
+  gasLimit: Quantity.schema,
+  timestamp: Quantity.schema,
+  baseFeePerGas: nullish(Quantity.schema),
+  blockAccessListHash: nullish(Hash.schema),
+});
+const byHash = headerByHash(header);
+export const byNumber = headerByNumber(header);
 
-/**
- * The block a read is at: `eth_getBlockByNumber`, or `eth_getBlockByHash` for one named by its
- * hash.
- */
+/** An absent block is an answer for Call.blockHash. A different block never is. */
+export const atNumber = (block: BlockId.NumberOrTag) =>
+  Effect.flatMap(ask(byNumber(block, false)), (found) =>
+    found && typeof block === "bigint" && found.number !== block
+      ? Effect.fail(noBlock(block))
+      : Effect.succeed(found),
+  );
+
+/** A node may keep a block it replaced. To check a hash, ask for the header at its height too. */
+const atHash = Effect.fnUntraced(function* (
+  block: Extract<BlockId.BlockId, { blockHash: Hash.Hash }>,
+) {
+  const found = yield* ask(byHash(block.blockHash, false));
+  if (
+    found?.hash !== block.blockHash.toLowerCase() ||
+    found.number === null ||
+    (block.requireCanonical && (yield* atNumber(found.number))?.hash !== found.hash)
+  )
+    return yield* Effect.fail(noBlock(block));
+  return found;
+});
+
+/** The header of a read, by number, tag or hash. */
 export const blockAt = (block: BlockId.BlockId) =>
-  ask(
-    typeof block !== "object"
-      ? headerByNumber(block, false)
-      : "blockHash" in block
-        ? headerByHash(block.blockHash, false)
-        : headerByNumber(block.blockNumber, false),
-  ).pipe(
-    Effect.flatMap((found) =>
-      found === null ? Effect.fail(noBlock(block)) : Effect.succeed(found),
-    ),
-  );
+  typeof block === "object" && "blockHash" in block
+    ? atHash(block)
+    : Effect.flatMap(atNumber(typeof block === "object" ? block.blockNumber : block), (found) =>
+        found === null ? Effect.fail(noBlock(block)) : Effect.succeed(found),
+      );
 
-/**
- * The number of a block. One named by its number is not asked for, `"latest"` is
- * `eth_blockNumber`, and any other is read as {@link blockAt} reads it.
- */
-export const numberOf = (block: BlockId.BlockId): Effect.Effect<bigint, Error, Transport> => {
-  if (typeof block === "bigint") return Effect.succeed(block);
-  if (block === "latest") return ask(blockNumber());
-  if (typeof block === "object" && "blockNumber" in block) return Effect.succeed(block.blockNumber);
-  return Effect.flatMap(blockAt(block), ({ number }) =>
-    // a block that is not mined yet has no number
-    number === null ? Effect.fail(noBlock(block)) : Effect.succeed(number),
-  );
-};
+/** Pins a tag before a group is split. A block named by its number needs no request. */
+export const numberOf = (block: BlockId.NumberOrTag | { readonly blockNumber: bigint }) =>
+  typeof block !== "string"
+    ? Effect.succeed(typeof block === "object" ? block.blockNumber : block)
+    : block === "latest"
+      ? ask(blockNumber())
+      : Effect.flatMap(ask(byNumber(block, false)), (found) =>
+          found?.number == null ? Effect.fail(noBlock(block)) : Effect.succeed(found.number),
+        );

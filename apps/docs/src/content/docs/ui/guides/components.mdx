@@ -84,11 +84,13 @@ export const Page = Html.component({
 
 ## Run it
 
-It is the button of the tag, in your page: no shadow root, and the same styles. It opens its panels in a dialog.
+Mount `Page` in an empty `<div id="app"></div>`. The button opens its panels in a dialog.
+Once you connect, the greeting shows the active address. Disconnect to see "Hello" again.
 
 ## Variations
 
-**A page to sign in.** The list is a part of the page, with no dialog:
+**A page to sign in.** The list is a part of the page, with no dialog.
+[Draw your own](/ui/guides/your-own/#2-the-components) has the page around it, which knows them after a reload:
 
 ```ts
 import type { Html } from "effect/ui/html";
@@ -108,8 +110,8 @@ const signIn = <M>(h: Html.H<M>, connected: M) =>
   );
 ```
 
-**The balance in your page.** The button reads it with a query, [`WalletUi.GetBalance`](/ui/#getbalance). A component of
-your own can have the same one. In one mount, they share one answer:
+**The balance on your page.** The button reads it with a query, [`WalletUi.GetBalance`](/ui/#getbalance). A component of
+your own can have the same one. In one mount, they share an answer for the same address and chain.
 
 ```ts title="Balance.ts"
 import { Option, Schema } from "effect";
@@ -166,7 +168,7 @@ export class Pay extends Command.Service<Pay>()("Pay", {
 }) {}
 ```
 
-[The payment example](https://github.com/maxencerb/ethect/tree/main/examples/pay) has the rest: what a Command sends, and
+[The payment example](https://github.com/maxencerb/ethect/tree/main/examples/pay) has the rest: what a command sends, and
 what the page says meanwhile.
 
 **Your look.** A `theme` for each, or [the variables](/ui/element/#variables) in your CSS: they are the same.
@@ -187,5 +189,6 @@ what the page says meanwhile.
 
 - [`WalletButton`](/ui/wallet-button/), [`WalletList`](/ui/wallet-list/), [`WalletAccount`](/ui/wallet-account/),
   [`WalletNetworks`](/ui/wallet-networks/): what each one takes and says
+- [Draw your own](/ui/guides/your-own/): the same logic, under your markup
 - [The program](/ui/): `connect`, `open`, `close`, `changes`
 - [The page at connect.ethect.dev](https://connect.ethect.dev), made with them

@@ -28,6 +28,8 @@ export const captions = {
     "The code goes from your app to the phone through its camera, and holds a key: no server sees it. Every message after it goes through the relay, sealed with a key that only your app and the phone have.",
   OneSocket:
     "The first tab opens the one socket to the relay. The other tabs ask it to publish and to listen, and hear every message it hears. When that tab closes, one of them takes its place.",
+  OwnWallet:
+    "The page of this guide: the list, the code of a wallet, the account. The markup and the styles are yours, and what they show and do is that of the button.",
   WalletDemo:
     "A small page with the button. Yes Wallet says yes to all that it is asked, after a second or two. Phone Wallet shows a code, which scans itself after six seconds. Nope Wallet says no.",
 } as const;

@@ -53,7 +53,9 @@ export class Nonces extends Context.Service<
   /**
    * Nonces in the memory of the process: for one server, which builds this layer
    * once. A restart forgets them, and a user who was signing in asks for another.
-   * Those that are never used go once their time is over.
+   * An expired nonce fails at once. Giving a new nonce clears the expired ones. How many there
+   * are has no bound: with one, a flood of requests would push out the nonces of real users.
+   * Limit how often an address can ask for one.
    */
   static readonly memory = (
     options: {

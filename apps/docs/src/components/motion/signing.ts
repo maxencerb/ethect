@@ -1100,20 +1100,24 @@ export const signing = {
       },
       {
         label: "Nonce used elsewhere",
-        summary: "Refresh the count after another transaction takes the nonce.",
+        summary: "Sign once more when a block shows another transaction at the nonce.",
         demo: {
           api: "Signer.Nonces.serial → retry once",
           moves: [
             ["Node", "nonce 7", "Reply", "Too low", true],
-            ["Node", "0x9f…1a", "Reply", "null"],
+            ["Node", "what is at 7?", "Reply", "0x4b…c3"],
             ["Node", "pending count", "Next", "9"],
             ["sign", "nonce 9", "Retry", "0x02…af"],
           ],
         },
-        names: ["Conflict", "Miss", "Refresh", "Retry"],
+        names: ["Conflict", "Look", "Refresh", "Retry"],
         steps: [
           ["Node", "Refuse the transaction because its nonce is too low.", "Nonce too low"],
-          ["Node", "Return `null` for `eth_getTransactionByHash` with our hash.", "Hash not found"],
+          [
+            "Node",
+            "Show a block with another transaction of the account at this nonce.",
+            "Another transaction",
+          ],
           ["Signer", "Read the pending count again and skip the used nonces.", "Refresh count"],
           ["Signer", "Sign at the new nonce and try the send once more.", "Retry once"],
         ],
@@ -1431,8 +1435,8 @@ export const signing = {
           ["Wallet", "Return signed bytes through `eth_signTransaction`.", "eth_signTransaction"],
           [
             "Program",
-            "Read the nonce and check the chain ID if the bytes include one.",
-            "Nonce + chain",
+            "Read the nonce, and check the chain and the call against what was asked.",
+            "Nonce, chain, call",
           ],
           ["Program", "Hash the returned bytes without sending them to a node.", "Hash raw bytes"],
         ],
@@ -2036,6 +2040,53 @@ export const signing = {
             "yParity: 1",
           ],
           ["Program", "Check that both numbers are in the range of the curve.", "Check scalars"],
+        ],
+      },
+    ],
+  },
+  "reference/signature/unwrap": {
+    question: "How does a contract take the signature of a wallet that is not there yet?",
+    paths: [
+      {
+        label: "Take apart",
+        summary: "Split the bytes into the call that deploys the wallet and its signature.",
+        demo: {
+          api: "Signature.unwrap(signed)",
+          moves: [
+            ["test", ["…6492 6492", "6492 × 16"], "Last 32 bytes", "ERC-6492"],
+            ["decode", "(address, bytes, bytes)", "Factory", "0xba5e…5842"],
+            ["store", "0x2f72…1b", "Signature", "Ready"],
+          ],
+        },
+        names: ["Ending", "Parts", "Inside"],
+        steps: [
+          ["Program", "Compare the last 32 bytes with `6492` written 16 times.", "ERC-6492"],
+          [
+            "Program",
+            "Read the rest as the factory, the call to make on it, and a signature.",
+            "factory, factoryData",
+          ],
+          [
+            "Program",
+            "Give the signature inside to the contract, once the wallet is deployed.",
+            "signature",
+          ],
+        ],
+      },
+      {
+        label: "Any other",
+        summary: "Give back a signature that says no deployment.",
+        demo: {
+          api: "Signature.unwrap(signature)",
+          moves: [
+            ["test", ["…0d1b", "6492 × 16"], "Last 32 bytes", "Other", true],
+            ["store", "0x563b…0d1b", "Signature", "Unchanged"],
+          ],
+        },
+        names: ["Ending", "Whole"],
+        steps: [
+          ["Program", "The last 32 bytes are of the signature itself.", "No factory"],
+          ["Program", "Give the signature back as it is.", "signature"],
         ],
       },
     ],
@@ -2701,7 +2752,7 @@ export const signing = {
           ["Program", "Percent-encode the text as the value of `connection`.", "Encode cookie"],
           [
             "Program",
-            "Append `Path=/`, `Max-Age=31536000` and `SameSite=Lax` by default.",
+            "Append `Path=/`, `Max-Age=31536000` and `SameSite=Lax` by default, and `Secure` on `https:`.",
             "Cookie attributes",
           ],
           [
@@ -3856,7 +3907,7 @@ export const signing = {
           ],
           [
             "Service",
-            "Use `info.rdns` as the ID and replace any entry with the same ID.",
+            "Use `info.rdns` as the ID. The first provider with an ID keeps it.",
             "ID: info.rdns",
           ],
           [
@@ -4103,6 +4154,49 @@ export const signing = {
             "The last two are derived from the public key. The result is `Redacted`.",
             "0 / 2",
           ],
+        ],
+      },
+    ],
+  },
+  "reference/mnemonic/address": {
+    question: "How does a server give addresses with no key?",
+    paths: [
+      {
+        label: "Customer 7",
+        summary: "Go from the text of an extended public key to one address below it.",
+        demo: {
+          api: "Mnemonic.address(xpub, 7)",
+          moves: [
+            ["test", ["xpub6…", "checksum"], "Text", "Equal"],
+            ["decode", "78 bytes", "Public key", "point, chain code"],
+            ["hash", ["point, chain code", "7"], "Public key", "point of 7"],
+            ["hash", "point of 7", "Address", "20 bytes"],
+          ],
+        },
+        names: ["Checksum", "Read", "Child", "Address"],
+        steps: [
+          ["Program", "Read the 111 characters, and compare the checksum.", "SHA-256 checksum"],
+          ["Program", "Take the public key and the chain code out of them.", "Public key"],
+          ["Program", "One HMAC-SHA512 with the index gives what is added to the key.", "Index 7"],
+          ["Program", "Hash the new public key. No private key was there.", "Keccak-256"],
+        ],
+      },
+      {
+        label: "Hardened path",
+        summary: "Refuse a path that only a private key can follow.",
+        demo: {
+          api: "Mnemonic.xpubAt → Hardened",
+          moves: [
+            ["test", ["xpub6…", "checksum"], "Text", "Equal"],
+            ["test", ["m/0'", "public key"], "Path", "Hardened", true],
+            ["store", "Hardened", "Failure", "MnemonicError", true],
+          ],
+        },
+        names: ["Checksum", "Path", "Fail"],
+        steps: [
+          ["Program", "Read the 111 characters, and compare the checksum.", "SHA-256 checksum"],
+          ["Program", "Find an index with `'`: it is derived from the private key.", "0'"],
+          ["Program", "Fail with `Hardened`. The phrase gives that one.", "Hardened"],
         ],
       },
     ],

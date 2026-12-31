@@ -6,6 +6,7 @@
  */
 import { Context, Duration, Effect, Option } from "effect";
 import { TransportError } from "../errors/TransportError.ts";
+import { asDuration } from "../internal/duration.ts";
 import * as Now from "../internal/now.ts";
 import type { Error } from "./service.ts";
 import type { Through } from "./through.ts";
@@ -19,6 +20,12 @@ export interface Node {
   readonly name: string;
   /** The time it has to answer when whoever asks says nothing. Left out, 30 seconds. */
   readonly timeout?: Duration.Input | undefined;
+  /**
+   * Writes an answer without what the node was asked with, its URL and its headers: a node may repeat
+   * them. It is the answer itself where it repeats nothing. For a failure that keeps an answer, in the
+   * context of the call it is of.
+   */
+  readonly clean?: ((answer: unknown, call: Context.Context<never>) => unknown) | undefined;
 }
 
 /**
@@ -54,7 +61,7 @@ export const within = <A>(
   Effect.contextWith((context: Context.Context<never>) => {
     // without the default of the reference: only what a program said comes before the node's own
     const input = Context.getOrUndefined(context, Timeout) ?? timeout;
-    const allowed = Option.getOrElse(Duration.fromInput(input), () => standard);
+    const allowed = Option.getOrElse(asDuration(input), () => standard);
     if (!Duration.isFinite(allowed)) return answer;
     const inTime = (duration: Duration.Duration) =>
       Effect.timeoutOrElse(answer, {

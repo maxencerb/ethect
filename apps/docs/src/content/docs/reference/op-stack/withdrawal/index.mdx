@@ -47,7 +47,7 @@ The guide [Bridge to an L2](/guides/bridge/#withdraw) has the program of the thr
 | [`Withdrawal.prove(withdrawal, games)`](/reference/op-stack/withdrawal/prove/) | function | The call that proves it on Ethereum. |
 | [`Withdrawal.finalize(withdrawal, proof)`](#finalize) | function | The call that finalises it on Ethereum. |
 | [`Withdrawal.retry(undelivered)`](#retry) | function | The call that asks again for what the messenger did not hand over. |
-| [`Withdrawal.toJson(withdrawal)`](#withdrawaltojson), [`Withdrawal.fromJson(text)`](#withdrawalfromjson) | function | A withdrawal as text, and back. |
+| [`Withdrawal.toJson(withdrawal)`](#withdrawaltojson), [`Withdrawal.fromJson(chain, text)`](#withdrawalfromjson) | function | A withdrawal as text, and back. |
 | [`Withdrawal.schema`](#withdrawalschema) | schema | A withdrawal in data of your own. |
 | [`Withdrawal.Withdrawal`](#the-withdrawal) | type | What the later steps need. |
 | [`Withdrawal.Delays`](#delays) | type | How long after its proof a withdrawal ends. |
@@ -55,7 +55,7 @@ The guide [Bridge to an L2](/guides/bridge/#withdraw) has the program of the thr
 | [`Withdrawal.Status`](/reference/op-stack/withdrawal/status/#status) | type | Where a withdrawal stands. |
 | [`Withdrawal.Game`](/reference/op-stack/withdrawal/status/#game), [`Withdrawal.Proof`](/reference/op-stack/withdrawal/status/#proof) | type | A claim it can be proved with, and a proof. |
 | [`Withdrawal.Undelivered`](/reference/op-stack/withdrawal/status/#undelivered), [`Withdrawal.Retry`](#retry) | type | A message that failed, and what runs it again. |
-| [`Withdrawal.NoGame`](#errors), [`Withdrawal.Undone`](#errors), [`Withdrawal.Unsupported`](#errors) | error | What `prove` and `status` fail with. |
+| [`Withdrawal.NoGame`](#errors), [`Withdrawal.Undone`](#errors), [`Withdrawal.Unsupported`](#errors) | error | What `prove`, `status` and `fromJson` fail with. |
 | [`Withdrawal.ProofInvalid`](#errors) | error | [`Proof.Invalid`](/rpc/types/proof/#verify), which `prove` fails with too. |
 
 ## ether
@@ -134,6 +134,10 @@ after 1 day instead of 5. The chains decide, and can change it: show what is rea
 The withdrawals that logs of the L2 started: those of a receipt, or of
 [`Eth.getLogs`](/rpc/eth/get-logs/). Other logs are left out. It runs on `chain`, and fails on
 another one.
+
+What [`Tx.send`](/reference/tx/send/) gives has the logs of its account alone. A receipt that is read by its hash has
+those of the whole transaction, and a smart account shares it with other people: keep the withdrawals whose
+[`Withdrawal.describe`](#describe) says `from` your account.
 
 A withdrawal started elsewhere is found by the hash of its transaction on the L2:
 
@@ -294,8 +298,10 @@ export const arrived = (
     // the messenger has it: `Withdrawal.retry` hands it over
     if (status._tag === "Finalized" && status.undelivered) return false;
     return Ev.decode(OptimismPortal.WithdrawalFinalized, receipt.logs).some(
-      ({ withdrawalHash, success }) =>
-        withdrawalHash === withdrawal.hash && success,
+      ({ withdrawalHash, success, log }) =>
+        log.address === withdrawal.portal &&
+        withdrawalHash === withdrawal.hash &&
+        success,
     );
   }).pipe(Transport.on(mainnet));
 ```
@@ -345,8 +351,8 @@ A `Withdrawal.Withdrawal` is plain data.
 | `transactionHash` | [`Hash`](/reference/primitives/hash/) | the transaction that started it |
 | `blockNumber`, `timestamp` | `bigint` | its block on the L2, and the time of that block in Unix seconds |
 | `nonce` | `bigint` | its number among those of the chain |
-| `sender` | `Address` | who started it. For a token, the bridge's contract on the L2 |
-| `target` | `Address` | what is called at the end. For a token, the bridge's contract on Ethereum |
+| `sender` | `Address` | who started it. For a token, the L2 messenger |
+| `target` | `Address` | what is called at the end. For a token, the Ethereum messenger |
 | `value`, `gasLimit`, `data` | `bigint`, `bigint`, `Hex` | the call made at the end |
 | `hash` | `Hash` | what both chains know it by. It is the hash of no transaction |
 
@@ -358,18 +364,45 @@ A withdrawal as text, for a database or local storage. It cannot fail.
 
 ### Withdrawal.fromJson
 
-- **Type:** `(text: string | null | undefined) => Option<Withdrawal.Withdrawal>`
+- **Type:** `(chain: Chain.OpStack, text: string | null | undefined) => Effect<Option<Withdrawal.Withdrawal>, Withdrawal.Unsupported>`
 
-The withdrawal a text holds. Nothing stored, and text that holds no withdrawal, give none. So does
-one whose call was edited: `hash` is computed again, and has to be the same.
+The withdrawal of `chain` that a text holds. Nothing stored, `null` or `undefined`, is none.
+
+```ts
+import { Effect, Option } from "effect";
+import { Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Withdrawal } from "@ethect/core/op-stack";
+
+const resume = Effect.gen(function* () {
+  const text = localStorage.getItem("withdrawal");
+  const kept = yield* Withdrawal.fromJson(base, text);
+  return Option.isSome(kept) ? yield* Withdrawal.status(kept.value) : undefined;
+}).pipe(Transport.on(mainnet));
+```
+
+Any other text that is not a withdrawal of `chain` fails with `Withdrawal.Unsupported`, which `status`
+fails with too. Its `reason` says what to tell:
+
+| `reason` | The text | What to do |
+| --- | --- | --- |
+| `Unreadable` | is no withdrawal, or its call was edited: `hash` is computed again, and has to be the same | keep it. A withdrawal may be waiting on Ethereum, and [`of`](#of) finds it again from its first transaction |
+| `OtherPortal` | comes out of another portal than the one of `chain`. It has `portal`, which was read, and `expected`, the one of the chain | read it with the chain it left. If it says that it left this one, somebody changed it: send nothing for it |
+
+The next steps are sent to the `portal`, which `hash` does not cover. That is why the chain is asked for.
+The two chain ids, the block and its time are not covered either. A wrong one can make a step fail, and
+sends nothing elsewhere.
 
 ### Withdrawal.schema
 
 The schema of a withdrawal, for a field of data of your own. Encoded, a `bigint` is a hex
-quantity and an address is in its EIP-55 form.
+quantity and an address is in its EIP-55 form. It checks the `hash`, and knows no chain: the `portal` is
+trusted. When somebody else wrote the data, check it before you send a step, as below.
 
 ```ts
 import { Schema } from "effect";
+import { Address } from "@ethect/core";
+import { base } from "@ethect/core/chains";
 import { Withdrawal } from "@ethect/core/op-stack";
 
 // a row of a database
@@ -380,6 +413,9 @@ const Row = Schema.Struct({
 
 const write = (user: string, withdrawal: Withdrawal.Withdrawal) =>
   Schema.encodeEffect(Row)({ user, withdrawal });
+
+const isOfBase = ({ portal }: Withdrawal.Withdrawal) =>
+  Address.equals(portal, base.opStack.portal);
 ```
 
 ## After a restart
@@ -421,8 +457,8 @@ it to another block, the visit has the new one.
 | `WithdrawalNoGame` (`Withdrawal.NoGame`) | `prove` | each claim is of another state than the one the node of the L2 has, or of one it has not reached. It has `withdrawal`, the hash, and `games` |
 | `WithdrawalUndone` (`Withdrawal.Undone`) | `prove` | [the L2 took the withdrawal back](/reference/op-stack/withdrawal/prove/#when-the-l2-took-it-back). Start it again |
 | [`ProofInvalid`](/rpc/types/proof/#verify) (`Withdrawal.ProofInvalid`) | `prove` | the proof the node of the L2 gave does not hold in the state it is of. Ask another node |
-| `WithdrawalUnsupported` (`Withdrawal.Unsupported`) | `delays`, `status`, `changes` | the portal is older than version 4. It has `portal` |
-| `TransportUnknownChain` | `delays`, `of`, `status`, `changes`, `prove` | the program is on another chain. Nothing was asked |
+| `WithdrawalUnsupported` (`Withdrawal.Unsupported`) | `delays`, `status`, `changes`, `fromJson` | `reason` says why. `OldPortal`: the portal is older than version 4, and it has `portal`. Of `fromJson` alone, `Unreadable`: the text is no withdrawal, and `OtherPortal`: it is not one of this chain |
+| `TransportUnknownChain` | `delays`, `of`, `status`, `changes`, `prove` | the transport is on another chain. The step did not run |
 | `TxReverted` | `Tx.send` | the portal refused. `reason` is one of [its errors](/reference/op-stack/optimism-portal/#errors) |
 | [`Call.Error`](/reference/call/#what-a-read-fails-with) | `delays`, `status`, `changes` | the node of Ethereum did not answer, or answered an error |
 | [`Transport.Error`](/reference/transport/) | `of`, `prove` | the same, for the node of the L2 |
@@ -442,6 +478,7 @@ it to another block, the visit has the new one.
     <Request to="node" label="node of Ethereum" method="eth_call" repeat="4 times, several reads in each">the delays of the portal, its last five claims, and when each ends</Request>
   </Phase>
   <Phase when="`Withdrawal.of(base, receipt)`">
+    <Request to="node" method="eth_chainId">when the transport has no known chain</Request>
     <Request to="program">reads the events `MessagePassed` of the logs</Request>
     <Request to="node" label="node of the L2" method="eth_getBlockByNumber">only when the node leaves the time of the block out of its logs</Request>
   </Phase>

@@ -3,7 +3,18 @@
  * the id of a project are in no log, no failure and no span, whatever is done.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer, Logger, Redacted, References, Tracer } from "effect";
+import {
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Logger,
+  Redacted,
+  References,
+  Stream,
+  Tracer,
+} from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { HttpClientError, TransportError } from "effect/http/HttpClientError";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -116,7 +127,7 @@ describe("secrets", () => {
         // what is kept has the keys, which is how this test knows them
         for (const name of yield* Effect.orDie(own.keys)) {
           const text = (yield* Effect.orDie(own.get(name)))!;
-          const key: unknown = name === "walletconnect/relay" ? text : JSON.parse(text).key;
+          const key: unknown = name.startsWith("walletconnect/relay") ? text : JSON.parse(text).key;
           assert.match(String(key), /^[0-9a-f]{64}$/);
           secrets.push(String(key));
         }
@@ -162,6 +173,13 @@ describe("secrets", () => {
         note(yield* Effect.exit(approval));
         const failing = yield* start(yield* relayOf(leaking), leaking);
         note(yield* Effect.exit(failing.connect()));
+        // an app goes on without its store, and a wallet says that it failed
+        const wallet = yield* Phone.open(relay, leaking);
+        yield* wallet.pair((yield* Dapp.show(relay)).uri);
+        const { approve } = yield* Phone.next(wallet.proposals);
+        const exit = yield* Effect.exit(approve({ chains, accounts: [Phone.alice] }));
+        assert.isTrue(Exit.isFailure(exit));
+        note(exit);
       }).pipe(Effect.provide(layer));
       for (const text of written) {
         // the identity, or the keys of a record: its topic is public
@@ -179,6 +197,66 @@ describe("secrets", () => {
       assert.include(everything, "wc_sessionRequest");
       assert.include(everything, "cannot be reached");
       hidden(everything, secrets);
+    }),
+  );
+
+  it.effect("are in nothing a program says of a relay that repeats what it was asked with", () =>
+    Effect.gen(function* () {
+      const { layer, note, said, spans } = watching();
+      const live = yield* LiveRelay.make;
+      const url = `wss://marker-in-host.example.com/v1/${encodeURIComponent("marker/in the path")}`;
+      const options = { projectId: "marker-of-the-project" };
+      const kept = yield* store;
+      /** What a relay is given, whole and each part alone. */
+      const known = ({ hostname, href, pathname, searchParams }: URL) => [
+        href,
+        pathname,
+        ...hostname.split("."),
+        ...[...searchParams.values()].flatMap((value) => [value, encodeURIComponent(value)]),
+        "marker/in the path",
+      ];
+      const seen = new Set<string>();
+      yield* Effect.gen(function* () {
+        const relay = Context.get(
+          yield* Layer.build(
+            Relay.webSocket(Redacted.make(`${url}?key=marker%2Fin+the+query`), options).pipe(
+              Layer.provide([live.layer, Layer.succeed(KeyValueStore.KeyValueStore)(kept)]),
+            ),
+          ),
+          Relay.Relay,
+        );
+        const message = { topic: "0a".repeat(32), message: "sealed", tag: 1108, ttl: 300 };
+        const publish = Effect.forkChild(Effect.exit(relay.publish(message)));
+        const failed = Effect.fnUntraced(function* (words: string) {
+          const publishing = yield* publish;
+          yield* TestClock.adjust("6 minutes");
+          const exit = yield* Fiber.join(publishing);
+          assert.include(JSON.stringify(exit), words);
+          note(exit);
+          note(yield* Stream.runHead(relay.changes));
+        });
+        yield* relay.publish(message);
+        for (const text of known(live.dialed[0]!)) {
+          for (const why of ["Duplicate", "PayloadSizeLimitExceeded"]) {
+            const error = { code: -32000, message: `${why} at ${text}`, data: { [text]: text } };
+            live.saying.set("irn_publish", { error });
+            yield* failed(why === "Duplicate" ? "refused irn_publish" : "too long");
+          }
+        }
+        live.saying.clear();
+        // and in the reason it closes the socket for
+        for (const why of ["Project", "JWT"]) {
+          live.refusal = (dialed) => `${why}: ${known(dialed).join(" | ")}`;
+          live.drop();
+          yield* TestClock.adjust("6 minutes");
+          yield* failed(why === "JWT" ? "refused the token" : "refused the project id");
+        }
+        for (const dialed of live.dialed) seen.add(dialed.searchParams.get("auth")!);
+      }).pipe(Effect.scoped, Effect.withSpan("app"), Effect.provide(layer));
+      for (const span of spans) note(span);
+      const everything = said.join("\n");
+      assert.isNotEmpty(seen);
+      hidden(everything, ["marker", ...seen, ...[...seen].map((token) => token.split(".")[2]!)]);
     }),
   );
 
@@ -235,7 +313,7 @@ describe("secrets", () => {
 
         for (const name of yield* Effect.orDie(own.keys)) {
           const text = (yield* Effect.orDie(own.get(name)))!;
-          const key: unknown = name === "walletconnect/relay" ? text : JSON.parse(text).key;
+          const key: unknown = name.startsWith("walletconnect/relay") ? text : JSON.parse(text).key;
           if (typeof key === "string") secrets.push(key);
         }
         live.unreachable = true;

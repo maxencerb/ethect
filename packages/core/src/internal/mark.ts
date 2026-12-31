@@ -15,7 +15,7 @@
  *           which is paid only when the base fee doubles. Under a limit that is in the way, the cap is
  *           the greatest that ends so and is not above it: a mark is never left out for a limit
  * kept      by `Tx.speedUp`, when it picks the fees: the payment is the same one     tx/replace/raise.ts
- * read      of what took the nonce of a payment under a key                                tx/once.ts
+ * read      of what took the nonce of a payment under a key                           tx/once/made.ts
  * ```
  *
  * A payment is stored, and may be read by a later version: how a mark is made does not change.

@@ -41,7 +41,6 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { Eip1193 } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
 import { Eth, Wallet } from "@ethect/core/rpc";
 import { AnvilNode, TestSigner, TestWallet } from "@ethect/core/testing";
 
@@ -56,7 +55,10 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
     it.effect("is sent when the user approves", () =>
       Effect.gen(function* () {
         const [alice, bob] = TestSigner.accounts;
-        const wallet = yield* TestWallet.make({ accounts: [alice] });
+        const wallet = yield* TestWallet.make({
+          accounts: [alice],
+          permitted: true, // the page was connected before
+        });
         // the app talks to the wallet, as it does to `window.ethereum`
         const App = Eip1193.layer(wallet.provider);
         const hash = yield* Wallet.sendTransaction({ to: bob, value: 1n }).pipe(
@@ -74,6 +76,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
         const [alice, bob] = TestSigner.accounts;
         const wallet = yield* TestWallet.make({
           accounts: [alice],
+          permitted: true,
           approve: ({ method }) =>
             Effect.succeed(method !== "eth_sendTransaction"),
         });
@@ -105,13 +108,13 @@ leave the node out.
 A wallet that batches takes [`wallet_sendCalls`](/rpc/wallet/send-calls/). The calls run as
 one transaction: all of them, or none.
 
-```ts
+```ts title="batch.ts"
 import { Effect } from "effect";
 import { type Address, Eip1193, type Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 import { TestSigner, TestWallet } from "@ethect/core/testing";
 
-const batch = (
+export const batch = (
   calls: ReadonlyArray<{
     readonly to: Address.Address;
     readonly data: Hex.Hex;
@@ -121,6 +124,7 @@ const batch = (
     const [alice] = TestSigner.accounts;
     const wallet = yield* TestWallet.make({
       accounts: [alice],
+      permitted: true,
       atomic: "supported",
     });
     // the app talks to the wallet, as it does to `window.ethereum`
@@ -185,7 +189,10 @@ import { TestWallet } from "@ethect/core/testing";
 
 const user = (alice: Address.Address, bob: Address.Address) =>
   Effect.gen(function* () {
-    const wallet = yield* TestWallet.make({ accounts: [alice] });
+    const wallet = yield* TestWallet.make({
+      accounts: [alice],
+      permitted: true,
+    });
     // the user picks another account: `accountsChanged` with [bob]
     yield* wallet.setAccounts([bob]);
     // the user picks another chain: `chainChanged` with "0x1"
@@ -204,9 +211,9 @@ A listener only receives what is emitted after it registered. A stream of
 
 ### A first visit
 
-The wallet starts as one that this page was connected to before: `eth_accounts` answers. With
-`permitted: false` it starts as on a first visit. The page sees no account until the user agrees
-to `eth_requestAccounts`.
+The wallet starts as on a first visit. The page sees no account until the user agrees to
+`eth_requestAccounts`, and a payment before that is refused. So a page that forgets to connect
+fails its test. With `permitted: true` the page was connected before: `eth_accounts` answers.
 
 ```ts
 import { Effect } from "effect";
@@ -218,7 +225,6 @@ const visit = Effect.gen(function* () {
   const [alice] = TestSigner.accounts;
   const wallet = yield* TestWallet.make({
     accounts: [alice],
-    permitted: false,
   });
   return yield* Effect.gen(function* () {
     const before = yield* Wallet.accounts(); // []
@@ -244,6 +250,7 @@ const slow = Effect.gen(function* () {
   const answer = yield* Deferred.make<boolean>();
   const wallet = yield* TestWallet.make({
     accounts: [alice],
+    permitted: true, // connected before: the payment alone is asked
     approve: () => Deferred.await(answer),
   });
   const payment = yield* Tx.send({ to: bob, value: 1n }).pipe(
@@ -285,22 +292,26 @@ on, as with a real wallet.
 
 ```ts
 import { Effect } from "effect";
-import { type Address, Signer, Transport, Tx } from "@ethect/core";
+import { type Address, Connection, Transport, Tx, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { TestWallet } from "@ethect/core/testing";
 
 const onBoth = (alice: Address.Address, bob: Address.Address) =>
   Effect.gen(function* () {
     // on mainnet, the first of its chains
-    const wallet = yield* TestWallet.onChains({
+    const { wallet } = yield* TestWallet.onChains({
       accounts: [alice],
       chains: [mainnet.id, base.id],
     });
-    // the signer has it switch, and the ether moves on Base
-    return yield* Tx.send({ to: bob, value: 1n }).pipe(
-      Transport.on(base),
-      Effect.provide(Signer.wallet(wallet.provider)),
-    );
+    const Page = Connection.page({
+      wallets: Wallets.of([wallet]),
+      remember: false,
+    });
+    return yield* Effect.gen(function* () {
+      yield* Connection.connect(wallet);
+      // the signer has it switch, and the ether moves on Base
+      return yield* Tx.send({ to: bob, value: 1n }).pipe(Transport.on(base));
+    }).pipe(Effect.provide(Page));
   });
 ```
 
@@ -309,8 +320,8 @@ adds with `Connection.switchChain` is sent to as the others are.
 
 Its [`memory`](#a-reload-of-the-page) says the chain of each batch, for the wallet of the next page.
 
-On a chain that has no node, either wallet still signs messages. It refuses to send and to read
-with `4901`, says which chain it is on, and opens no window.
+On a chain with no node, the wallet can still ask its first node to sign messages. It refuses
+sends and reads with `4901` before prompting.
 
 ### What the app sent
 
@@ -383,18 +394,20 @@ it fails with an error that says so, code `-32603`, and none of its calls is sen
 
 What the user answers to a prompt. It gets the request as the app sent it: a
 `TestWallet.Request`, with its `method` and its `params`. The request waits for the answer. A
-`false` refuses it with `4001`, and nothing reaches the node.
+`false` refuses it, usually with `4001`. Refusing an upgrade gives `5750` by default.
 
 It is run once for each window the wallet opens. A request that opens none does not run it:
 `eth_accounts`, a method the wallet does not have, or a switch to the chain it is on or to one it
 does not know. A page that may read the accounts gets them from `eth_requestAccounts` with no prompt
-either. To refuse a connection, start from a first visit:
-[`permitted: false`](#optionspermitted-optional).
+either.
 
 A switch to another chain it knows asks each time. MetaMask asks nothing when the page may use that
 chain already and no other request of the page is open.
 
 An `approve` that is interrupted is a window closed with no answer: `4001`, as for a `false`.
+
+`approve` is also the place to check what was asked. When an assertion in it does not hold, the test fails, whatever
+the page made of the refusal.
 
 ```ts
 import { Effect, Ref } from "effect";
@@ -410,7 +423,11 @@ const cautious = (alice: Address.Address) =>
         yield* Ref.update(prompts, (seen) => [...seen, method]);
         return method === "personal_sign";
       });
-    const wallet = yield* TestWallet.make({ accounts: [alice], approve });
+    const wallet = yield* TestWallet.make({
+      accounts: [alice],
+      permitted: true,
+      approve,
+    });
     return { wallet, prompts }; // every prompt the user saw, in order
   });
 ```
@@ -455,10 +472,10 @@ for the batches sent before.
 ### options.permitted (optional)
 
 - **Type:** `boolean`
-- **Default:** `true`
+- **Default:** `false`
 
-Whether the page may read the accounts from the start. `false` is [a first visit](#a-first-visit): a
-request that needs an account is refused with `4100`.
+Whether the page may read the accounts from the start, as one that was connected before. By default it
+is [a first visit](#a-first-visit): a request that needs an account is refused with `4100`.
 
 ### options.silent (optional)
 
@@ -491,7 +508,6 @@ const signsIn = (alice: Address.Address, nonce: string) =>
     const { wallet } = yield* TestWallet.make({
       accounts: [alice],
       approve: ({ method }) => Effect.sync(() => prompts.push(method) > 0),
-      permitted: false,
       signIn: true,
     });
     const App = Layer.provideMerge(Connection.layer(), Wallets.of([wallet]));
@@ -517,7 +533,6 @@ import { TestSigner, TestWallet } from "@ethect/core/testing";
 const inThePage = Effect.gen(function* () {
   const wallet = yield* TestWallet.make({
     accounts: TestSigner.accounts,
-    permitted: false,
   });
   // in the list as "Local wallet", until the scope closes
   yield* TestWallet.announce(wallet, { name: "Local wallet" });
@@ -593,8 +608,8 @@ A request is checked again once the user has answered.
 MetaMask itself does not answer the switch while a payment waits, and sends that payment where it was
 for. A wallet like MetaMask refuses the payment here.
 
-The row of Rainbow loses money. A test that gives `like: TestWallet.profiles.rainbow`, and moves the
-wallet under a payment, shows whether your page can do it: see
+A payment can land on the wrong chain. Test your page with `like: TestWallet.profiles.rainbow`
+and switch chains while the payment waits. See
 [what wallets do](/guides/what-wallets-do/#the-app-changes-chain-while-a-payment-waits).
 
 ### A second click on Connect
@@ -682,7 +697,8 @@ An error of the node, for a request passed on to it, comes back as the node gave
 
 <Trace />
 
-Every request is answered by the wallet or passed to the node of its transport.
+With no `chains`, the first request that needs the chain asks the node for `eth_chainId` once.
+That can be the first send, before `approve`.
 
 <Requests>
   <Phase when="`eth_requestAccounts`, `eth_accounts`">
@@ -697,14 +713,11 @@ Every request is answered by the wallet or passed to the node of its transport.
   </Phase>
   <Phase when="`eth_chainId`">
     <Request to="wallet">answers</Request>
-    <Case when="given no chains">
-      <Request to="node" method="eth_chainId">once</Request>
-    </Case>
   </Phase>
   <Phase when="`eth_sendTransaction`">
     <Request to="program" method="approve" />
     <Request to="node" method="eth_estimateGas">unless `gas` is set. When it fails, the call is sent with the most gas a transaction can ask for</Request>
-    <Request to="node" method='eth_getBlockByNumber("latest")'>that most. Not for a plain transfer</Request>
+    <Request to="node" method='eth_getBlockByNumber("latest")'>after a failed estimate or to bound a positive margin on an estimate other than 21,000</Request>
     <Request to="node" method="eth_sendTransaction">then</Request>
   </Phase>
   <Phase when="`personal_sign`, `eth_signTypedData_v4`">
@@ -712,9 +725,9 @@ Every request is answered by the wallet or passed to the node of its transport.
     <Request to="node">then the same request</Request>
   </Phase>
   <Phase when="`wallet_sendCalls`">
-    <Request to="program" method="approve">then</Request>
+    <Request to="program" method="approve">first for the upgrade if needed, then for the batch</Request>
     <Request to="node" method="eth_estimateGas(batch)">the code that runs the calls on the account as a state override. When it fails, as for one call</Request>
-    <Request to="node" method='eth_getBlockByNumber("latest")'>the most gas a transaction can ask for</Request>
+    <Request to="node" method='eth_getBlockByNumber("latest")'>as for one call</Request>
     <Request to="node" method="eth_getCode(account)">its own code, kept</Request>
     <Request to="node" method="anvil_setCode(account, batch)">the code that runs them</Request>
     <Request to="node" method="eth_sendTransaction({ from: account, to: account, data })" />
@@ -725,13 +738,21 @@ Every request is answered by the wallet or passed to the node of its transport.
       <Request to="node" method="eth_getTransactionByHash(hash)">pending or dropped</Request>
     </Case>
   </Phase>
-  <Phase when="before any request, a batch being out">
-    <Request to="node">the same two requests</Request>
+  <Phase when="after sending a batch and before each request while it is outstanding">
+    <Request to="node" method="eth_getTransactionReceipt(hash)" />
+    <Case when="no receipt">
+      <Request to="node" method="eth_getTransactionByHash(hash)" />
+    </Case>
+    <Case when="dropped">
+      <Request to="node" method="eth_getTransactionCount(account, pending), eth_getTransactionCount(account, latest)">keep the code while a replacement may be pending</Request>
+    </Case>
     <Case when="it reverted">
       <Request to="node" method="eth_blockNumber">whether another block was mined since</Request>
     </Case>
     <Case when="it reverted in the last block">
-      <Request to="node" method="anvil_getMiningPaused, anvil_getAutomine, anvil_getIntervalMining">whether the node mines by itself</Request>
+      <Request to="node" method="anvil_getMiningPaused" />
+      <Request to="node" method="anvil_getAutomine">unless paused</Request>
+      <Request to="node" method="anvil_getIntervalMining">unless paused or automining</Request>
       <Request to="node" method="anvil_mine">if it does</Request>
     </Case>
     <Case when="mined or dropped, and another block after it if it reverted">

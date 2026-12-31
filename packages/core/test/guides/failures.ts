@@ -13,7 +13,7 @@ export const settled = <E>(pending: Tx.Pending, calls: ReadonlyArray<Call.Call<u
     }),
   );
 
-/** The receipts, and the calls that are left to send. The `options` are those of the tests. */
+/** The same recovery for a key sending several transactions together, one per call. */
 export const sendAll = (
   calls: ReadonlyArray<Call.Call<unknown, unknown>>,
   options?: Tx.SendOptions,
@@ -30,10 +30,10 @@ export const sendAll = (
       // nobody answered: wait again, and sign nothing. Any other reason: a person has to look
       TxLost: (lost) =>
         lost.reason._tag === "Unanswered" && lost.pending !== undefined
-          ? Effect.map(settled(lost.pending, calls), (rest) => {
-              const receipts = [...lost.receipts, ...rest];
-              return { receipts, left: calls.slice(receipts.length) };
-            })
+          ? Effect.map(settled(lost.pending, calls), (receipts) => ({
+              receipts: [...lost.receipts, ...receipts],
+              left: calls.slice(lost.failedAt ?? calls.length),
+            }))
           : Effect.fail(lost),
     }),
   );

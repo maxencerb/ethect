@@ -15,11 +15,11 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { Relay } from "../../src/relay.ts";
 import { store } from "../harness/app.ts";
-import { drowsy } from "../harness/clock.ts";
+import { drowsy, settled } from "../harness/clock.ts";
 import * as LiveRelay from "../harness/liveRelay.ts";
 import * as Page from "../harness/page.ts";
+import { listening, topic } from "../harness/tap.ts";
 
-const topic = "0a".repeat(32);
 const other = "0b".repeat(32);
 
 const message = (text: string, more: Partial<Relay.Outgoing> = {}): Relay.Outgoing => ({
@@ -39,11 +39,6 @@ const until = (condition: () => boolean) =>
     }
   });
 
-/** Lets everything that waits for no clock happen. */
-const settled = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, {
-  discard: true,
-});
-
 /** A client of the relay, with an identity of its own unless a store is given. */
 const client = (
   live: LiveRelay.LiveRelay,
@@ -61,14 +56,6 @@ const client = (
       ),
     );
     return Context.get(context, Relay.Relay);
-  });
-
-/** Listens to a topic, and notes what comes. */
-const listening = (relay: Relay.Relay["Service"], name = topic) =>
-  Effect.gen(function* () {
-    const heard: Array<string> = [];
-    yield* relay.subscribe(name, ({ message }) => Effect.sync(() => void heard.push(message)));
-    return heard;
   });
 
 describe("a relay over a WebSocket", () => {
@@ -230,6 +217,23 @@ describe("a relay over a WebSocket", () => {
       assert.strictEqual(live.unread(topic), 2);
       yield* Scope.close(leaving, Exit.void);
       yield* until(() => live.unread(topic) === 0);
+    }),
+  );
+
+  it.effect("in this process too a payment past its time is neither sent nor kept", () =>
+    Effect.gen(function* () {
+      const relay = Context.get(yield* Layer.build(Relay.memory), Relay.Relay);
+      const here = yield* listening(relay);
+      const pay = relay.publish(message("pay", { until: 1_000 }));
+      yield* TestClock.adjust("1 second");
+      const result = yield* Effect.result(pay);
+      yield* relay.publish(message("next"));
+      const later = yield* listening(relay);
+      yield* relay.refresh(topic);
+      assert.deepStrictEqual(here, ["next"]);
+      assert.deepStrictEqual(later, ["next"]);
+      assert(result._tag === "Failure");
+      assert.strictEqual(result.failure.reason._tag, "Unreachable");
     }),
   );
 
@@ -402,7 +406,7 @@ describe("a relay over a WebSocket", () => {
     }),
   );
 
-  for (const requestTimeout of ["120", 0, Number.NaN, -1, "0 seconds"] as const) {
+  for (const requestTimeout of ["120", 0, Number.NaN, -1, -2n, "0 seconds"] as const) {
     it.effect(
       `with a \`requestTimeout\` of ${requestTimeout} fails each call, and opens nothing`,
       () =>
@@ -422,6 +426,82 @@ describe("a relay over a WebSocket", () => {
         }),
     );
   }
+
+  it.effect("goes on after a frame it cannot read, of an answer or of a message", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      const heard = yield* listening(relay);
+      const [socket] = live.sockets;
+      const nested = JSON.parse(`${"[".repeat(5_000)}${"]".repeat(5_000)}`) as unknown;
+      for (const id of [{ toString: 1 }, nested]) {
+        socket!.say({ id, jsonrpc: "2.0", result: true });
+        socket!.say({ id, jsonrpc: "2.0", method: "irn_subscription", params: {} });
+        yield* settled;
+      }
+      yield* (yield* client(live)).publish(message("one"));
+      yield* until(() => heard.length === 1);
+      yield* relay.publish(message("two"));
+      assert.strictEqual(live.dialed.length, 2);
+    }),
+  );
+
+  it.effect("leaves with the relay what comes faster than it is read, and misses none of it", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      const reads = Latch.makeUnsafe(false);
+      const heard: Array<string> = [];
+      yield* relay.subscribe(topic, ({ message }) =>
+        Effect.andThen(
+          reads.await,
+          Effect.sync(() => void heard.push(message.slice(0, 2))),
+        ),
+      );
+      const others = yield* listening(relay, other);
+      const one = yield* client(live);
+      const names = Array.from({ length: 40 }, (_, i) => String(10 + i));
+      for (const name of names) yield* one.publish(message(name + "a".repeat(99_998)));
+      // another topic has nobody to wait for
+      yield* one.publish(message("one", { topic: other }));
+      yield* until(() => others.length === 1);
+      const asked = () =>
+        live.asked("irn_subscribe").filter(({ params }) => params.topic === topic);
+      assert.strictEqual(asked().length, 1);
+      const refreshed = yield* Effect.forkChild(relay.refresh(topic));
+      yield* settled;
+      yield* reads.open;
+      yield* until(() => live.unread(topic) === 0);
+      yield* Fiber.join(refreshed);
+      assert.deepStrictEqual(heard, names);
+      assert.isAbove(asked().length, 2);
+      assert.strictEqual(live.dialed.length, 2);
+    }),
+  );
+
+  it.effect("reads no frame that is longer than any of a relay, and goes on", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      const heard = yield* listening(relay);
+      const [socket] = live.sockets;
+      const say = (message: string, id: number) =>
+        socket!.say({
+          id,
+          jsonrpc: "2.0",
+          method: "irn_subscription",
+          params: { id: "x", data: { topic, message, tag: 1108, publishedAt: 1 } },
+        });
+      say("a".repeat(1_000_000), 1);
+      say("b".repeat(900_000), 2);
+      yield* until(() => heard.length > 0);
+      yield* settled;
+      assert.deepStrictEqual(
+        heard.map((text) => [text[0], text.length]),
+        [["b", 900_000]],
+      );
+    }),
+  );
 
   it.effect("goes on after a reader that died", () =>
     Effect.gen(function* () {
@@ -997,6 +1077,21 @@ describe("a relay that refuses", () => {
     }),
   );
 
+  it.effect("is repeated with no character that a terminal obeys", () =>
+    Effect.gen(function* () {
+      const [said, shown] = [`${String.fromCharCode(27)}[2Jgone`, "⟨U+001B⟩[2Jgone"];
+      const live = yield* LiveRelay.make;
+      live.saying.set("irn_publish", { error: { code: -32000, message: said } });
+      const relay = yield* client(live);
+      const refused = yield* Effect.flip(relay.publish(message("one")));
+      assert.include(refused.message, `refused irn_publish: ${shown}`);
+      const other = yield* LiveRelay.make;
+      other.refusal = said;
+      const closed = yield* Effect.flip((yield* client(other)).publish(message("one")));
+      assert.include(closed.message, `refused the project id: ${shown}`);
+    }),
+  );
+
   for (const [said, reason, advice] of [
     ["Project not found", "ProjectId", "Check the id"],
     ["Project ID is missing", "ProjectId", "Check the id"],
@@ -1118,6 +1213,41 @@ describe("a relay that refuses", () => {
   );
 });
 
+describe("a message as a relay writes it", () => {
+  it.effect(
+    "is read without the numbers it writes in another way, and answered when it is none",
+    () =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        const relay = yield* client(live);
+        const heard: Array<Relay.Incoming> = [];
+        yield* relay.subscribe(topic, (incoming) => Effect.sync(() => void heard.push(incoming)));
+        const [socket] = live.sockets;
+        const give = (id: number, data: unknown) =>
+          socket!.say({
+            id,
+            jsonrpc: "2.0",
+            method: "irn_subscription",
+            params: { id: "x", data },
+          });
+        give(1, { topic, message: "one", tag: "1108", publishedAt: null });
+        give(2, { topic, message: 5, tag: 1108, publishedAt: 1 });
+        give(3, null);
+        // of a topic nobody listens to: it is left for who comes back
+        give(4, { topic: other, message: "four", tag: 1108, publishedAt: 1 });
+        give(5, { topic, message: "five", tag: 1108, publishedAt: 1 });
+        yield* until(() => heard.length === 2);
+        yield* settled;
+        assert.deepStrictEqual(heard, [
+          { topic, message: "one", tag: 0, publishedAt: 0 },
+          { topic, message: "five", tag: 1108, publishedAt: 1 },
+        ]);
+        const answers = live.frames.flatMap(({ id, result }) => (result === true ? [id] : []));
+        assert.sameMembers(answers, [1, 2, 3, 5]);
+      }),
+  );
+});
+
 describe("the identity", () => {
   it.effect("is drawn once, and kept in the store", () =>
     Effect.gen(function* () {
@@ -1127,17 +1257,80 @@ describe("the identity", () => {
       const id = yield* one.id;
       assert.strictEqual(yield* (yield* client(live, { store: kept })).id, id);
       assert.notStrictEqual(yield* (yield* client(live)).id, id);
-      assert.deepStrictEqual(yield* Effect.orDie(kept.keys), ["walletconnect/relay"]);
+      assert.lengthOf(yield* Effect.orDie(kept.keys), 1);
+    }),
+  );
+
+  // React Native has no Web Locks, and neither has a page over plain http.
+  it.effect("is one for two calls that come together, whatever time the store takes", () =>
+    Effect.gen(function* () {
+      yield* Page.unlocked;
+      const live = yield* LiveRelay.make;
+      const memory = yield* store;
+      const kept: KeyValueStore.KeyValueStore = {
+        ...memory,
+        get: (name) => Effect.delay(memory.get(name), "5 millis"),
+        // as most stores, it is slower to write than to read
+        set: (name, value) => Effect.delay(memory.set(name, value), "50 millis"),
+      };
+      const relay = yield* client(live, { store: kept });
+      const one = yield* Effect.forkChild(relay.id);
+      yield* TestClock.adjust("20 millis");
+      const two = yield* Effect.forkChild(relay.id);
+      yield* TestClock.adjust("1 second");
+      const id = yield* Fiber.join(one);
+      assert.strictEqual(yield* Fiber.join(two), id);
+      // and it is the one that is kept
+      assert.strictEqual(yield* (yield* client(live, { store: memory })).id, id);
+    }),
+  );
+
+  it.effect("is another one at each relay, and the same however one relay is written", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const kept = yield* store;
+      const idAt = (url: string | URL | Redacted.Redacted<string>) =>
+        Effect.flatMap(client(live, { store: kept, url }), ({ id }) => id);
+      const id = yield* idAt("wss://relay.example.com");
+      assert.notStrictEqual(yield* idAt("wss://relay.example.org"), id);
+      assert.notStrictEqual(yield* idAt("wss://relay.example.com:8443"), id);
+      for (const same of [
+        new URL("wss://relay.example.com:443/"),
+        "wss://relay.example.com/v1?key=one",
+        // a key that is changed for another one ends no session
+        Redacted.make("wss://user:secret@relay.example.com/secret?key=two"),
+      ]) {
+        assert.strictEqual(yield* idAt(same), id);
+      }
+      const reown = yield* Layer.build(
+        Relay.reown({ projectId: "abc" }).pipe(
+          Layer.provide([live.layer, Layer.succeed(KeyValueStore.KeyValueStore)(kept)]),
+        ),
+      );
+      assert.notStrictEqual(yield* Context.get(reown, Relay.Relay).id, id);
+      const names = yield* Effect.orDie(kept.keys);
+      assert.lengthOf(names, 4);
+      // where it was before there was a name for each: the sessions on Reown's relay go on
+      assert.include(names, "walletconnect/relay");
+      // a store says the name of what it could not keep, and a URL may be a secret
+      assert.notMatch(names.join(), /example|secret|one|two/);
     }),
   );
 
   it.effect("that cannot be kept fails what needs it with `Storage`", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;
-      const refused = Effect.fail(
-        new KeyValueStore.KeyValueStoreError({ method: "get", message: "no" }),
-      );
-      const kept = { ...(yield* store), get: () => refused };
+      const memory = yield* store;
+      let broken = true;
+      const kept: KeyValueStore.KeyValueStore = {
+        ...memory,
+        get: (name) =>
+          Effect.suspend(() =>
+            broken
+              ? Effect.fail(new KeyValueStore.KeyValueStoreError({ method: "get", message: "no" }))
+              : memory.get(name),
+          ),
+      };
       const relay = yield* client(live, { store: kept });
       assert.strictEqual((yield* Effect.flip(relay.id)).reason._tag, "Storage");
       const publishing = yield* Effect.forkChild(Effect.flip(relay.publish(message("one"))));
@@ -1145,6 +1338,10 @@ describe("the identity", () => {
       yield* TestClock.adjust("30 seconds");
       assert.strictEqual((yield* Fiber.join(publishing)).reason._tag, "Storage");
       assert.strictEqual(live.dialed.length, 0);
+      // it is asked again once the store works, with the clock set back in the meantime
+      broken = false;
+      yield* TestClock.setTime(0);
+      yield* relay.id;
     }),
   );
 });
@@ -1153,13 +1350,16 @@ describe("a URL", () => {
   it.effect("that is none, or that a socket cannot open, is said", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;
-      const relay = yield* client(live, { url: "not a url", requestTimeout: "2 seconds" });
+      // with no scheme, and it may hold a key
+      const url = "relay.example.com/marker";
+      const relay = yield* client(live, { url, requestTimeout: "2 seconds" });
       const publishing = yield* Effect.forkChild(Effect.flip(relay.publish(message("one"))));
       yield* settled;
       yield* TestClock.adjust("2 seconds");
       const error = yield* Fiber.join(publishing);
       assert.strictEqual(error.reason._tag, "Unreachable");
       assert.include(error.message, "this is not a URL");
+      assert.notInclude(error.message, "marker");
     }),
   );
 
@@ -1176,5 +1376,19 @@ describe("a URL", () => {
       assert.notInclude(`${error.message}${JSON.stringify(error)}`, "marker");
       assert.include(error.message, "The relay <redacted> cannot be reached");
     }),
+  );
+
+  it.effect(
+    "that is secret is not repeated after a relay that says it, however it is written",
+    () =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        // a sign of percent with no digits after it is good in a path, and decodes to nothing
+        live.refusal = (url) => `Project not found at ${url.pathname}`;
+        const url = Redacted.make("wss://relay.example.com/100%marker");
+        const error = yield* Effect.flip((yield* client(live, { url })).publish(message("one")));
+        assert.strictEqual(error.reason._tag, "ProjectId");
+        assert.include(error.message, "Project not found at <redacted>");
+      }),
   );
 });

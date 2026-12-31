@@ -389,6 +389,24 @@ describe("the cooldown of a member that failed", () => {
     }),
   );
 
+  it.effect.each([
+    ["a word", "soon" as "1 second"],
+    ["a number that is none", Number.NaN],
+  ] as const)("is the 30 seconds when it cannot be read: %s", ([, cooldown]) =>
+    Effect.gen(function* () {
+      const [a, b] = [node(1), node(2)];
+      yield* Effect.gen(function* () {
+        a.fails = down;
+        yield* Eth.blockNumber();
+        a.fails = undefined;
+        yield* TestClock.adjust("29 seconds");
+        assert.strictEqual(yield* Eth.blockNumber(), 2n);
+        yield* TestClock.adjust("1 seconds");
+        assert.strictEqual(yield* Eth.blockNumber(), 1n);
+      }).pipe(over(Transport.fallback([a.connector, b.connector], { cooldown })));
+    }),
+  );
+
   it.effect("is as long as `cooldown` says", () =>
     Effect.gen(function* () {
       const [a, b] = [node(1), node(2)];
@@ -812,6 +830,47 @@ describe("Transport.weighted", () => {
     }),
   );
 
+  it.effect("a weight that is no positive number is never drawn", () =>
+    Effect.gen(function* () {
+      for (const none of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+        const [a, b, c] = [node(1), node(2), node(3)];
+        const heights = yield* Effect.forEach(Array.from({ length: 3 }), () =>
+          Eth.blockNumber(),
+        ).pipe(
+          over(
+            Transport.weighted([
+              [a.connector, none],
+              [b.connector, 1],
+              [c.connector, none],
+            ]),
+          ),
+          // one, as if the sum were rounded up: still nobody that weighs nothing
+          drawing(0, 0, 0.9999, 1),
+        );
+        assert.deepStrictEqual(heights, [2n, 2n, 2n]);
+      }
+    }),
+  );
+
+  it.effect("asks in the order of the list when nobody weighs anything", () =>
+    Effect.gen(function* () {
+      const [a, b] = [node(1), node(2)];
+      yield* Effect.gen(function* () {
+        assert.strictEqual(yield* Eth.blockNumber(), 1n);
+        a.fails = rpcError(-32005);
+        assert.strictEqual(yield* Eth.blockNumber(), 2n);
+      }).pipe(
+        over(
+          Transport.weighted([
+            [a.connector, 0],
+            [b.connector, 0],
+          ]),
+        ),
+        drawing(0.9999),
+      );
+    }),
+  );
+
   it.effect("asks the others in the order of the list when the one drawn fails", () =>
     Effect.gen(function* () {
       const journal: Array<number> = [];
@@ -999,6 +1058,31 @@ describe("Transport.routed", () => {
       assert.notInclude(JSON.stringify(error), key);
     }),
   );
+});
+
+describe("a list with no member, as one read from a configuration may be", () => {
+  // `[]` as it is written does not compile here. What a program computes does.
+  const none: ReadonlyArray<Transport.Connector> = [];
+  const empty = [
+    ["fallback", Transport.fallback(none)],
+    ["weighted", Transport.weighted(none.map((connector) => [connector, 1] as const))],
+  ] as const;
+
+  for (const [kind, connector] of empty) {
+    it.effect(`${kind}: each request says so, and nothing was sent`, () =>
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(Eth.blockNumber());
+        assert.deepStrictEqual(reasonOf(error), { _tag: "Unreachable", unsent: true });
+        assert.include(error.message, "no transport to ask");
+      }).pipe(askedOnce, Effect.provide(Transport.layer(chain(1).pipe(connector)))),
+    );
+
+    it.effect(`${kind}: as a member of another one, the next is asked`, () =>
+      Effect.gen(function* () {
+        assert.strictEqual(yield* Eth.blockNumber(), 1n);
+      }).pipe(over(Transport.fallback([connector, node(1).connector]))),
+    );
+  }
 });
 
 describe("a merged transport in another", () => {

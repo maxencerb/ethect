@@ -26,8 +26,7 @@ const accounts = await Eth.accounts().pipe(
 // ]
 ```
 
-The call works over every [transport](/guides/transports/). The examples below leave the
-transport out.
+The examples below leave the transport out.
 
 ### Send from the first account
 
@@ -99,9 +98,6 @@ None.
 - **Lowercase addresses.** Each address is decoded to its lowercase form, so two of them can be
   compared with `===`.
 - **Keys the node holds, not accounts that exist.** anvil answers its ten development accounts.
-  A node that holds no key answers `[]`.
-- **Also `Wallet.accounts`.** The [`Wallet`](/rpc/wallet/) namespace exports the same
-  function.
 
 ## JSON-RPC method
 

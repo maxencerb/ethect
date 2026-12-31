@@ -7,7 +7,8 @@
  *                                  for a step of Tx.plan that was looked at there
  * capabilities asked as optional   Sender.capabilities: one the signer does not have is left out
  * every call is encoded            → AbiError: nothing was asked of the signer
- * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields, limit, delegate, onSigned })
+ * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields, maxGasPrice, maxFee,
+ *                 delegate, onSigned })
  * with a `timeout`                 all of it within that: limited.ts
  *   a call would revert            → TxReverted, read with the errors of that call first, when
  *                                    the signer says which, then with those of the others.
@@ -27,11 +28,11 @@ import type * as Transport from "../transport/service.ts";
 import { deployed } from "./contract.ts";
 import {
   creation,
-  readAmong,
   type TxLost,
   type TxNoContract,
   type TxPartial,
   TxUnsupported,
+  unsendable,
 } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
 import { sender } from "../signer/local/sender.ts";
@@ -53,11 +54,16 @@ import type {
 } from "./Tx.ts";
 import { measured } from "./why.ts";
 
+/** Only a step planned by `Tx.sendOnce` has already been checked. */
+export const wasChecked = Symbol();
+
 /** The options of a submit, whatever its `onSigned` fails with and needs. */
 type Asked = SubmitCallsOptions &
   OnSigned<unknown, any> & {
     /** How `Tx.sendOnce` listens to the signer. */
     readonly once?: Pick<Listener, "keeps" | "hears">;
+    /** `Tx.sendOnce` asked the signer already what it can do. */
+    readonly [wasChecked]?: boolean;
   };
 
 const isStep = (input: Input | Step<unknown, unknown>): input is Step<unknown, unknown> =>
@@ -92,14 +98,18 @@ const has = (reported: unknown): boolean =>
 /**
  * The capabilities to ask of the signer. One asked as `optional` that the
  * signer does not have is left out: a signer does what it is asked or refuses.
- * The signer is asked what it has only when something is optional.
+ * The signer is asked what it has only when something is optional. One that is `undefined` is not asked.
  */
 const offered = Effect.fnUntraced(function* (
-  asked: WalletCapabilities.Request = {},
+  asked: WalletCapabilities.Asked = {},
   capabilities: () => Effect.Effect<Capabilities, SignerError>,
 ) {
-  const entries = Object.entries(asked);
-  if (!entries.some(([, capability]) => capability.optional === true)) return asked;
+  const entries = Object.entries(asked).flatMap(([name, capability]) =>
+    capability === undefined ? [] : [[name, capability] as const],
+  );
+  if (!entries.some(([, capability]) => capability.optional === true)) {
+    return Object.fromEntries(entries);
+  }
   const { all } = yield* capabilities();
   return Object.fromEntries(
     entries.filter(([name, capability]) => capability.optional !== true || has(all[name])),
@@ -115,10 +125,10 @@ export const submitting = Effect.fnUntraced(function* (
   options: Asked,
 ) {
   const { calls, atomic, from, chainId } = step;
-  const { id, fields, limit } = options;
+  const { id, fields, maxGasPrice, maxFee } = options;
   // calls that do not go as one are a transaction each
   const refused =
-    readAmong(calls) ??
+    unsendable(calls) ??
     miscounted(fields, calls.length) ??
     shared(fields, atomic ? 1 : calls.length);
   if (refused !== undefined) return yield* refused;
@@ -139,7 +149,8 @@ export const submitting = Effect.fnUntraced(function* (
     ...(id !== undefined && { id }),
     ...(Object.keys(capabilities).length > 0 && { capabilities }),
     ...(fields !== undefined && { fields }),
-    ...(limit !== undefined && { limit }),
+    ...(maxGasPrice !== undefined && { maxGasPrice }),
+    ...(maxFee !== undefined && { maxFee }),
     ...(delegating !== undefined && { delegate: delegating(from, chainId) }),
     ...(save && { onSigned: (signed, call) => save(signed, { call, kind: "send" }) }),
   }).pipe(Effect.catchTag("EstimateReverted", (found) => measured(found, calls, encoded, from)));
@@ -150,12 +161,12 @@ export const submitting = Effect.fnUntraced(function* (
 /**
  * Signs one step, a call or several, and hands it to the network. It does not wait.
  *
- * - With a key, a call that reverts is not sent. A wallet is asked with no check: `Tx.simulate` says
- *   it before the prompt.
+ * - A key stops if the gas estimate finds a revert. With a wallet or `gas` set, check first with
+ *   `Tx.simulate`.
  * - A key signs a transaction for each call, and one for all with `Delegation.batching`: the first
  *   can be mined, and the second fail. A wallet signs a batch, all or nothing.
- * - A key pays up to twice the base fee, and the tip, with a gas limit a fifth over the estimate:
- *   `fields` sets both.
+ * - A key pays up to twice the base fee and the tip. It adds `Tx.GasMargin` to the gas it needs,
+ *   a fifth by default. `fields` sets both.
  * - The node is asked whether the first call has a contract: once, or three times when it has none.
  *
  * Calls are planned first, as {@link SubmitCallsOptions} `batch` says, and have to be one step.
@@ -195,8 +206,10 @@ export const submit: <
     Effect.gen(function* () {
       const signer = yield* Sender;
       const account = step ? Effect.succeed(step.from) : sender(signer, options.from);
-      yield* checked(signer, options, account);
-      step ??= yield* together(input as Input, options);
+      const from = given?.[wasChecked]
+        ? undefined
+        : yield* checked(signer, options, account, "sent");
+      step ??= yield* together(input as Input, from === undefined ? options : { ...options, from });
       return yield* submitting(step, options);
     }),
     options.timeout,

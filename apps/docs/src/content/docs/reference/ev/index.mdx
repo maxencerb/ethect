@@ -40,7 +40,7 @@ const transfers = (receipt: Tx.Receipt) =>
 | [`Ev.isEv(definition)`](/reference/ev/is-ev/) | function | Whether a definition is an event class, and not a function or an error: what tells them apart in a record read from an ABI that is not `as const`. |
 | [`Ev.Source`](/reference/ev/source/#source) | reference | How logs arrive. The default picks from what the transport can do. |
 | [`Ev.subscription`](/reference/ev/source/#subscription) | source | `eth_subscribe`: pushed by the node. |
-| [`Ev.filter`](/reference/ev/source/#filter) | source | `eth_newFilter`, then `eth_getFilterChanges` at every interval. |
+| [`Ev.filter`](/reference/ev/source/#filter) | source | `eth_newFilter`, then `eth_getFilterChanges` with each new block. |
 | [`Ev.polling`](/reference/ev/source/#polling) | source | `eth_getLogs` for each new block, by its hash. |
 | [`Ev.Emitted`](/reference/ev/make/#the-log-of-an-event) | type | What every decoded event carries: `log`, where it comes from. |
 | [`Ev.Log`](/reference/ev/make/#the-log-of-an-event) | type | A log that is in a block: its block, its transaction and its index are never `null`. |

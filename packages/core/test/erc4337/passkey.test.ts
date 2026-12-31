@@ -5,9 +5,10 @@ import { Effect, Fiber, Schema } from "effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import { afterEach, vi } from "vite-plus/test";
 import { low, publicKeyIn, publicKeyOf, scalarsOf } from "../../src/erc4337/passkey/webauthn.ts";
-import { Passkey } from "../../src/erc4337.ts";
+import { Passkey, type SmartAccount } from "../../src/erc4337.ts";
 import { Hex } from "../../src/index.ts";
 import { TestPasskey } from "../../src/testing.ts";
+import { accounts } from "../crypto/keys.ts";
 
 const secretKey = new Uint8Array(32).fill(7);
 const point = p256.getPublicKey(secretKey, false);
@@ -106,6 +107,47 @@ describe("Passkey.browser", () => {
     }).pipe(Effect.provide(Passkey.browser)),
   );
 
+  it.effect("makes none on a device that has one of those it is told", () =>
+    Effect.gen(function* () {
+      const asked: Array<PublicKeyCredentialCreationOptions["excludeCredentials"]> = [];
+      let isHere = true;
+      browser({
+        create: ({ excludeCredentials }) => {
+          asked.push(excludeCredentials);
+          if (isHere)
+            throw new DOMException("The authenticator was registered", "InvalidStateError");
+          return made({ getPublicKey: () => bytes(SPKI + publicKey.slice(2)).buffer });
+        },
+      });
+      const phone = { id: "AQID", publicKey, rpId: "example.com" };
+      const { address } = accounts[0]!;
+      const owners: ReadonlyArray<SmartAccount.CoinbaseOwner> = [phone, address];
+      const second = { name: "Jane", exclude: owners, rpId: "example.com" };
+      const error = yield* Effect.flip(Passkey.create(second));
+      assert.strictEqual(error._tag, "PasskeyExists");
+      isHere = false;
+      yield* Passkey.create({ name: "Jane", exclude: ["AQID", "-_-_"] });
+      const described = (...ids: ReadonlyArray<ReadonlyArray<number>>) =>
+        ids.map((id) => ({ type: "public-key" as const, id: Uint8Array.from(id) }));
+      assert.deepStrictEqual(asked[0]?.[0], described([1, 2, 3])[0]);
+      assert.deepStrictEqual(asked[1], described([1, 2, 3], [0xfb, 0xff, 0xbf]));
+      // an id nobody can read would leave its device out of the list: nobody is asked
+      const unread = yield* failure(Passkey.create({ name: "Jane", exclude: ["AQID", "a b"] }));
+      assert.deepStrictEqual([unread[0], asked.length], ["SignerError", 2]);
+      // a browser looks for the passkeys of one domain: it would not find the phone, and make another
+      const other = yield* failure(Passkey.create({ name: "Jane", exclude: owners }));
+      assert.deepStrictEqual(other, [
+        "SignerError",
+        'The passkey AQID to exclude is for example.com, and this one would be for app.example.com: the browser would not find it, and the device would have two. Give create rpId: "example.com"',
+      ]);
+      assert.strictEqual(asked.length, 2);
+      // the domain of the page is one to choose, and a passkey of another site is not looked for
+      yield* Passkey.create({ name: "Jane", exclude: owners, rpId: "app.example.com" });
+      yield* Passkey.create({ name: "Jane", exclude: [{ ...phone, rpId: "ample.com" }] });
+      assert.strictEqual(asked.length, 4);
+    }).pipe(Effect.provide(Passkey.browser)),
+  );
+
   it.effect("signs a challenge with the passkey it is told, and no other", () =>
     Effect.gen(function* () {
       const { sign } = yield* Passkey.Passkey;
@@ -190,6 +232,8 @@ describe("Passkey.browser", () => {
         get: () => made({ ...signed({ challenge: bytes("00") }, true), signature: bytes("30") }),
       });
       said.push(yield* failure(sign(one, challenge)));
+      // an id that was not kept as the browser wrote it: nobody is asked for a passkey
+      said.push(yield* failure(sign({ ...one, id: "not an id" }, challenge)));
       vi.stubGlobal("navigator", {});
       said.push(yield* failure(Passkey.create({ name: "Jane" })));
       assert.deepStrictEqual(said, [
@@ -198,6 +242,10 @@ describe("Passkey.browser", () => {
         ["SignerRejected", "No passkey was picked: the person canceled, or took too long"],
         ["SignerError", "No passkey was used: The rpId is not of this domain"],
         ["SignerError", "The passkey answered with bytes that are no signature"],
+        [
+          "SignerError",
+          "The id of a passkey is in base64 for URLs, and this one is not: not an id",
+        ],
         ["SignerError", "There are no passkeys here: they need a browser, and a page over HTTPS"],
       ]);
     }).pipe(Effect.provide(Passkey.browser)),
@@ -292,6 +340,31 @@ describe("Passkey", () => {
         assert.deepStrictEqual(asked, [mine.id, above.id, mine.id]);
       }).pipe(Effect.provide(Person));
     }),
+  );
+
+  it.effect("of a test: none is made beside one that is excluded, on its domain", () =>
+    Effect.gen(function* () {
+      const mine = yield* Passkey.create({ name: "Jane" });
+      const create = (exclude: Passkey.CreateOptions["exclude"], rpId?: string) =>
+        Passkey.create({ name: "Jane", ...(exclude && { exclude }), ...(rpId && { rpId }) });
+      assert.strictEqual((yield* failure(create([mine])))[0], "PasskeyExists");
+      assert.strictEqual(
+        (yield* failure(create([accounts[0]!.address, mine.id])))[0],
+        "PasskeyExists",
+      );
+      // the person takes the one that is there
+      const taken = yield* create([mine]).pipe(
+        Effect.catchTag("PasskeyExists", () => Passkey.pick()),
+      );
+      assert.strictEqual(taken.id, mine.id);
+      yield* create(["AQID"]);
+      const above = yield* create([mine], "above.org");
+      // the page forgot which domain the passkeys of the account are for
+      const forgot = yield* failure(create([above]));
+      assert.strictEqual(forgot[0], "SignerError");
+      assert.include(forgot[1], 'Give create rpId: "above.org"');
+      assert.strictEqual((yield* failure(create([above], "above.org")))[0], "PasskeyExists");
+    }).pipe(Effect.provide(TestPasskey.layer({ origin: "https://app.above.org" }))),
   );
 
   it.effect("of a test: refused when the person of the test says so", () =>

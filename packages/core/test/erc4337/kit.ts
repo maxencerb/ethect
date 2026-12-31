@@ -1,4 +1,5 @@
 /** An anvil with what smart accounts need: an entry point, the contracts of an account, a bundler. */
+import { assert } from "@effect/vitest";
 import { Clock, Duration, Effect, Layer, Redacted, Schedule } from "effect";
 import { Bundler, type EntryPoint, SmartAccount, UserOperation } from "../../src/erc4337.ts";
 import {
@@ -162,20 +163,11 @@ export const overOnce =
       } as Clock.Clock),
     );
 
-/** The clock of a machine whose date somebody moved: the time that goes by is the same. */
-export const dated =
-  (millis: number) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Clock.clockWith((real) => {
-      const now = () => real.currentTimeMillisUnsafe() + millis;
-      const nanos = () => real.currentTimeNanosUnsafe() + BigInt(millis) * 1_000_000n;
-      return Effect.provideService(effect, Clock.Clock, {
-        currentTimeMillisUnsafe: now,
-        currentTimeMillis: Effect.sync(now),
-        currentTimeNanosUnsafe: nanos,
-        currentTimeNanos: Effect.sync(nanos),
-        monotonicTimeNanosUnsafe: () => real.monotonicTimeNanosUnsafe(),
-        monotonicTimeNanos: real.monotonicTimeNanos,
-        sleep: (duration) => real.sleep(duration),
-      } as Clock.Clock);
-    });
+export { dated } from "../harness/dateSet.ts";
+
+/** What a signer says of what it gave. */
+export const lookAt = Effect.fnUntraced(function* (pending: Tx.Pending) {
+  assert(pending._tag === "Handle");
+  const { status } = yield* Signer.Sender;
+  return yield* status(pending);
+});

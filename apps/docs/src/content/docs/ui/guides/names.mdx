@@ -31,6 +31,7 @@ export const Button = WalletUi.element({ profile: WalletUi.ens }).pipe(
 ## Run it
 
 Connect an account that has a name. The button shows the address at once, and the name as soon as it is found.
+Its avatar is on [a server that the owner chose](/ui/#ens).
 
 ## Variations
 
@@ -94,7 +95,7 @@ A function that fails is as one that found nothing: the button shows the address
 | You see | Why |
 | --- | --- |
 | the address of an account that has a name | the name does not point back to the account, or the node did not answer |
-| the landscape, with the name | the name has no avatar, or it did not load |
+| the landscape, with the name | the name has no avatar, it did not load, or its address is not `https:` |
 
 A name is looked for once for each account, until the page is loaded again.
 

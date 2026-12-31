@@ -2,13 +2,14 @@
 /** What is read, and what is pressed, in every state of the gallery. */
 import { afterEach, assert, describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import type { Component, View } from "effect/ui";
+import type { Wallets } from "@ethect/core";
+import type { View } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import * as data from "../gallery/data.ts";
 import * as frames from "../gallery/frames.ts";
-import { Step } from "../src/internal/list/def.ts";
-import { WalletCode } from "../src/internal/list/code.ts";
+import { Step } from "../src/headless/list.def.ts";
+import { WalletCode } from "../src/headless/WalletCode.ts";
 import type { Look } from "../src/internal/props.ts";
 import * as locales from "../src/locales.ts";
 import { WalletButton } from "../src/WalletButton.ts";
@@ -22,15 +23,6 @@ afterEach(() => {
 });
 
 type Drawn = Readonly<Record<string, Locator.Node>>;
-
-/** A scene has what a view draws itself. This puts the code of the wallet where the view wants it. */
-const withCode = (node: View.Node<unknown, unknown>): Locator.Node => {
-  if (node._tag === "Element") return { ...node, children: node.children.map(withCode) };
-  if (node._tag === "Text") return node;
-  if (node._tag !== "Child" || node.component !== WalletCode) return {};
-  const props = node.props as Component.Props<typeof WalletCode>;
-  return HtmlScene.start(WalletCode, props).given({ code: data.secret }).root;
-};
 
 type Frames<Name extends keyof typeof frames> = (typeof frames)[Name] extends (
   frame: infer F,
@@ -55,32 +47,25 @@ const states = (
   const panel = { ...look, canClose: true };
   const all = <F extends { readonly on?: string }>(
     record: Readonly<Record<string, F>>,
-    scene: (
-      frame: F,
-      device: typeof data.computer,
-    ) => { readonly view: View.Node<unknown, unknown> },
+    scene: (frame: F, device: typeof data.computer) => { readonly root: Locator.Node },
   ) =>
     Object.entries(record).map(([id, frame]) => [
       id,
-      withCode(scene(frame, frame.on === "phone" ? data.iPhone : data.computer).view),
+      scene(frame, frame.on === "phone" ? data.iPhone : data.computer).root,
     ]);
   return Object.fromEntries([
-    ...all(buttons, (frame, device) => {
-      const props = Object.assign({}, look, frame.props);
-      const scene = HtmlScene.start(frames.button(frame, device), props);
-      const { balance } = frame.reads ?? {};
-      return balance == null ? scene : scene.loaded("balance", balance);
-    }),
-    ...all(lists, (frame, device) =>
-      HtmlScene.start(frames.list(frame, device), { ...panel, ...frame.props }),
+    ...all(buttons, (frame, device) =>
+      HtmlScene.start(frames.button(frame, device), Object.assign({}, look, frame.props)),
     ),
-    ...all(accounts, (frame) => {
-      const { balance, can } = frame.reads ?? {};
-      const scene = HtmlScene.start(frames.account(frame), { ...panel, ...frame.props });
-      if (balance === null) scene.loadFailed("balance", frames.offline);
-      else if (balance !== undefined) scene.loaded("balance", balance);
-      return can === undefined ? scene : scene.loaded("capabilities", can);
+    ...all(lists, (frame, device) => {
+      const scene = HtmlScene.start(frames.list(frame, device), { ...panel, ...frame.props });
+      return frame.model.state?.waiting?.shows?._tag === "Code"
+        ? scene.givenChild(WalletCode, { code: data.secret })
+        : scene;
     }),
+    ...all(accounts, (frame) =>
+      HtmlScene.start(frames.account(frame), { ...panel, ...frame.props }),
+    ),
     ...all(networks, (frame, device) =>
       HtmlScene.start(frames.network(frame, device), { ...panel, ...frame.props }),
     ),
@@ -89,8 +74,11 @@ const states = (
 };
 const inEnglish = states();
 
-const textsOf = (node: Locator.Node): ReadonlyArray<string> =>
-  node.text === undefined ? (node.children ?? []).flatMap(textsOf) : [node.text];
+const textsOf = ({ children = [], text }: Locator.Node): ReadonlyArray<string> => {
+  const texts = text === undefined ? children.flatMap(textsOf) : [text];
+  // what may go on in the next line is one text
+  return children.some(({ tag }) => tag === "wbr") ? [texts.join("")] : texts;
+};
 const isControl = ({ tag = "" }: Locator.Node) => ["a", "button", "input", "summary"].includes(tag);
 /** What Tab goes through, in its order. */
 const controlsOf = (state: Locator.Node) =>
@@ -134,12 +122,13 @@ describe.each(Object.values(locales))("in $locale", (language) => {
     }
   });
 
-  it("a name stands apart from the words around it, which may go the other way", () => {
+  it("a name that goes the other way stands apart from the words around it", () => {
     // "WalletConnect" is also what a wallet works with, in a sentence.
     const names = [...data.some, ...data.strange]
       .filter(({ id }) => id !== data.anyWallet.id)
       .map(({ name }) => name.replace(" (passkey)", ""))
-      .concat(data.alice.name!, data.treasury.name!);
+      .concat(data.alice.name!, data.treasury.name!)
+      .filter((name) => language === locales.ar || /\p{Script=Arabic}/u.test(name));
     const isIn = (text: string) => names.some((name) => text.includes(name));
     const loose = (node: Locator.Node): ReadonlyArray<string> =>
       node.text !== undefined
@@ -176,11 +165,20 @@ it("a link to a page opens beside this one, and a link to an app opens nothing e
 it("the wallet of the last visit, asked with no window, has nobody wait for an answer", () => {
   const waiting = { id: 1, wallet: data.metaMask.id, for: "Connect", shows: null } as const;
   const state = data.changed(data.here, { connection: data.reconnecting, waiting });
-  const { view } = HtmlScene.start(
+  const { root } = HtmlScene.start(
     frames.button({ about: "", model: { state } }, data.computer),
     {},
   );
-  expect(controlsOf(withCode(view)).join(" ")).not.toContain("waits");
+  expect(controlsOf(root).join(" ")).not.toContain("waits");
+});
+
+it("the address of an account of the last visit is not to copy before its wallet said yes", () => {
+  const button = (state: string) =>
+    Locator.elements(inEnglish[state]!)
+      .filter(({ attrs, tag }) => tag === "button" && attrs?.["class"] === "ethect-link")
+      .map((node) => [textsOf(node).join(" "), node.attrs?.["disabled"] !== undefined]);
+  expect(button("A1-unsure")).toEqual([["0xf39F…2266 Checking your wallet", true]]);
+  expect(button("A1")).toEqual([["0xf39F…2266 Copy address", false]]);
 });
 
 it("a picture has its words beside it, and says none itself, but for the code", () => {
@@ -201,6 +199,31 @@ it("a page asks for the pictures of the whole list as they are seen, and for the
   expect(asked(inEnglish["S5-many"]!).length).toBeGreaterThan(300);
   expect(new Set(asked(inEnglish["S5-many"]!))).toEqual(new Set(["lazy"]));
   expect(new Set(asked(inEnglish["S1"]!))).toEqual(new Set([undefined]));
+});
+
+it("the server of the picture of an account is not told which page shows it", () => {
+  const { button } = states(
+    {},
+    {
+      buttons: {
+        button: {
+          about: "",
+          model: {
+            state: data.changed(data.here, {
+              profile: { address: data.address, picture: "https://pictures.example/1.png" },
+            }),
+          },
+        },
+      },
+    },
+  );
+  const [picture] = Locator.elements(button!).filter(
+    ({ attrs }) => attrs?.["src"] === "https://pictures.example/1.png",
+  );
+  expect(picture!.attrs!["referrerpolicy"]).toBe("no-referrer");
+  // a browser may ask for the picture as soon as it has its `src`
+  const names = Object.keys(picture!.attrs!);
+  expect(names.indexOf("referrerpolicy")).toBeLessThan(names.indexOf("src"));
 });
 
 /** The order of the keyboard, and what each state offers. */
@@ -570,6 +593,96 @@ describe("beside what the gallery shows", () => {
     expect(found("métamask")).toEqual(["MetaMask"]);
   });
 
+  it("two wallets that look the same say who they are, whatever else is said of them", () => {
+    const listOf = (names: ReadonlyArray<string>, model: object = {}) => {
+      const wallets = names.map((name, index) => ({
+        id: `org.wallet${index}`,
+        name,
+        kind: "extension" as const,
+      }));
+      const state = data.changed(data.away, {
+        wallets,
+        connection: { _tag: "Disconnected", left: "org.wallet0" },
+      });
+      const list = { about: "", model: { step: Step.AllWallets(), state, ...model } };
+      return states({}, { lists: { list } })["list"]!;
+    };
+    const rows = (...args: Parameters<typeof listOf>) => controlsOf(listOf(...args)).slice(3);
+    const [recent, installed] = ["Recent", "Installed"];
+    const both = [`One org.wallet0 ${recent}`, `One org.wallet1 ${installed}`];
+    expect(rows(["One", "Two"])).toEqual([`One ${recent}`, `Two ${installed}`]);
+    expect(rows(["One", "One"])).toEqual(both);
+    expect(rows(["One", "One"], { pressed: "org.wallet1" })).toEqual([both[0], "One org.wallet1"]);
+    for (const hidden of ["O\u{200B}ne", "One\u{2060}", "\u{FF2F}ne", "ONE"]) {
+      const row = `${hidden} org.wallet1 ${installed}`;
+      expect(new Set(rows(["One", hidden])), hidden).toEqual(new Set([both[0], row]));
+    }
+    const ids = Locator.elements(listOf(["One", "One"])).filter(
+      ({ attrs }) => attrs?.["class"] === "ethect-id" && attrs["dir"] === "ltr",
+    );
+    expect(ids.map((id) => textsOf(id).join())).toEqual(["org.wallet0", "org.wallet1"]);
+    // where a line is too short for it, it goes on after its dot
+    expect(ids.map((id) => id.children?.map(({ tag, text }) => text ?? tag))).toEqual([
+      ["org.", "wbr", "wallet0"],
+      ["org.", "wbr", "wallet1"],
+    ]);
+    // one with nothing to read is called by its id
+    expect(rows(["One", "\u{200B}\u{3164}"])).toContain(`org.wallet1 ${installed}`);
+    // a page draws two spaces as one
+    expect(new Set(rows(["Rabby Wallet", "Rabby  Wallet"]))).toEqual(
+      new Set([`Rabby Wallet org.wallet0 ${recent}`, `Rabby Wallet org.wallet1 ${installed}`]),
+    );
+    // letters that are drawn alike: two capital i's, a one, a bar, a zero, and an "r" before an "n"
+    for (const [name, other] of [
+      ["Rabby Wallet", "Rabby WaIIet"],
+      ["Rabby Wallet", "Rabby Wa1|et"],
+      ["OKX Wallet", "0KX Wallet"],
+      ["MetaMask", "Metarnask"],
+    ] as const)
+      expect(new Set(rows([name, other])), other).toEqual(
+        new Set([`${name} org.wallet0 ${recent}`, `${other} org.wallet1 ${installed}`]),
+      );
+    expect(rows(["Wallet", "Pallet"])).toEqual(
+      expect.arrayContaining([`Wallet ${recent}`, `Pallet ${installed}`]),
+    );
+  });
+
+  describe("a name with a letter of another alphabet", () => {
+    const fake = `Met${String.fromCodePoint(0x430)}Mask`; // the Cyrillic letter that looks like an "a"
+    const listOf = (model: Frames<"list">[string]["model"]) =>
+      states({}, { lists: { list: { about: "", on: "computer", model } } })["list"]!;
+
+    it("has the id of its wallet under it, where that says something", () => {
+      const rowOf = (
+        name: string,
+        id = "com.example.wallet",
+        kind: Wallets.Info["kind"] = "extension",
+      ) => {
+        const state = data.changed(data.away, { wallets: [{ id, name, kind }] });
+        return controlsOf(listOf({ state }))[1];
+      };
+      for (const name of [fake, "\u{5E01}\u{5B89}\u{94B1}\u{5305}", "Wallet \u{1F98A}"])
+        expect(rowOf(name)).toBe(`${name} com.example.wallet Installed`);
+      // an accent or a wide letter is one of our own alphabet
+      for (const name of ["MetaMask", "M\u{E9}tamask", "\u{FF2D}etaMask"])
+        expect(rowOf(name)).toBe(`${name} Installed`);
+      // the id of `window.ethereum` names no wallet, and one with no name is called by its id
+      expect(rowOf(fake, "injected")).toBe(`${fake} Installed`);
+      expect(rowOf("", `com.${fake}`)).toBe(`com.${fake} Installed`);
+      // an extension writes its own name: those of the others are in a list of the app, or of a directory
+      expect(rowOf("\u{5E01}\u{5B89}", "8a0ee50d1f22f6651afcae7eb4253e52", "phone")).toBe(
+        "\u{5E01}\u{5B89} QR code",
+      );
+    });
+
+    it("is alone in a sentence", () => {
+      const wallet = data.changed(data.metaMask, { name: fake });
+      const state = data.changed(data.asks(wallet), { wallets: [wallet] });
+      const [title] = saidIn(listOf({ ...frames.lists.W1.model, state }));
+      expect(title).toBe(`Confirm in ${fake}`);
+    });
+  });
+
   it("a hint is for the wallet that it is true of", () => {
     const { passkey, inApp } = states(
       {},
@@ -646,7 +759,7 @@ describe("beside what the gallery shows", () => {
             model: {
               picked: 8453,
               state: data.changed(data.waits("Sign", data.refused), {
-                moving: { chainId: 8453, failure: "refused" },
+                moving: { chainId: 8453, failure: { reason: "refused" } },
               }),
             },
           },

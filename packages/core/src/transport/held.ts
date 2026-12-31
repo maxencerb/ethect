@@ -20,20 +20,11 @@ import * as Liveness from "./liveness.ts";
 import { isAway } from "./mismatch.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
 import type { Error, Opened, Subscriptions } from "./service.ts";
-import { remade, remaking } from "./through.ts";
+import { changed, remade, remaking } from "./through.ts";
 
 /** `pusher`, whose subscriptions are given once its chain is known to be the right one. */
 export const gated = (pusher: Subscriptions["Service"], here: Here): Subscriptions["Service"] =>
-  Liveness.mark(
-    remaking(
-      {
-        opened: (params) => onceHere(here)(pusher.opened(params)),
-        subscribe: (params) => onceHere(here)(pusher.subscribe(params)),
-      },
-      (through) => gated(remade(pusher, through), here),
-    ),
-    Liveness.of(pusher),
-  );
+  changed(pusher, (opened) => (params) => onceHere(here)(opened(params)));
 
 /** One `Subscriptions` over those of the members that can push, in the order of the list. */
 export const heldBy = (
@@ -83,7 +74,6 @@ export const heldBy = (
   return remaking(
     {
       opened,
-      subscribe: (params) => opened(params).pipe(Stream.switchMap(({ items }) => items)),
     },
     // The calls of a subscription are those of the member that holds it.
     (through) => heldBy(pushers.map((pusher) => remade(pusher, through))),

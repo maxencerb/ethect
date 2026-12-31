@@ -3,10 +3,9 @@ import { Effect, Layer } from "effect";
 import { EntryPoint, SmartAccount } from "../../src/erc4337.ts";
 import { type Address, Delegation, Signer } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
-import { TestBundler } from "../../src/testing.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { deploy } from "../harness/deploy.ts";
-import { initCode } from "../harness/entryPoints.ts";
+import { initCode, place } from "../harness/entryPoints.ts";
 import { key, Mine, setup } from "./kit.ts";
 
 type Version = NonNullable<SmartAccount.Simple7702Options["version"]>;
@@ -27,9 +26,7 @@ const moved = (from: Address.Address, to: Address.Address) =>
 /** An entry point, the contract its accounts run, and a token. */
 export const chain = Effect.fnUntraced(function* (version: Version = "0.8") {
   const { entryPoint, delegate } = usual[version];
-  const { address } = yield* TestBundler.deployEntryPoint(version, initCode(version));
-  // the release candidate of 0.9 comes out at another address than the contract deployed since
-  if (address !== entryPoint.address) yield* moved(address, entryPoint.address);
+  yield* place(version);
   const creation = initCode(version, "Simple7702Account");
   // 0.8 has its entry point in its code, and 0.9 is told
   const account = yield* version === "0.8"

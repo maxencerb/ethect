@@ -1,6 +1,6 @@
 /** A code that is read, the proposal of its app, and the yes or no of the person. */
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Queue, Result, Scope, Stream } from "effect";
+import { Deferred, Effect, Exit, Fiber, Logger, Queue, Result, Scope, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import type { Chain } from "@ethect/core";
@@ -30,14 +30,6 @@ const refusalOf = <A>(exit: Exit.Exit<A, unknown>): any =>
   Exit.isFailure(exit)
     ? exit.cause.reasons.map((reason) => "error" in reason && reason.error)[0]
     : undefined;
-
-/** A store with what another one holds now. */
-const copyOf = (store: KeyValueStore.KeyValueStore) =>
-  Effect.gen(function* () {
-    const copy = yield* App.store;
-    for (const key of yield* store.keys) yield* copy.set(key, (yield* store.get(key))!);
-    return copy;
-  }).pipe(Effect.orDie);
 
 describe("a code", () => {
   it.effect("shows what its app asks for", () =>
@@ -454,6 +446,24 @@ describe("a yes", () => {
     }),
   );
 
+  it.effect("with something JSON cannot say makes no session, and can be said again", () =>
+    Effect.gen(function* () {
+      const { relay, store, wallet } = yield* setUp;
+      const { settle, uri } = yield* Dapp.show(relay);
+      yield* wallet.pair(uri);
+      const settling = yield* Effect.forkChild(settle());
+      const { approve } = yield* Phone.next(wallet.proposals);
+      const offer = { chains: App.chains, accounts: [alice] };
+      const error = yield* Effect.flip(approve({ ...offer, sessionProperties: { limit: 1n } }));
+      assert.strictEqual(error.reason._tag, "Unsupported");
+      assert.deepStrictEqual(yield* wallet.sessions, []);
+      assert.deepStrictEqual(yield* keysOf(store, "/session/"), []);
+      yield* approve(offer);
+      yield* Fiber.join(settling);
+      assert.lengthOf(yield* wallet.sessions, 1);
+    }),
+  );
+
   it.effect("that went out, and that no relay confirms, is taken back: the app may have it", () =>
     Effect.gen(function* () {
       const near = yield* memory;
@@ -556,6 +566,15 @@ describe("a yes", () => {
   );
 });
 
+/** A relay that takes no message of this tag. */
+const refusing = (relay: Relay["Service"], tag: number): Relay["Service"] => ({
+  ...relay,
+  publish: (message) =>
+    message.tag === tag
+      ? Effect.fail(new RelayError({ reason: { _tag: "Refused" }, message: "too much" }))
+      : relay.publish(message),
+});
+
 describe("a no", () => {
   it.effect("is the refusal of a person, for the app", () =>
     Effect.gen(function* () {
@@ -570,6 +589,24 @@ describe("a no", () => {
       const count = published.length;
       yield* reject;
       assert.strictEqual(published.length, count);
+    }),
+  );
+
+  it.effect("that the relay refuses leaves the wallet as it was, and is in the log", () =>
+    Effect.gen(function* () {
+      const near = yield* memory;
+      const wallet = yield* Phone.open(refusing(near, 1120), yield* App.store);
+      const { uri } = yield* Dapp.show(near);
+      yield* wallet.pair(uri);
+      const { over, reject } = yield* Phone.next(wallet.proposals);
+      const said: Array<unknown> = [];
+      const logger = Logger.make(({ message }) => void said.push(message));
+      yield* reject.pipe(Effect.provide(Logger.layer([logger])));
+      yield* over;
+      assert.include(JSON.stringify(said), "too much");
+      // and the next code is read
+      yield* wallet.pair((yield* Dapp.show(near)).uri);
+      yield* Phone.next(wallet.proposals);
     }),
   );
 
@@ -634,7 +671,7 @@ const cutOff = (at: { readonly tag: number } | { readonly folder: string }) =>
       ),
     );
     yield* Deferred.await(reached);
-    const left = yield* copyOf(store);
+    const left = yield* App.copyOf(store);
     yield* Deferred.succeed(gone, undefined);
     yield* Scope.close(phone, Exit.void);
     return { left, relay, settling };
@@ -658,6 +695,15 @@ const offline = (relay: Relay["Service"]) => {
   };
   return line;
 };
+
+/** Waits for a wallet to be done with the codes that are in its store. */
+const until = (store: KeyValueStore.KeyValueStore) =>
+  Effect.gen(function* () {
+    for (let turn = 0; (yield* keysOf(store, "/code/")).length > 0; turn++) {
+      if (turn === 20) return assert.fail("A code is still there");
+      yield* settled;
+    }
+  });
 
 describe("the next start", () => {
   it.effect("finishes a yes that was cut off, and does not ask for it again", () =>
@@ -716,6 +762,52 @@ describe("the next start", () => {
         (yield* again.sessions).map(({ topic }) => topic),
         [room.topic],
       );
+    }),
+  );
+
+  it.effect("ends the session of a yes that the relay refuses", () =>
+    Effect.gen(function* () {
+      const { left, relay } = yield* cutOff({ tag: 1102 });
+      const again = yield* Phone.open(refusing(relay, 1102), left);
+      yield* until(left);
+      assert.deepStrictEqual(yield* again.sessions, []);
+      assert.deepStrictEqual(yield* keysOf(left, "/session/"), []);
+    }),
+  );
+
+  it.effect("refuses what is kept of a proposal that this version cannot give", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const store = yield* App.store;
+      const phone = yield* Scope.make();
+      const wallet = yield* Scope.provide(Phone.open(relay, store), phone);
+      const { answer, uri } = yield* Dapp.show(relay);
+      yield* wallet.pair(uri);
+      yield* Phone.next(wallet.proposals);
+      yield* Scope.close(phone, Exit.void);
+      const [name = ""] = yield* keysOf(store, "/code/");
+      const kept = JSON.parse((yield* store.get(name))!);
+      kept.proposal.params.requiredNamespaces = { solana: { chains: ["solana:1"], methods: [] } };
+      yield* store.set(name, JSON.stringify(kept));
+      const again = yield* Phone.open(relay, store);
+      yield* Effect.flip(answer);
+      yield* until(store);
+      const waiting = yield* Effect.forkChild(Phone.next(again.proposals));
+      yield* settled;
+      assert.isUndefined(waiting.pollUnsafe());
+    }),
+  );
+
+  it.effect("on a store that cannot be listed still reads a new code", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const broken = new KeyValueStore.KeyValueStoreError({ method: "keys", message: "broken" });
+      const wallet = yield* Phone.open(relay, {
+        ...(yield* App.store),
+        keys: Effect.fail(broken),
+      });
+      yield* wallet.pair((yield* Dapp.show(relay)).uri);
+      assert.deepStrictEqual((yield* Phone.next(wallet.proposals)).optional.chainIds, [1, 8453]);
     }),
   );
 

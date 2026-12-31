@@ -5,9 +5,10 @@ description: A double click, a reload, a second tab or a crash can make somebody
 
 import { Files, Trace } from '~/components/docs';
 
-A person who signs the same payment twice pays twice, and nobody can take one back. Give each payment a key, and it is
-made once, whatever happens to your page. You need the files of [Connect a wallet](/guides/wallet-selection/). [A
-server](#on-a-server) does the same.
+Two clicks can pay twice. Give each order a key and it is paid once, whatever happens to the page: a double click,
+a reload or a crash. Clearing the data of the site removes that record.
+
+You need the files of [Connect a wallet](/guides/wallet-selection/). [A server](#on-a-server) does the same.
 
 ## 1. Define
 
@@ -28,8 +29,8 @@ export const App = Connection.page({ wallets: Wallets.browser }).pipe(
 
 ## 2. Write the program
 
-`Tx.sendOnce` signs when nothing is under the key. Otherwise it waits for what was sent, and nothing is signed. The key
-names the order, and not the click:
+Use one key per payment and keep it across clicks. `Tx.sendOnce` signs a new payment or resumes a stored one.
+For separate transactions, give each its own key.
 
 ```ts title="pay.ts"
 import { Effect } from "effect";
@@ -136,13 +137,14 @@ Put these files in `src/`, beside those of the picker, and render `<Checkout />`
 npm run dev
 ```
 
-Click on Pay, reload the page while the wallet asks, and click on Pay again. No second window opens, and the page says:
+**Approving sends 40 real USDC.** Click Pay, leave the wallet prompt open, reload and click Pay again.
+The page shows this message without opening another prompt. Refuse the original request.
 
 ```text
 This may be paid. Refuse the request still open in your wallet, then look at its activity
 ```
 
-Try the others. The wallet asks once in each:
+Try the others. With the same stored order, the wallet asks once in these cases.
 
 | You | The next click |
 | --- | --- |
@@ -153,8 +155,8 @@ Try the others. The wallet asks once in each:
 
 ## On a server
 
-A key signs without asking anybody, so nobody notices a second payment. Here `Tx.Once` is a table. SQLite is in Node
-from version 22 on:
+A key signs without asking anybody, so nobody notices a second payment. Here `Tx.Once` is a table. Use Node 22.18 or later
+for the built-in SQLite module and TypeScript support.
 
 ```ts title="payments.ts"
 import { DatabaseSync } from "node:sqlite";
@@ -187,8 +189,8 @@ export const Payments = Tx.Once.make({
 });
 ```
 
-The signed bytes are in the table before they leave. After a crash the same bytes are sent again, and they are one
-transaction. So a list is one `Effect.forEach`:
+The signed bytes are in the table before they leave. After a crash the program can send the same bytes again.
+Use one key per payout. The example below sends real ether.
 
 ```ts title="pay-all.ts"
 import { Effect } from "effect";
@@ -257,9 +259,12 @@ Stop it at any moment and run it again. It ends with the same two lines, and two
 **The hash, before it is in a block.** `Tx.sendOnce` takes [`onSent`](/reference/tx/send-once/#show-the-hash). It runs once
 the payment is under its key, and again after a reload.
 
-**Several servers.** They need a table they all reach. The [two steps for
-Postgres](/reference/tx/send-once/#txoncemake) are the same SQL. Give each server a key of its own:
-[One key, one sender](/guides/nonces/#one-key-one-sender).
+**Several servers.** Use a shared table with the [two steps for
+Postgres](/reference/tx/send-once/#txoncemake). It protects the payment key. Two servers with one private key can still
+take the same nonce.
+
+Let one worker sign, and have the others hand it ids. Or give each server [a private key of its
+own](/guides/nonces/#one-key-one-sender).
 
 **Two devices.** A phone knows nothing of what a laptop keeps. Let your server say whether an order is paid before the
 page shows the button.
@@ -272,12 +277,11 @@ next payment. It then costs its gas alone.
 | Failure | What happened | What to do |
 | --- | --- | --- |
 | `TxLost` with no `pending` | a wallet was asked, and nobody knows what it did | the person refuses what is still open and looks, then `Tx.forget`. A yes to the open request after that is a second payment |
-| `TxLost` with a `pending` | it was sent, and nobody says how it ended | call it again with the same key |
+| `TxLost` with a `pending` | something may have been sent | call it again with the same key |
 | `TxUnsupported`, reason `OtherCalls` | another payment was sent under this key | give each payment its own key. `sent` is the first one |
 | `TxOnceError` | the store could not be read or written. Nothing was sent | serve the page over https, or look at the database |
 
-After any other failure nothing was paid, and the key is free: [Was it sent?](/guides/send-errors/#when-it-fails) A call
-with the same key never pays twice, so it can be made again after all of them.
+For other failures, [check what was sent](/guides/send-errors/#when-it-fails). Keep the same key when you retry.
 
 ## Under the hood
 

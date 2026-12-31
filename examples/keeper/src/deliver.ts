@@ -1,8 +1,8 @@
-import { type Duration, Effect, FiberSet, Option, Schedule, Semaphore } from "effect";
-import { Call, Signer, type Transport, Tx } from "@ethect/core";
+import { Data, Deferred, type Duration, Effect, FiberSet, Option, Schedule } from "effect";
+import { Address, type Call, Signer, type Transport, Tx } from "@ethect/core";
 import { Eth, type Receipt } from "@ethect/core/rpc";
 import { Alerts } from "./Alerts.ts";
-import { type FeePolicy, type Fees, feesFor, raise } from "./fees.ts";
+import { type FeePolicy, feesFor } from "./fees.ts";
 import { type Note, NotSent, State } from "./State.ts";
 
 export interface DeliveryPolicy extends FeePolicy {
@@ -11,6 +11,9 @@ export interface DeliveryPolicy extends FeePolicy {
   /** How long a stop waits for what is on its way. */
   readonly stopWithin: Duration.Input;
 }
+
+/** The notes are of another key, or of another chain: sent from here, they would be paid again. */
+export class OtherNotes extends Data.TaggedError("OtherNotes")<{ readonly message: string }> {}
 
 /** How a nonce was used. */
 type Outcome =
@@ -47,7 +50,6 @@ export const makeDelivery = Effect.fn("makeDelivery")(function* (policy: Deliver
   const me = yield* Signer.address;
   const chainId = yield* Eth.chainId();
   const running = yield* FiberSet.make<void, never>();
-  const oneAtATime = yield* Semaphore.make(1);
 
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
@@ -69,51 +71,34 @@ export const makeDelivery = Effect.fn("makeDelivery")(function* (policy: Deliver
   const nodeFails = (error: { readonly message: string }) =>
     alerts.send("node", `The node fails: ${error.message}`);
 
-  /** Signs a note with its fees, and saves it. Nothing is sent. */
-  const sign = Effect.fnUntraced(function* (note: Omit<Note, "raw">) {
-    const { nonce, to, data, gas, maxFeePerGas, maxPriorityFeePerGas } = note;
-    const { raw, hash } = yield* Signer.signTransaction(
-      { to, data },
-      { fields: { nonce, gas, maxFeePerGas, maxPriorityFeePerGas } },
-    );
-    const cost = gas * maxFeePerGas;
-    const signed: Note = {
-      ...note,
-      raw,
-      hashes: [...note.hashes, hash],
-      costs: cost > note.costs ? cost : note.costs,
-    };
-    yield* state.put(signed);
-    return signed;
+  const noteOf = (what: string) =>
+    Effect.map(state.notes, (notes) => notes.find((note) => note.what === what));
+
+  /** The last version of a note, as the library follows it. */
+  const pendingOf = ({ raw, hashes, nonce }: Note) =>
+    Tx.fromSigned({ raw, hash: hashes.at(-1)!, nonce, from: me, chainId });
+
+  /** Each version is noted down once it is signed. When that fails, it does not leave. */
+  const noting = (what: string, repays: bigint) => ({
+    maxGasPrice: policy.maxFeePerGas,
+    onSigned: Effect.fnUntraced(function* (signed: Signer.Signed) {
+      const { hash, ...rest } = signed;
+      const { gas = 0n, maxFeePerGas = 0n } = Tx.fromSigned(signed).fields?.[0] ?? {};
+      const cost = gas * maxFeePerGas;
+      const before = (yield* state.notes).find(({ nonce }) => nonce === signed.nonce);
+      yield* state.put({
+        ...rest,
+        what,
+        repays,
+        hashes: [...(before?.hashes ?? []), hash],
+        costs: before !== undefined && before.costs > cost ? before.costs : cost,
+      });
+    }),
   });
-
-  /** Signs and saves at the first nonce that neither the node nor a note has. */
-  const take = (what: string, draft: Pick<Note, "to" | "data" | "repays" | "gas"> & Fees) =>
-    Effect.gen(function* () {
-      const taken = new Set((yield* state.notes).map(({ nonce }) => nonce));
-      let nonce = yield* Eth.getTransactionCount(me, "pending");
-      while (taken.has(nonce)) nonce++;
-      return yield* sign({ ...draft, what, nonce, hashes: [], costs: 0n });
-    }).pipe(Semaphore.withPermit(oneAtATime));
-
-  /** Hands a note to the node. When no answer comes, it is asked again with the same bytes. */
-  const send = ({ raw }: Note) =>
-    Eth.sendRawTransaction(raw).pipe(
-      Effect.tapErrorTag("TransportError", nodeFails),
-      Effect.retry({ while: ({ _tag }) => _tag === "TransportError", schedule: outage }),
-    );
 
   /** Waits for the nonce of a note to be used, by whichever version of it. */
   const outcomeOf = (note: Note) =>
-    Tx.wait(
-      Tx.fromSigned({
-        raw: note.raw,
-        hash: note.hashes.at(-1)!,
-        nonce: note.nonce,
-        from: me,
-        chainId,
-      }),
-    ).pipe(
+    Tx.wait(pendingOf(note)).pipe(
       Effect.map(([receipt]): Outcome => ({ _tag: "Mined", receipt: receipt! })),
       Effect.catchTags({
         TxReverted: (error) => Effect.succeed(reverted(error)),
@@ -133,64 +118,52 @@ export const makeDelivery = Effect.fn("makeDelivery")(function* (policy: Deliver
       Effect.orElseSucceed(() => false),
     );
 
-  /** What to do about a note that waits for too long. Gives the note as it is from then on. */
+  /** Sends what waits for too long again, at its nonce: with more fees, or empty when it would revert. */
   const renew = Effect.fnUntraced(function* (note: Note) {
-    const { what, nonce, to, data } = note;
-    // It is used by now: the wait finds out by what.
-    if ((yield* Eth.getTransactionCount(me, "latest")) > nonce) return note;
-    // A reorg can take back a transaction that was mined before this one, and leave it out.
-    // Nobody uses its nonce any more, and all that comes after it waits.
+    const { what, nonce, repays } = note;
+    // A reorg can take back what an earlier run had mined before this one, and leave it out. Nobody
+    // uses its nonce any more, and all that comes after it waits.
     const next = yield* Eth.getTransactionCount(me, "pending");
-    const isKept = (yield* state.notes).some((other) => other.nonce === next);
-    if (nonce > next && !isKept) {
-      const { maxFeePerGas, maxPriorityFeePerGas } = note;
-      const fees = { gas: 21_000n, maxFeePerGas, maxPriorityFeePerGas };
-      yield* deliver(yield* take(`Nonce ${next}`, { to: me, data: "0x", repays: 0n, ...fees }));
-      yield* Effect.log(`Nonce ${next} was left unused: filled`);
-      return note;
+    if (nonce > next && !(yield* state.notes).some((other) => other.nonce === next)) {
+      yield* Effect.log(`Nonce ${next} was left unused: it is filled`);
+      return yield* send(`Nonce ${next}`, { to: me }, 0n, { nonce: next });
     }
-    const isUseful = yield* Tx.simulate({ to, data }, { from: me }).pipe(
+    const pending = pendingOf(note);
+    const isUseful = yield* Tx.simulate(pending.calls![0]!, { from: me }).pipe(
       Effect.as(true),
       Effect.catchTag("TxReverted", () => Effect.succeed(false)),
     );
-    // A node that takes the same bytes had lost them.
-    if (isUseful && Option.isSome(yield* Effect.option(send(note)))) return note;
-    const fees = raise(note, policy);
-    if (fees === undefined) {
-      yield* alerts.send(`stuck:${what}`, `${what} is stuck, and more fees are over the limit`);
-      return note;
-    }
-    const raised = yield* sign({
-      ...note,
-      ...(isUseful ? undefined : { to: me, data: "0x", gas: 21_000n }),
-      ...fees,
-    });
-    yield* Effect.catch(send(raised), tell(what));
+    yield* (isUseful ? Tx.speedUp : Tx.cancel)(pending, noting(what, repays));
     yield* Effect.log(
       `${what}: ${isUseful ? "sent again with more fees" : "of no use, cancelled"}`,
     );
-    return raised;
   });
 
   /** Follows what was sent until its nonce is used, and counts what that cost. */
-  const finish = Effect.fnUntraced(function* (sent: Note) {
-    const { what, nonce } = sent;
-    let note = sent;
+  const finish = Effect.fnUntraced(function* (what: string) {
     let outcome = Option.none<Outcome>();
-    while (Option.isNone(outcome)) {
+    let note = yield* noteOf(what);
+    while (note !== undefined && Option.isNone(outcome)) {
       outcome = yield* outcomeOf(note).pipe(Effect.timeoutOption(policy.patience));
       if (Option.isNone(outcome) && (yield* isUsed(note))) {
         // The wait looks at a few blocks before it says what used a nonce: it gets the time.
         outcome = yield* outcomeOf(note).pipe(Effect.timeoutOption("1 minute"));
       }
       if (Option.isNone(outcome)) {
-        note = yield* renew(note).pipe(Effect.catch((error) => Effect.as(tell(what)(error), note)));
+        yield* renew(note).pipe(
+          Effect.catchReason("SignerError", "ReplacementUnderpriced", () =>
+            alerts.send(`stuck:${what}`, `${what} is stuck, and more fees are over the limit`),
+          ),
+          Effect.catch(tell(what)),
+        );
+        note = yield* noteOf(what);
       }
     }
+    if (note === undefined || Option.isNone(outcome)) return;
     const ended = outcome.value;
     const cost =
       ended._tag === "Taken" ? 0n : ended.receipt.gasUsed * (ended.receipt.effectiveGasPrice ?? 0n);
-    yield* state.end(nonce, cost).pipe(Effect.tapError(tell(what)), Effect.retry(outage));
+    yield* state.end(note.nonce, cost).pipe(Effect.tapError(tell(what)), Effect.retry(outage));
     if (ended._tag === "Taken") {
       yield* alerts.send(
         "foreign",
@@ -205,49 +178,79 @@ export const makeDelivery = Effect.fn("makeDelivery")(function* (policy: Deliver
     }
   });
 
-  /** Sends a note and follows it, on the side. What fails is tried again: the rest is a bug. */
-  const deliver = (
-    note: Note,
-  ): Effect.Effect<unknown, never, Signer.Sender | Transport.Transport> =>
-    Effect.catch(send(note), tell(note.what)).pipe(
-      Effect.andThen(finish(note)),
+  /**
+   * Sends a call and follows it, on the side. Gives whether it was noted down. A send that fails
+   * sent nothing, and its nonce goes to the next one: its note goes too.
+   */
+  const send = Effect.fnUntraced(function* (
+    what: string,
+    call: Call.Call<any, any>,
+    repays: bigint,
+    fields: Tx.Fields,
+  ): Effect.fn.Return<boolean, never, Signer.Sender | Transport.Transport> {
+    const isNoted = yield* Deferred.make<boolean>();
+    const { maxGasPrice, onSigned } = noting(what, repays);
+    yield* Tx.submit(call, {
+      fields,
+      maxGasPrice,
+      onSigned: (signed) => Effect.andThen(onSigned(signed), () => Deferred.succeed(isNoted, true)),
+    }).pipe(
+      Effect.asVoid,
+      // With a time limit around it, a send that ran out of time may have left: it is followed.
+      Effect.catchTag("TxLost", () => Effect.void),
+      Effect.matchEffect({
+        onSuccess: () => finish(what),
+        onFailure: Effect.fnUntraced(function* (error) {
+          yield* tell(what)(error);
+          const note = yield* noteOf(what);
+          if (note !== undefined) yield* Effect.retry(state.end(note.nonce, 0n), outage);
+        }),
+      }),
+      Effect.ensuring(Deferred.succeed(isNoted, false)),
+      // What fails is tried again: the rest is a bug.
       Effect.orDie,
       FiberSet.run(running),
     );
+    return yield* Deferred.await(isNoted);
+  });
 
   return {
     /** What is on its way. */
     notes: state.notes,
 
     /** Notes a call down, then sends it on the side. Gives whether that was done. */
-    start: Effect.fn("start")(
-      function* (
-        what: string,
-        { call, repays }: { readonly call: Call.Call<any, any>; readonly repays: bigint },
-        baseFee: bigint,
-      ) {
-        const fees = feesFor(baseFee, policy);
-        if (fees === undefined) {
-          return yield* new NotSent({ topic: "gas", message: "gas is over the limit" });
-        }
-        const { to, data } = yield* Call.encode(call);
-        // A fifth more than it takes now: the state can be another one when it is mined.
-        const estimate = yield* Tx.estimate(call, { from: me, fields: fees });
-        const [{ gas }] = estimate.fields;
-        const note = yield* take(what, { to: to!, data, repays, gas, ...fees });
-        yield* deliver(note);
-        yield* Effect.log(`${what}: sent`);
-        return true;
-      },
-      (done, what) => Effect.catch(done, (error) => Effect.as(tell(what)(error), false)),
-    ),
+    start: Effect.fn("start")(function* (
+      what: string,
+      { call, repays }: { readonly call: Call.Call<any, any>; readonly repays: bigint },
+      baseFee: bigint,
+    ) {
+      const fees = feesFor(baseFee, policy);
+      if (fees === undefined) {
+        yield* tell(what)(new NotSent({ topic: "gas", message: "gas is over the limit" }));
+        return false;
+      }
+      const isSent = yield* send(what, call, repays, fees);
+      if (isSent) yield* Effect.log(`${what}: sent`);
+      return isSent;
+    }),
 
     /** Sends again what a run before this one left, and waits for the end of each. */
     resume: Effect.gen(function* () {
       const left = yield* state.notes;
+      const other = left.find(
+        (note) => (note.from ?? me) !== me || (note.chainId ?? chainId) !== chainId,
+      );
+      if (other !== undefined) {
+        return yield* new OtherNotes({
+          message: `The state file has transactions of ${Address.checksum(other.from ?? me)} on chain ${other.chainId}, and this is ${Address.checksum(me)} on chain ${chainId}. Start with that key and that chain until they are over, or with another STATE_FILE`,
+        });
+      }
       // refused when the node has it, or when it is mined: what follows tells
-      for (const note of left) yield* Effect.ignore(send(note));
-      yield* Effect.forEach(left, finish, { concurrency: "unbounded", discard: true });
+      for (const { raw } of left) yield* Effect.ignore(Eth.sendRawTransaction(raw));
+      yield* Effect.forEach(left, ({ what }) => finish(what), {
+        concurrency: "unbounded",
+        discard: true,
+      });
     }),
 
     /** Ends with the first bug in what runs on the side. */

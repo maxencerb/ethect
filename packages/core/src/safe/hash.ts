@@ -89,6 +89,9 @@ const TRANSACTION = "0xbb8310d486368db6bd6f849402fdd73ad53d316b5a4b2644ad6efe0f9
 const unreadable = (what: string, message: string) =>
   new SafeError({ reason: { _tag: "Unreadable" }, message: `${what}: ${message}` });
 
+/** The hash of whole bytes of hex. */
+export const hashOf = (bytes: Hex.Hex): Hash.Hash => Hash.keccak256(Bytes.fromDigits(bytes, 2));
+
 /** The hash of a struct: its type and its fields, a word each. */
 const struct = (what: string, types: ReadonlyArray<Type<any, any>>, values: Array<unknown>) =>
   Result.mapBoth(encodeParameters([bytes32, ...types], values), {
@@ -130,7 +133,7 @@ export const bytesOf = (transaction: Hashed): Result.Result<Hex.Hex, SafeError> 
         TRANSACTION,
         fields.to,
         fields.value,
-        Hash.keccak256(Bytes.fromDigits(fields.data, 2)),
+        hashOf(fields.data),
         operationOf(fields.operation),
         fields.safeTxGas,
         fields.baseGas,
@@ -142,9 +145,6 @@ export const bytesOf = (transaction: Hashed): Result.Result<Hex.Hex, SafeError> 
     ),
   );
 };
-
-/** The hash of such bytes. */
-export const hashOf = (bytes: Hex.Hex): Hash.Hash => Hash.keccak256(Bytes.fromDigits(bytes, 2));
 
 /** The hash the owners sign. */
 export const hash = (transaction: Hashed): Result.Result<Hash.Hash, SafeError> =>

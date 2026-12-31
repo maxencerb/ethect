@@ -12,9 +12,8 @@ import { Effect } from "effect";
 import * as Batch from "../../delegation/batch.ts";
 import type { Delegate } from "../../delegation/Delegation.ts";
 import type * as Address from "../../primitives/Address.ts";
-import type { SignerError } from "../../signer/errors.ts";
+import { type SignerError, unknown } from "../../signer/errors.ts";
 import { sender } from "../../signer/local/sender.ts";
-import { failed } from "../../signer/local/signs.ts";
 import { Authorizer, Signer } from "../../signer/service.ts";
 import type { EntryPoint } from "../EntryPoint.ts";
 import { typedData } from "../operation/hash.ts";
@@ -46,7 +45,7 @@ export const delegated = (
       stubSignature: STUB,
       signUserOperation: ({ operation, ...on }) =>
         typedData(operation, on).pipe(
-          Effect.mapError((error) => failed({ _tag: "Unknown" }, error.message)),
+          Effect.mapError((error) => unknown(error.message)),
           Effect.flatMap((data) => signer.signTypedData(address, data)),
         ),
       signMessage: (message) => signer.signMessage(address, message),

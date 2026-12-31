@@ -55,6 +55,7 @@ const page = Effect.gen(function* () {
     HttpServerResponse.setHeaders({
       "content-security-policy": policy(nonce),
       "cross-origin-opener-policy": "same-origin-allow-popups", // the passkey answers from its popup
+      "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=()",
       "referrer-policy": "strict-origin-when-cross-origin",
       "x-content-type-options": "nosniff",
       "cache-control": "private, no-cache",

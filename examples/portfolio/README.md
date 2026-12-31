@@ -29,6 +29,9 @@ and the page. Try `alice.eth, bob.eth, nobody.eth`.
 - Only the tokens of `src/settings.ts` are looked for: a node does not say what an account holds.
 - Prices come from a service of yours, by the chain and the address of a token: `prices` in the
   settings. `dev` has made-up ones. Without a service, amounts have no value beside them.
+- A name that is kept on a server is found when `src/ethect.ts` names that server: `*.base.eth` is.
+- Nothing limits how often a visitor asks, and each page costs your nodes a few requests. Put a limit
+  in front of the server.
 - The balances are read again for each visitor, and every fifteen seconds while the page is open.
 
 ## On mainnet
@@ -39,7 +42,10 @@ SETTINGS='{…}' node server.ts          # without `SETTINGS`: public nodes
 ```
 
 `SETTINGS` is a JSON of the shape of [`src/settings.ts`](src/settings.ts). Nothing of it is sent to
-a browser: a URL may have a key in it.
+a browser: a URL may have a key in it, and is redacted in the program too.
+
+[`server.ts`](server.ts) has the headers of the page. Its scripts and styles come from the build alone,
+and no other site can show it in a frame. Keep them when another server takes its place.
 
 ## Tests
 

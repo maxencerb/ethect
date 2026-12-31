@@ -32,11 +32,12 @@ import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Transport from "../transport/service.ts";
+import { besideSend } from "../tx/unsent.ts";
 import { nonceAt, type Reads, type Standing, standing } from "./account.ts";
 import { confirmed } from "./confirmations.ts";
 import { Contract } from "./contract.ts";
+import { type Execution, executions, RAN } from "./executions.ts";
 import { bytesOf, type Of } from "./hash.ts";
-import { type Execution, executions, RAN } from "./outcome.ts";
 import type * as Safe from "./Safe.ts";
 import { SafeQueue } from "./queue/service.ts";
 import { unpack } from "./signatures.ts";
@@ -46,6 +47,10 @@ type Since = Safe.Transaction["since"];
 
 /** How many blocks are looked through first. Four times as many each time after. */
 const FIRST = 2_000n;
+
+/** How many of these executions the nonce of the Safe counts: one may be newer than it. */
+const counted = (all: ReadonlyArray<Execution>, now: Standing): number =>
+  all.filter(({ block }) => block <= now.block).length;
 
 /**
  * The executions of a Safe, from the last one back to the one of a hash. When none has it, all of
@@ -67,16 +72,12 @@ const back: (
       const isDone =
         from === 0n ||
         all.some((one) => one.of === safeTxHash) ||
-        all.filter(({ block }) => block <= now.block).length >= now.nonce - least;
+        counted(all, now) >= now.nonce - least;
       if (isDone) return all;
       end = from - 1n;
       to = end;
     }
   });
-
-/** How many of these executions the nonce of the Safe counts: one may be newer than it. */
-const counted = (all: ReadonlyArray<Execution>, now: Standing): number =>
-  all.filter(({ block }) => block <= now.block).length;
 
 /**
  * The Safe before the block of an execution, when these are all that come after it, and the nonces
@@ -143,11 +144,12 @@ const inCalldata = (
   since: Since,
   input: Hex.Hex,
 ): Safe.Transaction | undefined => {
+  // once: whoever sent it may have written the selector thousands of times before the call
+  const bytes = Bytes.fromDigits(input, 2);
   for (let at = input.indexOf(SELECTOR, 2); at !== -1; at = input.indexOf(SELECTOR, at + 1)) {
     // the digits of two halves of bytes are no selector
     if (at % 2 !== 0) continue;
-    const digits = `0x${input.slice(at + SELECTOR.length)}` as Hex.Hex;
-    const read = decodeParameters(inputs, Bytes.fromDigits(digits, 2));
+    const read = decodeParameters(inputs, bytes.subarray((at + SELECTOR.length) / 2 - 1));
     if (Result.isFailure(read)) continue;
     const [to, value, data, operation, safeTxGas, baseGas, gasPrice, gasToken, refundReceiver, by] =
       read.success as unknown as Executed;
@@ -166,8 +168,8 @@ const inCalldata = (
       const hashed = { safe, chainId, fields: { ...fields, nonce } };
       const made = Result.getOrUndefined(of(hashed, { since }));
       if (made?.safeTxHash !== safeTxHash) continue;
-      const bytes = Result.getOrUndefined(bytesOf(made));
-      return { ...made, confirmations: bytes === undefined ? [] : unpack(bytes, by) };
+      const signed = Result.getOrUndefined(bytesOf(made));
+      return { ...made, confirmations: signed === undefined ? [] : unpack(signed, by) };
     }
   }
   return undefined;
@@ -232,4 +234,4 @@ export const get: (
     });
   }
   return yield* Effect.fromResult(read);
-});
+}, besideSend);

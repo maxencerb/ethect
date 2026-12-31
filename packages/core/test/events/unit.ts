@@ -2,11 +2,10 @@ import { it as test } from "@effect/vitest";
 import { Effect, Fiber, Layer, Scheduler, type Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Block, Transport } from "../../src/index.ts";
+import { settled, until } from "../harness/waits.ts";
 import type * as MockNode from "./mockNode.ts";
 
-/** Lets the other fibers run until `condition` holds. Everything here is in memory. */
-export const until = (condition: () => boolean) =>
-  Effect.repeat(Effect.yieldNow, { until: () => condition() });
+export { until } from "../harness/waits.ts";
 
 /** Runs a stream in a fiber of its own, and notes what it gives. */
 export const noting = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
@@ -34,14 +33,29 @@ export const over = (node: MockNode.MockNode) =>
     ),
   );
 
+/** {@link over} a mock node, whose answers to one method the test rewrites. */
+export const answering = (
+  node: MockNode.MockNode,
+  asked: string,
+  rewrite: (logs: ReadonlyArray<object>, params: ReadonlyArray<any>) => ReadonlyArray<object>,
+) =>
+  over({
+    ...node,
+    transport: Transport.Transport.of({
+      request: (method, params) =>
+        Effect.map(node.transport.request(method, params), (answer) =>
+          method === asked
+            ? rewrite(answer as ReadonlyArray<object>, params as ReadonlyArray<any>)
+            : answer,
+        ),
+    }),
+  });
+
 /**
  * The time of one poll: the node is asked for its latest block, and the fibers run until what
  * follows from it is done.
  */
-export const poll = Effect.andThen(
-  TestClock.adjust("1 second"),
-  Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { discard: true }),
-);
+export const poll = Effect.andThen(TestClock.adjust("1 second"), settled);
 
 /** How many turns are taken before the event loop gets one. */
 const between = 2_000;

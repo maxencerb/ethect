@@ -1,7 +1,8 @@
 /**
  * Snippet typecheck gate for the docs site.
  *
- * Extracts every ```ts / ```typescript / ```tsx fence from src/content/docs into .snippets/, one
+ * Extracts every ```ts / ```typescript / ```tsx fence from src/content/docs, and from the
+ * `AGENTS.md` of each published package, into .snippets/, one
  * directory per page and one module per fence (an `export {}` is appended so identifiers never
  * collide across snippets), and runs `tsc --noEmit` over the lot, with `@ethect/core`,
  * `@ethect/walletconnect`, `effect`, `@effect/platform-node`, `@effect/vitest`, `viem` (for the pages that compare the two
@@ -55,10 +56,9 @@ import { fileURLToPath } from "node:url";
 
 import { transfers } from "../src/components/landing/content.ts";
 import { runs } from "../src/components/landing/examples.ts";
+import { agents, contentDir, contentFiles, repoRoot } from "./pages.ts";
 
 const docsRoot = fileURLToPath(new URL("..", import.meta.url));
-const contentDir = join(docsRoot, "src/content/docs");
-const repoRoot = join(docsRoot, "../..");
 const filters = process.argv.slice(2);
 // The full gate owns `.snippets/` itself; a filtered run gets a private subdirectory, removed
 // again when it passes.
@@ -73,16 +73,6 @@ interface Snippet {
   checked: boolean;
   /** The extension of the module the fence is written as: `tsx` for a fence with JSX. */
   extension: "ts" | "tsx";
-}
-
-async function collectPages(dir: string): Promise<string[]> {
-  const out: string[] = [];
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...(await collectPages(full)));
-    else if (/\.mdx?$/.test(entry.name)) out.push(full);
-  }
-  return out.sort();
 }
 
 function extractSnippets(page: string, source: string): Snippet[] {
@@ -211,8 +201,14 @@ async function readmes(): Promise<Array<{ readme: string; file: string; code: st
   return out;
 }
 
-const pages = (await collectPages(contentDir)).filter(
-  (page) => filters.length === 0 || filters.some((f) => relative(contentDir, page).includes(f)),
+/** `guides/errors.mdx` for a page of the site, `packages/core/AGENTS.md` for a file of a package. */
+const nameOf = (page: string) =>
+  relative(page.startsWith(contentDir) ? contentDir : repoRoot, page);
+
+// an `AGENTS.md` is read as a page, so each of its fences stands alone
+const files = [...(await contentFiles()).map((file) => join(contentDir, file)), ...agents];
+const pages = files.filter(
+  (page) => filters.length === 0 || filters.some((f) => nameOf(page).includes(f)),
 );
 if (pages.length === 0) {
   console.error(`no page under src/content/docs matches: ${filters.join(", ")}`);
@@ -227,7 +223,7 @@ const rangeErrors: string[] = [];
 const useErrors: string[] = [];
 for (const page of pages) {
   const source = await readFile(page, "utf8");
-  const rel = relative(contentDir, page);
+  const rel = nameOf(page);
   const dir = rel.replace(/\.mdx?$/, "").replaceAll("/", "__");
   const fences = extractSnippets(page, source);
   if (rel === "index.mdx") {
@@ -315,10 +311,10 @@ await writeFile(
 }\n`,
 );
 
-// What Vite gives a page: the flag of a build for development.
+// What Vite gives a page: the flag of a build for development, and the styles that a script imports.
 await writeFile(
   join(scratchDir, "vite.d.ts"),
-  `interface ImportMeta { readonly env: { readonly DEV: boolean } }\n`,
+  `interface ImportMeta { readonly env: { readonly DEV: boolean } }\ndeclare module "*.css";\n`,
 );
 
 const programs = filters.length === 0 ? await readmes() : [];

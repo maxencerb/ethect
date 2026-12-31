@@ -79,12 +79,16 @@ const supply = totalSupply().at(USDC);
 | [`Erc20.Transfer`](#events) | event | `from`, `to`, `value` |
 | `Erc20.Approval` | event | `owner`, `spender`, `value` |
 
-[`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/) and
-[`Erc4626`](/reference/standards/erc4626/) are built in the same way.
+[`Erc721`](/reference/standards/erc721/), [`Erc1155`](/reference/standards/erc1155/),
+[`Erc6909`](/reference/standards/erc6909/) and [`Erc4626`](/reference/standards/erc4626/) are built
+in the same way.
 
 ## What it declares
 
 The nine functions and the two events of the EIP, with the names it gives their arguments.
+
+No later version adds a name to `Erc20`: in `Contract.extend(yours, Erc20)`, what you declare under
+any other name stays.
 
 ```solidity
 function name() view returns (string)
@@ -382,6 +386,35 @@ const pay = (to: Address.Address, amount: bigint) =>
         Effect.succeed(`Short by ${reason.needed - reason.balance}`),
       ),
     );
+```
+
+### WETH
+
+WETH is ERC-20 with two functions more. A call that needs WETH goes in one batch with the ether
+that is wrapped for it.
+
+```ts
+import { Abi, Address, Contract, Erc20, Erc4626, Tx } from "@ethect/core";
+
+const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+const Weth = Contract.extend(
+  Erc20,
+  Abi.parse([
+    "function deposit() payable",
+    "function withdraw(uint256 amount)",
+  ]),
+);
+
+// ether into a vault of WETH
+const save = (vault: Address.Address, amount: bigint, me: Address.Address) =>
+  Tx.send([
+    Weth(WETH).deposit().pipe(Tx.value(amount)),
+    Weth(WETH).approve(vault, amount),
+    Erc4626(vault).deposit(amount, me),
+  ]);
+
+// and back to ether
+const unwrap = (amount: bigint) => Weth(WETH).withdraw(amount).pipe(Tx.send);
 ```
 
 ### With a JSON ABI, or definitions made by hand

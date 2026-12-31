@@ -1,17 +1,21 @@
 import { expect } from "@effect/vitest";
-import { Effect } from "effect";
-import { hashTypedData, keccak256, pad, toHex } from "viem";
+import { Effect, Layer } from "effect";
+import { concat, hashTypedData, keccak256, pad, toHex } from "viem";
+import { Passkey, SmartAccount } from "../../src/erc4337.ts";
 import { type Address, Erc20, Err, type Hex, Revert, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
+import { TestBundler, TestPasskey } from "../../src/testing.ts";
 import { bytesOf as hashed } from "../../src/safe/hash.ts";
 import { Token } from "../contract/definitions.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import * as SmartAccountCode from "../fixtures/contracts/SmartAccount.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
+import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Safes from "../harness/safes.ts";
+import { having } from "../harness/safes.ts";
 import { halting } from "../harness/transports.ts";
 import { quickly, sendNow } from "../tx/kit.ts";
 import {
@@ -33,15 +37,6 @@ import {
 const ABC = [alice, bob, carol].map(({ address }) => address);
 const zero = `0x${"00".repeat(20)}` as Address.Address;
 const burner = `0x${"fe".repeat(20)}` as Address.Address;
-
-/** A transaction with other fields, under the hash they have. */
-const having = Effect.fnUntraced(function* (
-  transaction: Safe.Transaction,
-  fields: Partial<Safe.Fields>,
-) {
-  const changed = { ...transaction, fields: { ...transaction.fields, ...fields } };
-  return { ...changed, safeTxHash: yield* Safe.hash(changed) };
-});
 
 /** Runs what a Safe of one owner does with calls, and waits for its block. */
 const run = Effect.fnUntraced(function* (
@@ -550,6 +545,24 @@ anvil("A Safe, one step at a time", (it) => {
     }),
   );
 
+  it.effect("gives up on a contract whose list of modules has no end", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const modules = Array.from({ length: 50 }, (_, index) => pad(toHex(index + 16)));
+      // each module leads to the next one, and the last one to the first
+      for (const [index, module] of [pad("0x1"), ...modules].entries()) {
+        const slot = keccak256(concat([module, pad("0x1")]));
+        yield* Anvil.setStorageAt(safe, slot, modules[index] ?? modules[0]!);
+      }
+      const node = Counting.make();
+      const refused = yield* Effect.flip(Safe.info(safe).pipe(node.provide));
+      expect(refused).toMatchObject({ _tag: "SafeError", reason: { _tag: "NotASafe" } });
+      expect(refused.message).toContain("more than 1000 modules");
+      // 1,000 of them, and one page more: a Safe may have as many
+      expect(node.count("eth_call")).toBeLessThanOrEqual(22);
+    }),
+  );
+
   it.effect("says that an address is no Safe", () =>
     Effect.gen(function* () {
       const probe = yield* deploy(ProbeCode);
@@ -589,6 +602,16 @@ anvil("A Safe, one step at a time", (it) => {
       const { safe } = yield* Safes.make({ owners: ABC });
       const created = yield* Effect.flip(Safe.prepare(safe, [{ data: ProbeCode.creation }]));
       expect(created).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: "Creation" } });
+      // what the types refuse, in a program that has none
+      const empty = Safe.prepare(safe, []);
+      const untyped = Safe.prepare as (safe: string, calls: unknown) => typeof empty;
+      for (const [reason, call] of [
+        ["Read", Erc20(nobody).balanceOf(safe)],
+        ["Creation", { value: 1n }],
+      ] as const) {
+        const refused = yield* Effect.flip(untyped(safe, [call]));
+        expect(refused).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: reason } });
+      }
 
       const prepared = yield* Safe.prepare(safe, []);
       const elsewhere = { ...prepared, chainId: 1 };
@@ -614,5 +637,33 @@ anvil("A Safe, one step at a time", (it) => {
         yield* Effect.flip(Safe.sign(prepared, { owner: bob.address }).pipe(as(alice))),
       ).toMatchObject({ reason: { _tag: "NotAnOwner" } });
     }),
+  );
+
+  it.effect.each([
+    [
+      "1.4.1",
+      "is a contract, and a Safe of version 1.4.1 takes no signature that",
+      "with Safe.Contract(safe).approveHash(safeTxHash)",
+    ],
+    [
+      "1.5.0",
+      "is a smart account that is not deployed yet",
+      "send a transaction with it first, then sign again",
+    ],
+  ] as const)("says what an owner that is not deployed yet can do: %s", ([version, why, what]) =>
+    Effect.gen(function* () {
+      const passkey = SmartAccount.coinbasePasskey(yield* Passkey.create({ name: "Ada" }));
+      const { address } = yield* passkey;
+      const Ada = SmartAccount.signer(passkey).pipe(Layer.provide(TestBundler.layer()));
+      const { safe } = yield* Safes.make({ version, owners: [address] });
+      const refused = yield* Safe.prepare(safe, []).pipe(
+        Effect.flatMap(Safe.sign),
+        Effect.provide(Ada),
+        Effect.flip,
+      );
+      expect(refused).toMatchObject({ _tag: "SafeError", reason: { _tag: "Contract" } });
+      expect(refused.message).toContain(`${address} ${why}`);
+      expect(refused.message).toContain(what);
+    }).pipe(Effect.provide(TestPasskey.layer())),
   );
 });

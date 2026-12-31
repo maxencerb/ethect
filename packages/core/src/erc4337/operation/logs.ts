@@ -19,9 +19,10 @@ import { bytes } from "../../abi/types/hex.ts";
 import { uint256 } from "../../abi/types/integers.ts";
 import { bytesOf } from "../../abi/codec/hex.ts";
 import { decodeParameters } from "../../abi/codec/parameters.ts";
+import { wordOf } from "../../internal/integer.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import type * as Address from "../../primitives/Address.ts";
-import type * as Hex from "../../primitives/Hex.ts";
+import * as Hex from "../../primitives/Hex.ts";
 import type * as Log from "../../rpc/shapes/chain/Log.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { EntryPoint } from "../EntryPoint.ts";
@@ -34,12 +35,24 @@ export const RAN = Hash.keccak256Utf8(
 /** The topic of the one it logs when an operation deployed its account. Its hash is the next one. */
 export const DEPLOYED = Hash.keccak256Utf8("AccountDeployed(bytes32,address,address,address)");
 
-/** The words of the data of {@link RAN}: the nonce, whether the calls succeeded, the cost, the gas. */
+/**
+ * The words of the data of {@link RAN}: the nonce, whether the calls succeeded, the cost, the gas.
+ * None where a node cut the data, or wrote what is no digit.
+ */
 const word = (data: Hex.Hex, index: number) =>
-  BigInt(`0x${data.slice(2 + index * 64, 66 + index * 64)}`);
+  wordOf(`0x${data.slice(2 + index * 64, 66 + index * 64)}`);
 
 /** The nonce an event {@link RAN} says is used. */
-export const nonceIn = (data: Hex.Hex): bigint => word(data, 0);
+export const nonceIn = (data: Hex.Hex): bigint | undefined => word(data, 0);
+
+/**
+ * Whether the calls succeeded, as an event {@link RAN} says it. `undefined` when its data is cut, which
+ * proves no failure: whoever is told of one may pay again.
+ */
+export const succeededIn = (data: Hex.Hex): boolean | undefined => {
+  const said = word(data, 1);
+  return said === 0n || said === 1n ? said === 1n : undefined;
+};
 
 const BEFORE = Hash.keccak256Utf8("BeforeExecution()");
 const REVERTED = Hash.keccak256Utf8("UserOperationRevertReason(bytes32,address,uint256,bytes)");
@@ -85,7 +98,7 @@ export interface Outcome {
 }
 
 /** The last field of an event of the entry point that gives a reason: `nonce, bytes`. */
-const reasonIn = (log: Log.Log | undefined): Hex.Hex | undefined => {
+export const reasonIn = (log: Log.Log | undefined): Hex.Hex | undefined => {
   if (log === undefined) return undefined;
   const read = Result.flatMap(bytesOf(log.data), (data) =>
     decodeParameters([uint256, bytes], data),
@@ -94,7 +107,7 @@ const reasonIn = (log: Log.Log | undefined): Hex.Hex | undefined => {
 };
 
 /** What a paymaster reverted with, out of what the entry point wraps it in. */
-const unwrapped = (data: Hex.Hex): Hex.Hex => {
+export const unwrapped = (data: Hex.Hex): Hex.Hex => {
   if (!data.startsWith(POST_OP_REVERTED)) return data;
   const read = Result.flatMap(bytesOf(`0x${data.slice(10)}`), (data) =>
     decodeParameters([bytes], data),
@@ -103,8 +116,8 @@ const unwrapped = (data: Hex.Hex): Hex.Hex => {
 };
 
 /**
- * What became of an operation, from the logs of its transaction. `undefined` when it is not in
- * them.
+ * What became of an operation, from the logs of its transaction. `undefined` when they do not say
+ * it.
  */
 export const outcomeOf = (
   logs: ReadonlyArray<Log.Log>,
@@ -115,7 +128,8 @@ export const outcomeOf = (
   if (range === undefined) return undefined;
   // UserOperationEvent(hash, sender, paymaster; nonce, success, cost, gas)
   const { topics, data } = logs[range.to - 1]!;
-  const success = word(data, 1) !== 0n;
+  const success = succeededIn(data);
+  if (success === undefined) return undefined;
   const own = logs.slice(range.from, range.to);
   const said = (event: Hash.Hash) =>
     reasonIn(

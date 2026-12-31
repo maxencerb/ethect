@@ -11,6 +11,7 @@ import { WalletConnect } from "../../src/index.ts";
 import { Relay } from "../../src/relay.ts";
 import { chains, metadata, optimism, store } from "../harness/app.ts";
 import { memory, type Rejection, requested } from "../harness/ask.ts";
+import { state } from "../harness/picker.ts";
 import { alice, approving, bob, scan } from "../harness/wallet.ts";
 
 /** A page with a connection, and WalletConnect as its only wallet. */
@@ -47,9 +48,6 @@ const code = WalletConnect.code.pipe(
   Stream.runHead,
   Effect.map((shown) => Option.getOrThrow(shown).value),
 );
-
-const state = (wanted: (state: Connection.State) => boolean) =>
-  Connection.changes.pipe(Stream.filter(wanted), Stream.runHead, Effect.map(Option.getOrThrow));
 
 describe("WalletConnect as a wallet of the list", () => {
   it.effect("shows its code while it connects, and is a wallet like the others", () =>
@@ -111,6 +109,43 @@ describe("WalletConnect as a wallet of the list", () => {
             _tag: "Reconnecting",
             wallet: WalletConnect.id,
             accounts: [alice.toLowerCase() as Address.Address],
+            chainId: 1,
+          }),
+        ),
+      );
+    }),
+  );
+
+  it.effect("shows a code again once its session hears nothing: the relay is another one", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const kept = yield* store;
+      const approved = Effect.gen(function* () {
+        const connecting = yield* Effect.forkChild(connect);
+        const { uri } = yield* code;
+        yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1], [bob]) });
+        return yield* Fiber.join(connecting);
+      });
+      const first = yield* approved.pipe(Effect.provide(page(relay, kept)));
+      yield* TestClock.adjust("1 hour");
+      const moved = { ...relay, id: Effect.succeed("another") };
+      yield* Effect.gen(function* () {
+        // connected, it would fail each signature, and give the same session to who connects again
+        assert.deepStrictEqual(yield* Connection.reconnect, { _tag: "Disconnected" });
+        const [before] = yield* WalletConnect.sessions;
+        assert.deepStrictEqual(yield* approved, first);
+        const [now, other] = yield* WalletConnect.sessions;
+        assert.notStrictEqual(now?.topic, before?.topic);
+        // it is there still for a program that gives the relay its identity back
+        assert.strictEqual(other?.topic, before?.topic);
+        yield* Connection.disconnect;
+        assert.deepStrictEqual(yield* WalletConnect.sessions, []);
+      }).pipe(
+        Effect.provide(
+          page(moved, kept, {
+            _tag: "Reconnecting",
+            wallet: WalletConnect.id,
+            accounts: first.accounts,
             chainId: 1,
           }),
         ),
@@ -609,6 +644,63 @@ describe("WalletConnect as a wallet of the list", () => {
         assert.deepStrictEqual(yield* Effect.orDie(Fiber.join(both)), [[alice], [alice]]);
         assert.strictEqual((yield* WalletConnect.sessions).length, 1);
       }).pipe(Effect.provide(page(relay, yield* store)));
+    }),
+  );
+});
+
+describe("a list over a service that a program wrote itself", () => {
+  /** A session made of nothing but its interface, with what it was asked. */
+  const written = (answer: (method: string) => Promise<unknown>): WalletConnect.Session => {
+    const provider = {
+      request: ({ method }: { readonly method: string }) => answer(method),
+      on: () => {},
+      removeListener: () => {},
+    } as Eip1193.Provider;
+    return {
+      ...provider,
+      topic: "ab",
+      peer: { ...metadata, name: "Written" },
+      get: Effect.die("not asked here"),
+      signer: Signer.wallet(provider),
+      disconnect: Effect.void,
+    };
+  };
+
+  it.effect("asks its sessions, and gives what they answer and what they reject with", () =>
+    Effect.gen(function* () {
+      const refusal: Rejection = { code: 4001, message: "no" };
+      const session = written((method) =>
+        method === "personal_sign" ? Promise.reject(refusal) : Promise.resolve([alice]),
+      );
+      const service: WalletConnect.WalletConnect["Service"] = {
+        chains,
+        connect: () => Effect.die("no code is asked for"),
+        sessions: Effect.succeed([session]),
+        changes: Stream.succeed([session]),
+        code: Stream.succeed(Option.none()),
+        codes: Stream.succeed([]),
+        picked: Effect.succeed([]),
+      };
+      yield* Effect.gen(function* () {
+        const [entry] = yield* Wallets.get;
+        const provider = yield* entry!.provider;
+        assert.deepStrictEqual(
+          yield* Effect.orDie(requested(provider, { method: "eth_accounts" })),
+          [alice],
+        );
+        assert.deepInclude(
+          yield* Effect.flip(requested(provider, { method: "personal_sign" })),
+          refusal,
+        );
+        // there is no link to a request that this package did not make
+        assert.isTrue(Option.isNone(Option.getOrThrow(yield* Stream.runHead(entry!.shows!))));
+      }).pipe(
+        Effect.provide(
+          WalletConnect.wallets.pipe(
+            Layer.provide(Layer.succeed(WalletConnect.WalletConnect)(service)),
+          ),
+        ),
+      );
     }),
   );
 });

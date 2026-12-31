@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Exit, Fiber, type Scope } from "effect";
+import { Effect, Exit, Fiber, Option, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256 } from "viem";
 import { type Hash, RpcError, Signer, Transport, Tx } from "../../src/index.ts";
@@ -142,7 +142,7 @@ describe("nobody has it: the wait ends in two minutes", { concurrent: true }, ()
         // the signer is known on this transport
         yield* submit();
         const hash = `0x${"ab".repeat(32)}` as const;
-        yield* Signer.Nonces.serial.use(alice.address, 31337, () => Effect.succeed(hash));
+        yield* Signer.Nonces.serial.use(alice.address, 31337, 1, () => Effect.succeed(hash));
         const pending = { hashes: [hash], nonces: [1], from: alice.address, chainId: 31337 };
         yield* lost(node, Tx.wait({ _tag: "Transactions", ...pending }));
       }),
@@ -271,6 +271,62 @@ describe("a key that never waits, behind one the node refuses", { concurrent: tr
         node.state.always = undefined;
         yield* submit(0n, { nonce: 0 });
         assert.deepStrictEqual((yield* submit()).nonces, [1]);
+      }),
+    ),
+  );
+});
+
+/** A node that answers with what it has of another transaction than the one it is asked for. */
+const about = (other: Hash.Hash, ...methods: ReadonlyArray<string>) =>
+  Effect.updateService(Transport.Transport, ({ request }) =>
+    Transport.Transport.of({
+      request: (method, params) =>
+        methods.includes(method) ? request(method, [other]) : request(method, params),
+    }),
+  );
+
+describe("an answer about another transaction is none", { concurrent: true }, () => {
+  /** Two of the signer: the first is in a block, and the second in none. */
+  const two = (node: Node) =>
+    Effect.gen(function* () {
+      const mined = yield* submit(1n);
+      node.mine();
+      const pending = yield* submit(2n);
+      node.state.stuck = true;
+      return [mined.hashes[0]!, pending.hashes[0]!] as const;
+    });
+
+  it.effect("its receipt: the wait goes on until it has its own", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const [other, hash] = yield* two(node);
+        const deceived = about(other, "eth_getTransactionReceipt");
+        assert.isTrue(Option.isNone(yield* Tx.receipt(hash).pipe(deceived)));
+        assert.isUndefined(yield* ended(node, Tx.wait(hash).pipe(deceived), 20));
+        node.include(hash);
+        const receipt = yield* Tx.wait(hash);
+        assert.strictEqual(receipt.transactionHash, hash);
+      }),
+    ),
+  );
+
+  it.effect("what it sent, and at which nonce: it is not lost for it, and not replaced", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const [other, hash] = yield* two(node);
+        const deceived = about(other, "eth_getTransactionReceipt", "eth_getTransactionByHash");
+        assert.isUndefined(yield* ended(node, Tx.wait(hash).pipe(deceived), 30));
+      }),
+    ),
+  );
+
+  it.effect("a hash that is not in lowercase is the same one", () =>
+    on((node) =>
+      Effect.gen(function* () {
+        const [other] = yield* two(node);
+        const upper = `0x${other.slice(2).toUpperCase()}` as const;
+        const receipt = yield* Tx.wait(upper).pipe(about(other, "eth_getTransactionReceipt"));
+        assert.strictEqual(receipt.transactionHash, other);
       }),
     ),
   );

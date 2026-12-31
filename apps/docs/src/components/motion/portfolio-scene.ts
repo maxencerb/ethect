@@ -1,7 +1,6 @@
 import { balances, block } from "./portfolio";
+import { arc, clamp, ease, write } from "./timeline";
 
-const arc = (progress: number) => Math.sin(Math.PI * progress);
-const ease = (progress: number) => progress * progress * (3 - 2 * progress);
 const spring = (progress: number) =>
   progress === 1 ? 1 : 1 - Math.exp(-6 * progress) * Math.cos(10 * progress);
 
@@ -16,10 +15,6 @@ function move(
   actor.style.left = `${(left / 680) * 100}%`;
   actor.style.top = `${(top / 288) * 100}%`;
   actor.style.transform = `translate(-50%, -50%) rotate(${rotation}deg) scale(${width}, ${height})`;
-}
-
-function label(element: Element, value: string) {
-  if (element.textContent !== value) element.textContent = value;
 }
 
 export function portfolioScene(scene: HTMLElement) {
@@ -62,8 +57,7 @@ export function portfolioScene(scene: HTMLElement) {
   }
 
   return (time: number, tokens: number) => {
-    const progress = (start: number, end: number) =>
-      Math.max(0, Math.min(1, (time - start) / (end - start)));
+    const progress = (start: number, end: number) => clamp((time - start) / (end - start));
     const glide = (start: number, end: number) => ease(progress(start, end));
     const bounce = (start: number, end: number) => arc(progress(start, end));
     const total = tokens + 1;
@@ -73,7 +67,7 @@ export function portfolioScene(scene: HTMLElement) {
     const done = time >= 13.41;
     const hit = bounce(6.34, 6.83);
 
-    label(
+    write(
       headline,
       time < 2.5
         ? `${total} calls in memory`
@@ -94,11 +88,11 @@ export function portfolioScene(scene: HTMLElement) {
       light.toggleAttribute("data-active", time >= 6.52 + index * 0.46),
     );
     nodeLabel.toggleAttribute("data-active", time >= 7.48);
-    label(nodeLabel, time >= 7.48 ? `#${block}` : "Node · latest");
+    write(nodeLabel, time >= 7.48 ? `#${block}` : "Node · latest");
     move(nodeLabel, 582, 91 - 26 * (arc(flight) + arc(back)));
     execution.hidden = time < 6.5 || response;
     if (!execution.hidden) {
-      label(calls, String(tokens));
+      write(calls, String(tokens));
       move(execution, 335, 175, 0, 1 + 0.08 * bounce(6.5, 6.93));
     }
 
@@ -117,7 +111,7 @@ export function portfolioScene(scene: HTMLElement) {
         const lift = ease(collect);
         const packed = collect >= 0.9;
         entry.dataset.face = packed ? "packed" : "call";
-        label(sign, packed ? "" : index === 3 ? more : original);
+        write(sign, packed ? "" : index === 3 ? more : original);
         move(
           entry,
           112 + 223 * lift,
@@ -132,7 +126,7 @@ export function portfolioScene(scene: HTMLElement) {
         dance += bounce(start, start + 0.49);
         const value = index === 0 ? `${block}n` : index === 3 ? more : balances[index - 1];
         entry.dataset.face = decode < 0.5 ? "bytes" : "result";
-        label(sign, decode < 0.5 ? "0x…" : value);
+        write(sign, decode < 0.5 ? "0x…" : value);
         const size = 0.64 + 0.36 * ease(decode);
         move(
           entry,
@@ -165,11 +159,11 @@ export function portfolioScene(scene: HTMLElement) {
       flap.setAttribute("d", `M4 6L85 ${62 - 94 * lid} 166 6Z`);
       stamp.style.transform = `scale(${open === 1 ? 1 : seal * (1 - open)})`;
       if (open === 1) {
-        label(action, done ? `${total} values` : "Decode");
-        label(quantity, "");
+        write(action, done ? `${total} values` : "Decode");
+        write(quantity, "");
       } else {
-        label(action, response ? "1 response" : time >= 4.28 ? "1 eth_call" : "aggregate3");
-        label(quantity, `${total} ${response ? "results" : "calls"}`);
+        write(action, response ? "1 response" : time >= 4.28 ? "1 eth_call" : "aggregate3");
+        write(quantity, `${total} ${response ? "results" : "calls"}`);
       }
     }
 

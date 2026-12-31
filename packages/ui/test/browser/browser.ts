@@ -20,6 +20,7 @@ import {
 import { expect as baseExpect } from "playwright/test";
 import { build as viteBuild } from "vite-plus";
 import { test as base } from "vite-plus/test";
+import { asRead, type Old, older } from "./older.ts";
 import type { Hand } from "./pages/app.ts";
 
 /** Playwright's own `expect`: it waits, and longer on the slow machines of CI. */
@@ -49,7 +50,15 @@ const build = async (mode: Mode): Promise<ReadonlyMap<string, string>> => {
       reportCompressedSize: false,
       modulePreload: false,
       rolldownOptions: {
-        input: { tag: "tag.ts", react: "react.tsx", hydrate: "hydrate.ts", form: "form.ts" },
+        input: {
+          tag: "tag.ts",
+          react: "react.tsx",
+          hydrate: "hydrate.ts",
+          form: "form.ts",
+          own: "own.ts",
+          "own-list": "own-list.ts",
+          "own-react": "own-react.tsx",
+        },
         output: { entryFileNames: "[name].js", assetFileNames: "[name][extname]" },
       },
     },
@@ -67,10 +76,18 @@ const build = async (mode: Mode): Promise<ReadonlyMap<string, string>> => {
 const files: Partial<Record<Mode, ReturnType<typeof build>>> = {};
 let browser: Promise<Browser> | undefined;
 
+/** The apps that bring the styles of their button. */
+const STYLED = {
+  hydrate: "styles.css",
+  form: "styles.css",
+  own: "own.css",
+  "own-list": "styles.css",
+};
+
 /** What a page is made of. */
 export interface Html {
   /** The script of the app, one of `pages/`. */
-  readonly app?: "tag" | "react" | "hydrate" | "form";
+  readonly app?: "tag" | "react" | "hydrate" | "form" | "own" | "own-list" | "own-react";
   readonly head?: string;
   readonly body?: string;
   readonly lang?: string;
@@ -88,7 +105,7 @@ const write = ({
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Orchard</title>
-    ${app === "hydrate" || app === "form" ? '<link rel="stylesheet" href="/hydrate.css">' : ""}
+    ${app in STYLED ? `<link rel="stylesheet" href="/${STYLED[app as keyof typeof STYLED]}">` : ""}
     ${head}
     <script type="module" src="/${app}.js"></script>
   </head>
@@ -139,6 +156,8 @@ export type Open = (
     readonly headers?: Record<string, string>;
     /** Default: `"development"`. */
     readonly mode?: Mode;
+    /** The browser of 2023 that it is. */
+    readonly old?: Old;
   },
 ) => Promise<Visit>;
 
@@ -189,8 +208,8 @@ export const test = base
       await Promise.all(contexts.map((context) => context.close()));
       baseExpect(wrong, "errors that nothing caught").toEqual([]);
     });
-    return async (html = {}, { headers = {}, mode = "development", ...options } = computer) => {
-      const built = await (files[mode] ??= build(mode));
+    return async (html = {}, { headers = {}, mode, old, ...options } = computer) => {
+      const built = await (files[mode ?? "development"] ??= build(mode ?? "development"));
       // A person's browser blocks a window that no press opened. Playwright's does not, and Chromium
       // alone can be told to.
       browser ??= engines[ENGINE].launch(
@@ -202,6 +221,7 @@ export const test = base
         await browser
       ).newContext(ENGINE === "firefox" ? narrow : { ...narrow, isMobile: isMobile === true });
       contexts.push(context);
+      if (old !== undefined) await context.addInitScript(older, old);
       context.setDefaultTimeout(patience);
       context.on("weberror", (one) => {
         const { message, stack } = one.error();
@@ -223,7 +243,8 @@ export const test = base
         if (pathname.startsWith("/node/")) return node(route, Number(pathname.split("/").at(-1)));
         const file = built.get(pathname);
         if (file !== undefined) {
-          return route.fulfill({ contentType: TYPES[pathname.split(".").at(-1)!]!, body: file });
+          const body = old === undefined ? file : asRead(file);
+          return route.fulfill({ contentType: TYPES[pathname.split(".").at(-1)!]!, body });
         }
         if (pathname !== "/") return route.fulfill({ status: 404 });
         const cookies = (await context.cookies(ORIGIN)).map(

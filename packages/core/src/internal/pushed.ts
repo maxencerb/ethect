@@ -2,7 +2,7 @@
  * What the watchers of a node that pushes have in common: how a subscription of a kind is
  * taken on each connection, and what happens when the node does not push or a connection goes.
  */
-import { Data, Effect, Option, Schedule, Stream } from "effect";
+import { Data, Effect, Fiber, Option, Predicate, Schedule, Stream } from "effect";
 import type * as Subscription from "../rpc/Subscription.ts";
 import { isGone, isRateLimited } from "../transport/failures.ts";
 import { hereOf, onceHere } from "../transport/here.ts";
@@ -10,6 +10,7 @@ import { type Error, Subscriptions, Transport } from "../transport/service.ts";
 import { ask } from "./ask.ts";
 import { pushesNothing } from "./chain.ts";
 import { decodeResult, encodeParams, trimEnd } from "./codec.ts";
+import { growing } from "./growing.ts";
 
 /**
  * What the transport in context pushes with. A layer only adds to what is around it, so one
@@ -58,8 +59,42 @@ export const opened = <Kind extends Subscription.Any>(
   );
 };
 
+/**
+ * What a node pushes, and what a look finds while it pushes nothing. A node may take a subscription,
+ * push nothing under it for an hour or for good, and never say so.
+ *
+ * A look waits, asks the node, and gives what it found, or nothing. It is made again until something is
+ * pushed, and `looks` starts over from there.
+ *
+ * Nothing pushed is late or lost for a look: the two are waited for together, and what is pushed goes
+ * first. The wait begins once all that was pushed is taken, so a program that is slow does not make the
+ * node look silent.
+ */
+export const orFound = <A, E, R, R2>(
+  pushes: Stream.Stream<A, E, R>,
+  looks: () => Effect.Effect<A | undefined, never, R2>,
+): Stream.Stream<A, E, R | R2> =>
+  Stream.transformPull(pushes, (pull, scope) =>
+    Effect.sync(() => {
+      let next: Fiber.Fiber<Effect.Success<typeof pull>, Effect.Error<typeof pull>> | undefined;
+      let look: ReturnType<typeof looks> | undefined;
+      return Effect.gen(function* () {
+        next ??= yield* Effect.forkIn(pull, scope, { startImmediately: true });
+        look ??= looks();
+        const found = yield* Effect.raceFirst(
+          Effect.as(Fiber.await(next), undefined),
+          Effect.repeat(look, { until: Predicate.isNotUndefined }),
+        );
+        const pushed = next.pollUnsafe();
+        if (pushed === undefined) return [found!] as const;
+        next = look = undefined;
+        return yield* pushed;
+      });
+    }),
+  );
+
 /** When what found no connection is done again: after 250 ms, twice as long each time, up to 5 s. */
-const pauses = Schedule.min([Schedule.exponential("250 millis"), Schedule.spaced("5 seconds")]);
+const pauses = growing("250 millis", "5 seconds");
 
 /**
  * What is done on a connection ends with it. A request the connection failed by going is no

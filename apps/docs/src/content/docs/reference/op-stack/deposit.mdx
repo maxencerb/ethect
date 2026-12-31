@@ -21,7 +21,7 @@ export const deposit = (to: Address.Address, value: bigint) =>
     const sent = yield* Tx.send(Deposit.ether(base, { to, value }), {
       confirmations: 5,
     }).pipe(Transport.on(mainnet));
-    // on Base, one to three minutes later
+    // on Base, usually one to three minutes later
     return yield* Deposit.wait(Deposit.of(base, sent)).pipe(Transport.on(base));
   });
 ```
@@ -33,6 +33,7 @@ export const deposit = (to: Address.Address, value: bigint) =>
 | [`Deposit.of(chain, receipt)`](#of) | function | The transactions of the L2 a receipt creates. |
 | [`Deposit.describe(chain, receipt)`](#describe) | function | What each deposit of a receipt moves. |
 | [`Deposit.transactions(chain, receipt)`](#transactions) | function | The same transactions in full. |
+| [`Deposit.parse(raw)`](#parse) | function | Reads the bytes of a deposit transaction. |
 | [`Deposit.wait(deposits, options?)`](#wait) | function | Waits for them on the L2. |
 | [`Deposit.retry(undelivered)`](#retry) | function | The call that asks again for what the L2 did not give. |
 | [`Deposit.Ether`](#ether) | type | The options of a deposit of ether. |
@@ -111,6 +112,9 @@ node is asked: the hash of a deposit on the L2 is computed from its log.
 Several calls can give several receipts, and the deposit is in one of them. Give the logs of all:
 `{ logs: receipts.flatMap((receipt) => receipt.logs) }`.
 
+A receipt that is read by its hash has the deposits of the whole transaction. A smart account shares it with other
+people: wait for what `Tx.submit` gave, as below, and the logs are those of your account alone.
+
 For a page that is closed in between, keep the transaction of Ethereum, as soon as it is sent. The
 deposit is computed from it at each visit:
 
@@ -127,7 +131,7 @@ export const start = (to: Address.Address, value: bigint) =>
   }).pipe(Transport.on(mainnet));
 
 export const resume = Effect.gen(function* () {
-  const sent = Tx.fromJson(localStorage.getItem("deposit"));
+  const sent = yield* Tx.fromJson(localStorage.getItem("deposit"));
   if (Option.isNone(sent)) return [];
   const receipts = yield* Tx.wait(sent.value, { confirmations: 5 });
   const logs = receipts.flatMap((receipt) => receipt.logs);
@@ -212,8 +216,42 @@ export const carry = (receipt: Tx.Receipt) =>
 | `mint` | `bigint` | the ether that comes from Ethereum. `from` gets it, whatever the call does |
 | `value` | `bigint` | the ether `from` sends to `to` |
 | `gas` | `bigint` | the gas that was bought on Ethereum |
+| `isSystemTx` | `boolean` | whether the chain itself made it, outside the gas of its block. Always `false` since the upgrade Regolith, in 2023 |
 | `input` | `Hex` | the data of the call |
 | `serialized` | `Hex` | the bytes the hash is of |
+
+## parse
+
+- **Type:** `(raw: Hex.Hex) => Effect<Deposit.Transaction, Transaction.Error>`
+
+Reads the bytes of a deposit transaction, type `0x7e`: those that `debug_getRawTransaction` gives on
+an L2, or the `serialized` of [`transactions`](#transactions). It gives the same fields. No node is
+asked.
+
+```ts
+import { Effect } from "effect";
+import type { Hash } from "@ethect/core";
+import { Deposit } from "@ethect/core/op-stack";
+import { Debug } from "@ethect/core/rpc";
+
+const minted = (hash: Hash.Hash) =>
+  Effect.gen(function* () {
+    const raw = yield* Debug.getRawTransaction(hash);
+    // the node does not know it
+    if (raw === null) return undefined;
+    const { from, mint } = yield* Deposit.parse(raw);
+    return { from, mint };
+  });
+```
+
+- **The L2 deposit transaction has no signature.** The bytes alone do not prove that `from` sent it, or that it is on the
+  chain: ask a node of the L2 for its `hash`.
+- **The other types are read by [`Transaction.parse`](/reference/transaction/parse/).** Each of the two
+  refuses what the other reads, with the reason `UnsupportedType`.
+- **Bytes that a node would not write are refused**, with the reason `InvalidBytes`: cut, followed by
+  others, or with a number that starts with a zero byte. The `message` names the field.
+
+The form is in [the specification of the OP Stack](https://specs.optimism.io/protocol/deposits.html#the-deposited-transaction-type).
 
 ## wait
 
@@ -243,8 +281,7 @@ import { Deposit } from "@ethect/core/op-stack";
 export const patiently = (deposits: Tx.Transactions) =>
   Deposit.wait(deposits).pipe(
     Effect.retry({
-      while: (error) =>
-        !Tx.isOutcome(error) && error._tag !== "TransportUnknownChain",
+      while: (error) => !Tx.isOutcome(error) && Transport.isTransient(error),
       schedule: Schedule.spaced("3 seconds"),
     }),
     Transport.on(base),
@@ -257,7 +294,7 @@ The hash of a deposit is computed from the hash of its Ethereum block. If Ethere
 block, the deposit has another hash, and the wait never ends. So send with
 [`confirmations: 5`](/reference/tx/options/).
 
-It costs no time: an L2 takes the blocks of Ethereum later than that. In 24 readings on 24 December
+The L2 may already wait that long. In 24 readings on 24 December
 2026, Base was 14 to 15 blocks behind the last one, and OP Mainnet and Unichain 5 to 7.
 
 ## retry
@@ -321,8 +358,8 @@ that much.
 | `DepositUndelivered` (`Deposit.Undelivered`) | `Deposit.wait` | the message of a token, or of ether sent over the bridge, failed on the L2. It has `messageHash`, what the messenger knows it by, and `receipts`. [`Deposit.retry`](#retry) takes it |
 | `TxReverted` | `Deposit.wait` | the transaction reverted on the L2. Its ether is then on the L2, at the address that sent it |
 | `TxLost` | `Deposit.wait` | its reason is `TimedOut`: the `timeout` was over. Wait again |
-| `TxUnsupported` | `Deposit.wait` | the `timeout` is no duration. Nothing was asked |
-| `TransportUnknownChain` | `Deposit.wait` | the program is not on the L2. Nothing was asked |
+| `TxUnsupported` | `Deposit.wait` | the `timeout` or `confirmations` is invalid |
+| `TransportUnknownChain` | `Deposit.wait` | the transport is on another chain. No receipt was requested |
 | [`Transport.Error`](/reference/transport/) | `Deposit.wait`, `Deposit.retry` | the node did not answer, or answered an error |
 
 ## Under the hood
@@ -339,8 +376,12 @@ that much.
   <Phase when="`Deposit.of(base, receipt)`, `Deposit.transactions(base, receipt)`">
     <Request to="program">no request: the event `TransactionDeposited` of the portal is written as a transaction of type `0x7e`, and hashed</Request>
   </Phase>
+  <Phase when="`Deposit.parse(raw)`">
+    <Request to="program">no request: the bytes after `0x7e` are read as a list of eight fields, and hashed</Request>
+  </Phase>
   <Phase when="`Deposit.wait(deposits)`">
     <Request to="node" label="node of the L2" method="eth_getTransactionReceipt" repeat="then at each new block of the L2, until it is in one">asked first</Request>
+    <Request to="node" label="node of the L2" method="eth_getBlockByNumber">does the chain have its block?</Request>
     <Request to="node" label="node of the L2" method="eth_call">only when a message failed there: `successfulMessages(hash)` of the messenger, whether it went through since</Request>
   </Phase>
   <Phase when="`Deposit.retry(undelivered)`">

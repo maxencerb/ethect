@@ -19,22 +19,24 @@ export interface Run {
   readonly changes: Stream.Stream<Safe.Status | Safe.Missing, unknown, Services>;
 }
 
-/** Whether this app asked for a transaction. */
+const siteOf = Option.liftThrowable((url: string) => new URL(url).origin);
+
+/** Whether this app asked for a transaction, as its proposer says. */
 const isOurs = ({ origin }: Safe.Transaction) =>
-  URL.parse(origin?.url ?? "")?.origin === location.origin;
+  Option.contains(siteOf(origin?.url ?? ""), location.origin);
 
 /** What this app asked a Safe for and waits for its owners. The last one first. */
 export const waitingOf = Effect.fnUntraced(function* (safe: Address.Address) {
   const waiting = yield* Safe.waiting(safe);
   const runs = yield* Effect.forEach(waiting.filter(isOurs), (transaction) =>
-    paymentsOf(transaction.calls).pipe(
+    paymentsOf(transaction).pipe(
       Effect.map((payments): Run => ({
         id: transaction.safeTxHash,
         payments,
         askedAt: transaction.proposedAt && DateTime.toDate(transaction.proposedAt),
         changes: Safe.changes(transaction),
       })),
-      Effect.option, // this app asked for something else once
+      Effect.option, // this app asked for something else once, or somebody else did in its name
     ),
   );
   return runs.flatMap(Option.toArray).toReversed();

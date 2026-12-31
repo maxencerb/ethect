@@ -1,6 +1,6 @@
 /**
  * Bundles one program with rolldown (through `build` of `vite-plus`) or esbuild, minified,
- * for the browser, and gives its size: raw bytes, gzip -9 and brotli -11, with what each
+ * for the browser, and gives its size: raw bytes and gzip -9, with what each
  * module of the output weighs.
  *
  * A program is a file: it imports the published packages as an application does, so
@@ -9,8 +9,8 @@
 import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
-import { brotliCompressSync, constants, gzipSync } from "node:zlib";
-import { build as esbuildBuild, type Metafile } from "esbuild";
+import { gzipSync } from "node:zlib";
+import { build as esbuildBuild } from "esbuild";
 import { build as viteBuild, type Plugin } from "vite-plus";
 
 export type Bundler = "rolldown" | "esbuild";
@@ -19,11 +19,10 @@ export interface Size {
   /** Bytes of the minified output. */
   readonly min: number;
   readonly gzip: number;
-  readonly brotli: number;
 }
 
 /** Bytes of the output that come from one input module. */
-export interface ModuleShare {
+interface ModuleShare {
   readonly id: string;
   /** Bytes of the output, as it is written: minified, unless `minify` is false. */
   readonly bytes: number;
@@ -34,25 +33,17 @@ export interface Bundled extends Size {
   readonly modules: ReadonlyArray<ModuleShare>;
   /** Each module, and the modules that import it (before tree-shaking). */
   readonly importers: Importers;
-  /** esbuild only: for `analyzeMetafile`. */
-  readonly metafile?: Metafile;
 }
 
-export const sizeOf = (code: string): Size => {
+const sizeOf = (code: string): Size => {
   const buffer = Buffer.from(code, "utf8");
   return {
     min: buffer.length,
     gzip: gzipSync(buffer, { level: 9 }).length,
-    brotli: brotliCompressSync(buffer, {
-      params: {
-        [constants.BROTLI_PARAM_QUALITY]: 11,
-        [constants.BROTLI_PARAM_SIZE_HINT]: buffer.length,
-      },
-    }).length,
   };
 };
 
-export interface BundleOptions {
+interface BundleOptions {
   /** Rolldown plugins put before the bundling: the pure marks, when the input is `src`. */
   readonly plugins?: ReadonlyArray<Plugin>;
   /** Module specifiers resolved elsewhere: `@ethect/core` to another tree. */
@@ -69,7 +60,7 @@ export interface BundleOptions {
 }
 
 /** An edge of the module graph: who imports a module. For the chain that keeps a module. */
-export type Importers = ReadonlyMap<string, ReadonlyArray<string>>;
+type Importers = ReadonlyMap<string, ReadonlyArray<string>>;
 
 /** Whether `source` is `name` or one of its paths. */
 const isOf = (source: string, name: string) => source === name || source.startsWith(`${name}/`);
@@ -218,7 +209,7 @@ const esbuild = async (entry: string, options: BundleOptions): Promise<Bundled> 
         list.push(absolute(id));
         importers.set(absolute(imported.path), list);
       }
-  return { code, modules, importers, metafile: result.metafile, ...sizeOf(code) };
+  return { code, modules, importers, ...sizeOf(code) };
 };
 
 export const bundle = (
@@ -240,10 +231,3 @@ export const packageOf = (id: string): string => {
   if (path.includes("/packages/bench/")) return "program";
   return "other";
 };
-
-/** The path of a module of `@ethect/core`, from its root: `src/transport/http.ts`, `dist/…`. */
-export const corePath = (id: string): string =>
-  id
-    .replaceAll("\\", "/")
-    .replace(/^.*\/packages\/core\//, "")
-    .replace(/^.*@ethect\/core\//, "");

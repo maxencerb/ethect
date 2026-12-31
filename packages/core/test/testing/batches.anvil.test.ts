@@ -30,7 +30,7 @@ const signers: Record<
 > = {
   TestSigner: Effect.provide(TestSigner.layer({ atomic: "supported" })),
   TestWallet: (program) =>
-    Effect.flatMap(TestWallet.make({ accounts: [alice.address] }), (wallet) =>
+    Effect.flatMap(TestWallet.make({ accounts: [alice.address], permitted: true }), (wallet) =>
       Effect.provide(program, Signer.wallet(wallet.provider)),
     ),
 };

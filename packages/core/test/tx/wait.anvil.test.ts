@@ -17,6 +17,7 @@ import {
   CAP,
   eventually,
   fees,
+  isDone,
   more,
   quickly,
   scripted,
@@ -28,8 +29,6 @@ import {
 
 /** A wait that runs beside the test. */
 const beside = <A, E, R>(wait: Effect.Effect<A, E, R>) => Effect.forkChild(wait.pipe(quickly));
-
-const isDone = (fiber: Fiber.Fiber<unknown, unknown>) => fiber.pollUnsafe() !== undefined;
 
 /** Starts a wait, lets two minutes go by at once, then as many heads as it takes. */
 const givenUp = <A, E>(wait: Effect.Effect<A, E, Transport.Transport>) =>
@@ -319,13 +318,13 @@ anvil("Tx.wait: what a wallet sent, waited for after a reload", (it) => {
   /** What the app stored of a transfer its wallet sent, read back, and the request at its nonce. */
   const stored = Effect.gen(function* () {
     const { alice, bob } = yield* users;
-    const wallet = yield* TestWallet.make({ accounts: [alice] });
+    const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
     yield* Chain.automine(false);
     const nonce = yield* Eth.getTransactionCount(alice, "pending");
     const pending = yield* Tx.submit({ to: bob, value: 1n }, { fields: fees }).pipe(
       Effect.provide(Signer.wallet(wallet.provider)),
     );
-    const read = Option.getOrThrow(Tx.fromJson(Tx.toJson(pending)));
+    const read = Option.getOrThrow(yield* Tx.fromJson(Tx.toJson(pending)));
     assert(read._tag === "Transactions");
     assert.deepStrictEqual(read, pending);
     return { alice, bob, pending: read, request: { from: alice, nonce, ...more } };
@@ -482,7 +481,7 @@ anvil("Tx.wait: a transaction that reverted", (it) => {
         Effect.flip,
         quickly,
       );
-      const kept = Option.getOrThrow(Tx.fromJson(Tx.toJson(pending)));
+      const kept = Option.getOrThrow(yield* Tx.fromJson(Tx.toJson(pending)));
       const waits = [
         Effect.flip(Tx.wait(kept as Tx.Transactions, { calls: call })),
         Effect.flip(Tx.wait(kept as Tx.Transactions, { calls: [call] })),
@@ -650,7 +649,7 @@ anvil("Tx.wait: what was submitted", (it) => {
         { to: token, data: Token.transfer(bob, 1n) },
         { to: token, data: Token.transfer(bob, 2n) },
       ]);
-      const stored: Tx.Pending = Option.getOrThrow(Tx.fromJson(Tx.toJson(submitted)));
+      const stored: Tx.Pending = Option.getOrThrow(yield* Tx.fromJson(Tx.toJson(submitted)));
       const receipts = yield* Tx.wait(stored).pipe(quickly);
       assert.deepStrictEqual(
         receipts.map((receipt) => receipt.transactionHash),

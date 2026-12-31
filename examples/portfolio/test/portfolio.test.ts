@@ -1,9 +1,9 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { assert, describe, it, layer } from "@effect/vitest";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Call } from "@ethect/core";
+import { Abi, Address, Call, Fn } from "@ethect/core";
 import { startChains } from "../contracts/deploy.ts";
 import { ethect } from "../src/ethect.ts";
 import { type Portfolio, portfolio } from "../src/portfolio.ts";
@@ -40,6 +40,11 @@ const fresh =
     );
   };
 
+// An error is written as the call of a function is: a name that is kept on a server says where.
+const { OffchainLookup } = Abi.parse([
+  "function OffchainLookup(address sender, string[] urls, bytes data, bytes4 callback, bytes extra)",
+]);
+
 /** What an account holds on a chain, as `symbol: units`. */
 const held = ({ chains }: Portfolio, id: number, owner: string) =>
   Object.fromEntries(
@@ -72,7 +77,8 @@ layer(Chains, { excludeTestServices: true, timeout: "60 seconds" })("a portfolio
       const asked: Asked = {};
       yield* portfolio(settings, ["alice.eth", BOB, "nobody.eth"]).pipe(fresh(settings, asked));
       const calls = settings.chains.map(
-        ({ url }) => asked[url]!.filter((request) => request.includes('"eth_call"')).length,
+        ({ url }) =>
+          asked[Redacted.value(url!)]!.filter((request) => request.includes('"eth_call"')).length,
       );
       // Ethereum is asked the names first, then what the accounts hold.
       assert.deepStrictEqual(calls, [2, 1, 1]);
@@ -119,13 +125,16 @@ layer(Chains, { excludeTestServices: true, timeout: "60 seconds" })("a portfolio
             server.close();
           }),
       );
-      const silent = `http://127.0.0.1:${(mute.address() as AddressInfo).port}`;
+      const silent = Redacted.make(`http://127.0.0.1:${(mute.address() as AddressInfo).port}`);
       const settings = {
         ...local,
-        chains: [ethereum!, { ...base!, url: silent }, { ...optimism!, url: base!.url }],
+        chains: [ethereum!, { ...base!, url: silent }, { ...optimism!, url: base!.url! }],
       };
       const nameless = { ...local, chains: [{ ...ethereum!, url: silent }] };
-      const down = { ...local, chains: [ethereum!, { ...base!, url: "http://127.0.0.1:1" }] };
+      const down = {
+        ...local,
+        chains: [ethereum!, { ...base!, url: Redacted.make("http://127.0.0.1:1") }],
+      };
       const [found, unnamed, other] = yield* Effect.all(
         [
           portfolio(settings, [ALICE]).pipe(fresh(settings)),
@@ -141,6 +150,35 @@ layer(Chains, { excludeTestServices: true, timeout: "60 seconds" })("a portfolio
       assert.strictEqual(held(found, 1, ALICE)["USDC"], 2_501_000_000n);
       assert.strictEqual(unnamed.accounts[0]!.problem, "This name cannot be looked up now.");
       assert.strictEqual(other.chains[1]!.problem, "Base does not answer.");
+    }),
+  );
+
+  it.effect("asks no server that it was not told of, whatever a name says", () =>
+    Effect.gen(function* () {
+      const elsewhere: Array<string> = [];
+      const answer: typeof fetch = async (input, init) => {
+        const request = new Request(input, init);
+        if (request.url.startsWith("https:")) {
+          elsewhere.push(new URL(request.url).host);
+          return new Response(null, { status: 404 });
+        }
+        const { id, method, params } = await request.json();
+        if (method === "eth_chainId") return Response.json({ jsonrpc: "2.0", id, result: "0x1" });
+        const to = Address.makeUnsafe(params[0].to);
+        const urls = ["https://inside.example/{data}", "https://api.coinbase.com/{data}"];
+        const lookup = OffchainLookup(to, urls, "0x", "0x12345678", "0x");
+        const data = Effect.runSync(Fn.encodeCall(lookup));
+        return Response.json({ jsonrpc: "2.0", id, error: { code: 3, message: "reverted", data } });
+      };
+      const settings = {
+        chains: [{ id: 1, url: Redacted.make("http://node.example"), tokens: [] }],
+      };
+      const found = yield* portfolio(settings, ["kept.elsewhere.eth"]).pipe(
+        Effect.provide(ethect(settings)),
+        Effect.provideService(FetchHttpClient.Fetch, answer),
+      );
+      assert.strictEqual(found.accounts[0]!.problem, "This name cannot be looked up now.");
+      assert.deepStrictEqual(elsewhere, ["api.coinbase.com"]);
     }),
   );
 
@@ -167,7 +205,10 @@ const mainnet = process.env["MAINNET_RPC_URL"];
 describe.skipIf(!mainnet)("Ethereum, as it is", () => {
   it.live("finds a real name, and reads tokens that say their symbol in two ways", () =>
     Effect.gen(function* () {
-      const settings = { ...defaults, chains: [{ ...defaults.chains[0]!, url: mainnet! }] };
+      const settings = {
+        ...defaults,
+        chains: [{ ...defaults.chains[0]!, url: Redacted.make(mainnet!) }],
+      };
       const found = yield* portfolio(settings, ["vitalik.eth"]).pipe(fresh(settings));
       assert.strictEqual(found.accounts[0]!.address, "0xd8da6bf26964af9d7eed9e03e53415d37aa96045");
       assert.isUndefined(found.chains[0]!.problem);

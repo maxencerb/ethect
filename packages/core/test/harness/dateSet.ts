@@ -9,23 +9,39 @@ export const ways = [
   ["an hour back", -HOUR],
 ] as const;
 
-/** The clock of the test, whose date alone moves. The time that goes by, and the pauses, stay right. */
-export const dateSet = Effect.map(Clock.Clock, (clock) => {
-  let skew = 0;
-  const date = () => clock.currentTimeMillisUnsafe() + skew;
-  const nanos = () => BigInt(date()) * 1_000_000n;
-  const moved: Clock.Clock = Object.create(clock, {
+/** A clock whose date is moved, by as much as is said at each look. The time that goes by, and the pauses, stay right. */
+const movedBy = (clock: Clock.Clock, millis: () => number): Clock.Clock => {
+  const date = () => clock.currentTimeMillisUnsafe() + millis();
+  const nanos = () => clock.currentTimeNanosUnsafe() + BigInt(millis()) * 1_000_000n;
+  return Object.create(clock, {
     currentTimeMillisUnsafe: { value: date },
     currentTimeMillis: { value: Effect.sync(date) },
     currentTimeNanosUnsafe: { value: nanos },
     currentTimeNanos: { value: Effect.sync(nanos) },
   });
+};
+
+/** Runs an effect on a machine whose date somebody moved. A function says by how much at each look. */
+export const dated =
+  (millis: number | (() => number)) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Clock.clockWith((clock) => {
+      const by = typeof millis === "number" ? () => millis : millis;
+      return Effect.provideService(effect, Clock.Clock, movedBy(clock, by));
+    });
+
+/** The same for the clock of a test, moved while it runs. */
+export const dateSet = Effect.map(Clock.Clock, (clock) => {
+  let skew = 0;
   return {
     /** Moves the date by this many milliseconds from what it is without this. */
     by: (millis: number) =>
       Effect.sync(() => {
         skew = millis;
       }),
-    provide: Effect.provideService(Clock.Clock, moved),
+    provide: Effect.provideService(
+      Clock.Clock,
+      movedBy(clock, () => skew),
+    ),
   };
 });

@@ -14,7 +14,7 @@ const layoutOf = (signed: boolean, bits: number): Layout => ({
 });
 
 /** The smallest and the largest value of the type. */
-const bounds = (signed: boolean, bits: number): readonly [bigint, bigint] =>
+export const bounds = (signed: boolean, bits: number): readonly [bigint, bigint] =>
   signed ? [-(2n ** BigInt(bits - 1)), 2n ** BigInt(bits - 1) - 1n] : [0n, 2n ** BigInt(bits) - 1n];
 
 /** An integer wider than 48 bits: a `bigint`. */
@@ -26,7 +26,7 @@ export const wide = (signed: boolean, bits: number): Type<bigint> => {
       ? new Refusal("Expected bigint")
       : value >= minimum && value <= maximum
         ? value
-        : new Refusal(`${value} does not fit in ${name}`),
+        : new Refusal(`${value} does not fit in ${name}`, "OutOfRange"),
   );
 };
 
@@ -45,7 +45,7 @@ export const narrow = (signed: boolean, bits: Narrow): Type<number> => {
           ? new Refusal("Expected an integer")
           : value >= low && value <= high
             ? BigInt(value)
-            : new Refusal(`${value} does not fit in ${name}`),
+            : new Refusal(`${value} does not fit in ${name}`, "OutOfRange"),
     (plain) => Number(plain as bigint),
   );
 };
