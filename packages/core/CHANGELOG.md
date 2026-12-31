@@ -1,5 +1,809 @@
 # @ethect/core
 
+## 0.1.0-alpha.14
+
+### Minor Changes
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - An `AbiError` has a `reason`: `Effect.catchReason("AbiError", "OutOfRange", () => tooBig)` handles an amount that its type does not hold, and nothing else. [Six reasons](https://ethect.dev/reference/abi/error/#reasons) say why a value or bytes are refused. The messages are the same.
+  
+  **Breaking:** for a program that makes one by hand, or that keeps one as JSON.
+  
+  | Before | Now |
+  | --- | --- |
+  | `new Abi.Error({ message })` | `new Abi.Error({ reason: { _tag: "InvalidValue" }, message })` |
+  | `{ "_tag": "AbiError", "message": "…" }` | `{ "_tag": "AbiError", "reason": { "_tag": "InvalidValue" }, "message": "…" }` |
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **Breaking:** `Ens.avatar` gives an `https` URL or a `data:image/…` URI, and nothing else. A record that is an `http` address, or a `data:` URI of something that is no image, is none.
+  
+  ```ts
+  yield* Ens.avatar("alice.eth"); // the record is http://example.com/me.png
+  // before: Option.some("http://example.com/me.png")
+  // after:  Option.none()
+  ```
+  
+  A gateway that you give without `https`, such as `http://localhost:8080`, is still used. See [`Ens.avatar`](https://ethect.dev/reference/ens/avatar/#returns).
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - [`Deposit.parse(raw)`](https://ethect.dev/reference/op-stack/deposit/#parse) of `@ethect/core/op-stack` reads the bytes of a deposit transaction, type `0x7e`. A `Deposit.Transaction` says with `isSystemTx` whether the chain itself made it.
+  
+  **Breaking:** a `Deposit.Transaction` that you make by hand has `isSystemTx` too, which is `false` on every chain since 2023.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - The `capabilities` of a send are typed for the two that apps use, `paymasterService` and `dataSuffix`. A wrong field in one of them compiled, and the wallet dropped it. Any other name is still open. One that is `undefined` is not asked for.
+  
+  **Breaking:** a wrong field in one of these two no longer compiles.
+  
+  ```ts
+  Tx.send(calls, { capabilities: { paymasterService: { uri } } }); // before
+  Tx.send(calls, { capabilities: { paymasterService: { url, optional: true } } }); // after
+  ```
+  
+  The type of the option has a name, `WalletCapabilities.Asked`. `WalletCapabilities.Request` is still what a wallet receives.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **Breaking:** the cookie of the connection is `Secure` on a page of `https:`. `Connection.page`, `Connection.remembered` and `Connection.toCookie` write it so by default. It is sent and written over HTTPS alone.
+  
+  ```ts
+  // before, on https://app.example.com
+  Connection.toCookie(state); // "connection=…; SameSite=Lax"
+  // after
+  Connection.toCookie(state); // "connection=…; SameSite=Lax; Secure"
+  ```
+  
+  - A site that is served on `http:` too gives `secure: false`, or its pages there do not see the cookie:
+  
+    ```ts
+    Connection.page({ wallets: Wallets.browser, remember: { secure: false } });
+    ```
+  
+  - A server that writes the cookie has no page to look at. It gives `secure: true`, as before.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **Breaking:** the `use` of `Signer.Nonces` takes `count`, how many nonces the transaction takes, before `send`, and it is no longer optional. A strategy that did not name it compiled, and gave the next payment a nonce that an authorization had used. Now it does not compile. See [`use`](https://ethect.dev/reference/signer/nonces/#use).
+  
+  ```ts
+  // before
+  const mine: Signer.Nonces = { use: (account, chainId, send, count = 1) => … };
+  Signer.Nonces.serial.use(me, chainId, (nonce) => …);
+  
+  // after
+  const mine: Signer.Nonces = { use: (account, chainId, count, send) => … };
+  Signer.Nonces.serial.use(me, chainId, 1, (nonce) => …);
+  ```
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - Ether that is sent to nobody is refused. A call with no `to` and no code to deploy, by a misspelt field or an address that is `undefined`, made an empty contract that kept the ether, and its receipt said success. It no longer compiles. Without types, `Tx.send` and every other verb fail with a `Tx.Unsupported`, reason `Creation`, before any call of the list is signed. `Safe.prepare` and `UserOperation.prepare` say it in the same words.
+  
+  ```ts
+  Tx.send({ address: bob, value }); // before: sent, and lost. Now: does not compile
+  Tx.send({ to: bob, value });
+  ```
+  
+  **Breaking:** `Call.Call` takes no `{ value }` alone, and no `{ to?: Address; value: bigint }`.
+  
+  ```ts
+  const pay = (tip: { to?: Address.Address; value: bigint }) => Tx.send(tip); // before
+  const pay = (tip: { to: Address.Address; value: bigint }) => Tx.send(tip); // after
+  ```
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **Breaking:** `Hex.withCheck` and `Hex.Check` are gone. Remove them, and write nothing in their place: every digit of what a node sends is now read, as `"strict"` did.
+  
+  ```ts
+  // before
+  Eth.getTransactionReceipt(hash).pipe(Hex.withCheck("strict"));
+  
+  // after
+  Eth.getTransactionReceipt(hash);
+  ```
+  
+  A hash, an address or bytes with a character that is no hex digit fails with a `CodecError`. They were let through unless a program asked.
+  
+  A program that reads from a node is about 2 kB smaller, gzipped, and a large answer takes two to three times as long to decode: a block with 295 transactions 1.8 ms and not 0.6 ms, 5,000 logs 20 ms and not 9 ms. A read of a contract takes as long as before. See [What is checked](https://ethect.dev/rpc/guides/values/#what-is-checked).
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - The permissions of ERC-7715 as the draft has them today: `Wallet.requestExecutionPermissions`, `Wallet.getGrantedExecutionPermissions`, `Wallet.getSupportedExecutionPermissions` and `Wallet.revokeExecutionPermission`, with the types of `ExecutionPermission`. `Wallet.grantPermissions`, the first form of the draft, stays.
+  
+  ```ts
+  const [granted] = yield* Wallet.requestExecutionPermissions([
+    { chainId: 8453, to: session, permission, rules: [{ type: "expiry", data: { timestamp } }] },
+  ]);
+  ```
+  
+  A method defined with `Method.makeByName` may take one list of any length: it is one argument of the call.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **Breaking:** the reason `FeeTooHigh` means something else. It says that a whole send costs more than its new `maxFee`. For a unit of gas, the option `limit` is `maxGasPrice` now, and its reason `GasPriceTooHigh`. Update both packages together: an older `@ethect/walletconnect` passes over a maximum said around its wallet.
+  
+  A send takes no more in fees than its `maxFee`. With a key, the `fields` of `Tx.estimate` held it already. Nothing held a smart account. Show a person what `Tx.estimate` says, then hold the send to it:
+  
+  ```ts
+  const { maxFee } = yield* Tx.estimate(call); // in wei: show it
+  yield* Tx.send(call, { maxFee });
+  ```
+  
+  It counts the gas limit at the cap, the blobs, and all the calls of a list together. The cap that a key or a smart account picks is lowered to what fits. When the base fee does not fit, nothing is signed. `Tx.maxFee(wei)` is the same option, piped. [What it counts](https://ethect.dev/reference/tx/options/#maxfee), and what it does not.
+  
+  | Before | Now |
+  | --- | --- |
+  | `Tx.send(call, { limit })` | `Tx.send(call, { maxGasPrice })` |
+  | `Tx.limit(wei)` | `Tx.maxGasPrice(wei)` |
+  | `Effect.catchReason("SignerError", "FeeTooHigh", ({ fee, limit }) => …)` | `Effect.catchReason("SignerError", "GasPriceTooHigh", ({ gasPrice, maxGasPrice }) => …)` |
+  | `Tx.Options` has a `limit` | it has a `maxGasPrice` and a `maxFee` |
+  | `UserOperation.prepare` takes no `limit` | it takes a `maxGasPrice` and a `maxFee` |
+  
+  An options object with a `limit` does not compile, in a variable too. In JavaScript it fails with `Tx.Unsupported`, reason `InvalidOption`, before anything is asked.
+  
+  For a `Signer.Sender` of your own:
+  
+  | Before | Now |
+  | --- | --- |
+  | `picksFees(account)` | `capsFees(account)`: say yes when you hold both maxima, or leave it out |
+  | `submit({ limit })` | `submit({ maxGasPrice, maxFee })` |
+  | `signTransaction(account, call, fields, limit)` | `signTransaction(account, call, fields, { maxGasPrice, maxFee })` |
+  
+  A sender that still says `picksFees` is asked for no maximum: a send with one fails, and nothing leaves.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **Breaking:** the lookups of names are followed by `Ens.layer` alone, with its own `hosts`, also over a `Call.ccipRead`. That one followed them first, with the `hosts` it has: the ones of `Ens.layer` were not looked at, and a server that did not answer was a `TransportError` in the place of an `EnsError`. Of two `Call.ccipRead`, one over the other, the one above follows the lookups.
+  
+  A program whose names were held to the `hosts` of a `Call.ccipRead` names them on `Ens.layer`:
+  
+  ```ts
+  const reads = Call.ccipRead({ hosts: ["prices.example.com"] });
+  // before: names were read from prices.example.com alone
+  Ens.layer().pipe(Layer.provide(reads));
+  // after: without `hosts`, a name can be kept on any server
+  Ens.layer({ hosts: ["prices.example.com"] }).pipe(Layer.provide(reads));
+  ```
+  
+  A `Call.Request` has a field `follow`, `false` when who asks follows the lookups itself. A reader of your own over another hands it on.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **Breaking:** `Call.all` takes no option that it does not know, in options kept in a variable too. `blockNumber`, the word of viem, compiled there beside a key such as `batch`, and the calls were read at the latest block. So it is for `Call.forget` and `Call.cacheKey`.
+  
+  ```ts
+  // before: compiled, and read the latest block
+  const atStart = { batch: false, blockNumber: 0n };
+  yield* Call.all(calls, atStart);
+  // after: the compiler says "`blockNumber` is no option of Call.all: give `block`"
+  const atStart = { batch: false, block: 0n };
+  yield* Call.all(calls, atStart);
+  ```
+  
+  Options of your own that hold more than those of a read are taken apart first: `const { label, ...read } = options`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **Breaking:** `Ev.logs`, `Ev.watch` and `Ev.pages` take no option that they do not know, in options kept in a variable too. A `blockHash` given to `Ev.logs` was left out, and the latest block was read. A `toBlock` given to `Ev.watch` with no `confirmations` was left out, and the stream did not end.
+  
+  ```ts
+  const range = { address: USDC, fromBlock: 1n, toBlock: 5n };
+  // before: compiled, and never ended
+  Ev.watch(Erc20.Transfer, range);
+  // after: the compiler says "`toBlock` is no option of Ev.watch: Ev.pages takes it"
+  Ev.pages(Erc20.Transfer, range);
+  ```
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **Breaking:** the Debug log of a wallet's request has its method, its time `ms` and its `outcome`: `answered`, `interrupted`, or `refused` with the `reason` and the `code`. The annotations `params`, `answer`, `error` and `interrupted` are gone.
+  
+  They held the URL of the node that is offered to a wallet with `wallet_addEthereumChain`, the message that a person signs, and the signature.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **Breaking:** `MockProvider.read` is always told which contract answers, with `at`. Without this option it answered for every contract that has the function, so a test of a program that read the wrong token passed.
+  
+  ```ts
+  MockProvider.read(Erc20.balanceOf, () => Effect.succeed(7n)); // before
+  MockProvider.read(Erc20.balanceOf, () => Effect.succeed(7n), { at: USDC }); // after
+  MockProvider.read(Erc20.balanceOf, () => Effect.succeed(7n), { at: "any" }); // as it was
+  ```
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `TestEns` of `@ethect/core/testing` gives the ENS names of a test, with no node. See [`TestEns`](https://ethect.dev/reference/testing/test-ens/).
+  
+  **Breaking:** `Ens.Ens` is opaque, and a program no longer writes one by hand. An application that looks a name up is about 3 kB smaller.
+  
+  ```ts
+  // before
+  const Names = Layer.succeed(Ens.Ens)({
+    address: (name) => Effect.succeed(name === "alice.eth" ? Option.some(ALICE) : Option.none()),
+    name: () => Effect.succeedNone,
+    text: () => Effect.succeedNone,
+    avatar: () => Effect.succeedNone,
+    resolver: () => Effect.succeedNone,
+    canWrite: () => Effect.succeed(false),
+  });
+  // after
+  const Names = TestEns.layer({ "alice.eth": { address: ALICE } });
+  ```
+  
+  Another naming system is a contract that answers as the Universal Resolver does: `Ens.layer({ resolver })`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Passkey.create({ name, exclude: owners })` makes no second passkey on a device that has one of the account already. It fails with [`Passkey.Exists`](https://ethect.dev/reference/erc4337/passkey/#a-second-device), a new failure of `create` alone.
+  
+  **Breaking:** a function that writes the failures of `Passkey.create` in its type has one more to name.
+  
+  ```ts
+  // before
+  Effect.Effect<Passkey.Credential, Signer.Rejected | Signer.Error, Passkey.Passkey>
+  // after
+  Effect.Effect<Passkey.Credential, Passkey.Exists | Signer.Rejected | Signer.Error, Passkey.Passkey>
+  ```
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **Breaking:** the service `Transport.Subscriptions` has one member, `opened`. A transport that you write by hand gave its items twice, in `subscribe` and in `opened`. When the two did not agree, `Eth.subscribe` was silent and `Block.watch` was not, or the other way round.
+  
+  ```ts
+  // before
+  const Heads = Layer.succeed(Transport.Subscriptions)({
+    subscribe: () => heads,
+    opened: () => Stream.make({ id: "polled", items: heads }),
+  });
+  
+  // after
+  const Heads = Layer.succeed(Transport.Subscriptions)({
+    opened: () => Stream.make({ id: "polled", items: heads }),
+  });
+  ```
+  
+  - What reads `subscribe(params)` reads `opened(params).pipe(Stream.switchMap(({ items }) => items))`.
+  - `Eth.subscribe`, `Block.watch`, `Ev.watch`, `Transport.subscriptionsOver` and `Transport.wrapSubscriptions` are used as before.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - What says how a call is sent no longer compiles on the call. `from`, `gas`, `chainId` or `amount` beside `to` was dropped in silence, and the payment left from the first account of the signer. The message of the compiler names the key and says where it goes. It is the same for every verb that takes calls, and for `Safe.prepare`, `UserOperation.prepare`, `UserOperation.prepareSponsored` and `Signer.signTransaction`. These four take no call that only reads any more, as `Tx.send` takes none.
+  
+  What a server answers has any type, and compiles with its `from`, its `gas` and its `chainId`. Such a call fails now with a `Tx.Unsupported`, reason `InvalidOption`, before anybody is asked.
+  
+  **Breaking:** a call has none of the names of `Tx.Misplaced`: the options of a send, the fields of a transaction, `account`, `address`, `amount`, `chain`, `chainId`, `gasLimit`, `input` and `key`.
+  
+  ```ts
+  Tx.send({ from, to, value, gas }); // before: `from` and `gas` were ignored
+  Tx.send({ to, value }, { from, fields: { gas } }); // after
+  ```
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - The package has what a coding agent needs, for the version you installed. `AGENTS.md`, and `CLAUDE.md` with the same text, has whole programs to start from, what does not compile and what loses money. `docs/` has the guides of the site, and `docs/api.md` a line for each function with the file that declares it.
+  
+  Paste this in the `AGENTS.md` of your project:
+  
+  ```md
+  Before you write or change code that uses `@ethect/core`, read `node_modules/@ethect/core/AGENTS.md`.
+  ```
+  
+  [Work with an agent](https://ethect.dev/getting-started/work-with-an-agent/) has the rest. The download of `@ethect/core` goes from 1.1 MB to 1.4 MB, and nothing is added to what your app ships.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A send with `Tx.delegate`, `Delegation.set` or `Delegation.revoke` asks the signer first whether its account can take the code of a contract. A `Signer.Sender` of a program that passed over the delegation sent the transaction without it: `Delegation.revoke` then ended with a receipt while the account still ran its contract. It now fails with `Tx.Unsupported`, and the signer is asked for nothing. The signers of the library say why as before, and now before they ask a node or a key. `Delegation.batching` asks too, and sends one by one when the answer is no. See [a Sender of your own](https://ethect.dev/reference/signer/#a-sender-of-your-own).
+  
+  **Breaking:** a `Signer.Sender` of your own that reads `delegate` in `submit` has one line more. The signers of the library, `Signer.all` and `Signer.connected` have it already.
+  
+  ```ts
+  // before: nobody knew whether `submit` reads `delegate`
+  const sender = Signer.Sender.of({ ...others, submit });
+  
+  // after
+  const sender = Signer.Sender.of({
+    ...others,
+    submit,
+    delegates: () => Effect.succeed(true),
+  });
+  ```
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - Several calls under one key of [`Tx.sendOnce`](https://ethect.dev/reference/tx/send-once/#several-payments) are one transaction, or are not sent. A private key makes a transaction of each call, and only the last one was kept. When it reverted, the next `Tx.sendOnce` freed the key, and the one after it made the earlier payments again.
+  
+  **Breaking:** with a signer that does not run calls as one, a list fails with a `Tx.Unsupported` `Atomic`, and nothing is signed. Give each payment its own key:
+  
+  ```ts
+  Tx.sendOnce(payments, { key: "march" }); // before
+  Effect.forEach(payments, (call, at) => Tx.sendOnce(call, { key: `march-${at}` })); // after
+  ```
+  
+  A wallet that batches, a smart account, a Safe and a key with `Delegation.batching` take a list as before.
+  
+  A list that an earlier version began under one key may be paid in part: look at the chain before you give its calls new keys.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A `SignatureError` and an `RlpError` have a `reason`: `Effect.catchReason("SignatureError", "MissingParity", …)` handles the 64 bytes that do not say which account signed, and nothing else. The pages list the reasons [of a signature](https://ethect.dev/reference/signature/#failures) and [of RLP](https://ethect.dev/reference/primitives/rlp/#errors). The messages are the same.
+  
+  **Breaking:** for a program that makes one by hand.
+  
+  | Before | Now |
+  | --- | --- |
+  | `new Signature.Error({ message })` | `new Signature.Error({ reason: { _tag: "InvalidSignature" }, message })` |
+  | `new Rlp.Error({ message })` | `new Rlp.Error({ reason: { _tag: "InvalidBytes" }, message })` |
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **Breaking:** [`Withdrawal.fromJson(chain, text)`](https://ethect.dev/reference/op-stack/withdrawal/#withdrawalfromjson) is an `Effect`, and takes the chain the withdrawal left. A stored text that is no withdrawal, or whose portal is not the one of the chain, fails with `Withdrawal.Unsupported`. The portal of an `Unsupported` is in its reason.
+  
+  ```ts
+  // before
+  const kept = Withdrawal.fromJson(text);
+  error.portal;
+  // after
+  const kept = yield* Withdrawal.fromJson(base, text);
+  error.reason.portal;
+  ```
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A strategy of `Signer.Nonces` may fail with anything, such as what a database says. A send now says whether its transaction left: when it did, it gives the pending and logs a warning. When nothing left, it fails with a `Signer.Error` that has what the strategy said as its `cause`. A strategy that failed with a `Transport.Error` made a send that had left fail as if nothing was sent. A strategy that runs `send` twice, or stops it, sends one transaction at most. See [when a strategy fails](https://ethect.dev/reference/signer/nonces/#when-a-strategy-fails).
+  
+  **Breaking:** `use` of `Signer.Nonces` gives `Effect<A, unknown, …>`. `serial` and `pipelined` keep their types, as `Signer.BuiltInNonces`.
+  
+  ```ts
+  // before: a strategy had to hide what its database said, and the send ended with a defect
+  use: (account, chainId, send, count = 1) => withRow(account, count, send).pipe(Effect.orDie),
+  
+  // after
+  use: (account, chainId, count, send) => withRow(account, count, send),
+  ```
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **Breaking:** a `TestWallet` starts as on a first visit: the page has no account until it connects. It had one before, so a page that forgot to connect paid in its test, and failed for each new person.
+  
+  ```ts
+  TestWallet.make({ accounts }); // before: the page was connected already
+  TestWallet.make({ accounts, permitted: true }); // after, for a page that was connected before
+  
+  TestWallet.make({ accounts, permitted: false }); // before: a first visit
+  TestWallet.make({ accounts }); // after
+  ```
+  
+  A test of a page that calls `Connection.connect` stays as it is, and `approve` is now asked about the connection too. So it is with `TestCoinbase`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Tx.fromJson` no longer says "none" of a text that it cannot read. A hash alone, a text that was cut or the pending of a later version looked like nothing stored, and a program that waits for what it stored "or else pays" paid again. Nothing stored, `null` or `undefined`, is still none. A text that is there and is no pending, `""` too, is a `Tx.Lost`, with a new reason, `Unreadable`. Its message shows how the text begins, and never all of it.
+  
+  **Breaking:** `Tx.fromJson` gives an effect.
+  
+  ```ts
+  const pending = Tx.fromJson(localStorage.getItem("payment")); // before
+  const pending = yield* Tx.fromJson(localStorage.getItem("payment")); // after
+  ```
+  
+  `Tx.sendOnce` gives the same reason, `Unreadable` and no longer `Unanswered`, for what it cannot read under its key. As before, nothing is signed and the key stays.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **Breaking:** typed data is refused when its `types` declare an `EIP712Domain` that leaves out a field of `domain`, as it was already when nothing declares the field. A `chainId` or a `verifyingContract` that you read in the domain is signed, or nothing is. See [`Signer.signTypedData`](https://ethect.dev/reference/signer/sign-typed-data/).
+
+### Patch Changes
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A batch that ran nothing, because its account had lost its code, is a `Tx.Reverted` in two more places: when a key that does not batch sent the data of the batch, and when the batch is one of the transactions of a list that was cut. The wait said that it succeeded, though nobody was paid.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A filter is asked of the node that made it, over `Transport.fallback`, `Transport.weighted` and `Transport.routed`. `eth_getFilterChanges`, `eth_getFilterLogs` and `eth_uninstallFilter` went to whichever node had its turn. That one could have a filter of its own under the same id: `Ev.watch` then gave the events of a contract that you did not ask for.
+  
+  - The id that `Eth.newFilter` gives over several nodes says which one made the filter. It is no longer the id of the node.
+  - When that node fails, the filter is gone: "filter not found", with the code `-32000`. `Ev.watch` makes another one at the next node and reads what was mined in between.
+  - `route` of `Transport.routed` is not called for these three methods, when the filter was made by one of its members.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A list that goes one call at a time, and is cut while `Tx.send` waits for one of them, fails with `Tx.Partial`: `sent` is what went out, and `failedAt` the first call that was never signed. It was a `Tx.Lost` whose `pending` had the calls sent so far, so a program that waited for it again took the whole list for paid. The same when nobody answers that wait. The last call of a list, and a list that left whole, still give `Tx.Lost`. From a key, `sent` keeps the nonce and the fields of each transaction, so `Tx.speedUp(sent)` and `Tx.cancel(sent)` take it.
+  
+  `Tx.Lost` has a `failedAt` too: of a list, the first call that was never signed. A list that is cut in the same way, after a wallet's batch or from a Safe or a smart account, gives it, since its `pending` is a handle, which `Tx.Partial` does not hold.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Tx.simulateBlocks([{ calls }, { blockOverride: { time }, calls }], { from })` runs calls in several blocks to come, each block after the one before it. It says what a deposit is worth in a month, with one request and nothing sent.
+  
+  Each block gives its `results`, typed by its calls as `Tx.simulate` does. A call that reverts fails the whole with `Tx.Reverted`. It needs `eth_simulateV1`: a node without it fails with `Tx.Unsupported`. See [`Tx.simulateBlocks`](https://ethect.dev/reference/tx/simulate-blocks/).
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A node that takes `eth_subscribe` and pushes nothing no longer stops a program for good. Some public nodes do so, for an hour or for ever, and so may a wallet. `Block.watch` and `Ev.watch` gave nothing, and `Tx.send` and `Tx.wait` with more than one confirmation never ended, with no failure.
+  
+  - `Block.watch` asks a node that pushed no block for two block times, 16 s at the most, for its latest one. It then asks as it does over HTTP, until the node pushes again. A node that pushes on time is not asked, and an hour with no block costs 32 requests.
+  - `Ev.watch` asks a node that pushed no event for a minute whether it has one, then after twice as long each time, up to ten minutes. When it has one, `Ev.filter` takes over: what was missed is given, each event once, and the log has a warning.
+  - `Block.Interval` holds for a transport that pushes too: the node is asked once it pushed nothing for four of them.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - Through a wallet given for no chain (`Eip1193.layer(provider)`), reads that belong together are of one chain:
+  
+  - A `Call.all` that takes several requests stays on the chain it started on. Its user could move the wallet between two of them, and one array then held answers of both chains. It now fails with a `TransportError` `WrongChain`.
+  - What the library asks about one chain, such as the status of a transaction of a Safe, keeps its check of the chain when other reads leave at the same time. It joined their request, and was given the answer of whichever chain the wallet had moved to.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Passkey.create({ exclude })` refuses to make a passkey for the domain of the page when one to exclude is for a domain above it. A browser looks for the passkeys of one domain alone. When the first was made with `rpId: "example.com"` and the page at `app.example.com` gave no `rpId`, the browser found nothing, and the device made a second passkey: the person took it for a backup. It is a `Signer.Error` now, before the dialog opens, and its message names the `rpId` to give.
+  
+  ```ts
+  Passkey.create({ name, exclude: owners, rpId: "example.com" });
+  ```
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - The date of the machine no longer changes how long something took, when it is set while a program runs.
+  
+  - A WebSocket that had worked for hours was taken for one that closed at once: calls failed for a moment, with a warning, where the next connection is made at once.
+  - `Transport.measured` wrote an hour too much in `duration`, or a negative time. So did `ms`, in the debug log of the requests of a wallet.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A spread of a chain is a chain: `{ ...base, name: "Mine" }.pipe(Transport.http(url))` works, where it compiled and then failed with "pipe is not a function". `pipe` is a field of the chain now, so `structuredClone(base)` and `worker.postMessage(base)` throw. They gave a chain with no `pipe` and a block time read as 0: send the id of the chain instead.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A `timeout` of `Tx.send` that is over just as a call is in its block says so. At one point between two operations it said that nothing was sent, and `Tx.isUnsent` was `true` of a payment that was made. A list that was cut there gave the call that was in the block as one that never left.
+  
+  [`Tx.isUnsent`](https://ethect.dev/reference/tx/failures/#txisunsent) is `false` too for a failure of `Tx.receipt`, `Safe.status`, `Safe.changes`, `Safe.get`, `UserOperation.send`, `Deposit.wait`, `Deposit.retry`, and `of`, `status`, `changes` and `prove` of `Withdrawal`. What they ask about was sent. It was `true` when the node did not answer them: a program that sent, asked one of them and retried all of it paid twice.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A `Transport.Timeout`, or a `timeout` of a transport, that is `NaN` is the 30 seconds, as a text that is no duration already was. A configuration that is not set gives it, with `Number(undefined)`. It was no time at all, and every request failed at once. The `cooldown` of a fallback and `maxAnswerBytes` are read the same way.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A wait stays on the chain of what it asks about when the user moves the wallet it reads through. With a wallet given for no chain (`Eip1193.layer`, `Eip1193.bare`), `Tx.wait` went on with the nonce that the account has on the next chain. It failed with `TxDropped`, or with a `TxLost` that named a transaction of that chain, while the payment could still be mined: a program that then sent it again paid twice. The status of a Safe's transaction and of a smart account's operation could be wrong in the same way. They now fail with a `TransportError`, reason `WrongChain`, which says nothing of the payment: wait again once the wallet is back. A wallet given to a chain, `mainnet.pipe(Transport.eip1193(provider))`, never had the fault.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A JSON Schema says what an address is, and what bytes are: `Schema.toJsonSchemaDocument(Address.schema)` has the pattern of an address, where it said that any string would do. So has that of [`Abi.schema`](https://ethect.dev/reference/abi/#abischema-and-abifromschema). That of `Schema.toType(Abi.schema(Abi.uint8))` has the bounds of a `uint8`, where it had those of any safe integer.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Abi.parse` and `Fn.parse` take a time and a memory that follow the length of the signatures they are given. The structs of a list have 100,000 members at most, each counted where it is used: a function that goes past it is there under its name, and every use of it fails with an `AbiError` that says so. A struct that does not parse is read once, and a message repeats the first thousand characters of a signature.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **A send keeps the account that agreed to its fee limit.** When the first account changed during a send, the next one could send without that limit. `Signer.all` also checks the signer it is about to ask. A wallet that just gained the account of a key cannot pass over a maximum, a delegation or `onSigned`.
+  
+  `Signer.signTransaction` refuses a maximum with a wallet before asking for its accounts. An extra `isChecked` field can no longer make `Tx.submit` skip its checks.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Mnemonic.address(xpub, index)` gives the addresses of a seed phrase from its extended public key: a server that hands out deposit addresses then holds no key. `Mnemonic.xprv` and `Mnemonic.xpub` write the extended keys, `Mnemonic.xpubAt` and `Mnemonic.privateKeyAt` go down from one. See [`Mnemonic.address`](https://ethect.dev/reference/mnemonic/address/).
+  
+  ```ts
+  const address = yield* Mnemonic.address(xpub, index);
+  ```
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Safe.sign` says what to do when the owner is a smart account that is not deployed yet: it sends a transaction first, then signs. The failure said that the signature was not the owner's own, with the reason `Signature`. It is a `SafeError`, reason `Contract`, now. For a Safe older than 1.5.0 the message names `approveHash`, as for any owner that is a contract.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **A wallet of the list is the one that was checked.** `Wallets.browser` reads what an extension announces once, and lists what it read. It read it a second time to list it, so a name, an id or a provider that changed in between was listed with no check.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Ev.make("LogNote", fields, { anonymous: true })` defines an [anonymous event](https://ethect.dev/reference/ev/make/#an-anonymous-event), as older contracts have them, for `Ev.decode`, `Ev.logs`, `Ev.watch` and `Ev.pages`. `Abi.fromJson` and `Abi.parse` read them too: a contract that had none under that name now has it.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - The elements of a batch, or of a list on a socket, that answer none of the calls cost no failure each: a megabyte of them is read in milliseconds, where it took more than a second.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - What a bundler or a node answers about another user operation is no answer about yours. `Tx.wait` for a smart account compares the hash, the account, the nonce and the entry point, and goes on looking. An event that a node cut short no longer says that the calls failed, or that another operation took their place: a program that believed it could pay twice. A bundler that takes an operation and answers with the hash of another one leaves the send in doubt, with a warning in the log.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - What a node answers about another transaction than the one it was asked for is no answer. `Tx.receipt` gives none, and `Tx.wait` goes on: it neither ends with the receipt of another transaction nor says that yours was replaced or lost. The same for what a Safe did, for `Tx.once` and for `Blob.ofTransaction`. A wallet of `@ethect/walletconnect` tells its app that such calls are pending.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - An answer that nests deeper than can be read, such as a trace of `Debug.traceTransaction` that a node made of thousands of calls inside each other, fails with a `CodecError`. It was a defect. A trace as deep as the EVM calls is read as before.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - The queue of a Safe and a beacon node are read up to 32 MiB an answer. One that never ended its answer filled the memory of the program for as long as the request had. It is now a service that did not answer, as one that takes too long.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - An answer over HTTP is read up to 256 MiB, once decompressed, and `maxAnswerBytes` of `Transport.http` says another limit. A longer one fails with the reason `MalformedResponse`, where a node could fill the memory of a program with one answer.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - An answer that a method cannot read is kept by its `CodecError` without the URL of the node and without the headers of the request, when the node repeats them in it. This holds for `Transport.http`, `Transport.webSocket` and what is made of them, for what a node pushes, and for a bundler and a paymaster. Any other answer is kept as it was received.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - An `AnvilNode.Error` does not repeat the fork URL, the `--fork-header` nor the `--mnemonic` that anvil was started with: `<redacted:--fork-url>` stands there. When no shell can be started, the reason is in the `message`, and there is no `cause`. See [`AnvilNode`](https://ethect.dev/reference/testing/anvil-node/#anvilnodeerror).
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - The `arweave` gateway of `Ens.layer` takes the place of `https://arweave.net` where an address starts with it, and nowhere else in the address: another server is no longer told which gateway you use.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Ens.avatar` gives none for a record that names a token of an unknown standard, whatever its name. With some names it broke, in a way that `Effect.catch` does not see.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Tx.preview` fails with `TxUnsupported` when a node answers with no balance where the code that reads them gives one. It was a defect. `Withdrawal.status` looks at no more games than it asked for.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A batch that a wallet says has failed with a status from 400 to 499 has reverted when the wallet names its transactions, as Uniswap Wallet does. `Tx.wait` reads them on your node and fails with `TxReverted`. It used to fail with `TxLost`. With no transaction named, it still does.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Tx.preconfirmed(pending)` gives what a transaction did in a block that is still being built, on the chains that show it: OP Mainnet, Unichain, Ink, World Chain, Soneium. It comes a second or two before the block, for a screen. On any other chain it comes with the block.
+  
+  What it gives is a `Tx.Preconfirmed`: a `status`, the gas and the logs, with no block hash. No function that takes a receipt takes it. Go on with `Tx.wait` before you act on it. See [`Tx.preconfirmed`](https://ethect.dev/reference/tx/preconfirmed/).
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A missing hash in `blobVersionedHashes` beside a sidecar now fails with `Tx.Unsupported` before signing. It threw when the list held `null`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Block.at(time)` gives the last block made at a time or before it, on any chain: `yield* Block.at(DateTime.makeUnsafe("2027-01-01"))`. It fails with `Block.NotFound` before the chain started, while a later block could still be the one, and where the node dropped the block. See [the block at a time](https://ethect.dev/reference/block/#at).
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - [`Withdrawal.prove`](https://ethect.dev/reference/op-stack/withdrawal/prove/) passes on to the next claim when the node of the L2 gives another block than the one it was asked for. It asked for blocks without end before.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A success is given only with a receipt whose block the chain has.
+  
+  On OP Mainnet, Unichain, Ink, World Chain, Soneium and other chains that publish parts of a block (Flashblocks, Subblocks), a node gives the receipt while the block is being built. Every release so far took it for one confirmation. `Tx.wait`, `Tx.send` and `Tx.receipt` could say that a transaction succeeded up to a block early, with a `blockHash` that is of no block. When a sequencer fails while it builds that block, the transaction may not be in the next one. Base published such parts until November 2026.
+  
+  - `Tx.wait` and `Tx.send` go on until the chain has the block, and give the receipt read then. A deeper wait, `Tx.sync`, a wallet, a Safe and a bundler follow the same rule.
+  - `Tx.receipt` gives none until then. [`Eth.getTransactionReceipt`](https://ethect.dev/rpc/eth/get-transaction-receipt/) still gives what the node answered.
+  - `@ethect/walletconnect` says "pending" to the app until then.
+  - It costs one `eth_getBlockByNumber` when the receipt is there at the first look, as with `Tx.sync`. A wait that watches the blocks has it for free most of the time.
+  
+  With an older version, write `Tx.confirmations(2)` around your program. `Tx.receipt` has no such option there: use `Tx.wait(hash, { confirmations: 2 })`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Block.verify(untrusted, hash)` of `@ethect/core/rpc` checks that the fields of a block give a hash you trust, and gives those fields back. With `Proof.verify`, a balance from any node is checked down from a block hash. See [the check of a block](https://ethect.dev/rpc/types/block/#verify).
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Block.watch`, `Ev.watch` and what waits for a transaction take a block for the parent of another only when it is lower, and a block for the one at a height only when it says that height. A node whose blocks followed each other in a circle was walked without end.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Block.watch` keeps 4,096 blocks for a watcher that is slower than the chain, where they waited without limit. Further behind, the oldest go, and the stream starts over from the next: its `parentHash` is of no block that was given, as after a long sleep.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Delegation.erc7821(contract).encode` takes `opData`, the bytes that a contract of ERC-7821 reads beside the calls. With a signature there, somebody else sends the batch and pays its gas. `encodeBatches` writes several batches in one call. See [`opData`](https://ethect.dev/reference/delegation/batching/#opdata).
+  
+  ```ts
+  const { encode } = Delegation.erc7821(contract);
+  yield* Tx.send({ to: account, data: yield* encode(calls, { opData }) });
+  ```
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - Two servers that are asked for one payment at the same time make it once, also when the node refuses the copy of the first one and takes the copy of the second. [`Tx.sendOnce`](https://ethect.dev/reference/tx/send-once/) freed the key at that refusal, and the next call paid again. So it was with the operation of a smart account.
+  
+  The key stays now, and the next call waits for what the second server sent. The failure of the first one is the same, with `Tx.isUnsent` as `false`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A payment that reverted in the transaction of a bundler is no longer said to be made. The account of a wallet may be a contract, as in Coinbase Wallet: a bundler sends its calls in one transaction, which is a success whether they reverted or not.
+  
+  - `Tx.send`, `Tx.sendOnce` and `Tx.wait` read what the entry point (ERC-4337) says of the account. Calls that reverted are a `Tx.Reverted`, with the error of the contract. A batch was a `Tx.Lost` until now, and one call a success.
+  - The receipt has the logs of that account alone. It had those of the other people in the transaction: `Withdrawal.of(base, receipt)` could give the withdrawal of somebody else.
+  - `Tx.preconfirmed` says the same of both.
+  - A key of `Tx.sendOnce` is free again after such a revert.
+  
+  `Tx.wait(hash)` is as it was: of a hash alone nobody knows whose it is.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A call of a batch is checked as a call on its own is. An amount that is no `uint256`, an address of another length and data that is not whole bytes are refused before anything is signed, and the message says which call it is: `calls[1] sends -1 wei, which is no uint256`. An amount above `uint256` used to be written with its last 256 bits, which is another amount.
+  
+  - `Safe.prepare` and the signer of a Safe, for several calls: a `Safe.Error` with the reason `Unreadable`, and a `Signer.Error` from the signer.
+  - `encode` of the delegates of `Delegation`, and the smart accounts that run one of them: an `AbiError`.
+  
+  `Delegation.batching` refused such a call already, and says it as before.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - When several calls of a `Call.all` can leave separately over a wallet given for no chain, the wallet is asked its chain first and with each request. A change it reports fails the group with `WrongChain`. This covers `Call.direct`, a reader of your own, unbatched calls, creations and functions such as `Fn.firstOf` that can ask again.
+  
+  A plain `Call.chainId` beside those calls checks its own answer against the same chain too.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A payment of a wallet whose account is a contract is no longer said to be over when its bundler sends it in another transaction. `Tx.sendOnce` freed its key then, and the next call paid again.
+  
+  - The transaction that the wallet named was replaced by another one: a `Tx.Lost`, `NonceTaken`. It was a `Tx.Dropped`.
+  - It reverted as a whole, as when another bundler was first: a `Tx.Lost`, `UnknownBatch`. It was a `Tx.Reverted`. So it is of a batch too, whatever its wallet says of it.
+  
+  Both say to look in the wallet. The key of `Tx.sendOnce` stays until `Tx.forget`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A smart account of your own says which app its operations came from (ERC-8021): `Tx.send(calls, { capabilities: { dataSuffix: { value } } })`. [`SmartAccount.signer`](https://ethect.dev/reference/erc4337/smart-account/signer/#the-code-of-your-app) puts the code after the calldata of the operation, where it counts. `Call.suffix` puts it inside a call, where it did not.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Transport.measured` counts 64 error codes of a node apart for each method, and the rest under `error.code: other`. Each code a node made up was a series of its own, kept for as long as the program lived. The span still says the code that was answered.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Connection.fromCookie` and `Connection.toCookie` take the defaults for missing or invalid cookie attributes from JavaScript. A state that cannot be written is stored as disconnected.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A block number or an amount of gas that a wallet writes as a JSON number, and that is no integer, is a `CodecError`. It was a defect: `Wallet.getCallsStatus`, and `Tx.wait` of a batch, died of it. The same for the heads of a sync and for what Anvil says of itself.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **A sender that leaves out `delegates` need not answer for its accounts.** Without a `from`, `Tx.delegate`, `Delegation.set` and `Delegation.revoke` could fail with the account lookup. They now give `Tx.Unsupported` as they do with a `from`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - The guide for users of viem now shows how to derive deposit addresses from an extended public key and sign with a child key. It said that extended keys were unavailable.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Safe.describe` writes a character that does not show as every message of ethect does: `<U+202E>`, where it was `<202e>`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A deterministic deployment that is twice in one list is told as `AlreadyDeployed` whatever the case of its hex. When the salt or the bytecode was in uppercase in one of the two and in lowercase in the other, `Tx.simulate` said that the call reverted without data.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - [`TypedData.domainOf(contract)`](https://ethect.dev/reference/signer/typed-data/#domainof) reads the domain that a contract takes signatures for (ERC-5267), with the fields it says it has and no other. It fails when the domain is the one of another contract or another chain.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - An operation of a smart account is said to be dropped only by a node on its own chain. An account has one address on many chains: with a wallet as the node, and its user on another chain, `Tx.wait` failed with `TxDropped` for an operation that could still run, and a program could pay twice. The look now fails with a `ChainMismatch`, and is asked again.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Ens.address` with a `coinType` reads the address of a name on Bitcoin, Solana or any other chain that is no EVM chain. It gives the bytes the name holds ([ENSIP-9](https://docs.ens.domains/ensip/9)). See [`Ens.address`](https://ethect.dev/reference/ens/address/#the-address-on-bitcoin-solana-and-others).
+  
+  ```ts
+  const script = yield* Ens.address("alice.eth", { coinType: 0n }); // Option<Hex>
+  ```
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Erc165.supports(address, "0x80ac58cd")` says whether a contract supports an interface, asked as ERC-165 says to: a contract that answers yes to everything, reverts or burns its gas gets a `false`. See [its page](https://ethect.dev/reference/standards/erc165/).
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Erc6909` is the multi-token of ERC-6909, built in: `Erc6909(poolManager).balanceOf(owner, id)` reads a claim in Uniswap v4. See [its page](https://ethect.dev/reference/standards/erc6909/).
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A result beside an `error` that is not one of JSON-RPC, such as `{ "result": null, "error": "timeout" }`, fails with a `TransportError` whose reason is `MalformedResponse`. It was read as the result, so that a receipt was said not to exist by a node that had no time to look.
+  
+  A message of a node, in an `RpcError` or of an answer that cannot be read, writes a character that a terminal obeys as its code, `<U+001B>`: a contract writes a part of what a node says of its revert. `data` is as the node sent it.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - [`Address.ether`](https://ethect.dev/reference/primitives/address/#ether) is the address that stands for ether where a contract takes that of a token (ERC-7528), and [`Hash.zero`](https://ethect.dev/reference/primitives/hash/#zero) is 32 bytes of zero.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Ev.decode` reads a log whose first topic is written in uppercase. It left the log out, though the rest of a log was read in either case.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Ev.logs` with `{ blockHash }` gives the events of that block, and never those of the block that replaced it.
+  
+  - With the same `{ blockHash }` at both ends, the block is read by its hash: one `eth_getLogs({ blockHash })`. After
+    a reorg it is still the block you named.
+  - An end of a longer range named by its hash has to be on the chain. When a reorg replaced it, the read fails with a
+    `TransportError` that names the block in its place. `Ev.watch` and `Ev.pages` do the same for `fromBlock`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - Events read through a wallet given for no chain (`Eip1193.layer(provider)`) are of one chain, the one the wallet is on as the read starts. Once its user had moved it:
+  
+  - `Ev.watch` took back the last events and went on with those of the same address on the next chain;
+  - `Ev.pages` gave a page that `replaces` all that was saved;
+  - `Ev.logs`, read in pieces, could hold events of both chains, and `Block.at` could give a block of the other one.
+  
+  Each now fails with a `TransportError` `WrongChain`. `Block.watch` still follows the wallet.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A URL given as a `Redacted` stays out of a failure in more of the ways a server may repeat it: a long name of its host said alone, a key in the query with no name, and a part of it that is encoded again. So do its password and a secret header, encoded, or in JSON where a slash is `\/`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A node's error whose `data` holds many texts is read fifty times faster: 50,000 of them took 0.7 s, and take 13 ms. What is not to be repeated, such as the URL, is prepared once for a failure, where it was for each text.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Transport.fallback` and `Transport.weighted` with an empty list, as one read from a configuration
+  may be, fail each request with a `TransportError` that says so. They died with a `TypeError`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `@ethect/core/chains` has fifteen more chains: `apeChain`, `aurora`, `citrea`, `coreDao`, `etherlink`, `flowMainnet`, `fluent`, `immutableZkEvm`, `injective`, `kaia`, `kava`, `manta`, `opBNB`, `pulsechain` and `taiko`. `citrea` has no Multicall3: its reads are merged by code placed for each call.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **The first wallet to announce an id keeps it.** Another provider that announced the same id took its place in the list of `Wallets.browser`: a user who came back was connected to it, and the name of the one was shown for a session of the other. It is left out now. The same provider may still change its name or its icon.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - An `HttpClient` made with `HttpClient.followRedirects` no longer follows the redirect of a gateway, of the metadata of an avatar, of a queue of Safe or of a beacon node. It went where nobody had checked, with what was meant for that server.
+  
+  - A redirect of these is refused, or followed by the library to an address it checks, with any client, as the documentation says.
+  - The node of a `Transport` is as before: a client that you make to follow does follow.
+  - A client of your own that answers a request by sending another one, to a proxy, is refused by them too. Give the address of the proxy with `HttpClient.mapRequest`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - One offchain lookup has four requests on their way at most, of the sixteen that an `Ens.layer` or a `Call.ccipRead` has for all of them. A contract whose servers never answer took all sixteen, and every other name waited thirty seconds behind it.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - The answer to a group of reads is read twice over at most. An answer of one megabyte whose entries shared their bytes became a gigabyte.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A state read checks the number or hash of the header it gets. With `requireCanonical: true`, it asks for the block at that height too. A node can still have the header of a block a reorg replaced.
+  
+  When `Call.baseFee` needs the header, the reads beside it keep `requireCanonical` too.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A secret header that your own `HttpClient` adds, with `HttpClient.mapRequest` or `FetchHttpClient.RequestInit`, is taken out of the failures of a transport and of a queue of Safe when the server repeats it. These are the headers that Effect hides in a trace: `Authorization`, `Cookie`, `X-Api-Key`, and those you name in `Headers.CurrentRedactedNames`. Each value of a `Cookie` is looked for alone too.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A character that does not show is written the same way in every message of an error: as its code, such as `<U+000A>` for a line break. A message that shows the arguments of a call, or the words of a contract, wrote `\n` or `\u202e` there before.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - How long a server asks to wait, in its `Retry-After` header, is read by Effect. The two older ways to write a date over HTTP are read too.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Ens.avatar` leaves `{id}` as it is in an image longer than 64 kB. A contract could have a text written sixteen times as long as its own answer.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A passkey whose stored `id` is not in base64 for URLs fails with a `Signer.Error` that says so and shows the id, before the browser is asked. It was the browser's sentence about a string that is not correctly encoded. An id in plain base64, with `+` or `/`, signed before and is refused now. Browsers give base64 for URLs, so only a program that wrote the id again itself has one: write `-` for `+`, and `_` for `/`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **A wallet with a very long id does not leave the one before it in the cookie.** A browser drops a cookie of more than 4,096 bytes and keeps the last one, so the page went back to a wallet the user had left. `Connection.toCookie` now writes that no wallet is connected when the id alone does not fit, and `Wallets.browser` leaves out a wallet whose id is longer than 253 characters, the longest name a site can have.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - The id that a wallet gives to a batch is written in the message of a failure with no character that a terminal obeys, and is cut after 200 characters there. `pending.id` has it whole.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Transport.ipc` starts over on a new connection when the node sends a bracket that closes nothing, as it does after any text that is not JSON. It used to stay connected, and read no answer from then on. An answer that comes in many pieces is put together once: 20 MB in pieces of 8 kB take a tenth of a second, where they took three.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Safe.status` and `Tx.wait` say what a transaction of a Safe did itself. When one was sent as its own approval, its nonce moved before it was in a block, and one of its calls executed another transaction of the same Safe, they said what became of that other one.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A read that never ends holds nobody back for more than five seconds, in two more cases: when the date of the machine was set back meanwhile, and when two transports of one chain ask for the same thing at once. Before, the same read waited for the first one for ever, or for as long as the date was set back.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Ev.logs` keeps asking by hash after it checks `requireCanonical`. A reorg between the check and the request could give the events of the block that took its place. Over a longer range, the read fails if a log shows that an end named by hash changed.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Tx.wait` for a smart account, and a bundler's refusal of an operation, look only at logs of its own account and its own entry point. A node that gave the log of another account with the same nonce had the operation told as `Tx.Dropped`, and a program could pay a second time. An event that a node cut short is no longer a defect.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **The name of an extension has 200 characters at most.** `Wallets.browser` cuts a longer one, as WalletConnect does with the name of a wallet, so that it fits in a sentence of the page.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A refusal is read in the time its length takes. Two reads that were refused with a hundred thousand characters and no space held the program for 17 seconds. They take some milliseconds now.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Tx.wait` asks the node about 256 transactions at a time. A stored pending can name any number of them, and each was a request at the same moment. A wait for fewer is the same as before, and none is left out of one for more.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A `maxFee` or a `maxGasPrice` that is no `bigint`, as `0.0004` or a text from a configuration, fails with `Tx.Unsupported`, reason `InvalidOption`, and nobody is asked. A `maxFee` threw a `TypeError`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - From JavaScript, `Siwe.make` and `Siwe.signIn` fail with `Siwe.Malformed` when the fields are missing. `Siwe.verify` refuses a missing or unreadable setting without throwing.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `MockProvider.node` refuses two estimates that a node refuses: one whose tip is above the most it pays for a unit of gas, and one with the id of another chain. Both were answered, so a test passed on the mock and the same send failed on anvil.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A `MockProvider` says when a handler is never asked, since one before it answers all that it would. Every request fails with a message that names the handler. One that was put after `...MockProvider.node()` did nothing, and nobody heard of it.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Safe.info` reads 1,000 modules at most, and fails with `NotASafe` for a contract that says it has more. It asked such a contract for the next ones without an end.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `@ethect/core/chains` has 13 more test networks: `arcTestnet`, `berachainBepolia`, `gnosisChiado`, `inkSepolia`, `mantleSepoliaTestnet`, `monadTestnet`, `plasmaTestnet`, `robinhoodTestnet`, `soneiumMinato`, `sonicTestnet`, `stableTestnet`, `worldchainSepolia` and `zoraSepolia`. The four of the OP Stack have their portal and their bridge. `sonicTestnet` is the testnet of today, 14601. See [the list](https://ethect.dev/reference/chains/).
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Ens.layer()` over a wallet given for no chain (`Eip1193.layer(provider)`) reads the names of Ethereum and no others. The Universal Resolver has the same address on Sepolia and Holesky, where anybody registers `vitalik.eth` for nothing: once the user had moved the wallet there, a name led to the address of a stranger. A lookup now fails with a `TransportError` `WrongChain` until the wallet is back. With a `resolver` of your own, the names are those of the chain the wallet is on, as before.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A contract, or the owner of a name, no longer has a server of a private network asked by its name: `vault.internal`, `printer.local`, `app.localhost`. An IP address and a name with no dot were refused already.
+  
+  A gateway of your own network is asked once you name it, as before for an address: `Ens.layer({ hosts: ["gateway.internal"] })`, or `Call.ccipRead({ hosts: ["gateway.internal"] })`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **A page writes no cookie before its user connects a wallet.** `Connection.remembered`, and so `Connection.page`, wrote one that says nothing at each first visit. It also wrote over a cookie that another release of the package had left, and that this one cannot read. Both stay as they are now, until the user connects a wallet or leaves one.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A gateway, and the server of an NFT's metadata, are not told which page asks. A page that lets its whole address go with every request, by its policy or by the `RequestInit` of its client, gave it to a server that a contract chose.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - The URL of a gateway, or of an NFT's metadata, that holds a user or a password is not asked. `fetch` refuses such a URL. Effect's client over `node:http` sent them to the server, in an `Authorization` header that the contract chose.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Tx.prepare` no longer gives the next call of a list a nonce that an authorization takes. An authorization (EIP-7702) that the account signs for itself takes a nonce of its own: the call after it was prepared at that same nonce, and could never be mined.
+  
+  - After a call with an `authorizationList`, set the `nonce` of the next one in `fields`. Without it, `Tx.prepare` fails with `Tx.Unsupported` `Signing`, which says how to count it.
+  - An authorization signed for another chain is refused, as a key refuses it. The chain would pass over it, and run the call without the code.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A node that answers with what is no hex, when it is asked which chain it is or for the hash of a block, fails the read with an error you can catch. Before, `Call.blockNumber` or `Call.blockHash` beside another read died with a `SyntaxError`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **A wallet can take over a payment that a local key never signed.** `Tx.sendOnce` records that the wallet was asked before it opens the prompt. If the answer is lost, the next call leaves the payment alone.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **A page that cannot read `navigator.locks` gets a `Tx.OnceError`.** The wallet is never asked, even when the browser throws as the page looks for its locks.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **The time limit of `Tx.sendOnce` starts with the first question to the signer.** A signer that never says whether it signs here could keep a payment waiting forever. The call now fails with `Tx.Lost` `TimedOut`. The key has yet to be read and may already hold a payment.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Keystore.decrypt` refuses a file with both `address` and `Address`, or any two spellings of that field, with `InvalidFile`. An empty second one kept the address of the key from being checked.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Transport.fallback` and `Transport.weighted` say why no node answered when one of them does not have the method. With your node down for a moment and a second one without `eth_getProof`, a proof failed with "the method does not exist", and was not asked again. It is asked again now, and when it still fails, it fails with what your node said.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - One payment of a contract account, such as a Safe behind its wallet, is not called a batch in the message of a failure. When your own `Signer.Sender` leaves `capsFees` or `signsHere` out, the message that refuses a send names it.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Ev.watch`, `Ev.logs` and `Ev.pages` give the events you asked for, and no other, whatever the node sends. Before, a log of another contract or with other `args` was given as it came: a program that watches the payments of one token could take a transfer of another one for a payment.
+  
+  Such a log is left out, and the stream goes on. When it comes from a filter, that filter is replaced and the blocks since are read, so none of your events is missed. See [what was not asked for](https://ethect.dev/reference/ev/watch/#what-was-not-asked-for).
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **`UserOperation.sign` refuses an authorization when the account has no delegation.** It used to ask the owner to sign the operation and pass the authorization through. Now it fails with `Signer.Error` `Unauthorized` before the owner is asked.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **Only the gas limits of an earlier operation carry over when you give it as `gas`.** Its calls, nonce and fees could take the place of the ones you asked for, even above `maxGasPrice`. The same held for extra fields from a smart account or a paymaster of your own.
+  
+  An unused paymaster gas limit can no longer make an operation at entry point 0.6 look cheaper than it is under `maxFee`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - An operation outside the range of blocks it is valid in (entry point 0.9, `AA27` and `AA37`) is refused with the reason `Expired`. It was told as a `Validation` that reverted, or as a `Paymaster` that does not pay. See [`UserOperation.reasonOf`](https://ethect.dev/reference/erc4337/user-operation/reason-of/#reasons).
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `UserOperation.sign` signs the operations of its account alone. It refuses one with another `sender`, and one that delegates the account of a key to another contract than the one the account runs: `Signer.Error`, reason `Unauthorized`. It matters for an operation that comes from elsewhere, such as a server. See [`sign`](https://ethect.dev/reference/erc4337/user-operation/prepare/#sign).
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Block.watch`, `Block.at`, `Ev.watch` and a wait read from a block its hash, its parent, its number, its time and its base fee, and nothing else. They read the whole of it, with the hashes of all its transactions, and failed when any other field did not read.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - The popup of Coinbase Wallet is asked again for the moment that the wallet keeps it open, also when the clock of the computer was set in between. With a date set ahead, a second popup was opened, which a browser refuses without a click.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Tx.prepare` gives the whole transaction of a call, for a cold wallet or a service that holds the key: the nonce, the chain, the gas and the fees are in it. A list gives one for each call, with nonces in a row. Nothing is signed, and nothing is sent. See [`Tx.prepare`](https://ethect.dev/reference/tx/prepare/).
+  
+  ```ts
+  const unsigned = yield* Tx.prepare(Erc20(USDC).transfer(to, amount), { from: treasury });
+  const digest = yield* Transaction.digest(unsigned);
+  ```
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - [`Signature.recoverPublicKey(digest, signature)`](https://ethect.dev/reference/signature/recover/#recoverpublickey) gives the public key that signed a digest: 65 bytes, uncompressed. It is for a program that encrypts for an account, or registers its key.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A quantity of more than 1,022 digits is no answer: it fails with a `CodecError`, where an amount of that length was read.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A failure of `SafeQueue.at` and `SafeQueue.hosted` hides the token of its own request, also when your `HttpClient` adds another one to each request and two are made at the same time. A token that the client added was in the failure whenever the service repeated it.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A failure of `SafeQueue.at(url)` names the service by its host, as a transport does, where the service repeats the address it was asked at. An address that is none is not repeated. An API key of `SafeQueue.hosted` that is repeated is `<redacted:authorization>` in the message, as any other header. See [`SafeQueue`](https://ethect.dev/reference/safe/queue/).
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `SafeQueue.at` takes a URL with a user and a password, `https://user:password@queue.example.com`. They are sent as the `Authorization` header, as `Transport.http` does, and are in no failure, log or span. Before, `fetch` refused such a URL.
+  
+  An address with no scheme, such as `queue.example.com`, is refused before anything is asked, in a page too: a page took it for a path of its own site.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `TestWallet.profiles.rainbow` is now read in Rainbow 1.6.13, the version of the Chrome Web Store. It answers as before: Rainbow changed nothing that an app sees. [What wallets do](https://ethect.dev/guides/what-wallets-do/) has the four wallets at their latest release.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - What a node sends over a socket no longer fills the memory of the program.
+  
+  - Up to 10,000 items of a subscription wait for a slow reader, over a socket and over a wallet, and over a socket no more characters than one message may have. A reader that is further behind is given those, then the subscription is taken again, and the log has a warning. `Block.watch` and `Ev.watch` read from the node what they missed, as after a lost connection. `Eth.subscribe` goes on with what the node pushes from there.
+  - One message has a limit too: `maxAnswerBytes` of `Transport.webSocket` and `Transport.ipc`, 256 MiB when nothing is said. A longer one ends the connection, and another one is made.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - The message of a `Revert.Reason` holds no character that a terminal obeys, or that turns a text around: it is written as its code, such as `<U+001B>`. The contract writes this text, and whoever logs the failure prints it. Every other character, a new line too, is as the contract wrote it.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A receipt keeps the time of its block, `blockTimestamp`, where the node sends it, as a log and a transaction do. Before, the field was dropped. See [the fields of a receipt](https://ethect.dev/rpc/types/receipt/#fields).
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Tx.wait` no longer takes a receipt of a fork that the chain left for a success. Behind one URL, a
+  node that lags can give a receipt whose block is under the head and is not in the chain. With
+  `confirmations: 3`, the wait ended there and said that the payment was made. It now asks for that
+  block by its number, once, and goes on when the chain has another one. A transaction that is read
+  under the head costs one request more.
+  
+  A reorg between two answers did the same: the wait asked at once for the receipt's block and for how
+  far the chain is, and counted the blocks of the new chain on a block that was gone. It now asks how
+  far the chain is first, then whether that chain has the block. Nothing changes for one confirmation.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A wait for more than eight transactions asks for the receipts of a block in one request again after a node refused it once, as a node with a rate limit does. Until now one refusal turned that off for as long as the transport lived, and each receipt was asked for on its own at every block. A node without the method is still not asked for it again.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A `maxFee` holds on a node whose receipts say no `effectiveGasPrice`. The calls of a list that go one after the other counted as free there, so each could take the whole maximum. They count at the price that was signed.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Block.refresh` asks a node for its latest block alone, and no longer for the blocks that came in between. On Base it sends half of the requests, and a fifth of them with `Block.Interval` at one second. See [Block.refresh](https://ethect.dev/reference/block/#refresh).
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A wallet that refuses a payment because the page changed chain meanwhile is a `Signer.Error` with the reason `ChainMismatch`, in the words of Uniswap Wallet too. Nothing was sent, and `Tx.send` said `TxLost`. The code 4902 to a signature is `UnknownChain`, and was `Unknown`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A wallet that rejects a request with a value that no text can be made of gives a `TransportError`, and no defect.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Deposit.retry` gives the call that runs the very message that failed, to the messenger of the L2, and fails with a `TransportError` when the node says any other call. `Withdrawal.status` holds an `undelivered` whose call runs a message, and no other.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Tx.Fees` is the rule for the fees of every transaction of a program, `Tx.speedUp` and `Tx.cancel` included. The default stays twice the base fee and the tip. See [`Tx.Fees`](https://ethect.dev/reference/tx/fees/).
+  
+  ```ts
+  program.pipe(
+    Effect.provideService(Tx.Fees, ({ base, tip }) => ({
+      maxFeePerGas: (base * 12n) / 10n + tip,
+      maxPriorityFeePerGas: tip,
+    })),
+  );
+  ```
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - The signer of a Safe says nothing of a transaction through a node of another chain. When the user of a wallet moved it to a chain where the same Safe had used that nonce for something else, `Tx.wait` could fail with `Tx.Dropped` for a payment that the owners could still execute. It is asked again while the wallet is elsewhere. When that lasts, the wait fails with a `Signer.Error` whose reason is `ChainMismatch`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `scroll` of `@ethect/core/chains` is marked `@deprecated`: Scroll [becomes a private network in early January 2027](https://forum.scroll.io/t/revised-proposal-evolving-scroll-into-a-privacy-focused-application-specific-network-for-ai/1887). Its team asks people to move their assets to Ethereum before 1 January. A later version takes the chain out.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A header given as a `Redacted` whose value is hex, `0x…`, stays out of the `data` of an `RpcError` when a node repeats it there. The bytes of a revert are left as they are.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - [`Signature.verify`](https://ethect.dev/reference/signature/verify/), `verifyMessage` and `verifyTypedData` read a signature that carries the delegation of its account (ERC-8010, a draft): an account that has not delegated yet is asked with the code it signed for.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `SmartAccount.nested(signer, domain)` signs messages and typed data for one smart account alone (ERC-7739, a draft), as the accounts made with Solady ask for. `SmartAccount.hashNestedMessage` and `SmartAccount.hashNestedTypedData` give the two hashes. See [the page](https://ethect.dev/reference/erc4337/smart-account/nested/).
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Signer.signTransaction` with a wallet compares the call that was signed with the one that was asked. Another address, amount or data is a `Signer.Error` with the reason `Unknown`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Siwe.make`, `Siwe.signIn` and `Siwe.connect` write a `statement` or a `requestId` that is empty, as EIP-4361 has it. They left it out, and a server that expected the statement `""` refused the sign-in. The text changes for a program that gives `""`: leave the field out to have none.
+  
+  ```ts
+  statement: form.statement; // before: "" was no statement
+  statement: form.statement || undefined; // after: the same
+  ```
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - What a wallet says of another batch is not taken for yours. `wallet_getCallsStatus` answers with the id of a batch, and it was not compared with the one asked: a wallet that mixed two up could have your calls taken for confirmed, or for reverted. Such an answer is a `Signer.Error` `Unknown` now, and `Tx.wait` asks again. An answer with no id is read as before.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A `Tx.Step` is calls to sign as one, and nothing else. Its page said that other kinds of step could join it, so a program had to look at its `_tag` before it read `step.calls`. No type changes. `Tx.plan` gives no other kind unless a program asks for it.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - [`Order.hash(order)`](https://ethect.dev/reference/signer/typed-data/#hash), on a struct of `TypedData.make`, gives the hash that an exchange names an order by. `Order.typeHash` and `Order.encodedType` are the constant of the contract and its text, and [`TypedData.separator(domain)`](https://ethect.dev/reference/signer/typed-data/#separator) is its `DOMAIN_SEPARATOR()`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `@ethect/core/chains` has ten more chains: `cronos`, `flare`, `fraxtal`, `megaeth`, `morph`, `rise`, `ronin`, `rootstock`, `sei` and `xLayer`. `rise` and `megaeth` have the portal and the bridge that `@ethect/core/op-stack` needs. What the public node of each refuses is in [the list](https://ethect.dev/reference/chains/#what-is-public).
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - An assertion that does not hold in the `approve` of a `TestWallet` fails the test. The wallet refused the request, and a page that shows any refusal as "Not sent" passed.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Fn.decodeOutput` of a `Fn.firstOf` fails with an `AbiError` for any text that is not bytes. A text with a colon could end the program with a defect.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - On Sepolia, `Transport.http()` with no URL asks `rpc.sepolia.ethpandaops.io`. The node before it, `11155111.rpc.thirdweb.com`, refused a program after some thirty requests.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - An invalid `loadTimeout` for Coinbase Wallet fails the request before the popup opens. The request could wait forever.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A smart account and a Safe refuse typed data that is for another chain, before their owner is asked. The signature of a contract is good on the chain that the contract is on. `Signer.signTypedData` gave one for an order on another chain, and that chain refused it: the user had approved something that could not be used. It now fails with a `SignerError`, reason `ChainMismatch`, as a wallet does. Give the signer of the chain that the data is for. The account of a key (EIP-7702) still signs for any chain.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Safe.propose` reads the transaction back when the queue service answers with something else than a hash as text. It took a list for the hash, and died on an object with a `toString` of its own once the proposal was posted: the program did not hear that the service may have it.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - [`Signature.unwrap(signed)`](https://ethect.dev/reference/signature/unwrap/) takes apart the signature of an account that is not deployed yet (ERC-6492): the `factory` and `factoryData` that deploy it, and the `signature` a contract takes. For an account that has not delegated yet (ERC-8010), it gives the `authorization`, and the call that makes the account ready.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - **The session of `CoinbaseWallet` says its version in the store**, as `v`, so that a later release can change what it holds. One of another version is as nothing, and the user connects again. What the releases before this one wrote still reads.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - What [`Tx.sendOnce`](https://ethect.dev/reference/tx/send-once/) keeps under a key says its version. After a deploy that is taken back, or with two versions of a page open, a payment written in a form that this version does not know is never signed again: the send fails with a `Tx.Lost`, and `Tx.forget` leaves the payment there. What earlier versions kept is read as before.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - What an offchain lookup sends is bounded, as what it reads was. A contract writes the URL and the data, and could make a server build a text of hundreds of megabytes, or end the fiber with a defect.
+  
+  - A URL is asked up to 64 kB, once `{sender}` and `{data}` are in it. A longer one is passed over, and the next gateway is asked.
+  - The 10 MiB of a lookup count what it sends with what it reads. The message is `the lookup has sent and read its 10 MiB`.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Tx.speedUp` and `Tx.cancel` count what is mined already of a list in their `maxFee`, for what it paid. They held the rest to the whole maximum, so the list could take more than it.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - After `Call.forget`, an answer from before it is taken no more, wherever it comes from. It came back as if it were new from:
+  
+  - a store that cannot delete, or that failed to;
+  - a store that another tab or server wrote a moment after, with an answer it had asked for before;
+  - `Call.hydrate`, when a server sent again what its memory still held, as at the next page after an approval.
+  
+  The node is asked instead. This holds for the last 1,000 calls forgotten.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A send is no longer interrupted because its page was busy. While one send waits for another of the same account, it looks every 7 seconds whether that one was stopped, as a server stops the request of a visitor who left. When the thread was busy for more than a second at the wrong moment, a send that was only slow could be taken for a stopped one. It ended with an interruption, while its wallet could still send the payment.
+  
+  This is for a key, a smart account and a Safe, and for `Tx.sendOnce` with any signer. `Tx.send` with a browser wallet never waits its turn, and was not affected.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - `Withdrawal.of` fails with a `TransportError` when a node says a withdrawal under a hash that is not the one of its message. Its status was that of another withdrawal, and its JSON did not read back.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A path that is no string, such as `null` from JSON, now gives `Mnemonic.Error` with reason `InvalidPath`. Reading it used to throw.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A failure repeats what a service says with no character that a terminal obeys, and none that turns the text around: each is written as its code. This holds for the queue of a Safe, for Safe{Wallet}, for the gateway of a lookup, for a node that closes its socket, for what a bundler says in the data of its error, and for the relay and the wallets of WalletConnect.
+
+- [#197](https://github.com/maxencerb/ethect/pull/197) [`af7ca6f`](https://github.com/maxencerb/ethect/commit/af7ca6fd00b6ccf0544c2553c34ba159767f9e0e) Thanks [@maxencerb](https://github.com/maxencerb)! - A word of a node that holds no digits is no number to the code that reads it: the base fee of a group, the test for ArbOS, an authorization, the event of an entry point and the proof of a withdrawal gave a defect. An operation of ERC-4337 succeeded only when its event says a one.
+
 ## 0.1.0-alpha.13
 
 ### Patch Changes
