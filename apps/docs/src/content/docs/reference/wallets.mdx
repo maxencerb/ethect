@@ -36,7 +36,7 @@ Effect.runFork(
 | [`Wallets.all(sources)`](#all) | layer | Several sources as one list. |
 | [`Wallets.map(change)`](#map) | function | The wallets of a source, each changed: another name, a host, a `disconnect`. |
 | [`Wallets.revoking`](#revoking) | function | The same wallet, asked to forget the page when the user disconnects. For `Wallets.map`. |
-| [`Wallets.storage`](#storage) | layer | The `localStorage` of the page, for the wallets that keep something. Memory when the browser refuses it, or has no room. |
+| [`Wallets.storage`](#storage) | layer | The `localStorage` of the page, for the wallets that keep something. Memory when the browser refuses it. |
 | [`Wallets.get`](#get) | effect | The wallets known now. |
 | [`Wallets.find(id)`](#find) | function | The wallet of an `id`, or none. |
 | [`Wallets.changes`](#changes) | stream | The list now, and again each time a wallet announces itself. |
@@ -496,14 +496,22 @@ const Sources = Wallets.all([Wallets.browser, Phone]).pipe(
 
 | The page | `Wallets.storage` is |
 | --- | --- |
-| has a `localStorage` | that storage |
+| has a `localStorage` | that storage. A write fails when it is full: a browser gives a site about 5 MB |
 | may not use it: the user blocks the data of sites, or the page is in a frame without storage | memory, and the log has a warning |
-| has one that is full: a browser gives a site about 5 MB | that storage, and memory for what has no room. The log has a warning |
 | is rendered on a server | memory |
 
 With memory the wallets work as usual, and nothing is kept: the next visit asks again. Reading
 `localStorage` yourself throws where the browser refuses it. In a layer, that leaves the page with
 no wallet at all.
+
+When the storage is full, a phone and a Coinbase Wallet still connect: their sessions are in memory
+until the page is loaded again.
+
+:::caution[A payment goes in Tx.Once.page]
+Where this is memory, a reload forgets what was paid, and the same click pays again. Give
+[`Tx.sendOnce`](/reference/tx/send-once/) the layer [`Tx.Once.page`](/reference/tx/send-once/#txoncepage):
+in such a browser it sends nothing.
+:::
 
 ## get
 

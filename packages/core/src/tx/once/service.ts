@@ -171,6 +171,9 @@ export class Once extends Context.Service<Once, Service>()("@ethect/core/Tx/Once
   /**
    * One shared service over a `KeyValueStore`, such as a folder or a table. Build the layer once.
    * Two builds over one store could both send, even in one process. Use {@link Once.make} then.
+   *
+   * In a page, use {@link Once.page}: `Wallets.storage` is memory where the browser refuses its
+   * storage, and a reload forgets what was paid.
    */
   static readonly stored: Layer.Layer<Once, never, KeyValueStore.KeyValueStore> = Layer.effect(
     Once,

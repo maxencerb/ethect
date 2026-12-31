@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Logger } from "effect";
+import { Effect, Layer, Logger } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import { Wallets } from "../../src/index.ts";
+import { Amount, Call, Eip1193, Tx, Wallets } from "../../src/index.ts";
+import { MockProvider, TestSigner } from "../../src/testing.ts";
 import { page } from "./page.ts";
 
 /** Writes with one layer and reads with another, as two visits. Gives what was read, and the log. */
@@ -24,22 +25,15 @@ const withLog = (logger: Logger.Logger<unknown, void>) => Effect.provide(Logger.
 const storageOf = (kept: Map<string, string>) => ({
   getItem: (key: string) => kept.get(key) ?? null,
   setItem: (key: string, value: string) => void kept.set(key, value),
-  clear: () => kept.clear(),
 });
 /** The same, with room for so many characters: more is refused, as a browser does. */
 const full = (kept: Map<string, string>, room: number) => ({
   ...storageOf(kept),
-  removeItem: (key: string) => void kept.delete(key),
   setItem: (key: string, value: string) => {
-    const others = [...kept].filter(([name]) => name !== key);
-    if ([...others, [key, value]].flat().join("").length > room) {
+    if ([...new Map(kept).set(key, value)].flat().join("").length > room) {
       throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
     }
     kept.set(key, value);
-  },
-  key: (index: number) => [...kept.keys()][index] ?? null,
-  get length() {
-    return kept.size;
   },
 });
 const refused = [
@@ -72,56 +66,33 @@ describe("Wallets.storage", () => {
     }),
   );
 
-  it.effect("keeps what has no room until the page is loaded again, and says so once", () =>
+  it.effect("fails when the storage is full, and what was there stays", () =>
     Effect.gen(function* () {
-      const kept = new Map([["cart", "x".repeat(90)]]);
-      Object.assign(yield* page, { localStorage: full(kept, 100) });
-      assert.deepStrictEqual(yield* visits, {
-        first: "keys",
-        second: undefined,
-        logged: [
-          "Warn",
-          "The localStorage of this page is full: what a wallet keeps is gone on the next visit",
-        ],
-      });
-      assert.deepStrictEqual([...kept.keys()], ["cart"]);
+      const kept = new Map([["session", "old"]]);
+      Object.assign(yield* page, { localStorage: full(kept, 12) });
+      yield* Effect.gen(function* () {
+        const store = yield* KeyValueStore.KeyValueStore;
+        const error = yield* Effect.flip(store.set("session", "longer"));
+        assert.deepStrictEqual([error._tag, error.method], ["KeyValueStoreError", "set"]);
+        assert.strictEqual(yield* store.get("session"), "old");
+      }).pipe(Effect.provide(Wallets.storage));
+      assert.deepStrictEqual([...kept], [["session", "old"]]);
     }),
   );
 
-  it.effect("has what is kept and what has no room as one, for as long as no tab changes it", () =>
+  it.effect("a payment that has no room in a full storage is not sent, on any visit", () =>
     Effect.gen(function* () {
-      const kept = new Map([["cart", "x".repeat(80)]]);
-      Object.assign(yield* page, { localStorage: full(kept, 100) });
-      yield* Effect.gen(function* () {
-        const store = yield* KeyValueStore.KeyValueStore;
-        yield* store.set("a", "short");
-        yield* store.set("b", "x".repeat(20));
-        assert.deepStrictEqual(yield* store.keys, ["cart", "a", "b"]);
-        assert.strictEqual(yield* store.size, 3);
-        // longer than what is there, which stays for the other tabs
-        yield* store.set("a", "y".repeat(20));
-        assert.strictEqual(yield* store.get("a"), "y".repeat(20));
-        assert.strictEqual(kept.get("a"), "short");
-        assert.strictEqual(yield* store.size, 3);
-        // another tab wrote it since, or removed it
-        kept.set("a", "other");
-        assert.strictEqual(yield* store.get("a"), "other");
-        yield* store.set("a", "y".repeat(20));
-        kept.delete("a");
-        assert.deepStrictEqual(yield* store.keys, ["cart", "b"]);
-        assert.isUndefined(yield* store.get("a"));
-        // there is room again
-        kept.delete("cart");
-        yield* store.set("b", "z".repeat(20));
-        assert.strictEqual(kept.get("b"), "z".repeat(20));
-        kept.set("cart", "x".repeat(80));
-        yield* store.set("c", "x".repeat(20));
-        yield* store.remove("c");
-        assert.isUndefined(yield* store.get("c"));
-        yield* store.set("c", "x".repeat(20));
-        yield* store.clear;
-        assert.deepStrictEqual([yield* store.keys, kept.size], [[], 0]);
-      }).pipe(Effect.provide(Wallets.storage));
+      Object.assign(yield* page, { localStorage: full(new Map([["cart", "x"]]), 5) });
+      const [, bob] = TestSigner.accounts;
+      const Node = Eip1193.layer(MockProvider.make(MockProvider.node()));
+      const visit = Tx.sendOnce({ to: bob, value: Amount.ether }, { key: "invoice-7" }).pipe(
+        Effect.match({ onSuccess: () => "paid", onFailure: ({ _tag }) => _tag }),
+        Effect.provide(Tx.Once.stored.pipe(Layer.provide(Wallets.storage))),
+        Effect.provide([Node, TestSigner.layer({ unattended: true })]),
+      );
+      assert.deepStrictEqual([yield* visit, yield* visit], ["TxOnceError", "TxOnceError"]);
+      const wei = yield* Call.balance(bob).pipe(Effect.provide(Node));
+      assert.strictEqual(wei, 10_000n * Amount.ether);
     }),
   );
 

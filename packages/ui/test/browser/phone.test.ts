@@ -115,9 +115,7 @@ describe("a page whose storage is full", () => {
     await expect.poll(() => hand(({ phone }) => phone.asked)).toHaveLength(1);
     await hand(({ phone }) => phone.yes());
     await signed(visit).toBe("sign: 0x1883");
-    expect(
-      logged.filter((line) => line.includes("localStorage of this page is full")),
-    ).toHaveLength(1);
+    expect(logged.filter((line) => line.includes("The KeyValueStore refused"))).toHaveLength(1);
     // the phone has the session still, and the page nothing of it: it asks for another one
     await page.reload();
     await expect(page.getByRole("button", { name: "Connect wallet" })).toBeVisible();

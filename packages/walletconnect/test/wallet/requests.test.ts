@@ -6,6 +6,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Cause, Deferred, Effect, Exit, Fiber, Latch, Logger, Result, Scope, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
+import * as Wallets from "@ethect/core/Wallets";
 import * as Channel from "../../src/protocol/channel.ts";
 import * as Envelope from "../../src/protocol/envelope.ts";
 import { RelayError } from "../../src/relay/errors.ts";
@@ -1191,6 +1192,33 @@ describe("a fault of the wallet", () => {
       Object.assign(store, { set });
       yield* app.ask("personal_sign", sign);
       assert.strictEqual((yield* Phone.next(wallet.requests)).method, "personal_sign");
+    }),
+  );
+
+  it.effect("in the storage of its page, which is full, has nothing done on any visit", () =>
+    Effect.gen(function* () {
+      const { app, close, relay, store } = yield* Phone.reached();
+      yield* close;
+      const page = yield* Page.storage;
+      for (const name of yield* store.keys) page.items.set(name, (yield* store.get(name))!);
+      page.fill();
+      const { times, work } = counted();
+      const visit = Effect.gen(function* () {
+        const wallet = yield* Phone.open(relay, yield* KeyValueStore.KeyValueStore);
+        yield* wallet.requests.pipe(
+          Stream.runForEach(({ answerWith }) => answerWith(work)),
+          Effect.forkScoped,
+        );
+        // a relay gives it again to a page that is loaded again
+        const asking = yield* app.ask("eth_sendTransaction", [{ to: bob }], { id: 77 });
+        return yield* Effect.match(asking, {
+          onSuccess: () => "done",
+          onFailure: ({ message }) => message,
+        });
+      }).pipe(Effect.scoped, Effect.provide(Wallets.storage));
+      const nothing = "The wallet could not write down this request, and did nothing";
+      assert.deepStrictEqual([yield* visit, yield* visit], [nothing, nothing]);
+      assert.strictEqual(times(), 0);
     }),
   );
 });

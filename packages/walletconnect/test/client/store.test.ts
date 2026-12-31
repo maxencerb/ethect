@@ -1,7 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Option, Queue, Scope, Stream } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Logger, Option, Queue, Scope, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
+import * as Wallets from "@ethect/core/Wallets";
+import { tolerant } from "../../src/client/store.ts";
 import * as Channel from "../../src/protocol/channel.ts";
 import * as Envelope from "../../src/protocol/envelope.ts";
 import * as Messages from "../../src/protocol/messages.ts";
@@ -9,6 +11,7 @@ import type { Relay } from "../../src/relay.ts";
 import { connected, start, store } from "../harness/app.ts";
 import { memory, requested, until } from "../harness/ask.ts";
 import { settled } from "../harness/clock.ts";
+import * as Page from "../harness/page.ts";
 import { opened, tap } from "../harness/tap.ts";
 import { alice, approving, bob, scan } from "../harness/wallet.ts";
 
@@ -539,13 +542,41 @@ describe("a session that is ended", () => {
 });
 
 describe("a store", () => {
-  it.effect("that does not write fails the connection, and tells the wallet", () =>
+  it.effect("that does not write has the session for this visit, and the log says so once", () =>
+    Effect.gen(function* () {
+      const logged: Array<unknown> = [];
+      const logger = Logger.make(({ message }) => void logged.push([message].flat()[0]));
+      const relay = yield* memory;
+      const kept = yield* store;
+      const full = KeyValueStore.make({ ...kept, set: () => refused("set") });
+      yield* Effect.gen(function* () {
+        const { close, service } = yield* page(relay, full);
+        const { approval, uri } = yield* service.connect();
+        const proposal = yield* scan(relay, uri);
+        const wallet = yield* proposal.approve({ namespaces: approving([1, 8453]) });
+        const session = yield* approval;
+        // what the wallet says of it is written too
+        yield* wallet.event("chainChanged", 8453, "eip155:8453");
+        yield* settled;
+        assert.strictEqual(yield* requested(session, { method: "eth_chainId" }), "0x2105");
+        assert.deepStrictEqual(yield* service.sessions, [session]);
+        yield* close;
+      }).pipe(Effect.provide(Logger.layer([logger])));
+      assert.lengthOf(logged, 1);
+      assert.include(String(logged[0]), "The KeyValueStore refused");
+      const next = yield* page(relay, full);
+      assert.deepStrictEqual(yield* next.service.sessions, []);
+      assert.deepStrictEqual(yield* kept.keys, []);
+    }),
+  );
+
+  it.effect("that neither writes nor reads fails the connection, and tells the wallet", () =>
     Effect.gen(function* () {
       const relay = yield* memory;
       const kept = yield* store;
       const service = yield* start(
         relay,
-        KeyValueStore.make({ ...kept, set: () => refused("set") }),
+        KeyValueStore.make({ ...kept, get: () => refused("get"), set: () => refused("set") }),
       );
       const { approval, uri } = yield* service.connect();
       const proposal = yield* scan(relay, uri);
@@ -553,6 +584,59 @@ describe("a store", () => {
       const error = yield* Effect.flip(approval);
       assert.deepInclude(error, { _tag: "WalletConnectError", reason: { _tag: "Storage" } });
       assert.strictEqual((yield* Queue.take(wallet.inbox)).method, "wc_sessionDelete");
+    }),
+  );
+
+  it.effect("that is full is one with what it refused, until another tab writes there", () =>
+    Effect.gen(function* () {
+      const page = yield* Page.storage;
+      const { items } = page;
+      /** What an app has of the storage of its page, from its load to its close. */
+      const visit = tolerant(
+        Layer.effect(KeyValueStore.KeyValueStore)(KeyValueStore.KeyValueStore),
+      ).pipe(Layer.provide(Wallets.storage));
+      page.room = 100;
+      items.set("cart", "x".repeat(80));
+      yield* Effect.gen(function* () {
+        const store = yield* KeyValueStore.KeyValueStore;
+        yield* store.set("a", "short");
+        yield* store.set("b", "x".repeat(20));
+        assert.deepStrictEqual(yield* store.keys, ["cart", "a", "b"]);
+        assert.strictEqual(yield* store.size, 3);
+        // longer than what is there, which stays for the other tabs
+        yield* store.set("a", "y".repeat(20));
+        assert.strictEqual(yield* store.get("a"), "y".repeat(20));
+        assert.strictEqual(items.get("a"), "short");
+        assert.strictEqual(yield* store.size, 3);
+        // another tab wrote it since, or removed it
+        items.set("a", "other");
+        assert.strictEqual(yield* store.get("a"), "other");
+        yield* store.set("a", "y".repeat(20));
+        // written as it is there: that has room
+        yield* store.set("a", "other");
+        assert.strictEqual(yield* store.get("a"), "other");
+        yield* store.set("a", "y".repeat(20));
+        items.delete("a");
+        assert.deepStrictEqual(yield* store.keys, ["cart", "b"]);
+        assert.isUndefined(yield* store.get("a"));
+        // there is room again
+        items.delete("cart");
+        yield* store.set("b", "z".repeat(20));
+        assert.strictEqual(items.get("b"), "z".repeat(20));
+        items.set("cart", "x".repeat(80));
+        yield* store.set("c", "x".repeat(20));
+        yield* store.remove("c");
+        assert.isUndefined(yield* store.get("c"));
+        yield* store.set("c", "x".repeat(20));
+      }).pipe(Effect.provide(visit));
+      // the page is loaded again
+      yield* Effect.gen(function* () {
+        const store = yield* KeyValueStore.KeyValueStore;
+        assert.deepStrictEqual(yield* store.keys, ["b", "cart"]);
+        yield* store.set("c", "x".repeat(20));
+        yield* store.clear;
+        assert.deepStrictEqual([yield* store.keys, items.size], [[], 0]);
+      }).pipe(Effect.provide(visit));
     }),
   );
 
