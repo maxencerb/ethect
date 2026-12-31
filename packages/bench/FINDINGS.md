@@ -11,20 +11,20 @@ client and the actions one by one. "viem" is the client its documentation starts
 
 | Size, kB gzipped            |  ethect | viem small |    viem | ethers |     ox |                  its package |
 | --------------------------- | ------: | ---------: | ------: | -----: | -----: | ---------------------------: |
-| read a balance              |    81.8 |       32.7 |    90.6 |   91.8 |  \*2.5 |                              |
-| read a contract, typed      |    88.6 |       36.9 |    93.7 |   91.9 | \*17.9 |                              |
-| read twenty tokens          |    86.3 |     \*35.6 |    91.3 |   92.6 |        |                              |
-| resolve a name              |   108.7 |     \*61.4 |   116.9 |   91.8 |        |                              |
-| watch events                |    97.2 |     \*24.9 |    91.1 |   92.5 |        |                              |
-| send from a key             |   149.1 |     \*43.8 |   100.8 |  123.0 |        |                              |
-| deploy a contract           |   155.5 |     \*46.9 |   103.8 |  123.4 |        |                              |
-| send with `window.ethereum` |   109.4 |     \*35.5 |    97.2 |   92.4 |        |                              |
-| list wallets, connect, send |   135.6 |            |         |        |        |          \*64.0, @wagmi/core |
-| sign in (SIWE)              |    53.3 |     \*10.3 |    66.8 |        |        |          286.1, siwe, ethers |
-| a sponsored smart account   |   167.3 |            | \*108.8 |        |        |  111.4, permissionless, viem |
-| a passkey account           |   137.1 |            | \*113.2 |        |        |                              |
-| propose to a Safe           | \*138.3 |            |         |        |        | 345.6, protocol-kit, api-kit |
-| a WalletConnect session     | \*119.0 |            |         |        |        |           131.2, sign-client |
+| read a balance              |    82.0 |       32.7 |    90.6 |   91.8 |  \*2.5 |                              |
+| read a contract, typed      |    88.7 |       36.9 |    93.7 |   91.9 | \*17.9 |                              |
+| read twenty tokens          |    86.4 |     \*35.6 |    91.3 |   92.6 |        |                              |
+| resolve a name              |   108.8 |     \*61.4 |   116.9 |   91.8 |        |                              |
+| watch events                |    97.3 |     \*24.9 |    91.1 |   92.5 |        |                              |
+| send from a key             |   149.3 |     \*43.8 |   100.8 |  123.0 |        |                              |
+| deploy a contract           |   155.7 |     \*46.9 |   103.8 |  123.4 |        |                              |
+| send with `window.ethereum` |   109.6 |     \*35.5 |    97.2 |   92.4 |        |                              |
+| list wallets, connect, send |   135.8 |            |         |        |        |          \*64.0, @wagmi/core |
+| sign in (SIWE)              |    53.4 |     \*10.3 |    66.8 |        |        |          286.1, siwe, ethers |
+| a sponsored smart account   |   167.6 |            | \*108.8 |        |        |  111.4, permissionless, viem |
+| a passkey account           |   137.4 |            | \*113.2 |        |        |                              |
+| propose to a Safe           | \*138.5 |            |         |        |        | 345.6, protocol-kit, api-kit |
+| a WalletConnect session     | \*119.1 |            |         |        |        |           131.2, sign-client |
 | recover who signed          |    24.9 |            |    17.6 | \*16.7 |   22.9 |                              |
 | decode logs                 |    15.1 |            |  \*12.8 |   17.7 |   18.2 |                              |
 
@@ -58,9 +58,9 @@ trip of 20 to 100 ms hides most of these.
 ## What we lose, and why
 
 - **Every program carries Effect.** The smallest program that asks for a balance with Effect alone is
-  44.2 kB gzipped, and 64.5 kB with ethect on `Transport.bare`. A page that uses Effect already pays
+  44.2 kB gzipped, and 64.6 kB with ethect on `Transport.bare`. A page that uses Effect already pays
   the difference.
-- **`Transport.layer` brings the reader that batches**, 17.3 kB gzipped, also to a program that reads no
+- **`Transport.layer` brings the reader that batches**, 17.4 kB gzipped, also to a program that reads no
   contract. `Transport.bare` does not.
 - **A send does more than sign and send.** It counts the nonces of calls made at once, tells a refusal from
   an answer that was lost, and proves that nothing is out before it signs again.

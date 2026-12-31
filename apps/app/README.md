@@ -34,7 +34,7 @@ The server keeps nothing, and logs nothing. The account of the last visit is in 
 
 |                               | Minified | Gzipped |
 | ----------------------------- | -------- | ------- |
-| The script, with every wallet | 1,106 kB | 397 kB  |
+| The script, with every wallet | 1,112 kB | 400 kB  |
 | The styles                    | 44 kB    | 11 kB   |
 | The landscape                 | 21 kB    | 5 kB    |
 | Three fonts                   | 65 kB    | 64 kB   |
