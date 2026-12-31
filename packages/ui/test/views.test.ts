@@ -74,8 +74,11 @@ const states = (
 };
 const inEnglish = states();
 
-const textsOf = (node: Locator.Node): ReadonlyArray<string> =>
-  node.text === undefined ? (node.children ?? []).flatMap(textsOf) : [node.text];
+const textsOf = ({ children = [], text }: Locator.Node): ReadonlyArray<string> => {
+  const texts = text === undefined ? children.flatMap(textsOf) : [text];
+  // what may go on in the next line is one text
+  return children.some(({ tag }) => tag === "wbr") ? [texts.join("")] : texts;
+};
 const isControl = ({ tag = "" }: Locator.Node) => ["a", "button", "input", "summary"].includes(tag);
 /** What Tab goes through, in its order. */
 const controlsOf = (state: Locator.Node) =>
@@ -618,6 +621,11 @@ describe("beside what the gallery shows", () => {
       ({ attrs }) => attrs?.["class"] === "ethect-id" && attrs["dir"] === "ltr",
     );
     expect(ids.map((id) => textsOf(id).join())).toEqual(["org.wallet0", "org.wallet1"]);
+    // where a line is too short for it, it goes on after its dot
+    expect(ids.map((id) => id.children?.map(({ tag, text }) => text ?? tag))).toEqual([
+      ["org.", "wbr", "wallet0"],
+      ["org.", "wbr", "wallet1"],
+    ]);
     // one with nothing to read is called by its id
     expect(rows(["One", "\u{200B}\u{3164}"])).toContain(`org.wallet1 ${installed}`);
     // a page draws two spaces as one

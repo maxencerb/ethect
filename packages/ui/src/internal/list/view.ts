@@ -42,12 +42,17 @@ const rowLogo = Def.fragment((h, icon: string | undefined, loading: "lazy" | und
 );
 
 const rowName = Def.fragment((h, name: string, id: string | undefined) =>
-  h.span
-    .class("ethect-name")
-    .children(
-      h.bdi(id === undefined ? name : name.slice(0, -id.length - 1)),
-      id !== undefined && [h.br, h.bdi.class("ethect-id").attr("dir", "ltr").children(id)],
-    ),
+  h.span.class("ethect-name").children(
+    h.bdi(id === undefined ? name : name.slice(0, -id.length - 1)),
+    id !== undefined && [
+      h.br,
+      h.bdi
+        .class("ethect-id")
+        .attr("dir", "ltr")
+        // a line that is too short for it ends after a dot, and leaves no letter alone on the next
+        .children(id.split(".").flatMap((part, at) => (at === 0 ? [part] : [".", h.wbr, part]))),
+    ],
+  ),
 );
 
 /** There may be hundreds, and a search draws them at each key: what is the same is not made again. */

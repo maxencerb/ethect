@@ -171,7 +171,10 @@ const readable = async ({
         // The names are somebody else's: they alone are cut.
         if (isCut && element.closest("bdi, .ethect-id") === null)
           found.push(`${figure.id}: ${what} is cut`);
-        if (!isAway && !isCut) check(what, element, getComputedStyle(element).color, line, 4.5);
+        // A line may be one thin letter: what is beside it is behind it too.
+        const { height, width, x, y } = line;
+        const around = new DOMRect(x - 4, y, width + 8, height);
+        if (!isAway && !isCut) check(what, element, getComputedStyle(element).color, around, 4.5);
       }
     }
     for (const input of root.querySelectorAll("input")) {
