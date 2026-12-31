@@ -1,5 +1,5 @@
 /** Several reads as one: issued together, they leave together. */
-import { Cause, type Context, Effect, Exit, Result, type Types } from "effect";
+import { Cause, type Context, Effect, Exit, Result } from "effect";
 import { TypeId } from "../contract/internal/function.ts";
 import type * as Internal from "../contract/internal/call.ts";
 import type * as Revert from "../contract/Revert.ts";
@@ -207,6 +207,29 @@ const gather = (entry: unknown, flat: Array<Internal.Any>): Filled | string => {
   return (given) => Object.fromEntries(filled.map(([key, fill]) => [key, fill(given)]));
 };
 
+/** What others call an option of a read, and the one to give. */
+type Others = {
+  readonly blockNumber: "`block`";
+  readonly blockTag: "`block`";
+  readonly blockHash: "`block`";
+  readonly account: "`from`";
+  readonly gasLimit: "`gas`";
+  readonly blockOverrides: "`blockOverride`";
+  readonly allowFailure: "`mode`";
+};
+
+/**
+ * What the compiler says of a key that is no option: the type of such a key is a sentence. It is
+ * `never` for a value of type `any`, which fits a sentence too.
+ */
+type Unknown<O, Known> = {
+  readonly [K in Exclude<keyof O, Known>]: unknown extends O[K]
+    ? never
+    : K extends keyof Others
+      ? `\`${K}\` is no option of Call.all: give ${Others[K]}`
+      : `\`${K & string}\` is no option of Call.all`;
+};
+
 /**
  * Reads several calls together: lists and records of them, nested as you like. The answer has the
  * shape of the question. Each call is one that reads, `Erc20(USDC).balanceOf(owner)`, raw bytes
@@ -214,7 +237,7 @@ const gather = (entry: unknown, flat: Array<Internal.Any>): Filled | string => {
  * nothing and is given back: `user && token.balanceOf(user)`. A `Call.all`, or an effect that is
  * not a call, does not compile in it. Its options are those of a read, as a second argument or
  * piped (`Call.block(n)`); its key wins. A key it does not know does not compile, in options kept
- * in a variable too.
+ * in a variable too, and the message names the one to give.
  *
  * What is kept is not asked: an answer from the memory of its function, or from the same read
  * already on its way, is taken as it is. The rest leaves together. With the reader that
@@ -254,7 +277,8 @@ const gather = (entry: unknown, flat: Array<Internal.Any>): Filled | string => {
 export const all: <
   const C extends Calls,
   M extends "result" | undefined = undefined,
-  O extends Types.NoExcessProperties<ReadOptions & { readonly mode?: M }, O> = ReadOptions,
+  O extends ReadOptions & { readonly mode?: M } & Unknown<O, keyof ReadOptions | "mode"> =
+    ReadOptions,
 >(
   calls: C,
   options?: O & {

@@ -118,11 +118,11 @@ describe("types of the events of a chain", () => {
     const ofBlock = { address: alice, blockHash: hash };
     const polled = { address: alice, pollingInterval: 1_000 };
     void (() => [
-      // @ts-expect-error the latest block was read
+      // @ts-expect-error give { blockHash } to `fromBlock` and to `toBlock`: the latest block was read
       Ev.logs(Transfer, ofBlock),
-      // @ts-expect-error a watch has no last block: it did not end
+      // @ts-expect-error Ev.pages takes it. A watch has no last block: it did not end
       Ev.watch(Transfer, range),
-      // @ts-expect-error the key is `interval`
+      // @ts-expect-error give `interval`
       Ev.watch(Transfer, polled),
       // @ts-expect-error nor do the pages know it
       Ev.pages(Transfer, ofBlock),
@@ -139,6 +139,39 @@ describe("types of the events of a chain", () => {
     const pages = <const E extends Ev.Events>(events: E, options?: Ev.PagesOptions<E>) =>
       Ev.pages(events, options);
     void [logs, watch, pages];
+  });
+
+  it("a key it does not know is refused in a sentence, which names it and the right one", () => {
+    // The compiler shows the type of such a key: "Type 'bigint' is not assignable to type '…'".
+    // That sentence is the one value the key takes, so this compiles while the words are these.
+    void (() => [
+      Ev.logs(Transfer, {
+        blockHash:
+          "`blockHash` is no option of Ev.logs: give { blockHash } to `fromBlock` and to `toBlock`",
+        confirmations: "`confirmations` is no option of Ev.logs: Ev.pages takes it",
+        strict: "`strict` is no option of Ev.logs",
+      }),
+      Ev.watch(Transfer, {
+        toBlock: "`toBlock` is no option of Ev.watch: Ev.pages takes it",
+        pollingInterval: "`pollingInterval` is no option of Ev.watch: give `interval`",
+        onLogs: "`onLogs` is no option of Ev.watch",
+      }),
+      Ev.pages(Transfer, {
+        toBlock: 5n,
+        pollingInterval: "`pollingInterval` is no option of Ev.pages: give `interval`",
+        onLogs: "`onLogs` is no option of Ev.pages",
+      }),
+    ]);
+    // what has any type fits a sentence: it is refused as before
+    const answer: any = 5;
+    void (() => [
+      // @ts-expect-error the last block of a server's answer
+      Ev.watch(Transfer, { toBlock: answer }),
+      // @ts-expect-error nor in a variable
+      Ev.logs(Transfer, { address: alice, blockHash: answer }),
+      // @ts-expect-error nor for the pages
+      Ev.pages(Transfer, { pollingInterval: answer }),
+    ]);
   });
 
   it("how logs arrive is a reference, replaced for what is inside", () => {

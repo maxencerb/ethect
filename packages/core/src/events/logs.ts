@@ -1,4 +1,4 @@
-import { Effect, type Types } from "effect";
+import { Effect } from "effect";
 import * as Ev from "../contract/Ev.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import { TransportError } from "../errors/TransportError.ts";
@@ -28,6 +28,20 @@ const otherBlock = (blockHash: Hash.Hash) =>
   );
 
 /**
+ * What the compiler says of a key that is no option: the type of such a key is a sentence. It is
+ * `never` for a value of type `any`, which fits a sentence too.
+ */
+type Unknown<O, Known> = {
+  readonly [K in Exclude<keyof O, Known>]: unknown extends O[K]
+    ? never
+    : K extends "blockHash"
+      ? "`blockHash` is no option of Ev.logs: give { blockHash } to `fromBlock` and to `toBlock`"
+      : K extends "after" | "confirmations" | "interval" | "retry"
+        ? `\`${K}\` is no option of Ev.logs: Ev.pages takes it`
+        : `\`${K & string}\` is no option of Ev.logs`;
+};
+
+/**
  * Past events, in one array. It is one `eth_getLogs` when the node reads the range. A range it
  * refuses is asked in pieces it accepts, one request each, or as wide as `maxRange` says.
  *
@@ -35,7 +49,7 @@ const otherBlock = (blockHash: Hash.Hash) =>
  */
 export const logs: <
   const E extends Ev.Events,
-  O extends Types.NoExcessProperties<Ev.Filter<E>, O> = Ev.Filter<E>,
+  O extends Ev.Filter<E> & Unknown<O, keyof Ev.Filter<E>> = Ev.Filter<E>,
 >(
   events: E,
   filter?: O,

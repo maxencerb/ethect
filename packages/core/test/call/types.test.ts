@@ -501,7 +501,7 @@ describe("the keys of the options of a read", () => {
 
   it("are those it knows, in options kept in a variable too", () => {
     void (() => [
-      // @ts-expect-error the key is `block`: the latest block was read
+      // @ts-expect-error give `block`: the latest block was read
       Call.all(calls, atStart),
       // @ts-expect-error nor beside a mode
       Call.all(calls, { ...atStart, mode: "result" }),
@@ -513,6 +513,34 @@ describe("the keys of the options of a read", () => {
       Call.cacheKey(calls[0], atStart),
       // @ts-expect-error a mode is one it has
       Call.all(calls, { mode: "results" }),
+    ]);
+  });
+
+  it("are refused in a sentence, which names the key and the right one", () => {
+    // The compiler shows the type of such a key: "Type 'bigint' is not assignable to type '…'".
+    // That sentence is the one value the key takes, so this compiles while the words are these.
+    void (() => [
+      Call.all(calls, {
+        blockNumber: "`blockNumber` is no option of Call.all: give `block`",
+        account: "`account` is no option of Call.all: give `from`",
+        allowFailure: "`allowFailure` is no option of Call.all: give `mode`",
+        concurrency: "`concurrency` is no option of Call.all",
+      }),
+      Call.forget(calls[0], {
+        blockNumber: "`blockNumber` is no option of Call.forget: give `block`",
+        mode: "`mode` is no option of Call.forget",
+      }),
+      Call.cacheKey(calls[0], {
+        account: "`account` is no option of Call.cacheKey: give `from`",
+      }),
+    ]);
+    // what has any type fits a sentence: it is refused as before
+    const answer: any = 5;
+    void (() => [
+      // @ts-expect-error the block of a server's answer
+      Call.all(calls, { blockNumber: answer }),
+      // @ts-expect-error nor to forget
+      Call.forget(calls[0], { blockNumber: answer }),
     ]);
   });
 

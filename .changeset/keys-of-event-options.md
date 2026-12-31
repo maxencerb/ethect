@@ -8,6 +8,6 @@
 const range = { address: USDC, fromBlock: 1n, toBlock: 5n };
 // before: compiled, and never ended
 Ev.watch(Erc20.Transfer, range);
-// after: `toBlock` does not compile there. The pages stop at a block
+// after: the compiler says "`toBlock` is no option of Ev.watch: Ev.pages takes it"
 Ev.pages(Erc20.Transfer, range);
 ```

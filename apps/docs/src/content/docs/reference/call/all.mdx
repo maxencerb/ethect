@@ -332,11 +332,12 @@ read: it does not compile.
 ### options
 
 The keys below, and no other. One it does not know does not compile, in options kept in a variable
-too:
+too, and the message names the one to give:
 
 ```ts
 const atStart = { batch: false, blockNumber: 0n };
-// @ts-expect-error the key is `block`
+// @ts-expect-error `blockNumber` is no option of Call.all:
+// give `block`
 Call.all(calls, atStart);
 ```
 
