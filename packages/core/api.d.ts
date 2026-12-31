@@ -8896,9 +8896,19 @@ export type Calls = ReadonlyArray<View<any, any, any> | Raw | Calls | undefined>
 export type Answers<C> = [Calls, [number] extends [C] ? 1 : 0] extends [C, 0] ? unknown : C extends View<infer A, any, any> ? A : C extends Raw ? Hex : C extends undefined ? undefined : { readonly [K in keyof C]: Answers<C[K]>; };
 export type Outcomes<C> = [Calls, [number] extends [C] ? 1 : 0] extends [C, 0] ? unknown : C extends View<infer A, infer E, infer F> ? Result.Result<A, E | F | Revert | AbiError> : C extends Raw ? Result.Result<Hex, Revert | AbiError> : C extends undefined ? undefined : { readonly [K in keyof C]: Outcomes<C[K]>; };
 export type Failures<C> = [Calls, [number] extends [C] ? 1 : 0] extends [C, 0] ? unknown : C extends View<any, infer E, infer F> ? E | F : C extends Raw | undefined ? never : C extends ReadonlyArray<infer U> ? Failures<U> : { [K in keyof C]: Failures<C[K]>; }[keyof C];
-export declare const all: <const C extends Calls, M extends "result" | undefined = undefined, O extends Types.NoExcessProperties<ReadOptions & {
+type Others = {
+  readonly blockNumber: "`block`";
+  readonly blockTag: "`block`";
+  readonly blockHash: "`block`";
+  readonly account: "`from`";
+  readonly gasLimit: "`gas`";
+  readonly blockOverrides: "`blockOverride`";
+  readonly allowFailure: "`mode`";
+};
+type Unknown<O, Known> = { readonly [K in Exclude<keyof O, Known>]: unknown extends O[K] ? never : K extends keyof Others ? `\`${K}\` is no option of Call.all: give ${Others[K]}` : `\`${K & string}\` is no option of Call.all`; };
+export declare const all: <const C extends Calls, M extends "result" | undefined = undefined, O extends ReadOptions & {
   readonly mode?: M;
-}, O> = ReadOptions>(calls: C, options?: O & {
+} & Unknown<O, keyof ReadOptions | "mode"> = ReadOptions>(calls: C, options?: O & {
   readonly mode?: M;
 }) => Effect.Effect<M extends "result" ? { readonly [K in keyof C]: Outcomes<C[K]>; } : { readonly [K in keyof C]: Answers<C[K]>; }, M extends "result" ? Error : Failures<C> | Error$1, Transport | Reader>;
 
@@ -8941,8 +8951,9 @@ export declare const caching: {
   (off: false): Layer.Layer<never>;
 };
 export declare const cacheOf: <A, E, F>(fn: Fn<string, any, A, E, "view" | "pure", F>) => Effect.Effect<Cache.Cache<string, A, RevertUnknown | AbiError | F | Error, Transport | Reader>, never, Transport>;
-export declare const cacheKey: <A, E, F, O extends Types.NoExcessProperties<ReadOptions, O> = ReadOptions>(call: View<A, E, F>, options?: O) => Effect.Effect<string, AbiError | F>;
-export declare const forget: <A, E, F, O extends Types.NoExcessProperties<ReadOptions, O> = ReadOptions>(call: View<A, E, F>, options?: O) => Effect.Effect<void, AbiError | F, Transport>;
+type Unknown<O, Of extends string> = { readonly [K in Exclude<keyof O, keyof ReadOptions>]: unknown extends O[K] ? never : K extends "blockNumber" | "blockTag" | "blockHash" ? `\`${K}\` is no option of ${Of}: give \`block\`` : K extends "account" ? `\`account\` is no option of ${Of}: give \`from\`` : `\`${K & string}\` is no option of ${Of}`; };
+export declare const cacheKey: <A, E, F, O extends ReadOptions & Unknown<O, "Call.cacheKey"> = ReadOptions>(call: View<A, E, F>, options?: O) => Effect.Effect<string, AbiError | F>;
+export declare const forget: <A, E, F, O extends ReadOptions & Unknown<O, "Call.forget"> = ReadOptions>(call: View<A, E, F>, options?: O) => Effect.Effect<void, AbiError | F, Transport>;
 
 // named above: call/cache/configuration
 export interface Store {
@@ -9682,10 +9693,12 @@ export declare class EvReplaced extends EvReplaced_base<{
 }> {}
 
 // named above: events/logs
-export declare const logs: <const E extends Events, O extends Types.NoExcessProperties<Filter<E>, O> = Filter<E>>(events: E, filter?: O) => Effect.Effect<ReadonlyArray<Of<E>>, Error | AbiError | FilterError<E>, Transport>;
+type Unknown<O, Known> = { readonly [K in Exclude<keyof O, Known>]: unknown extends O[K] ? never : K extends "blockHash" ? "`blockHash` is no option of Ev.logs: give { blockHash } to `fromBlock` and to `toBlock`" : K extends "after" | "confirmations" | "interval" | "retry" ? `\`${K}\` is no option of Ev.logs: Ev.pages takes it` : `\`${K & string}\` is no option of Ev.logs`; };
+export declare const logs: <const E extends Events, O extends Filter<E> & Unknown<O, keyof Filter<E>> = Filter<E>>(events: E, filter?: O) => Effect.Effect<ReadonlyArray<Of<E>>, Error | AbiError | FilterError<E>, Transport>;
 
 // named above: events/pages
-export declare const pages: <const E extends Events, O extends Types.NoExcessProperties<PagesOptions<E>, O> = PagesOptions<E>>(events: E, options?: O) => Stream.Stream<Page<E>, Error | EvReplaced | AbiError | FilterError<E>, Transport>;
+type Unknown<O, Known> = { readonly [K in Exclude<keyof O, Known>]: unknown extends O[K] ? never : K extends "pollingInterval" ? "`pollingInterval` is no option of Ev.pages: give `interval`" : `\`${K & string}\` is no option of Ev.pages`; };
+export declare const pages: <const E extends Events, O extends PagesOptions<E> & Unknown<O, keyof PagesOptions<E>> = PagesOptions<E>>(events: E, options?: O) => Stream.Stream<Page<E>, Error | EvReplaced | AbiError | FilterError<E>, Transport>;
 
 // named above: events/sources/filter
 export declare const filter: Source;
@@ -9697,7 +9710,8 @@ export declare const polling: Source;
 export declare const subscription: Source;
 
 // named above: events/watch
-export declare const watch: <const E extends Events, O extends Types.NoExcessProperties<WatchOptions<E>, O> = WatchOptions<E>>(events: E, options?: O) => Stream.Stream<Of<E>, Error | EvReplaced | AbiError | FilterError<E>, Transport>;
+type Unknown<O, Known> = { readonly [K in Exclude<keyof O, Known>]: unknown extends O[K] ? never : K extends "toBlock" | "after" ? `\`${K}\` is no option of Ev.watch: Ev.pages takes it` : K extends "pollingInterval" ? "`pollingInterval` is no option of Ev.watch: give `interval`" : `\`${K & string}\` is no option of Ev.watch`; };
+export declare const watch: <const E extends Events, O extends WatchOptions<E> & Unknown<O, keyof WatchOptions<E>> = WatchOptions<E>>(events: E, options?: O) => Stream.Stream<Of<E>, Error | EvReplaced | AbiError | FilterError<E>, Transport>;
 
 // named above: internal/abi
 export type Solidity<F> = { readonly [K in keyof F]: K extends number | `${number}` ? "A field is named by a Solidity identifier" : F[K]; };

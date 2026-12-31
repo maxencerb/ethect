@@ -8,7 +8,7 @@
 // before: compiled, and read the latest block
 const atStart = { batch: false, blockNumber: 0n };
 yield* Call.all(calls, atStart);
-// after: `blockNumber` does not compile, `block` is the key
+// after: the compiler says "`blockNumber` is no option of Call.all: give `block`"
 const atStart = { batch: false, block: 0n };
 yield* Call.all(calls, atStart);
 ```

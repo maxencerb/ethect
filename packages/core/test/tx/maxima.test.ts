@@ -327,11 +327,17 @@ describe("a signer that does not pick its fees", { concurrent: true }, () => {
     }).pipe(Effect.provide(Signer.all([Alice, other])), node.provide);
   });
 
-  it.effect("made of one that does, and that leaves `capsFees` out", () => {
+  it.effect("made of one that does, and that leaves `capsFees` out: told to say so", () => {
     const node = market();
     return Effect.gen(function* () {
-      const error = yield* Effect.flip(Tx.submit(payment, { maxGasPrice: 15n * gwei }));
-      assert.strictEqual(error._tag, "TxUnsupported");
+      for (const name of ["maxGasPrice", "maxFee"] as const) {
+        const error = yield* Effect.flip(Tx.submit(payment, { [name]: 15n * gwei }));
+        assert.strictEqual(error._tag, "TxUnsupported");
+        assert.strictEqual(
+          error.message,
+          `This signer works as a wallet does: it holds no \`${name}\`. Nothing was sent. Use a signer with a key. One of your own says with \`capsFees\` that it holds both maxima`,
+        );
+      }
       assert.deepStrictEqual(node.sent, []);
     }).pipe(Effect.provide(silent(Alice)), node.provide);
   });

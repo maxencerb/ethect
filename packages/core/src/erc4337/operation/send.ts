@@ -38,6 +38,7 @@ import { isRefusal } from "../../signer/refusals.ts";
 import { isGone, isRateLimited, isUntaken } from "../../transport/failures.ts";
 import type * as Transport from "../../transport/service.ts";
 import type * as Tx from "../../tx/Tx.ts";
+import { besideSend } from "../../tx/unsent.ts";
 import { callsOnChain } from "../bundler/onChain.ts";
 import { Bundler, ask as toBundler } from "../bundler/service.ts";
 import type { EntryPoint } from "../EntryPoint.ts";
@@ -253,8 +254,9 @@ export const given = (
  *
  * It fails with `UserOperation.Refused` when the bundler does not take it, with `AbiError` when
  * `pending` holds no operation, and with `Signer.Error` when it is of another chain. A failure says
- * that this did not send it. With no answer, the same bytes are sent again for two minutes. When
- * nobody can say in the end whether the bundler took it, it succeeds, with a warning in the log.
+ * that this did not send it: an earlier send may have, so `Tx.isUnsent` is `false`. With no answer,
+ * the same bytes are sent again for two minutes. When nobody can say in the end whether the bundler
+ * took it, it succeeds, with a warning in the log.
  *
  * ```text
  * service   Bundler, Transport
@@ -280,4 +282,4 @@ export const send = (
     yield* callsOnChain(yield* Bundler, pending.chainId);
     yield* sent(held.value.entryPoint, held.value.operation);
     return pending;
-  });
+  }).pipe(besideSend);

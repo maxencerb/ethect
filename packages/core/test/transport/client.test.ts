@@ -97,6 +97,8 @@ describe.each(clients)("a node asked with %s", (_, client) => {
       assert.strictEqual(yield* asked(1000, 2000), 1000);
       assert.strictEqual(yield* asked(20_000_000), 20_000_000);
       assert.strictEqual(yield* asked(10_000, Infinity), 10_000);
+      // a setting that is missing, read as a number
+      assert.strictEqual(yield* asked(10_000, Number(undefined)), 10_000);
       for (const size of [10_000, 0]) {
         const error = yield* Effect.flip(asked(size, 2000));
         assert.instanceOf(error, TransportError.TransportError);

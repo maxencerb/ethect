@@ -22,9 +22,10 @@ export interface Node {
   readonly timeout?: Duration.Input | undefined;
   /**
    * Writes an answer without what the node was asked with, its URL and its headers: a node may repeat
-   * them. It is the answer itself where it repeats nothing. For a failure that keeps an answer.
+   * them. It is the answer itself where it repeats nothing. For a failure that keeps an answer, in the
+   * context of the call it is of.
    */
-  readonly clean?: ((answer: unknown) => unknown) | undefined;
+  readonly clean?: ((answer: unknown, call: Context.Context<never>) => unknown) | undefined;
 }
 
 /**

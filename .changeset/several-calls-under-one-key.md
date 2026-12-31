@@ -2,7 +2,7 @@
 "@ethect/core": minor
 ---
 
-Several calls under one key of [`Tx.sendOnce`](https://ethect.dev/reference/tx/send-once/#several-payments) are one transaction, or are not sent. A private key makes a transaction of each call, and only the last one was kept. When it reverted, the key was free, and the next call made the earlier payments again.
+Several calls under one key of [`Tx.sendOnce`](https://ethect.dev/reference/tx/send-once/#several-payments) are one transaction, or are not sent. A private key makes a transaction of each call, and only the last one was kept. When it reverted, the next `Tx.sendOnce` freed the key, and the one after it made the earlier payments again.
 
 **Breaking:** with a signer that does not run calls as one, a list fails with a `Tx.Unsupported` `Atomic`, and nothing is signed. Give each payment its own key:
 

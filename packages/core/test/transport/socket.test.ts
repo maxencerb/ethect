@@ -652,6 +652,23 @@ describe("what a socket keeps", () => {
     }),
   );
 
+  it.effect("a limit that is no number is the one by default: a subscription has its items", () =>
+    Effect.gen(function* () {
+      const socket = node();
+      const subscribed = () =>
+        socket.sent.filter(({ method }) => method === "eth_subscribe").length;
+      yield* Effect.gen(function* () {
+        const first = yield* numbers.pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
+        yield* sent(socket, "eth_subscribe");
+        yield* Eth.chainId();
+        socket.push(notification("0xsub1", 7));
+        yield* until(() => first.pollUnsafe() !== undefined || subscribed() > 1);
+        assert.strictEqual(subscribed(), 1, "it was taken again");
+        assert.deepStrictEqual(yield* Fiber.join(first), [7n]);
+      }).pipe(over(socket, { maxAnswerBytes: Number(undefined) }));
+    }),
+  );
+
   it.effect("the reader of a quiet subscription is not behind when another is busy", () =>
     Effect.gen(function* () {
       const socket = node();

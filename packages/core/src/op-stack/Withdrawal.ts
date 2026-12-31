@@ -36,6 +36,7 @@ import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { onChain } from "../internal/onChain.ts";
 import { value as sending } from "../tx/options.ts";
+import { besideSend } from "../tx/unsent.ts";
 import { TOKEN_GAS, TRANSFER_GAS, withdrawTo } from "./bridge.ts";
 import {
   type FinalizeError,
@@ -352,7 +353,7 @@ export const of: (
     });
   }
   return withdrawals;
-});
+}, besideSend);
 
 /**
  * How long the withdrawals of `chain` take, for a page that says it before one is started. It is
@@ -417,7 +418,7 @@ export const status: (
   Status,
   WithdrawalUnsupported | Transport.UnknownChain | Call.Error,
   Call.Reader | Transport.Transport
-> = statusOf;
+> = (withdrawal, options) => besideSend(statusOf(withdrawal, options));
 
 /** A status without what moves with the clock alone. */
 const lasting = (status: Status) => ({
@@ -455,7 +456,7 @@ export const changes = (
   Call.Reader | Transport.Transport
 > =>
   Stream.tick(interval).pipe(
-    Stream.mapEffect(() => statusOf(withdrawal, options)),
+    Stream.mapEffect(() => status(withdrawal, options)),
     Stream.changesWith((before: Status, now) => Equal.equals(lasting(before), lasting(now))),
     Stream.takeUntil(({ _tag }) => _tag === "Finalized"),
   );
@@ -486,7 +487,7 @@ export const prove: (
   Call.Write<void, ProveError>,
   WithdrawalNoGame | WithdrawalUndone | ProofInvalid | Transport.UnknownChain | Transport.Error,
   Transport.Transport
-> = proveWith;
+> = (withdrawal, games) => besideSend(proveWith(withdrawal, games));
 
 /**
  * The call that finalises a withdrawal, for the L1. Anyone can send it, with the proof of anyone:

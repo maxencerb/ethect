@@ -145,7 +145,8 @@ export const merged =
           node: {
             name: `${kind}(${nodes.map(({ name }) => name).join(", ")})`,
             // whichever of them answered
-            clean: (answer) => nodes.reduce((said, { clean }) => clean?.(said) ?? said, answer),
+            clean: (answer, call) =>
+              nodes.reduce((said, { clean }) => clean?.(said, call) ?? said, answer),
           },
           request: members((index) => {
             const send = checks[index]!.through(built[index]!.request);

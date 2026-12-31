@@ -84,7 +84,7 @@ describe("Signer.wallet: where a batch stands", () => {
         assert.strictEqual(error.reason._tag, "UnknownBatch");
         assert.strictEqual(
           error.message,
-          `The wallet says it gave up on the batch 0xfeed (status ${status}). Some wallets say so of one that is still on its way`,
+          `The wallet says it gave up on the send 0xfeed (status ${status}). Some wallets say so of one that is still on its way`,
         );
       }).pipe(node()),
     );
@@ -95,7 +95,7 @@ describe("Signer.wallet: where a batch stands", () => {
       const signer = yield* over(wallet({ wallet_getCallsStatus: refuses(-32602) }));
       const error = yield* Effect.flip(signer.status(handle));
       assert.strictEqual(error.reason._tag, "UnknownBatch");
-      assert.include(error.message, "The wallet does not know the batch 0xfeed");
+      assert.include(error.message, "The wallet does not know the send 0xfeed");
     }).pipe(node()),
   );
 
@@ -124,7 +124,7 @@ describe("Signer.wallet: where a batch stands", () => {
           error.cause?._tag === "RpcError" && error.cause.reason._tag,
           "UnknownBundleId",
         );
-        assert.include(error.message, "The wallet does not know the batch 0xfeed");
+        assert.include(error.message, "The wallet does not know the send 0xfeed");
         assert.include(error.message, "may still be mined");
       }).pipe(node()),
   );
@@ -312,7 +312,7 @@ describe("Signer.wallet: an answer about another batch", () => {
         assert.strictEqual(error.reason._tag, "Unknown");
         assert.strictEqual(
           error.message,
-          `The wallet was asked about the batch ${HEX}, and it answered about another one`,
+          `The wallet was asked about the send ${HEX}, and it answered about another one`,
         );
         assert.notInclude(JSON.stringify(error), OTHER);
       }).pipe(node()),

@@ -98,9 +98,9 @@ in 2017, has no `status`, and does not say.
 
 ### A block that is being built
 
-On some chains a node gives the receipt before the block is there. OP Mainnet, Unichain, Ink and World
-Chain publish parts of a block, called Flashblocks or Subblocks. The hash of the block in that receipt
-is of no block, and nothing says so.
+On some chains a node gives the receipt before the block is there. OP Mainnet, Unichain, Ink, World
+Chain and Soneium publish parts of a block, called Flashblocks or Subblocks. The hash of the block in
+that receipt is of no block, and nothing says so.
 
 Most often the transaction is in the block that follows. When the sequencer that was building it fails,
 another one starts again, and the transaction may not be there. So `Tx.receipt` asks for the block at

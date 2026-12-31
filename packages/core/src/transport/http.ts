@@ -1,4 +1,4 @@
-import { Clock, Effect, Exit, Layer, Redacted, Result } from "effect";
+import { Clock, Context, Effect, Exit, Layer, Redacted, Result } from "effect";
 import * as Headers from "effect/http/Headers";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -20,13 +20,14 @@ import * as JsonRpc from "./jsonRpc.ts";
 import { type Batching, batched } from "./batched.ts";
 import { type Connector, located } from "./connector.ts";
 import { isHeld, isRead } from "./methods.ts";
-import { MOST, tooLong } from "./most.ts";
+import { mostOf, tooLong } from "./most.ts";
 import { type Error, Transport } from "./service.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
-import { limited } from "./timeout.ts";
+import { limited, type Node } from "./timeout.ts";
 import { Apart } from "./apart.ts";
 import { goingTo } from "./nodes.ts";
 import { cleaning, sealing } from "./cleaning.ts";
+import { Tries } from "./tries.ts";
 import { asked, attributesOf, headersOf, named, type Url } from "./url.ts";
 import { whyOf } from "./why.ts";
 
@@ -111,10 +112,17 @@ export const over = (
       const secretOf = (sent: Sent | undefined) => ({ ...options.headers, ...sent?.secrets?.() });
       /** Makes safe to write what came of a request that was sent. */
       const sealed = (sent: Sent) => (error: Error) => sealing(url, secretOf(sent))(error);
-      /** The last one that was sent. */
+      /** The last one that was sent: a middleware may give a call the answer of another one. */
       let last: Sent | undefined;
-      const node = { name, clean: (answer: unknown) => cleaning(url, secretOf(last))(answer) };
-      const most = options.maxAnswerBytes ?? MOST;
+      const node: Node = {
+        name,
+        clean: (answer, call) =>
+          Array.from(new Set([last, ...(Context.get(call, Tries) ?? [])])).reduce(
+            (said, sent) => cleaning(url, secretOf(sent))(said),
+            answer,
+          ),
+      };
+      const most = mostOf(options.maxAnswerBytes);
       const read = (response: HttpClientResponse) =>
         Effect.flatMap(textWithin(response, { left: most }), (text) =>
           text === undefined ? tooLong(name, most) : Effect.succeed(text),
@@ -192,7 +200,10 @@ export const over = (
       const single: Transport["Service"]["request"] = (method, params) => {
         const id = nextId++;
         const sent: Sent = { times: 0 };
-        return write(JsonRpc.request(id, method, params)).pipe(
+        return Effect.flatMap(Tries, (tries) => {
+          tries?.push(sent);
+          return write(JsonRpc.request(id, method, params));
+        }).pipe(
           Effect.flatMap((body) => exchange(body, sent)),
           Effect.flatMap(({ read, json, unanswered }) => {
             const message = read(json);

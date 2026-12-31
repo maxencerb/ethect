@@ -13,7 +13,6 @@ import {
   Layer,
   Result,
   type Scope,
-  type Types,
 } from "effect";
 import { unwrap } from "../../abi/codec/parameters.ts";
 import * as Internal from "../../contract/internal/call.ts";
@@ -319,6 +318,20 @@ const requestOf = (blockless: boolean, key: string, weight: bigint | undefined):
 };
 
 /**
+ * What the compiler says of a key that is no option: the type of such a key is a sentence. It is
+ * `never` for a value of type `any`, which fits a sentence too.
+ */
+type Unknown<O, Of extends string> = {
+  readonly [K in Exclude<keyof O, keyof ReadOptions>]: unknown extends O[K]
+    ? never
+    : K extends "blockNumber" | "blockTag" | "blockHash"
+      ? `\`${K}\` is no option of ${Of}: give \`block\``
+      : K extends "account"
+        ? `\`account\` is no option of ${Of}: give \`from\``
+        : `\`${K & string}\` is no option of ${Of}`;
+};
+
+/**
  * Gives the key of a read in the memory of its function: `<block>:<address>:<calldata>`, and
  * `:<from>` with a sender, in lowercase. A function kept for `"Infinity"` has no block in its key:
  * the rule is the one of the `Call.caching` in context, so the key is too. The block is the one
@@ -329,7 +342,12 @@ const requestOf = (blockless: boolean, key: string, weight: bigint | undefined):
  * RPC       none
  * ```
  */
-export const cacheKey = <A, E, F, O extends Types.NoExcessProperties<ReadOptions, O> = ReadOptions>(
+export const cacheKey = <
+  A,
+  E,
+  F,
+  O extends ReadOptions & Unknown<O, "Call.cacheKey"> = ReadOptions,
+>(
   call: View<A, E, F>,
   options?: O,
 ): Effect.Effect<string, AbiError | F> =>
@@ -384,7 +402,7 @@ const FORGOTTEN = 1000;
  * RPC       none
  * ```
  */
-export const forget = <A, E, F, O extends Types.NoExcessProperties<ReadOptions, O> = ReadOptions>(
+export const forget = <A, E, F, O extends ReadOptions & Unknown<O, "Call.forget"> = ReadOptions>(
   call: View<A, E, F>,
   options?: O,
 ): Effect.Effect<void, AbiError | F, Transport.Transport> =>

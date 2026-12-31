@@ -1,4 +1,4 @@
-import { Effect, Stream, type Types } from "effect";
+import { Effect, Stream } from "effect";
 import { asked } from "../chain/retry.ts";
 import * as Ev from "../contract/Ev.ts";
 import type { AbiError } from "../errors/AbiError.ts";
@@ -11,6 +11,20 @@ import * as Pace from "./range.ts";
 import { Source } from "./Source.ts";
 
 /**
+ * What the compiler says of a key that is no option: the type of such a key is a sentence. It is
+ * `never` for a value of type `any`, which fits a sentence too.
+ */
+type Unknown<O, Known> = {
+  readonly [K in Exclude<keyof O, Known>]: unknown extends O[K]
+    ? never
+    : K extends "toBlock" | "after"
+      ? `\`${K}\` is no option of Ev.watch: Ev.pages takes it`
+      : K extends "pollingInterval"
+        ? "`pollingInterval` is no option of Ev.watch: give `interval`"
+        : `\`${K & string}\` is no option of Ev.watch`;
+};
+
+/**
  * Events as they happen. With `fromBlock`, the past ones first.
  *
  * A transport that can push has the node send each log. Otherwise a filter is installed on the node
@@ -20,7 +34,7 @@ import { Source } from "./Source.ts";
  */
 export const watch: <
   const E extends Ev.Events,
-  O extends Types.NoExcessProperties<Ev.WatchOptions<E>, O> = Ev.WatchOptions<E>,
+  O extends Ev.WatchOptions<E> & Unknown<O, keyof Ev.WatchOptions<E>> = Ev.WatchOptions<E>,
 >(
   events: E,
   options?: O,

@@ -6,3 +6,5 @@ A call of a batch is checked as a call on its own is. An amount that is no `uint
 
 - `Safe.prepare` and the signer of a Safe, for several calls: a `Safe.Error` with the reason `Unreadable`, and a `Signer.Error` from the signer.
 - `encode` of the delegates of `Delegation`, and the smart accounts that run one of them: an `AbiError`.
+
+`Delegation.batching` refused such a call already, and says it as before.

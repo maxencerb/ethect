@@ -186,7 +186,7 @@ const failures = [
       }),
     }),
     "TxLost",
-    `The signer cannot say where the batch stands: The wallet has no such batch${lookFor}`,
+    `The signer cannot say where the send stands: The wallet has no such batch${lookFor}`,
   ],
   // who has a smart account may have no wallet to look in
   ...(

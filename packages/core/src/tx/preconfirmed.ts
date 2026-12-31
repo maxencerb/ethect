@@ -25,6 +25,7 @@ import type * as Transport from "../transport/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import { invalidOption, type TxUnsupported } from "./errors.ts";
 import type { Handle, Pending, Preconfirmed, PreconfirmedOptions, Transactions } from "./Tx.ts";
+import { besideSend } from "./unsent.ts";
 import { ownOf } from "./wait/own.ts";
 
 /** What a receipt says that holds before its block does: no hash of a block, which is of none. */
@@ -137,4 +138,4 @@ export const preconfirmed: {
         ? Effect.flatMap(named(pending, pause), (said) => each(said.hashes, pause, from, said))
         : each(hashes, pause, from);
     return Effect.andThen(onChain(pending.chainId, "What was submitted", "look for it"), found);
-  });
+  }).pipe(besideSend);

@@ -199,10 +199,14 @@ export class TxDropped extends Data.TaggedError("TxDropped")<{
 const isOperation = (pending: Pending | undefined): boolean =>
   pending?._tag === "Handle" && pending.kind === "erc4337";
 
+/** What a handle is of. One payment of a contract account has one too, and is no batch. */
+const kindOf = (pending: Pending | undefined): string =>
+  isOperation(pending) ? "operation" : "send";
+
 /** What a wait was given, in a sentence. */
 const sentAs = (pending: Pending): string =>
   pending._tag === "Handle"
-    ? `the ${isOperation(pending) ? "operation" : "batch"} ${idIn(pending.id)}`
+    ? `the ${kindOf(pending)} ${idIn(pending.id)}`
     : pending.hashes.length === 1
       ? `the transaction ${pending.hashes[0]}`
       : `the ${pending.hashes.length} transactions`;
@@ -227,7 +231,7 @@ const lostBecause = (lost: TxLost): string => {
     return `The node does not know the transaction ${transaction}: it never heard of it, or it forgot it${account}`;
   }
   if (reason._tag !== "NonceTaken") {
-    return `The signer cannot say where the ${isOperation(lost.pending) ? "operation" : "batch"} stands${said}`;
+    return `The signer cannot say where the ${kindOf(lost.pending)} stands${said}`;
   }
   const { replacedBy, sameCalls } = reason;
   if (sameCalls === false) {

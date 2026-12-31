@@ -15,13 +15,15 @@
  *   TxOnceError, TransportUnknownChain   no: something may be under the key
  *   any other, of a program              no: nobody here knows it
  *
- * any of them, of a wait, of what takes the place of another one, or of a `Tx.sendOnce` before it knew
- * what is under its key            no: they look the same, and are marked as they come
+ * any of them, of a question about something that was sent (a wait, a receipt, where a Safe, a deposit
+ * or a withdrawal stands), of what takes the place of another one or gives it again, or of a
+ * `Tx.sendOnce` before it knew what is under its key
+ *                                  no: they look the same, and are marked as they come
  * ```
  */
 import { Effect, Predicate } from "effect";
 
-/** Failures of what follows a send, or that somebody else may send beside. */
+/** Failures of what follows a send, or beside which somebody else may send. */
 const beside = /* @__PURE__ */ new WeakSet<object>();
 
 /** Says of a failure that it tells nothing of whether something was sent: {@link isUnsent} is false for it. */
@@ -45,14 +47,21 @@ export const besideSend = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effe
  * ```
  *
  * It is `false` when something went out, and when nobody can say. A revert that was found before
- * anything was signed is `true`, and one in a block is `false`. A failure of `Tx.wait`, `Tx.speedUp` or
- * `Tx.cancel` is never one: what they follow was sent.
+ * anything was signed is `true`, and one in a block is `false`.
+ *
+ * It is `false` too for what follows a send, also when the failure looks the same:
+ *
+ * - `Tx.wait`, `Tx.receipt`, `Tx.preconfirmed`, `Tx.speedUp` and `Tx.cancel`
+ * - `Safe.status`, `Safe.changes` and `Safe.get`
+ * - `UserOperation.send`, which takes what a send gave before
+ * - `Deposit.wait` and `Deposit.retry`, and `of`, `status`, `changes` and `prove` of `Withdrawal`
  *
  * Around `Tx.sendOnce` nobody has to ask: the same key never pays twice. There it is `false` too while
  * another program may be signing under the key, or sends what this one signed.
  *
  * Put it on the send alone. A read that fails after the send, in the same program, fails with the
- * `Transport.Error` of a send that never left.
+ * `Transport.Error` of a send that never left. So does a request of your own for what was sent, as
+ * `Eth.getTransactionReceipt`.
  */
 export const isUnsent = (error: unknown): boolean => {
   if (!Predicate.isObjectOrArray(error) || beside.has(error)) return false;

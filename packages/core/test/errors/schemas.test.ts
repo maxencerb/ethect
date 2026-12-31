@@ -1246,7 +1246,7 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     });
     const back = acrossJson(Err.schema(Tx.Lost), waited) as Tx.Lost;
     assert.deepStrictEqual(back.pending, handle);
-    assert.include(back.message, "Nobody said how the batch 0x01 ended: Too poor");
+    assert.include(back.message, "Nobody said how the send 0x01 ended: Too poor");
     assert.notProperty(back, "failedAt");
     // of a list that went one by one, the first call that was never signed
     const part = new Tx.Lost({
@@ -1271,7 +1271,7 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
       chainId: 1,
     } as const;
     const lost = new Tx.Lost({ reason: { _tag: "Unanswered" }, pending, receipts: [] });
-    assert.include(lost.message, `Nobody said how the batch ${shown} ended`);
+    assert.include(lost.message, `Nobody said how the send ${shown} ended`);
     const dropped = new Tx.Dropped({
       reason: { _tag: "Replaced" },
       handle: { kind: "eip5792", id },

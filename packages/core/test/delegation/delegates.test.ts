@@ -4,7 +4,7 @@ import { KeyValueStore } from "effect/persistence";
 import { Reader } from "../../src/call/Reader.ts";
 import { Bundler, SmartAccount } from "../../src/erc4337.ts";
 import {
-  type Address,
+  Address,
   Connection,
   Delegation,
   Signer,
@@ -29,6 +29,9 @@ const safe = `0x${"5a".repeat(20)}` as Address.Address;
 /** The key of alice, which signs what `Tx.delegate` asks: these signers have none. */
 const Authorizes = Layer.effect(Signer.Authorizer)(Signer.Authorizer).pipe(Layer.provide(Alice));
 const Once = Tx.Once.stored.pipe(Layer.provide(KeyValueStore.layerMemory));
+const unread = Effect.provideService(Reader, {
+  read: () => Effect.die("nothing is read"),
+} as Partial<Reader> as Reader);
 
 /** All that sends, or signs, from an account. */
 const verbs = (from: Address.Address) => ({
@@ -72,8 +75,13 @@ const Bundling = Layer.effect(Bundler.Bundler)(
 
 const WALLET =
   "A wallet takes no authorization from a program (EIP-7702): it decides itself what its account runs. Sign with a key, or ask the wallet for an atomic batch";
+const WALLET_KEEPS =
+  "A wallet takes no authorization from a program (EIP-7702): it decides itself what its account runs. Sign with a key, or revoke it in the wallet";
 
-/** Each signer of the library that never delegates: its account, and what it says of a send and of a signature. */
+/**
+ * Each signer of the library that never delegates: its account, and what it says of a send, of a
+ * signature, and of a send that takes the code away.
+ */
 const signers: Record<
   string,
   {
@@ -83,6 +91,7 @@ const signers: Record<
     readonly from: Address.Address;
     readonly sent: string;
     readonly signed: string;
+    readonly revoked: string;
   }
 > = {
   "Signer.wallet": {
@@ -90,13 +99,21 @@ const signers: Record<
     from: alice.address,
     sent: WALLET,
     signed: WALLET,
+    revoked: WALLET_KEEPS,
   },
-  "Signer.connected": { layer: Connected, from: alice.address, sent: WALLET, signed: WALLET },
+  "Signer.connected": {
+    layer: Connected,
+    from: alice.address,
+    sent: WALLET,
+    signed: WALLET,
+    revoked: WALLET_KEEPS,
+  },
   "Signer.all, for the account of a wallet": {
     layer: (wallet) => Signer.all([Signer.wallet(wallet), Signer.privateKey(keyOf(bob))]),
     from: alice.address,
     sent: WALLET,
     signed: WALLET,
+    revoked: WALLET_KEEPS,
   },
   "Safe.signer": {
     layer: () => Safe.signer(safe).pipe(Layer.provide([Alice, SafeQueue.memory])),
@@ -104,6 +121,7 @@ const signers: Record<
     sent: `The Safe ${safe} is a contract, and cannot take the code of ${delegate}: Tx.delegate is for the account of a key`,
     signed:
       "A Safe signs no transaction of a node: Safe.sign gives the signature of an owner, for Safe.execute",
+    revoked: `The Safe ${safe} is a contract, and cannot give up its code: Delegation.revoke is for the account of a key`,
   },
   "SmartAccount.signer": {
     layer: () =>
@@ -114,17 +132,21 @@ const signers: Record<
     sent: `A smart account does not take the code of ${delegate} as it sends: Tx.delegate is for a signer with a key, and SmartAccount.simple7702 delegates in its first operation`,
     signed:
       "A smart account signs user operations, and no transaction: UserOperation.prepare and sign give one",
+    revoked:
+      "A smart account does not give up its code as it sends: Delegation.revoke is for a signer with a key",
   },
   TestSigner: {
     layer: () => TestSigner.layer(),
     from: alice.address,
     sent: "TestSigner holds no key: its account signs no authorization, so it delegates to nothing",
     signed: "TestSigner holds no key: it signs nothing without sending",
+    revoked:
+      "TestSigner holds no key: its account signs no authorization, so it delegates to nothing",
   },
 };
 
 describe("a signer of the library whose account does not delegate as it sends", () => {
-  for (const [name, { layer, from, sent, signed }] of Object.entries(signers)) {
+  for (const [name, { layer, from, sent, signed, revoked }] of Object.entries(signers)) {
     for (const verb of Object.keys(verbs(from)) as ReadonlyArray<Verb>) {
       it.effect(`${name} says why to ${verb}, before anything is asked`, () => {
         const node = pool();
@@ -147,13 +169,30 @@ describe("a signer of the library whose account does not delegate as it sends", 
           );
         }).pipe(
           Effect.provide(Layer.mergeAll(layer(wallet), Authorizes, Once)),
-          Effect.provideService(Reader, {
-            read: () => Effect.die("nothing is read"),
-          } as Partial<Reader> as Reader),
+          unread,
           node.provide,
         ) as Effect.Effect<void>;
       });
     }
+
+    it.effect(
+      `${name} says why it takes no code away`,
+      () =>
+        Effect.gen(function* () {
+          for (const send of [
+            Delegation.revoke.pipe(Tx.from(from)),
+            Tx.send(one, { from }).pipe(Tx.delegate(Address.zero)),
+          ]) {
+            const error = yield* Effect.flip(send);
+            assert.instanceOf(error, Tx.Unsupported);
+            assert.strictEqual(error.message, revoked);
+          }
+        }).pipe(
+          Effect.provide(Layer.mergeAll(layer(provider()), Authorizes)),
+          unread,
+          pool().provide,
+        ) as Effect.Effect<void>,
+    );
   }
 });
 
@@ -207,10 +246,17 @@ describe("a signer of a program", () => {
     return Effect.gen(function* () {
       const sender = yield* Signer.Sender;
       const silent = { ...sender, accounts: Effect.die("asked for accounts") };
-      for (const send of [Delegation.set(delegate), Delegation.revoke]) {
+      for (const [send, asked] of [
+        [Delegation.set(delegate), `take the code of ${delegate}`],
+        [Delegation.revoke, "give up its code"],
+      ] as const) {
         const error = yield* Effect.flip(Effect.provideService(send, Signer.Sender, silent));
         assert.instanceOf(error, Tx.Unsupported);
         assert.strictEqual(error.reason._tag, "Signing");
+        assert.strictEqual(
+          error.message,
+          `This signer does not say that its account can ${asked} (EIP-7702), so nothing was sent: it may pass over that in silence. Use a signer with a key. One of your own says so with \`delegates\``,
+        );
       }
     }).pipe(Effect.provide(layer), pool().provide);
   });

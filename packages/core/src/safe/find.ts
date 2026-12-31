@@ -32,6 +32,7 @@ import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Transport from "../transport/service.ts";
+import { besideSend } from "../tx/unsent.ts";
 import { nonceAt, type Reads, type Standing, standing } from "./account.ts";
 import { confirmed } from "./confirmations.ts";
 import { Contract } from "./contract.ts";
@@ -233,4 +234,4 @@ export const get: (
     });
   }
   return yield* Effect.fromResult(read);
-});
+}, besideSend);

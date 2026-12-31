@@ -1,9 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Data, Effect } from "effect";
+import { Data, Effect, Fiber, Layer, Stream } from "effect";
 import { KeyValueStore } from "effect/persistence";
+import { TestClock } from "effect/testing";
+import { base } from "../../src/chains.ts";
+import { Bundler, EntryPoint, UserOperation } from "../../src/erc4337.ts";
 import {
   Abi,
   Address,
+  Call,
   type Hash,
   RpcError,
   Signer,
@@ -11,7 +15,10 @@ import {
   TransportError,
   Tx,
 } from "../../src/index.ts";
-import { onChain, scripted } from "./kit.ts";
+import { Deposit, Withdrawal } from "../../src/op-stack.ts";
+import { Safe, SafeQueue } from "../../src/safe.ts";
+import { operation } from "../erc4337/operations.ts";
+import { isDone, onChain, scripted } from "./kit.ts";
 
 const call = { to: Address.makeUnsafe(`0x${"b0".repeat(20)}`), value: 1n };
 const sent: Tx.Transactions = {
@@ -84,6 +91,41 @@ const gone = new TransportError.TransportError({ reason: { _tag: "ConnectionLost
 const refused = new Signer.Error({ reason: { _tag: "FeeTooLow" }, message });
 const reason = new Tx.Unexplained({ replay: "unanswered", message });
 
+/** A server that answers everything with a failure, each time another one. */
+const failing = (failure: () => Transport.Error) =>
+  Transport.Transport.of({ request: () => Effect.suspend(() => Effect.fail(failure())) });
+
+/** A node that has no time now, and a bundler that is away. */
+const Away = Layer.mergeAll(
+  Layer.succeed(Transport.Transport)(
+    failing(() => new RpcError.RpcError({ code: 429, message, reason: { _tag: "RateLimited" } })),
+  ),
+  Layer.succeed(Bundler.Bundler)({
+    transport: failing(
+      () =>
+        new TransportError.TransportError({
+          reason: { _tag: "Unreachable", unsent: true },
+          message,
+        }),
+    ),
+    chainId,
+    fees: Effect.die("nobody asks for the fees"),
+  }),
+  Call.batching(),
+  SafeQueue.memory,
+);
+
+type Failure = { readonly _tag: string };
+type Asked = Layer.Success<typeof Away>;
+
+/** Runs an effect on a clock that goes on for as long as it waits. */
+const patiently = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(effect);
+    while (!isDone(fiber)) yield* TestClock.adjust("1 minute");
+    return yield* Fiber.join(fiber);
+  });
+
 /** Everything else a send fails with. */
 const others: ReadonlyArray<readonly [what: string, failure: unknown, isUnsent: boolean]> = [
   ["the person said no", new Signer.Rejected({ message }), true],
@@ -152,5 +194,84 @@ describe("Tx.isUnsent", () => {
         [true, false, false, false, false].map((isUnsent) => ["TxUnsupported", isUnsent]),
       );
     }),
+  );
+
+  it.effect("what is asked about something that was sent says nothing of a send", () =>
+    Effect.gen(function* () {
+      const [hash] = sent.hashes as [Hash.Hash];
+      const fields: Safe.Fields = {
+        to: call.to,
+        value: call.value,
+        data: "0x",
+        operation: "call",
+        safeTxGas: 0n,
+        baseGas: 0n,
+        gasPrice: 0n,
+        gasToken: Address.zero,
+        refundReceiver: Address.zero,
+        nonce: 0,
+      };
+      const of = { safe: account, chainId, fields };
+      const safeTxHash = yield* Safe.hash(of);
+      const since = { block: 0n, nonce: 0 };
+      const proposed: Safe.Transaction = {
+        ...of,
+        safeTxHash,
+        calls: [fields],
+        confirmations: [],
+        since,
+      };
+      const withdrawal: Withdrawal.Withdrawal = {
+        chainId: base.id,
+        sourceId: base.sourceId,
+        portal: base.opStack.portal,
+        transactionHash: hash,
+        blockNumber: 1n,
+        timestamp: 1n,
+        nonce: 1n,
+        sender: account,
+        target: account,
+        value: 1n,
+        gasLimit: 100_000n,
+        data: "0x",
+        hash,
+      };
+      const at = { _tag: "Block", number: 1n } as const;
+      const game: Withdrawal.Game = { index: 0n, address: account, type: 9, root: hash, at };
+      const undelivered = new Deposit.Undelivered({ messageHash: hash, receipts: [] });
+      const on = { entryPoint: EntryPoint.v09, chainId };
+
+      const questions = {
+        "Tx.wait": Tx.wait(sent),
+        "Tx.receipt": Tx.receipt(hash),
+        "Tx.preconfirmed": Tx.preconfirmed(sent),
+        "Tx.preconfirmed, of a hash": Tx.preconfirmed(hash),
+        "Safe.status": Safe.status(proposed),
+        "Safe.changes": Stream.runDrain(Safe.changes(proposed)),
+        "Safe.get": Safe.get(account, safeTxHash),
+        "Deposit.wait": Deposit.wait(sent),
+        "Deposit.retry": Deposit.retry(undelivered),
+        "Withdrawal.of": Withdrawal.of(base, { logs: [] }),
+        "Withdrawal.status": Withdrawal.status(withdrawal),
+        "Withdrawal.changes": Stream.runDrain(Withdrawal.changes(withdrawal)),
+        "Withdrawal.prove": Withdrawal.prove(withdrawal, [game]),
+        // it may be an operation that a send gave to the bundler already
+        "UserOperation.send": Effect.flatMap(
+          UserOperation.pending(operation, on),
+          UserOperation.send,
+        ),
+      };
+      const said = yield* Effect.forEach(Object.entries(questions), ([what, question]) =>
+        Effect.map(patiently(Effect.flip<unknown, Failure, Asked>(question)), (error) => {
+          // of a send, it would say that nothing left
+          assert.include(["RpcError", "TransportError"], error._tag, what);
+          return [what, Tx.isUnsent(error)] as const;
+        }),
+      );
+      assert.deepStrictEqual(
+        said.filter(([, isUnsent]) => isUnsent),
+        [],
+      );
+    }).pipe(Effect.provide(Away)),
   );
 });

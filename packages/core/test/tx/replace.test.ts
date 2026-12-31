@@ -1018,7 +1018,10 @@ describe("Tx.speedUp and Tx.cancel: who can", { concurrent: true }, () => {
   it.effect("a handle: its user does it in the wallet", () =>
     Effect.gen(function* () {
       const handle = { _tag: "Handle", kind: "eip5792", id: "1", from: alice.address, chainId: 1 };
-      assert.include(yield* refusal(handle as Tx.Handle), "it has no nonce that this program can");
+      assert.include(
+        yield* refusal(handle as Tx.Handle),
+        "has no nonce that this program can take",
+      );
     }).pipe(scripted({ account: alice.address }).provide, onChain(ANVIL)),
   );
 
