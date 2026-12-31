@@ -133,13 +133,13 @@ const modulesFrom = Effect.fnUntraced(function* (
 ): Effect.fn.Return<ReadonlyArray<Address.Address>, SafeError | Transport.Error, Reads> {
   const all = [...first];
   for (let last = first; last.length >= PAGE;) {
-    // any contract can say that it is a Safe, and give one page after the other for ever
-    if (all.length >= MOST) {
-      return yield* notASafe(safe, `it says that it has more than ${MOST} modules`);
-    }
     const next = Contract(safe).getModulesPaginated(last.at(-1)!, BigInt(PAGE));
     const [{ array }] = yield* unpiped(Call.all([next])).pipe(reading(safe));
     all.push(...array);
+    // any contract can say that it is a Safe, and give one page after the other for ever
+    if (all.length > MOST) {
+      return yield* notASafe(safe, `it says that it has more than ${MOST} modules`);
+    }
     last = array;
   }
   return all;

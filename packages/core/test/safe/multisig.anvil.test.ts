@@ -558,7 +558,8 @@ anvil("A Safe, one step at a time", (it) => {
       const refused = yield* Effect.flip(Safe.info(safe).pipe(node.provide));
       expect(refused).toMatchObject({ _tag: "SafeError", reason: { _tag: "NotASafe" } });
       expect(refused.message).toContain("more than 1000 modules");
-      expect(node.count("eth_call")).toBeLessThanOrEqual(21);
+      // 1,000 of them, and one page more: a Safe may have as many
+      expect(node.count("eth_call")).toBeLessThanOrEqual(22);
     }),
   );
 
