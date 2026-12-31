@@ -6,7 +6,7 @@ import { growing } from "../internal/growing.ts";
 import * as Now from "../internal/now.ts";
 import { plainly } from "../internal/quoted.ts";
 import { closed } from "./closed.ts";
-import { MOST, tooLong } from "./most.ts";
+import { mostOf, tooLong } from "./most.ts";
 import type { Framing } from "./framing.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import * as Liveness from "./liveness.ts";
@@ -128,7 +128,7 @@ export const layer = (
 
       const state = yield* SubscriptionRef.make<State>({ _tag: "Connecting" });
       const pending = new Map<string, Deferred.Deferred<unknown, Error>>();
-      const most = options.maxAnswerBytes ?? MOST;
+      const most = mostOf(options.maxAnswerBytes);
       const { push, listen } = SubscriptionsOver.listeners(most);
       let nextId = 0;
       let connections = 0;

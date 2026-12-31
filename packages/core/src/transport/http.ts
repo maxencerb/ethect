@@ -20,7 +20,7 @@ import * as JsonRpc from "./jsonRpc.ts";
 import { type Batching, batched } from "./batched.ts";
 import { type Connector, located } from "./connector.ts";
 import { isHeld, isRead } from "./methods.ts";
-import { MOST, tooLong } from "./most.ts";
+import { mostOf, tooLong } from "./most.ts";
 import { type Error, Transport } from "./service.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
 import { limited } from "./timeout.ts";
@@ -114,7 +114,7 @@ export const over = (
       /** The last one that was sent. */
       let last: Sent | undefined;
       const node = { name, clean: (answer: unknown) => cleaning(url, secretOf(last))(answer) };
-      const most = options.maxAnswerBytes ?? MOST;
+      const most = mostOf(options.maxAnswerBytes);
       const read = (response: HttpClientResponse) =>
         Effect.flatMap(textWithin(response, { left: most }), (text) =>
           text === undefined ? tooLong(name, most) : Effect.succeed(text),
